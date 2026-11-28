@@ -344,7 +344,10 @@ $$
 the CNRE loss above with $\gamma = 1$, where $J_i$ holds $K$ other rows of the batch
 ([`in_batch_negative_index`](../api/losses.md): never row $i$, so the negatives are prior draws
 independent of $x_i$). $K$ defaults to half the batch, the large-$K$ regime CNRE recommends; all
-marginals are scored on the same pairs. Each head is a `NeuralRatioLoss` with its
+marginals are scored on the same pairs. A head scores $B(K + 1)$ pairs per batch of $B$ rows, so
+$K$ sets the training cost: `n_negatives=16` trained 4 to 10 times faster on the harness
+designs with 50,000 simulations at the same accuracy, but with 10,000 simulations and 64
+parameters it stopped early with a badly normalised ratio (0.90), so it is not the default. Each head is a `NeuralRatioLoss` with its
 `build_ratio_classifier`, so `criterion="bce"` or `"multiclass"` are available too.
 
 **Why the nuisance dimension does not enter the cost.** A head reads

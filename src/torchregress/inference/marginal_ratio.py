@@ -102,6 +102,13 @@ class MarginalRatioEstimator(nn.Module):
     parameters of ``K`` other rows, which are prior draws independent of
     ``x_i``.  ``K`` defaults to half the batch, the regime the CNRE paper
     recommends (large ``K``; the optimum is the exact ratio at every ``K``).
+    A head scores ``B (K + 1)`` pairs per batch of ``B`` rows, so ``K`` sets the
+    cost of training.  ``n_negatives=16`` trained 4 to 10 times faster through
+    the harness suite ``marginal_ratio`` (50,000 simulations, three fits, gap to
+    the exact posterior 0.008 against 0.006 nats, within the standard errors), but
+    with 10,000 simulations and 64 parameters it stopped at its fourth epoch with
+    a ratio normalised to 0.90 instead of 1.01: keep the default unless the
+    simulation budget is large.
 
     Training rows ``(theta, x)`` must be independent draws of the prior and the
     simulator: the learned ratio is relative to that prior, and
@@ -131,7 +138,8 @@ class MarginalRatioEstimator(nn.Module):
             :meth:`RatioPosterior.log_prob` and the normalisation diagnostic
             are then not meaningful.
         gamma: CNRE prior odds (``criterion="cnre"``).
-        n_negatives: Negatives per row ``K``; ``None`` is half the batch.
+        n_negatives: Negatives per row ``K``; ``None`` (default) is half the
+            batch.  A smaller ``K`` is cheaper per step (see above).
 
     Example:
         >>> est = MarginalRatioEstimator(
