@@ -589,20 +589,30 @@ A training row's residual comes from the network that did not see it; held-out
 rows and new rows use the average of the five, none of which saw them, so
 stacking, recalibration and the coverage of `region` hold as without it.
 
-| Measured (laptop CPU) | without | with `location="mse"` |
+| Measured, means over 3 seeds | without | with `location="mse"` |
 |:--|:-:|:-:|
-| Synthetic, 3 targets, 1,500 rows, flow head, 3 seeds: error of the mean / log score | 0.235 / 1.604 | 0.199 / 1.491 |
-| Real, 16 targets, 3,586 training rows, Gaussian head, 1 seed: energy score / log score | 413 / 91.9 | 241 / 89.3 |
-| The same set, flow head: energy score / log score | 282 / 87.8 | 243 / 88.7 |
-| Real, 2 targets, 308 training rows, default, 3 seeds: energy score / log score | 0.81 / 1.73 | 0.96 / 2.57 |
+| Synthetic, 3 targets, 1,500 rows, flow head (laptop): error of the mean / log score | 0.235 / 1.604 | 0.199 / 1.491 |
+| Real, 16 targets (`mt_scm20d`), 3,586 training rows, Gaussian head: energy score / log score | 425 / 92.4 | 242 / 89.7 |
+| The same set, flow head | 300 / 88.3 | 243 / 88.8 |
+| The same set, the default `"auto"` | 279 / 86.8 | 238 / 87.8 |
+| Real, 2 targets (`mt_enb`), 308 training rows, the default | 0.81 / 1.74 | 0.95 / 2.55 |
+
+The real rows are the harness suite `joint_regression` on CANFAR. Over its ten
+sets, three seeds each, the point model gave a single Gaussian head a better log
+score in every seed on nine sets and a single Sklar head on seven, and brought
+the energy score of every head on the 16-target set down to about 240. The
+stacked default does not need it: without it the default has the better mean
+log score on all ten sets, and better than every head with a point model.
 
 !!! warning "Not always a gain"
-    It helps where the heads' centres are poor, and gives every head about the
-    same energy score. It hurt on the small set of the last row, where
-    networks fitted to about 220 of the 308 rows are worse than the heads' own
-    centres, and it made the flow's log score slightly worse on the 16-target
-    set. In-sample residuals are not an alternative: in a prototype that gave
-    every row passed to `fit`, the conformal rows included, the residual of a
+    Use it with a single `"gaussian"` or `"sklar"` head, or when the energy score
+    or the accuracy of the centre is what you score. With the default stack it
+    lowered the log score on every harness set, by 0.01 to 1.5 nats: most on an
+    8-target river-flow set, at 32 targets and on the small set of the last row,
+    where networks fitted to about 220 of the 308 rows are worse than the heads'
+    own centres. With a flow head it lowered the log score in every seed on six
+    of ten sets. In-sample residuals are not an alternative: in a prototype that
+    gave every row passed to `fit`, the conformal rows included, the residual of a
     network that had seen it, the 90% regions covered 35 to 47% of new rows.
     It costs five more network fits of the same size (per fold model with
     `cv`). Compare `validation_log_score_` with and without it on your data.
@@ -792,12 +802,13 @@ region for 500 rows about 0.5 s against 1.6 to 1.9 s.
 
 !!! warning "On real small data: steadier, and sometimes conservative"
     On two small real data sets with the default `JointRegressor()` against
-    `JointRegressor(cv=5)` (three seeds, 90% regions): with 193 training rows
-    (`mt_jura`) the realised coverage ranged over 0.78 to 1.00 for the single
-    split and 0.94 to 1.00 with cross-fitting; with 410 rows (`mt_enb`) it was
-    0.90 to 0.97 against 0.96 to 0.99, so there the cross-conformal region is
-    larger than it needs to be. The log score did not change beyond the spread
-    across seeds on either set (5.59 against 5.55, and 1.73 against 1.78).
+    `JointRegressor(cv=5)` (harness suite, three seeds, 90% regions): with 193
+    training rows (`mt_jura`) the realised coverage ranged over 0.74 to 0.99 for
+    the single split and 0.96 to 0.97 with cross-fitting; with 410 rows
+    (`mt_enb`) it was 0.93 to 0.97 against 0.96 to 0.99, so there the
+    cross-conformal region is larger than it needs to be. The log score did not
+    change beyond the spread across seeds on either set (5.64 against 5.55, and
+    1.74 against 1.76).
     Expect steadier coverage from `cv`; do not count on a better density.
 
 !!! info "What the fold models use"
@@ -1058,9 +1069,10 @@ not $1 - \alpha$.
 about 2,000 training rows so that an epoch keeps at least 8 gradient steps (16
 rows per batch at the least). Early stopping counts epochs, so with 300 rows and
 batches of 256 a patience of 30 epochs was 60 steps, too few to fit a head. On
-the two real sets above (three seeds) the default's log score went from 5.85 to
-5.59 and from 2.41 to 1.73 with the smaller batches, and its energy score on the
-second from 1.38 to 0.81; fits take about twice as long. For the last bit of
+the two real sets above (harness suite, three seeds) the default's log score went
+from 5.85 to 5.64 and from 2.41 to 1.74 with the smaller batches, and its energy
+score on the second from 1.38 to 0.81; fits take three to four times as long
+there (49 s against 19 s, and 18 s against 5 s). For the last bit of
 calibration on a few hundred rows, add `cv=5` ([§4.5](#45-small-data-cross-fitting)).
 
 **Large data.** Held-out splits are capped at `max_holdout` rows each (20,000 by

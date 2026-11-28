@@ -25,10 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   centres can be less accurate than a squared-error network's (on the 16-target harness set
   `mt_scm20d` the Gaussian head's mean had a root mean square error of 0.63 standard
   deviations against 0.37), which is what the default's poor energy score there came from.
-  Measured on a laptop, not yet on CANFAR: on that set, one seed, energy score 413 to 241
-  (Gaussian head), 282 to 243 (flow), 270 to 243 (Sklar), log score 91.9 to 89.3, 87.8 to 88.7
-  and 91.5 to 89.3; on `mt_enb` (308 training rows, three seeds) the default gets worse with
-  it (log score 1.73 to 2.57). Off by default until the suite-wide runs say where it belongs.
+  Harness suite `joint_regression` on CANFAR, ten sets, three seeds (harness report, section
+  4.7): on that set the energy score goes from 425 to 242 (Gaussian head), 300 to 243 (flow),
+  279 to 238 (the default) and the log score from 92.4 to 89.7, 88.3 to 88.8 and 86.8 to 87.8.
+  A single Gaussian head gets a better log score in every seed on nine of the ten sets, a
+  single Sklar head on seven. Off by default: the stacked default without it has the better
+  mean log score on all ten sets (by 0.01 to 1.5 nats), and better than every head with a
+  point model, so neither turning it on nor adding point-model heads to the stack is
+  supported by these runs.
 - `MixtureDensityLoss(max_std=...)`: an upper bound on the spread of every component
   (`None`, the default, leaves it unbounded). Diagonal components have every standard
   deviation clamped (a tensor gives one bound per feature); a full-covariance component whose
@@ -404,13 +408,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   above 100,000 rows). Early stopping counts epochs, so with 300 training rows and batches of
   256 an epoch was two steps and a patience of 30 epochs was 60 steps: the heads stopped
   before their means were fitted, which showed as predicted centres twice as far off as a
-  squared-error network's and as poor energy scores. On the harness's two small real sets,
-  through the suite's own code, three seeds: `mt_enb` (308 training rows, batch 32) log score
-  2.41 to 1.73 and energy score 1.38 to 0.81, from third or fourth of 26 rows to first in two
-  seeds; `mt_jura` (145 rows, batch 16) 5.85 to 5.59; in `density_parity` -2.81 to -3.15 and
-  1.33 to 1.25. Fits take about twice as long there (31 s against 19 s on `mt_enb`). Fitted
-  models with fewer than about 2,000 training rows change; larger ones do not. These numbers
-  were measured on a laptop while CANFAR was unavailable; the suite-wide re-run is pending.
+  squared-error network's and as poor energy scores. On the harness's small real sets on
+  CANFAR, three seeds (harness report, section 4.7): `mt_enb` (308 training rows, batch 32)
+  log score 2.41 to 1.74 and energy score 1.38 to 0.81; `mt_jura` (145 rows, batch 16) 5.85 to
+  5.64, second in every seed behind `cv=5`; in `density_parity` -2.81 to -3.16 (`mt_enb`),
+  1.33 to 1.21 (`mt_jura`) and -2.75 to -3.10 (`energy_efficiency`), the best of 15 rows in
+  every seed on all three. Fits take three to four times as long there (49 s against 19 s on
+  `mt_enb`). Fitted models with fewer than about 2,000 training rows change; larger ones do
+  not.
 - `JointRegressor.predict` and `region` raise a `ValueError` for rows with `NaN` or infinite
   features, as `fit` does, naming how many rows; such a row used to get a `NaN` predictive
   without a word. Before `fit` they raise `RuntimeError("Call fit() first.")` (`predict` used

@@ -118,8 +118,8 @@ def _auto_batch_size(n_train: int) -> int:
     while it would have more than 400 (up to 4096).  Early stopping counts epochs: with
     300 rows and batches of 256 an epoch is two steps and a patience of 30 epochs is
     60 steps, too few to fit a head.  On two real sets with 145 and 308 training rows
-    (three seeds each) batches of 16 and 32 improved the stacked log score by 0.26 and
-    0.68 nats over batches of 256.
+    (harness suite, three seeds each) batches of 16 and 32 improved the stacked log
+    score by 0.21 and 0.68 nats over batches of 256.
     """
     batch = 256
     while batch > 16 and n_train < 8 * batch:
