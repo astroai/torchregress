@@ -35,6 +35,12 @@ from .ppi import (
     ppi_pp_mean_ci,
     ppi_quantile_ci,
 )
+from .ppi_distribution import (
+    DistributionEstimate,
+    DistributionPPI,
+    cross_fit_density_ratio,
+    grid_expectation,
+)
 from .ppi_ee import (
     EstimatingEquationPPI,
     PPIEstimate,
@@ -64,6 +70,10 @@ __all__ = [
     "ppi_ols_ci",
     "ppi_diagnostics",
     "EstimatingEquationPPI",
+    "DistributionEstimate",
+    "DistributionPPI",
+    "cross_fit_density_ratio",
+    "grid_expectation",
     "PPIEstimate",
     "PPIRegion",
     "block_folds",

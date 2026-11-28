@@ -108,11 +108,15 @@ $p > \alpha$; they do not need a well-identified point estimate.
 
 | Symbol | Description |
 |:-------|:------------|
-| `EstimatingEquationPPI(score, labeled, labeled_pred, unlabeled_pred, *, labeled_weights=None, unlabeled_weights=None, labeled_blocks=None, unlabeled_blocks=None, lam="auto", chunk_size=65536)` | `score(theta, batch) -> [rows, Q]`, applied to true and predicted batches (a Tensor or a mapping of row-aligned Tensors). Methods: `fit(theta0, *, method="solve" \| "one_step", fixed=None)` returns a `PPIEstimate`; `test(theta, *, lam, nuisance=None, critical="block_bootstrap" \| "chi2", alpha, n_boot, seed)` returns `(statistic, critical, pvalue, theta_profiled)`; `region(estimate, grid, *, interest, alpha=0.05, critical="block_bootstrap", n_boot=999, seed=0)` returns a `PPIRegion`. |
+| `EstimatingEquationPPI(score, labeled, labeled_pred, unlabeled_pred, *, labeled_weights=None, unlabeled_weights=None, labeled_blocks=None, unlabeled_blocks=None, lam="auto" | "auto_diag" | float | Tensor[Q], chunk_size=65536)` | `score(theta, batch) -> [rows, Q]`, applied to true and predicted batches (a Tensor or a mapping of row-aligned Tensors). Methods: `fit(theta0, *, method="solve" \| "one_step", fixed=None)` returns a `PPIEstimate`; `test(theta, *, lam, nuisance=None, critical="block_bootstrap" \| "chi2", alpha, n_boot, seed)` returns `(statistic, critical, pvalue, theta_profiled)`; `region(estimate, grid, *, interest, alpha=0.05, critical="block_bootstrap", n_boot=999, seed=0)` returns a `PPIRegion`. |
 | `PPIEstimate` | `theta`, Godambe sandwich `cov` and `se` (diagnostics), `cov_gold` (same at `lam=0`), `variance_ratio`, `lam`, `statistic` (Hansen J when over-identified), `converged`, `n_iter`, `n_blocks`, `method`. |
 | `PPIRegion` | `grid`, `interest`, `statistic`, `critical`, `pvalue`, `contains`, profiled `theta`, `dof`, `alpha`, `critical_method`, `lam`. |
 | `block_folds(blocks, n_folds, *, seed=0, weights=None)` | Fold index per row with whole blocks kept together, balanced by size. |
 | `cross_fit_predict(fit, predict, x_labeled, y_labeled, x_unlabeled, folds)` | Out-of-fold gold predictions and fold-averaged unlabeled predictions (cross-prediction). |
+
+`lam="auto_diag"` tunes one PPI++ weight per score component, exactly over
+$[0,1]^Q$ (the objective is quadratic in $\lambda$): the optimal diagonal control
+variate when components are predicted with unequal quality, such as histogram bins.
 
 `method="one_step"` takes one Gauss-Newton step on the full PPI score from `theta0`:
 the one-step estimator that corrects a first guess (a published value, or a
@@ -147,6 +151,35 @@ grid = torch.cartesian_prod(torch.linspace(-0.6, 0.6, 21, dtype=torch.float64),
 region = ee.region(est, grid, interest=[0, 1], alpha=0.05, n_boot=499)
 inside = region.grid[region.contains]
 ```
+
+---
+
+## Population distributions (`DistributionPPI`)
+
+Population functionals $\theta = \mathbb E_T[h(Y)]$ of a scalar label over a target
+population: histogram masses, CDF values, linear-spline coefficients, a mean, or a
+kernel integral such as a lensing efficiency. The score is $h(y) - \theta$ on
+`EstimatingEquationPPI`, with per-row predictions $m(x) = \mathbb E_q[h(Y)\mid x]$ from a
+predictive distribution. The gold weights carry the design:
+
+- probability sample of the target with inclusion probabilities $\pi_i$: weights
+  $a_i/\pi_i$ give the generalised-regression (GREG) estimator;
+- covariate shift: weights $a_i\,r(x_i)$, $r = p_T/p_G$, give the doubly robust
+  (AIPW) estimator; `cross_fit_density_ratio` estimates $r$ out of fold.
+
+For a partition-of-unity basis the implied last coordinate is dropped from the free
+parameters (the score covariance would be singular) and restored in the result.
+
+| Symbol | Description |
+|:-------|:------------|
+| `DistributionPPI(features, labels, labeled_pred, unlabeled_pred, *, labeled_weights=None, unlabeled_weights=None, labeled_blocks=None, unlabeled_blocks=None, lam="auto_diag", sum_to_one=None, atol=1e-6)` | `features`: a basis from `torchregress.utils` (`HistogramBasis`, `CDFBasis`, `LinearSplineBasis`), a callable `y -> [..., Q]`, or `None` for precomputed features. `fit()` returns a `DistributionEstimate`; `region(estimate, grid, *, interest, ...)` inverts the score test. Labels or predictions outside a sum-to-one basis raise. |
+| `DistributionEstimate` | `theta [Q]`, `cov [Q, Q]`, `se`, `variance_ratio`, `gold_support` (gold rows with a non-zero feature, per coordinate: a near-empty bin has an untrustworthy `se`), `ppi`; `constrained("simplex" \| "monotone", metric="mahalanobis" \| "euclidean")` projects exactly onto the simplex or monotone CDFs as a point summary. |
+| `grid_expectation(prob, grid, features)` | `E_q[h(Y)]` per row from gridded predictive masses `[N, G]`. |
+| `cross_fit_density_ratio(x_gold, x_target, gold_folds, target_folds, *, target_weights=None, gold_weights=None, l2=0.0)` | Out-of-fold $p_T(x)/p_G(x)$ at gold rows from a weighted logistic classifier (Newton); raises on separable samples instead of returning unbounded weights. |
+
+**References:** Särndal, Swensson & Wretman, *Model Assisted Survey Sampling* (1992);
+Robins, Rotnitzky & Zhao, JASA 89, 846 (1994); Bickel, Brückner & Scheffer, JMLR 10
+(2009).
 
 ---
 

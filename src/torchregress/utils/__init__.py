@@ -5,6 +5,7 @@ This module contains various utility functions used throughout the library.
 """
 
 from .augment import Adversarial, Augmentation, EnsemblePerturbationAugmenter
+from .bases import CDFBasis, HistogramBasis, LinearSplineBasis
 from .bspline import BSplineDensityBasis
 from .gaussian_output import split_mean_log_variance, variance_from_logvar
 from .ordinal import CORALHead, cumulative_logits_to_pmf, cumulative_probs_to_pmf, ordinal_predict
@@ -24,6 +25,10 @@ from .transform import (
 from .validation import validate_positive
 
 __all__ = [
+    # bases
+    "CDFBasis",
+    "HistogramBasis",
+    "LinearSplineBasis",
     # bspline
     "BSplineDensityBasis",
     # gaussian_output

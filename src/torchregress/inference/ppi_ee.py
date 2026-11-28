@@ -89,6 +89,8 @@ import torch
 from torch import Tensor
 
 Batch = Union[Tensor, Mapping[str, Tensor]]
+Lam = Union[float, Tensor]
+"""A scalar power-tuning parameter, or one per score component ``[Q]``."""
 ScoreFn = Callable[[Tensor, Any], Tensor]
 """``score(theta: Tensor[P], batch) -> Tensor[rows, Q]``; twice differentiable in theta."""
 
@@ -153,7 +155,8 @@ class PPIEstimate:
             A diagnostic: the authoritative region is :meth:`EstimatingEquationPPI.region`.
         se: ``sqrt(diag(cov))``.
         cov_gold: Same sandwich for the gold-only score (``lam=0``) at ``theta``.
-        lam: Power-tuning parameter used.
+        lam: Power-tuning parameter used (a float, or ``[Q]`` for ``lam="auto_diag"``
+            or a vector ``lam``).
         score_norm: ``||U(theta)||`` at the returned point.
         statistic: Score statistic ``U^T Sigma^{-1} U`` (Hansen J for ``Q > P``).
         converged: Whether the Gauss-Newton iteration met its tolerance.
@@ -166,7 +169,7 @@ class PPIEstimate:
     cov: Tensor
     se: Tensor
     cov_gold: Tensor
-    lam: float
+    lam: Lam
     score_norm: float
     statistic: float
     converged: bool
@@ -209,7 +212,7 @@ class PPIRegion:
     dof: int
     alpha: float
     critical_method: str
-    lam: float
+    lam: Lam
 
 
 @dataclass
@@ -225,16 +228,17 @@ class _BlockTotals:
     jac_mg: Tensor | None = None
     jac_mu: Tensor | None = None
 
-    def score(self, lam: float) -> Tensor:
+    def score(self, lam: Lam) -> Tensor:
         n, big_n = self.n.sum(), self.big_n.sum()
         return (self.psi.sum(0) - lam * self.mg.sum(0)) / n + lam * self.mu.sum(0) / big_n
 
-    def jacobian(self, lam: float) -> Tensor:
+    def jacobian(self, lam: Lam) -> Tensor:
         assert self.jac_psi is not None and self.jac_mg is not None and self.jac_mu is not None
         n, big_n = self.n.sum(), self.big_n.sum()
-        return (self.jac_psi - lam * self.jac_mg) / n + lam * self.jac_mu / big_n
+        col = lam.reshape(-1, 1) if isinstance(lam, Tensor) else lam
+        return (self.jac_psi - col * self.jac_mg) / n + col * self.jac_mu / big_n
 
-    def influence(self, lam: float) -> Tensor:
+    def influence(self, lam: Lam) -> Tensor:
         """Block influence ``[K, Q]`` of the score."""
         n, big_n = self.n.sum(), self.big_n.sum()
         e = self.psi - lam * self.mg
@@ -244,7 +248,7 @@ class _BlockTotals:
             self.mu - self.big_n[:, None] * m_bar
         ) / big_n
 
-    def covariance(self, lam: float) -> Tensor:
+    def covariance(self, lam: Lam) -> Tensor:
         inf = self.influence(lam)
         k = inf.shape[0]
         return inf.T @ inf * (k / max(k - 1, 1))
@@ -272,8 +276,11 @@ class EstimatingEquationPPI:
         labeled_blocks: Optional integer block labels ``[n]``.
         unlabeled_blocks: Optional integer block labels ``[N]`` (same label space as
             ``labeled_blocks``; a shared label is a shared resampling unit).
-        lam: ``"auto"`` (PPI++, clipped to ``[0, 1]``), or a fixed float (``0`` is
-            gold only, ``1`` classical PPI).
+        lam: ``"auto"`` (PPI++, clipped to ``[0, 1]``), ``"auto_diag"`` (one PPI++
+            weight per score component, in ``[0, 1]^Q``: the optimal diagonal control
+            variate, useful when components are predicted with unequal quality, such
+            as histogram bins), a fixed float (``0`` is gold only, ``1`` classical
+            PPI) or a fixed ``[Q]`` tensor.
         chunk_size: Rows per score call.
 
     Example:
@@ -300,7 +307,7 @@ class EstimatingEquationPPI:
         unlabeled_weights: Tensor | None = None,
         labeled_blocks: Tensor | None = None,
         unlabeled_blocks: Tensor | None = None,
-        lam: float | Literal["auto"] = "auto",
+        lam: float | Tensor | Literal["auto", "auto_diag"] = "auto",
         chunk_size: int = 65_536,
     ) -> None:
         self.score_fn = score
@@ -312,8 +319,15 @@ class EstimatingEquationPPI:
             raise ValueError("need at least 2 gold rows and 1 unlabeled row")
         if chunk_size < 1:
             raise ValueError("chunk_size must be >= 1")
-        if lam != "auto" and not math.isfinite(float(lam)):
-            raise ValueError("lam must be 'auto' or a finite float")
+        if isinstance(lam, str):
+            if lam not in ("auto", "auto_diag"):
+                raise ValueError("lam must be 'auto', 'auto_diag', a float or a [Q] tensor")
+        elif isinstance(lam, Tensor):
+            lam = lam.detach().to(device=_device(labeled), dtype=_DTYPE).reshape(-1)
+            if lam.numel() == 0 or not bool(torch.isfinite(lam).all()):
+                raise ValueError("lam must be finite")
+        elif not math.isfinite(float(lam)):
+            raise ValueError("lam must be finite")
         self.labeled, self.labeled_pred, self.unlabeled_pred = labeled, labeled_pred, unlabeled_pred
         self.n, self.big_n = n, big_n
         self.device = _device(labeled)
@@ -415,8 +429,14 @@ class EstimatingEquationPPI:
     # -- power tuning ---------------------------------------------------------
 
     @staticmethod
-    def _tuned_lambda(tot: _BlockTotals) -> float:
-        """PPI++ lambda minimising ``tr(S Var(U) S^T)``, S = inverse gold Jacobian."""
+    def _tuned_lambda(tot: _BlockTotals, diagonal: bool = False) -> Lam:
+        """PPI++ lambda minimising ``tr(S Var(U) S^T)``, S = inverse gold Jacobian.
+
+        With ``diagonal`` one weight per component: the influence is affine,
+        ``g + d diag(lam)``, so the objective ``||(g + d diag(lam)) S^T||_F^2`` is a
+        quadratic in ``lam`` with Hessian ``(d^T d) * (S^T S)`` (Hadamard product),
+        minimised exactly over ``[0, 1]^Q``.
+        """
         g = tot.influence(0.0)
         d = tot.influence(1.0) - g  # influence is affine in lambda
         scale: Tensor | None = None
@@ -427,6 +447,26 @@ class EstimatingEquationPPI:
                 and float(torch.linalg.cond(jpsi)) < 1e12
             ):
                 scale = torch.linalg.inv(jpsi)
+        if diagonal:
+            from torchregress.constraints.projections import active_set_qp
+
+            q = g.shape[1]
+            sts = (
+                scale.T @ scale
+                if scale is not None
+                else torch.eye(q, dtype=_DTYPE, device=g.device)
+            )
+            hess = (d.T @ d) * sts
+            lin = (d * (g @ sts)).sum(0)
+            ridge = 1e-12 * float(torch.diagonal(hess).max().clamp_min(1e-300))
+            hess = hess + ridge * torch.eye(q, dtype=_DTYPE, device=g.device)
+            return active_set_qp(
+                hess,
+                lin,
+                torch.zeros(q, dtype=_DTYPE, device=g.device),
+                torch.ones(q, dtype=_DTYPE, device=g.device),
+                x0=torch.zeros(q, dtype=_DTYPE, device=g.device),
+            )
         if scale is not None:
             g, d = g @ scale.T, d @ scale.T
         den = float((d * d).sum())
@@ -443,14 +483,14 @@ class EstimatingEquationPPI:
         eye = torch.eye(sigma.shape[0], dtype=sigma.dtype, device=sigma.device)
         return torch.linalg.inv(sigma + jitter * eye)
 
-    def _objective(self, theta: Tensor, lam: float, w: Tensor) -> float:
+    def _objective(self, theta: Tensor, lam: Lam, w: Tensor) -> float:
         u = self.block_totals(theta).score(lam)
         return float(0.5 * u @ w @ u)
 
     def _gauss_newton(
         self,
         theta: Tensor,
-        lam: float,
+        lam: Lam,
         free: Tensor,
         *,
         max_iter: int,
@@ -499,7 +539,7 @@ class EstimatingEquationPPI:
                 free[idx.long()] = False
         return free
 
-    def _sandwich(self, tot: _BlockTotals, lam: float, free: Tensor) -> Tensor:
+    def _sandwich(self, tot: _BlockTotals, lam: Lam, free: Tensor) -> Tensor:
         p = free.numel()
         h = tot.jacobian(lam)[:, free]
         sigma = tot.covariance(lam)
@@ -542,15 +582,19 @@ class EstimatingEquationPPI:
         single = method == "one_step"
         if method not in ("solve", "one_step"):
             raise ValueError(f"method must be 'solve' or 'one_step', got {method!r}")
-        if self.lam_spec == "auto":
+        lam: Lam
+        if isinstance(self.lam_spec, str):
+            diag = self.lam_spec == "auto_diag"
             if single:
-                lam = self._tuned_lambda(self.block_totals(theta, jacobian=True))
+                lam = self._tuned_lambda(self.block_totals(theta, jacobian=True), diag)
             else:
                 theta1, tot1, _, _ = self._gauss_newton(
                     theta, 1.0, free, max_iter=max_iter, tol=tol
                 )
-                lam = self._tuned_lambda(tot1)
+                lam = self._tuned_lambda(tot1, diag)
                 theta = theta1
+        elif isinstance(self.lam_spec, Tensor):
+            lam = self.lam_spec
         else:
             lam = float(self.lam_spec)
         theta, tot, converged, n_iter = self._gauss_newton(
@@ -594,7 +638,7 @@ class EstimatingEquationPPI:
 
     @staticmethod
     def _resampled_statistic(
-        tot: _BlockTotals, lam: float, counts: Tensor, h_nuis: Tensor | None, centre: Tensor
+        tot: _BlockTotals, lam: Lam, counts: Tensor, h_nuis: Tensor | None, centre: Tensor
     ) -> tuple[Tensor, Tensor]:
         """Exact block-bootstrap score and studentized statistic for count rows ``[B, K]``.
 
@@ -638,7 +682,7 @@ class EstimatingEquationPPI:
         self,
         theta: Tensor | Sequence[float],
         *,
-        lam: float,
+        lam: Lam,
         nuisance: Sequence[int] | None = None,
         critical: Literal["chi2", "block_bootstrap"] = "block_bootstrap",
         alpha: float = 0.05,

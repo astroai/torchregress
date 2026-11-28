@@ -10,6 +10,15 @@ For background, see [Output constraints](../methods/constraints.md).
 
 ---
 
+## Exact projections
+
+| Symbol | Description |
+|:-------|:------------|
+| `project_simplex(x, metric=None)` | $\arg\min_{\theta\in\Delta}\tfrac12(\theta-x)^\top M(\theta-x)$; Euclidean by default (closed-form sort). |
+| `project_monotone_cdf(x, metric=None)` | Same onto $0\le\theta_0\le\dots\le\theta_{K-1}\le1$ (a simplex QP over increments). |
+| `project_simplex_euclidean(x)` | Batched Euclidean simplex projection `[..., K]`. |
+| `active_set_qp(H, c, lower, upper, *, eq_matrix=None, eq_value=None, x0)` | Exact primal active-set solver for a strictly convex QP with bounds and equalities; raises rather than return a non-optimal point. |
+
 ## Head wrappers
 
 | Symbol | Wraps | Output | Use case |
