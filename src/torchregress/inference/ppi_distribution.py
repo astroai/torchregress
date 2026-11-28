@@ -115,7 +115,8 @@ def _logistic_irls(
     for _ in range(max_iter):
         p = torch.sigmoid(xa @ beta)
         grad = xa.T @ (w * (p - y)) / wsum + pen * beta
-        hess = (xa * (w * p * (1 - p)).unsqueeze(-1)).T @ xa / wsum + torch.diag(pen)
+        ridge = torch.diag(pen).to(device=xa.device, dtype=xa.dtype)
+        hess = (xa * (w * p * (1 - p)).unsqueeze(-1)).T @ xa / wsum + ridge
         step = torch.linalg.lstsq(hess, grad.unsqueeze(-1)).solution.squeeze(-1)
         t = 1.0
         for _ in range(40):
