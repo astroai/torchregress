@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `torchregress.inference.EstimatingEquationPPI`: prediction-powered inference for any
+  estimating equation `E[psi(theta; Z)] = 0` (`Q >= P` components), with Hájek gold and
+  unlabeled weights, PPI++ power tuning from block influence functions, iterated-GMM
+  Gauss-Newton (`fit`, or `method="one_step"` to correct a first guess), nuisance
+  profiling, and joint confidence regions by inverting a score statistic against
+  `chi2` or a studentized block bootstrap computed exactly from block totals. Gold and
+  unlabeled rows sharing a block label resample together. `block_folds` and
+  `cross_fit_predict` build block-respecting out-of-fold predictions. Simulated 2-D
+  means with a shared block effect, 300 replicates, nominal 90%: 15 blocks, coverage
+  0.17 treating rows as independent, 0.84 with block covariance and `chi2`, 0.92 with
+  the block bootstrap; 40 blocks, 0.11, 0.89 and 0.90.
 - `JointRegressor` and the joint predictives take pandas and polars frames (and series, and
   any object NumPy can read) wherever they took arrays: `fit`, `predict`, `region`,
   `calibrate`, `log_prob`, `contains`, masks. Torch alone rejects a frame ("could not

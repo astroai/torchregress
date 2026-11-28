@@ -35,6 +35,13 @@ from .ppi import (
     ppi_pp_mean_ci,
     ppi_quantile_ci,
 )
+from .ppi_ee import (
+    EstimatingEquationPPI,
+    PPIEstimate,
+    PPIRegion,
+    block_folds,
+    cross_fit_predict,
+)
 from .ratio import (
     effective_sample_size,
     grid_log_posterior,
@@ -56,6 +63,11 @@ __all__ = [
     "ppi_quantile_ci",
     "ppi_ols_ci",
     "ppi_diagnostics",
+    "EstimatingEquationPPI",
+    "PPIEstimate",
+    "PPIRegion",
+    "block_folds",
+    "cross_fit_predict",
     "posterior_log_weights",
     "effective_sample_size",
     "grid_log_posterior",

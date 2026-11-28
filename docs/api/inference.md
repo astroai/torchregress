@@ -84,6 +84,72 @@ res = ppi_calibrated_mean_ci(y_labeled, pred_labeled, pred_unlabeled,
 
 ---
 
+## Estimating equations with block resampling
+
+Prediction-powered inference for any parameter defined by a moment condition
+$\mathbb{E}[\psi(\theta; Z)] = 0$ with $Q \ge P$ components (means, quantiles,
+regression, GMM systems, physical models), for rows that are dependent within blocks
+(spatial cells, exposures, fields). The power-tuned PPI score is
+
+$$
+\hat U_\lambda(\theta) = \lambda\,\frac{\sum_{j\in\mathcal U} a_j\,m_j(\theta)}{\sum_{j\in\mathcal U} a_j}
++ \frac{\sum_{i\in\mathcal G} b_i\,[\psi_i(\theta) - \lambda\,m_i(\theta)]}{\sum_{i\in\mathcal G} b_i},
+$$
+
+where $\psi_i$ is the score on gold row $i$ with its true label, $m_i$ the same score
+with the label replaced by its out-of-fold prediction, and $a, b$ Hájek weights.
+$\lambda=0$ is gold only, $\lambda=1$ classical PPI, `lam="auto"` the PPI++ choice.
+Gold and unlabeled rows that share a block label are one resampling unit. A
+hypothesis $\theta_0$ (nuisance coordinates profiled) is tested with the score
+statistic $T = \hat U^\top M \hat U$, $M$ the nuisance-projected inverse of the block
+covariance, against $\chi^2_{Q-P_N}$ or a studentized block bootstrap computed exactly
+from block totals (no re-evaluation of $\psi$). Regions are the grid points with
+$p > \alpha$; they do not need a well-identified point estimate.
+
+| Symbol | Description |
+|:-------|:------------|
+| `EstimatingEquationPPI(score, labeled, labeled_pred, unlabeled_pred, *, labeled_weights=None, unlabeled_weights=None, labeled_blocks=None, unlabeled_blocks=None, lam="auto", chunk_size=65536)` | `score(theta, batch) -> [rows, Q]`, applied to true and predicted batches (a Tensor or a mapping of row-aligned Tensors). Methods: `fit(theta0, *, method="solve" \| "one_step", fixed=None)` returns a `PPIEstimate`; `test(theta, *, lam, nuisance=None, critical="block_bootstrap" \| "chi2", alpha, n_boot, seed)` returns `(statistic, critical, pvalue, theta_profiled)`; `region(estimate, grid, *, interest, alpha=0.05, critical="block_bootstrap", n_boot=999, seed=0)` returns a `PPIRegion`. |
+| `PPIEstimate` | `theta`, Godambe sandwich `cov` and `se` (diagnostics), `cov_gold` (same at `lam=0`), `variance_ratio`, `lam`, `statistic` (Hansen J when over-identified), `converged`, `n_iter`, `n_blocks`, `method`. |
+| `PPIRegion` | `grid`, `interest`, `statistic`, `critical`, `pvalue`, `contains`, profiled `theta`, `dof`, `alpha`, `critical_method`, `lam`. |
+| `block_folds(blocks, n_folds, *, seed=0, weights=None)` | Fold index per row with whole blocks kept together, balanced by size. |
+| `cross_fit_predict(fit, predict, x_labeled, y_labeled, x_unlabeled, folds)` | Out-of-fold gold predictions and fold-averaged unlabeled predictions (cross-prediction). |
+
+`method="one_step"` takes one Gauss-Newton step on the full PPI score from `theta0`:
+the one-step estimator that corrects a first guess (a published value, or a
+prediction-only fit) with the gold labels.
+
+**References:** Angelopoulos et al., "Prediction-Powered Inference" (Science 2023);
+Angelopoulos, Duchi & Zrnic, "PPI++" (arXiv 2311.01453); Zrnic & Candès,
+"Cross-prediction-powered inference" (PNAS 2024); Stock & Wright, "GMM with weak
+identification" (Econometrica 2000); Cameron, Gelbach & Miller, "Bootstrap-based
+improvements for inference with clustered errors" (REStat 2008).
+
+```python
+import torch
+from torchregress.inference import EstimatingEquationPPI
+
+def score(theta, z):          # two population means
+    return z - theta
+
+g = torch.Generator().manual_seed(0)
+blocks_g = torch.arange(40).repeat_interleave(10)
+blocks_u = torch.arange(40).repeat_interleave(200)
+effect = 0.5 * torch.randn(40, 2, generator=g, dtype=torch.float64)
+y = effect[blocks_g] + torch.randn(400, 2, generator=g, dtype=torch.float64)
+f = y + 0.5 * torch.randn(400, 2, generator=g, dtype=torch.float64)
+fu = effect[blocks_u] + 1.1 * torch.randn(8000, 2, generator=g, dtype=torch.float64)
+
+ee = EstimatingEquationPPI(score, y, f, fu,
+                           labeled_blocks=blocks_g, unlabeled_blocks=blocks_u)
+est = ee.fit(torch.zeros(2))
+grid = torch.cartesian_prod(torch.linspace(-0.6, 0.6, 21, dtype=torch.float64),
+                            torch.linspace(-0.6, 0.6, 21, dtype=torch.float64))
+region = ee.region(est, grid, interest=[0, 1], alpha=0.05, n_boot=499)
+inside = region.grid[region.contains]
+```
+
+---
+
 ## Orthogonal (double/debiased ML) inference
 
 Cross-fitted estimation of a low-dimensional target `theta` in the partially linear
