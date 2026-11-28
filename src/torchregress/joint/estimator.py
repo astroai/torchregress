@@ -777,7 +777,10 @@ class JointRegressor:
             built-in :class:`MixtureNetworkEngine` of the Sklar route.
         rank: Rank of the Gaussian head's low-rank covariance; ``None`` uses a full
             Cholesky factor up to 32 targets and rank 8 beyond.
-        max_epochs, patience, lr, weight_decay: Training budget per head.
+        max_epochs, patience, lr, weight_decay: Training budget per head (and per
+            marginal engine of the Sklar route).  The network dependence rungs of the
+            Sklar route keep their own epochs and patience (200/20 or 300/25), capped
+            by these.
         batch_size: Minibatch size, or ``"auto"`` (default): 256, halved while an
             epoch would have fewer than 8 steps, down to 16 (below about 2,000 training
             rows), and doubled while it would take more than 400 steps, up to 4096
@@ -1574,6 +1577,21 @@ class JointRegressor:
         bound = recommended_tail_bound(y[mask.all(1)].detach().cpu())
         return _FlowHead(in_dim, d, self.hidden, bound, n_transforms=3)
 
+    def _rung_budget(self, rung: type) -> dict[str, Any]:
+        """Training budget of a network dependence rung of the Sklar route.
+
+        The rung's own ``max_epochs`` and ``patience`` (200/20 or 300/25), capped by the
+        estimator's: a quick fit with a small ``max_epochs`` stays quick.
+        """
+        assert self.batch_size_ is not None
+        params = inspect.signature(rung.__init__).parameters
+        return {
+            "seed": self.seed,
+            "batch_size": self.batch_size_,
+            "max_epochs": min(int(params["max_epochs"].default), self.max_epochs),
+            "patience": min(int(params["patience"].default), self.patience),
+        }
+
     def _marginal_templates(self) -> dict[str, MarginalEngine]:
         """Unfitted marginal engines to choose from: the user's, or both built-in ones."""
         if self.marginals is not None:
@@ -1598,7 +1616,6 @@ class JointRegressor:
     ) -> None:
         """Marginal engine, out-of-fold normal scores, and the dependence ladder."""
         assert self.batch_size_ is not None and self._y_stats is not None
-        batch = self.batch_size_
         complete = train[mask[train].all(1)]
         if self.n_folds > int(complete.numel()):
             raise ValueError(
@@ -1646,9 +1663,9 @@ class JointRegressor:
             candidates += [
                 GaussianCopula(),
                 GaussianCopula(affine=True),
-                ConditionalGaussianCopula(seed=self.seed, batch_size=batch),
-                MixtureDependence(seed=self.seed, batch_size=batch),
-                FlowDependence(seed=self.seed, batch_size=batch),
+                ConditionalGaussianCopula(**self._rung_budget(ConditionalGaussianCopula)),
+                MixtureDependence(**self._rung_budget(MixtureDependence)),
+                FlowDependence(**self._rung_budget(FlowDependence)),
             ]
         for candidate in candidates:
             candidate.fit(z_train, xs[rows])

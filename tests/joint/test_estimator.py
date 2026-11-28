@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import pytest
 import torch
@@ -479,3 +480,33 @@ class TestComponentSpreadBound:
         assert float(scales[:, 1].amax()) > float(bound[0])  # each target has its own bound
         inside = engine.predict(x[:16]).scale
         assert bool((inside.amax(dim=(0, 2)) < bound).all())
+
+
+def test_a_small_epoch_budget_also_bounds_the_dependence_rungs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The rungs used to train for up to 300 epochs whatever the estimator's budget.
+    import torchregress.joint.dependence as dependence
+
+    seen: list[tuple[str, int, int, int]] = []
+    original = dependence._fit_score_model
+
+    def recording(module: Any, *args: Any, **kwargs: Any) -> Any:
+        out = original(module, *args, **kwargs)
+        seen.append(
+            (type(module).__name__, kwargs["max_epochs"], kwargs["patience"], out["epochs"])
+        )
+        return out
+
+    monkeypatch.setattr(dependence, "_fit_score_model", recording)
+    x, y = _data(600, seed=11)
+    JointRegressor("sklar", max_epochs=3, patience=2, hidden=(8,), device="cpu", seed=0).fit(x, y)
+    assert len(seen) == 3, seen  # conditional Gaussian copula, mixture and flow rungs
+    assert all(m == 3 and p == 2 and epochs <= 3 for _, m, p, epochs in seen), seen
+    # With the defaults each rung keeps its own budget.
+    default = JointRegressor("sklar", device="cpu")
+    default.batch_size_ = 256
+    assert default._rung_budget(dependence.FlowDependence)["max_epochs"] == 300
+    assert default._rung_budget(dependence.FlowDependence)["patience"] == 25
+    assert default._rung_budget(dependence.ConditionalGaussianCopula)["max_epochs"] == 200
+    assert default._rung_budget(dependence.ConditionalGaussianCopula)["patience"] == 20

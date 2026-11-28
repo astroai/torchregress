@@ -611,7 +611,10 @@ log score on all ten sets, and better than every head with a point model.
     8-target river-flow set, at 32 targets and on the small set of the last row,
     where networks fitted to about 220 of the 308 rows are worse than the heads'
     own centres. With a flow head it lowered the log score in every seed on six
-    of ten sets. In-sample residuals are not an alternative: in a prototype that
+    of ten sets. The point model is trusted where the residual spread is small:
+    on one river-flow test row with a feature 178 standard deviations outside the
+    training range (clamped by `clip_features`) a Gaussian head with it gave a
+    log density of -40,856 against -268 without. In-sample residuals are not an alternative: in a prototype that
     gave every row passed to `fit`, the conformal rows included, the residual of a
     network that had seen it, the 90% regions covered 35 to 47% of new rows.
     It costs five more network fits of the same size (per fold model with

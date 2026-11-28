@@ -578,6 +578,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `JointRegressor(max_epochs=..., patience=...)` now also bounds the network dependence rungs
+  of the Sklar route (conditional Gaussian copula, mixture and flow dependence), which kept
+  their own 200 to 300 epochs whatever the estimator's budget: with `max_epochs=12` on
+  200,000 rows they ran 104 and 135 epochs and took three quarters of the fit. Each rung keeps
+  its own budget when the estimator's is larger, so default fits do not change.
 - `JointConformal` regions calibrated with missing targets (`calibrate(..., mask=)`) by
   `DensityScore` or `MaxResidualScore` were used as they were for complete rows. Those scores
   grow with the number of observed targets (a negative log density gains about 1.4 nats per
