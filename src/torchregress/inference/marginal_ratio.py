@@ -106,9 +106,9 @@ class MarginalRatioEstimator(nn.Module):
     cost of training.  ``n_negatives=16`` trained 4 to 10 times faster through
     the harness suite ``marginal_ratio`` (50,000 simulations, three fits, gap to
     the exact posterior 0.008 against 0.006 nats, within the standard errors), but
-    with 10,000 simulations and 64 parameters it stopped at its fourth epoch with
-    a ratio normalised to 0.90 instead of 1.01: keep the default unless the
-    simulation budget is large.
+    with 10,000 simulations and 64 parameters its best validation loss came at
+    the fifth epoch, with a ratio normalised to 0.90 against 1.01 for the
+    default: keep the default unless the simulation budget is large.
 
     Training rows ``(theta, x)`` must be independent draws of the prior and the
     simulator: the learned ratio is relative to that prior, and

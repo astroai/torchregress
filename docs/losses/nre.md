@@ -347,7 +347,8 @@ independent of $x_i$). $K$ defaults to half the batch, the large-$K$ regime CNRE
 marginals are scored on the same pairs. A head scores $B(K + 1)$ pairs per batch of $B$ rows, so
 $K$ sets the training cost: `n_negatives=16` trained 4 to 10 times faster on the harness
 designs with 50,000 simulations at the same accuracy, but with 10,000 simulations and 64
-parameters it stopped early with a badly normalised ratio (0.90), so it is not the default. Each head is a `NeuralRatioLoss` with its
+parameters its best validation loss came at the fifth epoch, with a ratio normalised to 0.90
+(1.01 for the default), so it is not the default. Each head is a `NeuralRatioLoss` with its
 `build_ratio_classifier`, so `criterion="bce"` or `"multiclass"` are available too.
 
 **Why the nuisance dimension does not enter the cost.** A head reads

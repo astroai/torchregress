@@ -106,8 +106,10 @@ def test_cv_none_reproduces_the_recorded_fit(method: str, missing: bool) -> None
         y[::7, 1] = float("nan")
     # batch_size=256 was the automatic choice when the values were recorded (it is 16 now
     # for these 150 training rows): the test is about cv=None, not about the batch rule.
+    # The values are CPU fits (device="cpu" also on a machine with CUDA, whose kernels
+    # round differently).
     model = JointRegressor(
-        method, max_epochs=15, patience=5, hidden=(16,), batch_size=256, seed=3
+        method, max_epochs=15, patience=5, hidden=(16,), batch_size=256, seed=3, device="cpu"
     ).fit(x, y)
     assert model.cv is None and model.folds_ is None
     lp = model.predict(x_test).log_prob(y_test)[:6]
@@ -119,7 +121,9 @@ def test_cv_none_reproduces_the_recorded_fit(method: str, missing: bool) -> None
     # splits and initial weights) is more than five times further away (0.14 to 3.8 here).
     tolerance = 2e-2
     torch.testing.assert_close(lp, recorded, rtol=0, atol=tolerance)
-    other = JointRegressor(method, max_epochs=15, patience=5, hidden=(16,), seed=4).fit(x, y)
+    other = JointRegressor(
+        method, max_epochs=15, patience=5, hidden=(16,), seed=4, device="cpu"
+    ).fit(x, y)
     gap = (other.predict(x_test).log_prob(y_test)[:6] - recorded).abs().max()
     assert float(gap) > 5 * tolerance, float(gap)
 

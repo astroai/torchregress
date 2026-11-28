@@ -109,12 +109,12 @@ def test_units_do_not_matter() -> None:
     shift = torch.tensor([5000.0, -3.0, 0.0])
     a = JointRegressor("gaussian", seed=0, **BUDGET).fit(x, y)
     b = JointRegressor("gaussian", seed=0, **BUDGET).fit(x, shift + scale * y)
-    lp_a = a.predict(x[:50]).log_prob(y[:50])
-    lp_b = b.predict(x[:50]).log_prob(shift + scale * y[:50])
+    # The predictives live on the estimator's device (CUDA when available): compare on CPU.
+    lp_a = a.predict(x[:50]).log_prob(y[:50]).cpu()
+    lp_b = b.predict(x[:50]).log_prob(shift + scale * y[:50]).cpu()
     torch.testing.assert_close(lp_b + scale.log().sum(), lp_a, atol=5e-2, rtol=0)
-    torch.testing.assert_close(
-        b.predict(x[:50]).mean(), shift + scale * a.predict(x[:50]).mean(), atol=1e-2, rtol=1e-3
-    )
+    mean_a, mean_b = a.predict(x[:50]).mean().cpu(), b.predict(x[:50]).mean().cpu()
+    torch.testing.assert_close(mean_b, shift + scale * mean_a, atol=1e-2, rtol=1e-3)
 
 
 def test_missing_targets_are_integrated_out() -> None:
@@ -446,7 +446,7 @@ class TestComponentSpreadBound:
         ).fit(x, y)
         far = 1e4 * torch.ones(8, 4)  # the network extrapolates linearly to absurd outputs
         torch.manual_seed(0)
-        draws = model.predict(far).sample(2000)
+        draws = model.predict(far).sample(2000).cpu()  # on the estimator's device
         reach = ((draws - y.mean(0)) / y.std(0)).abs().amax()
         head = model._heads["mixture"][0]
         assert 5.0 <= head.bound <= 25.0
