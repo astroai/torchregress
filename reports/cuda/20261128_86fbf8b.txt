@@ -1,0 +1,30 @@
+torchregress CUDA test report
+=============================
+date (UTC)    : 2026-11-28T18:13:22Z (session start)
+commit        : 86fbf8b2b4df1bd456afe79f787d056a41f4844e
+                (the tree of 00c56fe on main, before the inference commits 8b5a254 and
+                5f329fb, whose tests did not run on CUDA here)
+device tested : cuda
+host          : CANFAR headless session ci-cuda-parity-1128-c2 (1 GPU), image astroai/base
+command       : pixi run -e cuda test-cuda   (scripts/ci_cuda.sh)
+python        : 3.13.18 (Linux-5.14.0-741.22.1.el9_9.x86_64-x86_64-with-glibc2.41)
+torch         : 2.14.1, CUDA 12.9, cuDNN 92700 (pixi environment "cuda")
+GPU           : NVIDIA H100 NVL, MIG slice 1g.12gb (capability 9.0, 10.8 GiB), read from
+                session ci-cuda-env-1128 on the same commit and pool (CANFAR assigns a
+                slice per session; the parity session's slice was not recorded)
+
+[1/2] pytest -m cuda -v (CPU <-> CUDA parity of losses and metrics)
+==================== 751 passed, 5605 deselected in 19.27s =====================
+
+[2/2] full suite with TORCHREGRESS_TEST_DEVICE=cuda
+6349 passed, 7 skipped, 17 warnings, 12 subtests passed in 1288.34s (0:21:28)
+
+RESULT: PASS
+
+Earlier run on 23be338 (session ci-cuda-parity-1): parity 751 passed; full suite
+9 failed, 6340 passed, 7 skipped.  The 9 failures were joint tests comparing the
+estimator's outputs (on CUDA by default) with CPU tensors; fixed in 00c56fe.
+
+The report file written inside the session (reports/cuda/20261128_3c4cb70a6.txt,
+named after the session's own git) was not copied off the session; this file is
+assembled from the session log.

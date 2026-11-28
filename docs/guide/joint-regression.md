@@ -1086,6 +1086,26 @@ grows from 256 up to 4096 so that an epoch stays under about 400 steps;
 changes. Scoring and regions need no draws for the scale recalibration, which
 is taken about `center()`, a location without sampling.
 
+At a million rows the fit is long. On the harness's 6-target synthetic design
+(940,000 training rows, 20 features, one GPU: an H100 MIG `1g.12gb` slice, a
+seventh of the card) the default took 2 h 53 min:
+
+| Part of the fit | `n_members=3` (default) | `n_members=1` |
+|:--|:-:|:-:|
+| Gaussian head | 652 s | 117 s |
+| mixture head | 2,540 s | 707 s |
+| Sklar head (5 marginal-engine fits, 3 dependence rungs) | 3,389 s | 3,326 s |
+| flow head | 3,805 s | 1,878 s |
+| total | 10,405 s | 6,036 s |
+| stacking weights (flow, Sklar, mixture) | 0.82, 0.18, 0 | 0.66, 0.28, 0.06 |
+| test log score, 2,000 rows (raw units, lower is better) | 6.758 | 6.796 |
+
+The heads train for 80 to 260 epochs of 230 steps each: with this much data
+they keep improving, and the flow dependence rung alone takes 26 to 29
+minutes (its held-out score kept improving from 100,000 to 400,000 rows in a
+separate check, so its rows are not subsampled). `n_members=1` saves 42% of
+the time for 0.04 nats.
+
 ```text
 model = JointRegressor(max_holdout=20_000, batch_size="auto").fit(X, Y)  # the defaults
 model.n_train_, model.batch_size_
