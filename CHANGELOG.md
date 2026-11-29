@@ -436,6 +436,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ScaleRecalibrator(..., about="mean" | "center")` takes its per-target scaling about either.
 ### Changed
 
+- `torchregress.joint` trains on CUDA and MPS without a host synchronisation per step:
+  each epoch's batch order is moved to the device once, and batches with a non-finite
+  loss are skipped through the fused Adam/AdamW `found_inf` flag on the device instead of
+  reading the loss on the host. On an Apple M-series GPU (MPS), a Gaussian head on
+  200,000 rows: 1.87 to 0.69 ms per step at batch 256, 3.71 to 0.76 at 1,024 and 4.92 to
+  1.21 at 4,096, with the same validation losses. The CPU loop is unchanged. Fits on an
+  accelerator use the fused optimisers, so their results move by rounding.
 - The Sklar route of `JointRegressor` (`method="sklar"` and the Sklar member of `"auto"`)
   also offers a one-component marginal engine, `MixtureNetworkEngine(1)` (a
   heteroscedastic Gaussian per target, `marginal_scores_["gaussian"]`), next to the

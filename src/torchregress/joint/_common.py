@@ -60,6 +60,10 @@ class TrainResult:
     n_skipped: int = 0
 
 
+#: Devices on which :func:`train` takes a step without a host sync.
+_DEFERRED_DEVICES: tuple[str, ...] = ("cuda", "mps")
+
+
 def train(
     module: nn.Module,
     batch_loss: Callable[[Tensor], Tensor],
@@ -88,6 +92,12 @@ def train(
     validation rows).  ``skip_nonfinite`` skips batches whose loss is not
     finite; a warning reports skipped batches, and an error is raised when
     every batch was skipped.
+
+    On CUDA and MPS a step does not wait for the device: each epoch's
+    permutation is moved to the device once (the batch closures index device
+    tensors), and with ``skip_nonfinite`` a non-finite loss sets the fused
+    optimizer's ``found_inf`` flag on the device, which skips that step without
+    reading the loss on the host.  On the CPU the loop is unchanged.
     """
     module.eval()
     best_epoch, best, initial = -1, math.inf, math.nan
@@ -101,18 +111,29 @@ def train(
         module.eval()
         return result
     params = list(module.parameters())
-    opt: torch.optim.Optimizer
-    if optimizer == "adamw":
-        opt = torch.optim.AdamW(params, lr=lr, weight_decay=weight_decay)
-    else:
-        opt = torch.optim.Adam(params, lr=lr, weight_decay=weight_decay)
+    device = params[0].device if params else torch.device("cpu")
+    # Accelerators: no host sync per step (fused optimiser, device-side flag and order).
+    deferred = device.type in _DEFERRED_DEVICES
+    opt_cls = torch.optim.AdamW if optimizer == "adamw" else torch.optim.Adam
+    opt: torch.optim.Optimizer = (
+        opt_cls(params, lr=lr, weight_decay=weight_decay, fused=True)
+        if deferred
+        else opt_cls(params, lr=lr, weight_decay=weight_decay)
+    )
+    skipped = torch.zeros((), device=device) if deferred and skip_nonfinite else None
     wait = 0
     for epoch in range(max_epochs):
         module.train()
         order = torch.randperm(n_train, generator=generator)
+        if deferred:
+            order = order.to(device)
         for start in range(0, n_train, batch_size):
             loss = batch_loss(order[start : start + batch_size])
-            if skip_nonfinite and not bool(torch.isfinite(loss)):
+            if skipped is not None:
+                bad = (~torch.isfinite(loss.detach())).to(torch.float32)
+                setattr(opt, "found_inf", bad)  # the fused step skips itself when set
+                skipped += bad
+            elif skip_nonfinite and not bool(torch.isfinite(loss)):
                 result.n_skipped += 1
                 continue
             opt.zero_grad(set_to_none=True)
@@ -132,6 +153,9 @@ def train(
             wait += 1
             if wait >= patience:
                 break
+    if skipped is not None:
+        result.n_skipped = int(skipped.item())
+        result.n_steps -= result.n_skipped
     if result.n_skipped:
         if result.n_steps == 0:
             raise RuntimeError(
