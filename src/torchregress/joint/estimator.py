@@ -762,16 +762,17 @@ class JointRegressor:
             the energy score; draws only, see below).  ``"auto"`` never includes
             ``"energy"`` (its stacking is by log score).
         marginals: Marginal engine for the Sklar route (a :class:`MarginalEngine`),
-            used as is.  ``None`` (default) fits both built-in engines,
-            :class:`QuantileNetworkEngine` and :class:`MixtureNetworkEngine` (with
-            ``n_components`` components), once each on the training rows and keeps
-            the one with the larger mean held-out sum of marginal log densities
+            used as is.  ``None`` (default) fits three built-in engines,
+            :class:`QuantileNetworkEngine` (``"quantile"``),
+            :class:`MixtureNetworkEngine` with ``n_components`` components
+            (``"mixture"``) and with one component (``"gaussian"``: a heteroscedastic
+            Gaussian per target), once each on the training rows and keeps the one
+            with the larger mean held-out sum of marginal log densities
             :math:`\sum_j \log f_j(y_j \mid x)` on the complete validation rows (the
             rows the dependence ladder is selected on); the scores are
-            ``marginal_scores_`` and the choice ``marginal_engine_``.  The engines
-            are not nested, so there is no simpler one to prefer: the larger score
-            wins.  Only the chosen engine is refitted out of fold to produce the
-            normal scores the dependence model is trained on.
+            ``marginal_scores_`` and the choice ``marginal_engine_``.  The larger
+            score wins.  Only the chosen engine is refitted out of fold to produce
+            the normal scores the dependence model is trained on.
         hidden: Hidden-layer widths of the heads.
         n_components: Mixture components of the mixture head and, per target, of the
             built-in :class:`MixtureNetworkEngine` of the Sklar route.
@@ -1593,7 +1594,7 @@ class JointRegressor:
         }
 
     def _marginal_templates(self) -> dict[str, MarginalEngine]:
-        """Unfitted marginal engines to choose from: the user's, or both built-in ones."""
+        """Unfitted marginal engines to choose from: the user's, or the three built-in ones."""
         if self.marginals is not None:
             return {type(self.marginals).__name__: self.marginals}
         assert self.batch_size_ is not None
@@ -1609,6 +1610,7 @@ class JointRegressor:
         return {
             "quantile": QuantileNetworkEngine(**budget),
             "mixture": MixtureNetworkEngine(self.n_components, **budget),
+            "gaussian": MixtureNetworkEngine(1, **budget),
         }
 
     def _fit_sklar(

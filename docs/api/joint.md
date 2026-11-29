@@ -60,7 +60,7 @@ Module `torchregress.joint.estimator`.
 | `folds_`, `fold_choices_` | With `cv`: the fold of each training row `[N]`, and the per-fold choices of the Sklar route (`{"marginal_engine": [...], "dependence": [...]}`; `marginal_engine_` and `dependence_` report the most frequent). `None` and `{}` otherwise. |
 | `batch_size_` | Minibatch size used by the last `fit` (resolves `batch_size="auto"`). |
 | `dependence_scores_` | Validation log score of each dependence rung (Sklar route). |
-| `marginal_scores_`, `marginal_engine_` | Sklar route: mean held-out sum of marginal log densities $\sum_j \log \hat f_j(y_j \mid \mathbf x)$ of each marginal engine on the complete validation rows, in the units of the data, and the engine used. With `marginals=None` both built-in engines are fitted once on the training rows (`"quantile"`, `"mixture"`) and the larger score wins; only that engine is refitted out of fold. A user-supplied engine is used as is (its class name, one entry). Empty and `None` for the other methods. |
+| `marginal_scores_`, `marginal_engine_` | Sklar route: mean held-out sum of marginal log densities $\sum_j \log \hat f_j(y_j \mid \mathbf x)$ of each marginal engine on the complete validation rows, in the units of the data, and the engine used. With `marginals=None` the three built-in engines are fitted once on the training rows (`"quantile"`, `"mixture"` and the one-component `"gaussian"`) and the larger score wins; only that engine is refitted out of fold. A user-supplied engine is used as is (its class name, one entry). Empty and `None` for the other methods. |
 | `scale_` | Per-target recalibration factors `[d]` actually applied (ones when the recalibration was skipped or rejected), or `None`. |
 
 ---

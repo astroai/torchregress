@@ -436,6 +436,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ScaleRecalibrator(..., about="mean" | "center")` takes its per-target scaling about either.
 ### Changed
 
+- The Sklar route of `JointRegressor` (`method="sklar"` and the Sklar member of `"auto"`)
+  also offers a one-component marginal engine, `MixtureNetworkEngine(1)` (a
+  heteroscedastic Gaussian per target, `marginal_scores_["gaussian"]`), next to the
+  quantile and five-component engines; the larger held-out marginal log score still
+  wins. At 32 targets the Sklar member chose mixture marginals that cost about 0.1
+  nats per target (harness joint report, finding 6). On the harness designs (4,000
+  training rows, seed 0, test rows) the one-component engine was 1.3 nats above the
+  five-component one at 32 targets and 0.3 at 8, and lost on the skewed (by 0.08) and
+  heavy-tailed (by 0.36 to the quantile engine) designs, where validation keeps the
+  others. One more engine fit per Sklar fit.
 - `JointRegressor(batch_size="auto")` (the default) shrinks the batch on small data: 256 is
   halved while an epoch would have fewer than 8 gradient steps, down to 16 (it already grew
   above 100,000 rows). Early stopping counts epochs, so with 300 training rows and batches of

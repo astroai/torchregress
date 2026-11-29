@@ -654,17 +654,18 @@ loss:
 |:--|:--|:--|:--|
 | [`QuantileNetworkEngine`](../api/joint.md#estimator) | 31 non-crossing quantiles | pinball loss | `QuantileMarginals`: piecewise-linear CDF, exponential tails |
 | [`MixtureNetworkEngine`](../api/joint.md#estimator) | Gaussian mixture, `n_components` (5) components | $-\sum_j \log f_j(y_j \mid \mathbf x)$ | `MixtureMarginals`: closed-form CDF and density |
+| `MixtureNetworkEngine(1)` | one Gaussian per target, mean and scale following $\mathbf x$ | $-\sum_j \log f_j(y_j \mid \mathbf x)$ | `MixtureMarginals` with one component |
 
-With `marginals=None` both are fitted once on the training rows and scored on the
-complete validation rows $V$ (those the dependence ladder is chosen on) by
+With `marginals=None` the three (`"quantile"`, `"mixture"`, `"gaussian"`) are fitted
+once on the training rows and scored on the complete validation rows $V$ (those the
+dependence ladder is chosen on) by
 
 $$
 S = \frac{1}{|V|} \sum_{i \in V} \sum_{j=1}^d \log \hat f_j(y_{ij} \mid \mathbf x_i);
 $$
 
 the larger $S$ wins (`marginal_scores_`, `marginal_engine_`), and only the chosen
-engine is cross-fitted for the normal scores. The two engines are not nested, so
-there is no simpler one to prefer. An engine you pass is used as is.
+engine is cross-fitted for the normal scores. An engine you pass is used as is.
 
 !!! info "When each engine won in our tests"
     Gap to the true marginal log density, nats per row on fresh test rows. On the
@@ -675,8 +676,12 @@ there is no simpler one to prefer. An engine you pass is used as is.
     scales depending on $\mathbf x$) the mixture engine won with 2,400 training
     rows (+0.12 against +0.19) and the quantile engine with 600 (+0.37 against
     +0.49). Mixtures tended to win once there were a few thousand rows; the
-    quantile grid held up better on small samples with heavy tails. The
-    validation score makes the choice per data set.
+    quantile grid held up better on small samples with heavy tails. On
+    heteroscedastic Gaussian targets the one-component engine won: on the
+    32-target design of the harness (4,000 training rows) its test score was
+    1.3 nats above the five-component engine's and 1.7 above the quantile
+    engine's, and on the 8-target design 0.3 and 0.3. The validation score makes
+    the choice per data set.
 
 ??? info "Details: the dependence ladder and its validation gate"
     | Rung | Model of $q(\mathbf z \mid \mathbf x)$ | Density | Enough when |

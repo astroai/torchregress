@@ -1,12 +1,14 @@
 """Built-in marginal engines of the Sklar route and the automatic choice between them.
 
-Two problems with known conditional marginals:
+Three problems with known conditional marginals:
 
 * the problem of ``examples/joint_regression_comparison.py`` (three targets, a
   two-component Gaussian mixture given ``x``), which favours mixture marginals;
 * a skewed and heavy-tailed one (a log-normal target and a Student-t target with
   3 degrees of freedom, both with an ``x``-dependent scale) on few rows, where the
-  quantile engine is the better of the two.
+  quantile engine is the best of the three;
+* heteroscedastic Gaussian targets, where the one-component engine wins (the
+  harness design ``joint_nuisance_d32``: 1.3 nats above the five-component one).
 """
 
 from __future__ import annotations
@@ -198,7 +200,7 @@ def test_automatic_choice_picks_the_better_engine_on_fresh_rows() -> None:
         recal_fraction=0.10,
         conformal_fraction=0.15,
     ).fit(x, y)
-    assert set(model.marginal_scores_) == {"quantile", "mixture"}
+    assert set(model.marginal_scores_) == {"quantile", "mixture", "gaussian"}
     assert model.marginal_engine_ == max(model.marginal_scores_, key=model.marginal_scores_.get)
     assert model._x_stats is not None and model._y_stats is not None
     xs_te = (x_te - model._x_stats[0]) / model._x_stats[1]
@@ -208,13 +210,40 @@ def test_automatic_choice_picks_the_better_engine_on_fresh_rows() -> None:
         name: engine.predict(xs_te).log_prob(ys_te).sum(-1) - log_jac
         for name, engine in model._marginal_candidates.items()
     }
-    other = "quantile" if model.marginal_engine_ == "mixture" else "mixture"
-    diff = test[model.marginal_engine_] - test[other]
-    se = float(diff.std()) / math.sqrt(diff.numel())
-    assert float(diff.mean()) > -2 * se, (model.marginal_scores_, float(diff.mean()), se)
+    for other in set(test) - {model.marginal_engine_}:
+        diff = test[model.marginal_engine_] - test[other]
+        se = float(diff.std()) / math.sqrt(diff.numel())
+        assert float(diff.mean()) > -2 * se, (model.marginal_scores_, other, float(diff.mean()))
     assert model.marginal_engine_ == "quantile"
     truth = _skewed_log_density(x_te, y_te)
     assert float((truth - test["quantile"]).mean()) < 0.5
+
+
+def test_gaussian_engine_is_chosen_for_heteroscedastic_gaussian_targets() -> None:
+    """Eight Gaussian targets whose mean and scale follow ``x``: the one-component
+    engine is chosen and beats the five-component one on fresh rows."""
+
+    def data(n: int, seed: int) -> tuple[Tensor, Tensor]:
+        gen = torch.Generator().manual_seed(seed)
+        x = torch.randn(n, 4, generator=gen)
+        loc = torch.sin(x[:, :1] * torch.linspace(0.5, 2.0, 8)) + 0.3 * x[:, 1:2]
+        scale = 0.3 + 0.5 * torch.sigmoid(x[:, 2:3] * torch.linspace(-1.0, 1.0, 8))
+        return x, loc + scale * torch.randn(n, 8, generator=gen)
+
+    x, y = data(3000, 0)
+    x_te, y_te = data(4000, 10_000)
+    model = JointRegressor("sklar", max_epochs=150, patience=20, seed=0, device="cpu").fit(x, y)
+    assert model.marginal_engine_ == "gaussian", model.marginal_scores_
+    assert model._x_stats is not None and model._y_stats is not None
+    xs_te = (x_te - model._x_stats[0]) / model._x_stats[1]
+    ys_te = (y_te - model._y_stats[0]) / model._y_stats[1]
+    test = {
+        name: engine.predict(xs_te).log_prob(ys_te).sum(-1)
+        for name, engine in model._marginal_candidates.items()
+    }
+    diff = test["gaussian"] - test["mixture"]
+    se = float(diff.std()) / math.sqrt(diff.numel())
+    assert float(diff.mean()) > 2 * se, (float(diff.mean()), se)
 
 
 # ═══════════════════════════════════════════════════════════════ end to end
