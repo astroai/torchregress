@@ -586,6 +586,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `MahalanobisScore` with missing targets scores the observed quadratic form on the
+  $\chi^2_{|O|}$ log survival function, $-\log(1 - F_{\chi^2_{|O|}})$, instead of the CDF
+  itself. The CDF rounded to exactly 1 for distant rows in float32, so an over-confident
+  head tied its calibration scores and its masked region was the whole space (harness
+  image report, finding 8: the energy head on Galaxy Zoo, threshold exactly 1.0 with 11 to
+  23% of calibration scores tied). The new scale orders rows the same way, is computed in
+  double precision with an asymptotic tail (relative error below 4e-8 against 400-digit
+  arithmetic up to $q = 10^5$, $k \le 128$), and keeps distinct values far out. Thresholds of
+  regions calibrated with a mask change scale (no longer in $[0, 1]$); coverage and regions
+  of rows that did not saturate do not change.
 - `JointRegressor(max_epochs=..., patience=...)` now also bounds the network dependence rungs
   of the Sklar route (conditional Gaussian copula, mixture and flow dependence), which kept
   their own 200 to 300 epochs whatever the estimator's budget: with `max_epochs=12` on

@@ -369,13 +369,19 @@ complete rows covered:   0.911
 
 ??? info "Details: the guarantee with missing targets"
     With missing calibration targets the score uses the observed sub-vector
-    $O$. `MahalanobisScore` maps its quadratic form through the $\chi^2_{|O|}$
-    CDF so that rows with different numbers of observed targets share one scale
-    (Braun et al. 2025):
+    $O$. `MahalanobisScore` maps its quadratic form
+    $q_O = (\mathbf y_O - \mathbf m_O)^\top \Sigma_{OO}^{-1} (\mathbf y_O - \mathbf m_O)$
+    through the $\chi^2_{|O|}$ distribution so that rows with different numbers of
+    observed targets share one scale (Braun et al. 2025):
 
     $$
-    s(\mathbf x, \mathbf y) = F_{\chi^2_{|O|}}\big((\mathbf y_O - \mathbf m_O)^\top \Sigma_{OO}^{-1} (\mathbf y_O - \mathbf m_O)\big).
+    s(\mathbf x, \mathbf y) = -\log\big(1 - F_{\chi^2_{|O|}}(q_O)\big).
     $$
+
+    Braun et al. use $F_{\chi^2_{|O|}}(q_O)$ itself; the log survival function orders
+    rows the same way but does not round to 1 for distant rows, which in single
+    precision tied the calibration scores of an over-confident head and made its
+    region the whole space.
 
     The masked guarantee holds for rows whose missingness comes from the same
     mechanism as in calibration. It is **not** a guarantee for complete rows: in

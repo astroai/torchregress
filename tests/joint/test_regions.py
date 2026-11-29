@@ -193,12 +193,13 @@ def test_mahalanobis_closed_form_volume() -> None:
     torch.testing.assert_close(log_v, expected)
     assert bool((se == 0).all())
 
-    # calibrated with a mask: chi-square scale, radius^2 = F^{-1}_{chi2_d}(t)
+    # calibrated with a mask: chi-square log-survival scale, radius^2 = F^{-1}_{chi2_d}(1 - e^{-t})
     mask = torch.ones(500, D, dtype=torch.bool)
     cp_m = JointConformal(MahalanobisScore(), alpha=0.1)
     cp_m.calibrate(GaussianJoint(mean, tril), y, mask=mask)
     t = cp_m.thresholds_.item()
-    torch.testing.assert_close(torch.tensor([math.sqrt(chi2.ppf(t, D))], dtype=F64), cp.thresholds_)
+    radius = math.sqrt(chi2.isf(math.exp(-t), D))
+    torch.testing.assert_close(torch.tensor([radius], dtype=F64), cp.thresholds_)
     log_v_m, _ = cp_m.region(GaussianJoint(m2, l2)).log_volume()
     torch.testing.assert_close(log_v_m, expected)
 
@@ -611,14 +612,14 @@ def test_mahalanobis_with_a_mask_handles_a_singular_covariance() -> None:
     plain = JointConformal(MahalanobisScore(), alpha=0.1).calibrate(pred, y)
     masked = JointConformal(MahalanobisScore(), alpha=0.1).calibrate(pred, y, mask=mask)
     assert bool(torch.isfinite(plain.thresholds_).all())
-    assert bool(torch.isfinite(masked.thresholds_).all()) and 0 < float(masked.thresholds_) < 1
+    assert bool(torch.isfinite(masked.thresholds_).all()) and 0 < float(masked.thresholds_)
     region = masked.region(pred)
     assert region.contains(y, mask=mask).double().mean() > 0.8
     # a complete row is scored on the same jittered matrix by both paths
     complete = torch.ones_like(mask)
     radius = MahalanobisScore().score(pred, y)
     level = MahalanobisScore().score(pred, y, mask=complete)
-    want = torch.special.gammainc(torch.tensor(1.5), 0.5 * radius.square())
+    want = torch.as_tensor(-chi2.logsf(radius.square().double().numpy(), 3), dtype=level.dtype)
     torch.testing.assert_close(level, want, rtol=1e-4, atol=1e-6)
 
 
@@ -665,3 +666,59 @@ def test_an_infinite_test_weight_gives_an_infinite_threshold() -> None:
         cp.region(test, test_weights=torch.tensor([1.0, math.nan, 1.0], dtype=F64))
     with pytest.raises(ValueError, match="non-negative"):
         cp.region(test, test_weights=torch.tensor([1.0, -1.0, 1.0], dtype=F64))
+
+
+def test_masked_mahalanobis_score_is_the_chi2_log_survival_function() -> None:
+    """The score keeps distinct values far into the tail, in float32 too (no CDF saturation)."""
+    from torchregress.joint.regions import _chi2_isf_from_neg_log, _chi2_neg_log_sf
+
+    for dtype in (torch.float32, F64):
+        loc = torch.zeros(6, 3, dtype=dtype)
+        tril = torch.eye(3, dtype=dtype).expand(6, 3, 3)
+        dist = torch.tensor([0.5, 3.0, 10.0, 1e2, 1e3, 1e4], dtype=dtype)
+        y = torch.zeros(6, 3, dtype=dtype)
+        y[:, 0] = dist
+        mask = torch.ones(6, 3, dtype=torch.bool)
+        mask[:, 2] = False  # two observed targets: chi-square with 2 dof, -log sf = q / 2
+        score = MahalanobisScore().score(GaussianJoint(loc, tril), y, mask)
+        assert bool(torch.isfinite(score).all()) and bool((score[1:] > score[:-1]).all())
+        torch.testing.assert_close(score, 0.5 * dist.square(), rtol=1e-6, atol=1e-6)
+    # every number of observed targets, against scipy where it is accurate
+    q = torch.cat([torch.linspace(0.01, 40.0, 50), torch.logspace(1.7, 5.0, 50)]).double()
+    for k in (1, 3, 8, 32, 128):
+        got = _chi2_neg_log_sf(q, torch.full_like(q, k))
+        assert bool((got[1:] > got[:-1]).all())
+        ref = -chi2.logsf(q.numpy(), k)
+        ok = torch.as_tensor(ref).isfinite() & (torch.as_tensor(ref) < 600)
+        torch.testing.assert_close(got[ok], torch.as_tensor(ref)[ok], rtol=1e-7, atol=1e-12)
+        # the radius of a complete row inverts the score
+        back = torch.as_tensor(_chi2_isf_from_neg_log(got.numpy(), k))
+        torch.testing.assert_close(back, q, rtol=1e-9, atol=1e-9)
+
+
+def test_masked_mahalanobis_region_of_an_overconfident_head_is_not_the_whole_space() -> None:
+    """Image finding 8 (Galaxy Zoo): with the chi-square CDF most calibration scores of an
+    over-confident head rounded to 1 in float32, the threshold was exactly 1 and the region
+    the whole space.  On the log survival scale the threshold is a quantile and covers."""
+    gen = torch.Generator().manual_seed(11)
+    n, d = 3000, 4
+    loc = torch.zeros(n, d)
+    tril = 0.05 * torch.eye(d).expand(n, d, d)  # predicted spread 20 times too small
+    y = torch.randn(n, d, generator=gen)
+    mask = torch.rand(n, d, generator=gen) > 0.3
+    pred = GaussianJoint(loc, tril)
+    old = torch.special.gammainc(
+        0.5 * mask.sum(-1).float().clamp(min=1), 0.5 * (y / 0.05).square().mul(mask).sum(-1)
+    )
+    assert float((old == 1.0).float().mean()) > 0.5  # the saturation the score avoids
+    cal, test = slice(0, 1500), slice(1500, n)
+    sub_cal = GaussianJoint(loc[cal], tril[cal])
+    cp = JointConformal(MahalanobisScore(), alpha=0.1).calibrate(sub_cal, y[cal], mask=mask[cal])
+    t = float(cp.thresholds_)
+    assert math.isfinite(t) and t > 0
+    region = cp.region(GaussianJoint(loc[test], tril[test]))
+    covered = region.contains(y[test], mask=mask[test]).double().mean()
+    assert 0.86 < float(covered) < 0.94
+    far = torch.full((5, d), 50.0)
+    assert not bool(cp.region(GaussianJoint(loc[:5], tril[:5])).contains(far).any())
+    del pred

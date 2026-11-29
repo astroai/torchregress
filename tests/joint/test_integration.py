@@ -84,7 +84,7 @@ def test_masked_mahalanobis_and_nees_share_the_quadratic_form() -> None:
     nees = nees_consistency(pred.loc, pred.covariance(), y, mask=mask)
     torch.testing.assert_close(nees.nees, quad, rtol=0, atol=1e-10)
     score = MahalanobisScore().score(pred, y, mask)
-    expected = torch.special.gammainc((0.5 * dof).clamp(min=0.5), 0.5 * quad)
+    expected = -torch.log(torch.special.gammaincc((0.5 * dof).clamp(min=0.5), 0.5 * quad))
     expected = torch.where(dof > 0, expected, torch.zeros_like(expected))
     torch.testing.assert_close(score, expected, rtol=0, atol=1e-12)
 

@@ -149,7 +149,7 @@ Module `torchregress.joint.regions`.
 | `DensityScore` | `DensityScore()` | Negative log density (density level set). Needs a density; masks need `exact_marginals`. Calibrated with a mask, the region answers `contains(y, mask=...)` only (the score grows with the number of observed targets). |
 | `HPDScore` | `HPDScore(n_samples=256)` | Highest-density level from reference draws (adaptive level set). Needs a density. |
 | `LatentScore` | `LatentScore()` | Norm of the latent residual (pre-image of a latent ball). Needs a latent map. |
-| `MahalanobisScore` | `MahalanobisScore()` | Mahalanobis distance from the predictive mean and covariance (ellipsoid); with a mask, the chi-square CDF of the observed quadratic form. Closed-form volume and box. |
+| `MahalanobisScore` | `MahalanobisScore()` | Mahalanobis distance from the predictive mean and covariance (ellipsoid); with a mask, the chi-square log survival function of the observed quadratic form. Closed-form volume and box. |
 | `MaxResidualScore` | `MaxResidualScore()` | Largest standardised absolute residual (box with a joint guarantee). Accepts masks (the region then answers `contains(y, mask=...)` only); closed-form volume and box. A target with zero predicted spread contributes 0 at zero residual. |
 | `SampleBallScore` | `SampleBallScore(n_samples=64)` | Distance to the nearest predictive draw (union of balls). Draws only. |
 

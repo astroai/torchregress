@@ -95,7 +95,9 @@ from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from typing import Any, Optional, Union
 
+import numpy as np
 import torch
+from scipy.special import gammaln
 from scipy.stats import chi2
 from torch import Tensor
 
@@ -156,6 +158,64 @@ def _nan_as_inf(scores: Tensor) -> Tensor:
 
 def _as_3d(y: Tensor) -> Tensor:
     return y if y.dim() == 3 else y.unsqueeze(1)
+
+
+#: Below this survival probability the masked Mahalanobis score switches from
+#: ``-log Q(a, x)`` to the large-``x`` expansion of the upper incomplete gamma.
+_SF_SWITCH = 1e-280
+
+
+def _chi2_tail_terms(a: Any, x: Any) -> Any:
+    """``1 + (a-1)/x + (a-1)(a-2)/x^2 + (a-1)(a-2)(a-3)/x^3`` (works on tensors and arrays)."""
+    t1 = (a - 1.0) / x
+    t2 = t1 * (a - 2.0) / x
+    return 1.0 + t1 + t2 + t2 * (a - 3.0) / x
+
+
+def _chi2_neg_log_sf(quad: Tensor, dof: Tensor) -> Tensor:
+    r"""``-log P(chi2_dof > quad)``, accurate far into the tail.
+
+    Computed in double precision (on the host for MPS, which has none) as
+    :math:`-\log Q(k/2, q/2)`; where :math:`Q` drops below ``1e-280`` the
+    expansion :math:`\Gamma(a, x) \approx x^{a-1} e^{-x}\,(1 + (a-1)/x + \dots)`
+    takes over, so the value keeps growing with ``quad`` instead of overflowing.
+    """
+    host = quad.device.type == "mps"
+    q = (quad.cpu() if host else quad).to(torch.float64).clamp(min=0.0)
+    a = 0.5 * (dof.cpu() if host else dof).to(q).clamp(min=1.0)
+    x = 0.5 * q
+    sf = torch.special.gammaincc(a, x)
+    cdf = torch.special.gammainc(a, x)
+    # -log1p(-F) keeps typical rows apart where 1 - F rounds to 1 (small F, large k).
+    direct = torch.where(cdf < 0.5, -torch.log1p(-cdf), -torch.log(sf))
+    xs = x.clamp(min=1.0)
+    series = _chi2_tail_terms(a, xs).clamp(min=1e-300)
+    asymptotic = x - (a - 1.0) * torch.log(xs) + torch.lgamma(a) - torch.log(series)
+    out = torch.where(sf > _SF_SWITCH, direct, asymptotic)
+    return out.to(device=quad.device, dtype=quad.dtype)
+
+
+def _chi2_isf_from_neg_log(t: np.ndarray, dof: int) -> np.ndarray:
+    """Inverse of :func:`_chi2_neg_log_sf` in ``quad`` for ``dof`` degrees of freedom."""
+    t = np.asarray(t, dtype=np.float64)
+    out = np.where(np.isinf(t), np.inf, 0.0)
+    finite = np.isfinite(t)
+    with np.errstate(under="ignore"):
+        p = np.exp(-np.where(finite, t, 0.0))
+    direct = finite & (p > _SF_SWITCH)
+    low = direct & (p > 0.5)  # small t: F = -expm1(-t) keeps its digits
+    out[low] = chi2.ppf(-np.expm1(-t[low]), dof)
+    high = direct & ~low
+    out[high] = chi2.isf(p[high], dof)
+    tail = finite & ~direct
+    if tail.any():
+        a, target = 0.5 * dof, t[tail]
+        x = target + max(a - 1.0, 0.0) * np.log(target)  # start near the solution
+        for _ in range(60):
+            f = x - (a - 1.0) * np.log(x) + gammaln(a) - np.log(_chi2_tail_terms(a, x)) - target
+            x = np.maximum(x - f / (1.0 - (a - 1.0) / x), 0.5 * x)
+        out[tail] = 2.0 * x
+    return out
 
 
 def _like_input(out: Tensor, y: Tensor) -> Tensor:
@@ -398,23 +458,28 @@ class MahalanobisScore(ConformalScore):
         \qquad m = \hat{\mathbb E}[Y \mid x],\ \Sigma = \widehat{\mathrm{Cov}}[Y \mid x].
 
     With a mask (observed set :math:`O`, :math:`k = |O|`) the quadratic form of
-    the observed sub-vector is mapped through the :math:`\chi^2_k` CDF,
+    the observed sub-vector is mapped through the :math:`\chi^2_k` log survival
+    function,
 
     .. math::
-        s(x, y) = F_{\chi^2_k}\big((y_O - m_O)^\top \Sigma_{OO}^{-1} (y_O - m_O)\big),
+        s(x, y) = -\log\Big(1 - F_{\chi^2_k}\big((y_O - m_O)^\top \Sigma_{OO}^{-1}
+        (y_O - m_O)\big)\Big),
 
     so that rows with different numbers of observed targets share one scale
-    (Braun et al. 2025).  The guarantee then holds for test points with the same
-    missingness mechanism.  A region calibrated with a mask keeps this scale at
-    test time (a test row without a mask is treated as fully observed).
-    The :math:`\chi^2` CDF saturates near one in single precision; use
-    ``float64`` for large ``d``.  For heads whose moments are Monte Carlo the
-    moments are drawn once per call (calibration) and once per region (test).
+    (Braun et al. 2025, who use :math:`F_{\chi^2_k}` itself; the log survival
+    function orders rows the same way but does not round to the constant 1 for
+    distant rows, which tied calibration scores and made the region the whole
+    space).  It is computed in double precision, with an asymptotic expansion
+    far in the tail.  The guarantee then holds for test points with the
+    same missingness mechanism.  A region calibrated with a mask keeps this scale
+    at test time (a test row without a mask is treated as fully observed).  For
+    heads whose moments are Monte Carlo the moments are drawn once per call
+    (calibration) and once per region (test).
     """
 
     name = "mahalanobis"
     supports_mask = True
-    mask_comparable = True  # every pattern is on the chi-square CDF scale
+    mask_comparable = True  # every pattern is on the chi-square log-survival scale
 
     def _prepare(self, predictive: JointPredictive) -> _State:
         cov = predictive.covariance()  # first: Monte Carlo moments then draw once for both
@@ -438,15 +503,17 @@ class MahalanobisScore(ConformalScore):
             return _like_input(z.square().sum(-1).sqrt(), y)
         # Exact marginalisation of the missing targets (known_covariance_gaussian_nll).
         quad, _, k = masked_gaussian_quadratic(resid, cov, mask)
-        cdf = torch.special.gammainc((0.5 * k).clamp(min=0.5), 0.5 * quad)
-        return _like_input(torch.where(k > 0, cdf, torch.zeros_like(cdf)), y)
+        level = _chi2_neg_log_sf(quad, k)
+        return _like_input(torch.where(k > 0, level, torch.zeros_like(level)), y)
 
     @staticmethod
     def _radius(threshold: Tensor, masked: bool, d: int) -> Tensor:
         if not masked:
             return threshold
-        level = threshold.detach().cpu().double().clamp(min=0.0, max=1.0).numpy()
-        r2 = torch.as_tensor(chi2.ppf(level, d), dtype=threshold.dtype, device=threshold.device)
+        t = threshold.detach().cpu().double().clamp(min=0.0).numpy()
+        r2 = torch.as_tensor(
+            _chi2_isf_from_neg_log(t, d), dtype=threshold.dtype, device=threshold.device
+        )
         return r2.sqrt()
 
     def _closed_log_volume(
