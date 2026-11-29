@@ -703,7 +703,9 @@ def test_masked_mahalanobis_region_of_an_overconfident_head_is_not_the_whole_spa
     gen = torch.Generator().manual_seed(11)
     n, d = 3000, 4
     loc = torch.zeros(n, d)
-    tril = 0.05 * torch.eye(d).expand(n, d, d)  # predicted spread 20 times too small
+    tril = 0.05 * torch.eye(d, dtype=torch.float32).expand(
+        n, d, d
+    )  # predicted spread 20 times too small
     y = torch.randn(n, d, generator=gen)
     mask = torch.rand(n, d, generator=gen) > 0.3
     pred = GaussianJoint(loc, tril)
