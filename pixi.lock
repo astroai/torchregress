@@ -12196,8 +12196,8 @@ packages:
 - pypi: ./
   name: torchregress
   requires_dist:
-  - torch>=2.14.1
-  - numpy>=2.5.4
+  - torch>=2.13
+  - numpy>=2.5
   - torchmetrics>=1.9
   - scipy>=1.18.1
   - pytest>=9.1.1 ; extra == 'test'
