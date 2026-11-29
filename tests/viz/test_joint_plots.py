@@ -364,7 +364,10 @@ class TestJointDiagnostics:
         draws = torch.randn(80, 40, 1, dtype=F64)
         y = torch.randn(80, 1, dtype=F64)
         fig, axes = plot_joint_diagnostics(SampleJoint(draws), y, n_samples=40, return_axes=True)
-        assert not axes["hpd"].axison  # no density: panel says so
+        # no density: no HPD curve, but the TARP curve needs only draws
+        labels = [line.get_label() for line in axes["hpd"].get_lines()]
+        assert any(lab.startswith("TARP") for lab in labels)
+        assert not any(lab.startswith("HPD") for lab in labels)
         assert "prerank_dependence" not in axes
 
     def test_target_cap(self):
@@ -424,3 +427,23 @@ def test_joint_diagnostics_seed_makes_the_figure_reproducible():
     torch.manual_seed(99)  # a different global state must not matter
     second = curves(3)
     assert all(np.array_equal(a, b) for a, b in zip(first, second))
+
+
+def test_joint_coverage_panel_flags_an_over_confident_predictive():
+    """HPD and TARP curves fall below the diagonal when the covariance is shrunk by 4."""
+    gen = torch.Generator().manual_seed(2)
+    n, d = 800, 3
+    loc = torch.zeros(n, d, dtype=F64)
+    tril = torch.eye(d, dtype=F64).expand(n, d, d)
+    y = torch.randn(n, d, generator=gen, dtype=F64)
+    for scale, inside in ((1.0, True), (0.5, False)):
+        fig, axes = plot_joint_diagnostics(
+            GaussianJoint(loc, scale * tril), y, n_samples=200, return_axes=True
+        )
+        lines = {line.get_label().split(" ")[0]: line for line in axes["hpd"].get_lines()}
+        for name in ("HPD", "TARP"):
+            x_, y_ = lines[name].get_xdata(), lines[name].get_ydata()
+            mid = (x_ > 0.3) & (x_ < 0.7)
+            gap = float(np.max(np.abs(np.asarray(y_)[mid] - np.asarray(x_)[mid])))
+            assert (gap < 0.08) is inside, (name, scale, gap)
+        plt.close(fig)

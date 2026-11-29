@@ -319,7 +319,7 @@ protected the 90%, the model paid in size.
 
 | Panel (function) | Statistic | If red, it says | Try |
 |:--|:--|:--|:--|
-| Joint HPD calibration (`hpd_calibration`) | $\hat F(a) = \frac1n \sum_i \mathbf 1[h_i \le a]$ of the HPD levels $h_i$, DKW band, KS test | below the diagonal: over-confident; above: too cautious or the wrong shape | a more flexible head, more data, recalibration (section 4.4) |
+| Joint coverage: HPD (`hpd_calibration`) and TARP (`metrics.tarp_coverage`) | $\hat F(a) = \frac1n \sum_i \mathbf 1[h_i \le a]$ of the HPD levels $h_i$ (needs a density), KS test; TARP: the fraction of draws closer than $\mathbf y_i$ to a reference point, here another row's targets in units of each target's standard deviation (Lemos et al. 2023, needs only draws); one DKW band for both | below the diagonal: over-confident; above: too cautious or the wrong shape | a more flexible head, more data, recalibration (section 4.4) |
 | Correlations (`dependence_error`) | predicted against empirical correlation of standardised residuals | wrong dependence (marginal errors also move it) | a joint head instead of per-target models |
 | Pre-rank histograms (`prerank_histograms`) | rank of $\rho(\mathbf y)$ among $\rho(\mathbf Y'_k)$ for `location` $\bar x$, `scale` $\frac1d\sum_j (x_j - \bar x)^2$, `dependence` $\binom d2^{-1}\sum_{j<k} x_j x_k$, `energy`, `average_rank`, `band_depth`; $\chi^2$ tests, Holm adjustment (Allen et al. 2024) | slope: bias; U: too narrow; hump: too wide; rising `dependence`: targets move together more than predicted | fix the mean or the spread first |
 | Per-target PIT | ECDF of the PIT minus uniform | that target's own distribution is off | `"mixture"` or `"flow"` heads |
@@ -1038,7 +1038,8 @@ recalibrated HPD KS 0.038, log score -0.853
 
 **SLS regions.** A super-level-set model learns a region directly, without a
 density; `as_joint(conformal, x)` makes it a region the tools accept (coverage,
-volume, corner plots, the region panels; no HPD calibration without a density).
+volume, corner plots, the region panels and the TARP curve; no HPD curve without a
+density).
 
 ```python
 from torchregress.losses import SLSConformal, SLSLoss
@@ -1192,3 +1193,4 @@ predictive or region; options, contour conventions and a gallery are in
 | 28 | Lakshminarayanan, B., Pritzel, A. and Blundell, C. "Simple and scalable predictive uncertainty estimation using deep ensembles." *NeurIPS*, 2017. |
 | 29 | Vovk, V. "Cross-conformal predictors." *Annals of Mathematics and Artificial Intelligence* 74, 2015. |
 | 30 | Barber, R. F., Candès, E. J., Ramdas, A. and Tibshirani, R. J. "Predictive inference with the jackknife+." *Annals of Statistics* 49, 2021 ([arXiv:1905.02928](https://arxiv.org/abs/1905.02928)). |
+| 31 | Lemos, P., Coogan, A., Hezaveh, Y. and Perreault-Levasseur, L. "Sampling-based accuracy testing of posterior estimators for general inference." *ICML*, 2023 ([arXiv:2302.03026](https://arxiv.org/abs/2302.03026)). |

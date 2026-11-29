@@ -436,6 +436,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ScaleRecalibrator(..., about="mean" | "center")` takes its per-target scaling about either.
 ### Changed
 
+- `viz.plot_joint_diagnostics`: the first panel draws the TARP coverage curve (Lemos et al.
+  2023; references are other rows' observed targets, distances in units of each target's
+  standard deviation) next to the HPD curve, under one DKW band, so predictives without a
+  density (draws only, such as the energy head) get a joint coverage check too; the panel
+  is titled "Joint coverage".
 - `torchregress.joint` trains on CUDA and MPS without a host synchronisation per step:
   each epoch's batch order is moved to the device once, and batches with a non-finite
   loss are skipped through the fused Adam/AdamW `found_inf` flag on the device instead of

@@ -38,6 +38,7 @@ from torchregress.joint.diagnostics import (
 )
 from torchregress.joint.predictive import JointPredictive
 from torchregress.joint.regions import JointRegion
+from torchregress.metrics.sbi import tarp_coverage
 from torchregress.viz._corner import TOL_BRIGHT, as_numpy
 
 __all__ = ["plot_joint_diagnostics"]
@@ -129,29 +130,78 @@ def _clean(ax: Axes) -> None:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
-def _panel_hpd(ax: Axes, levels: torch.Tensor, confidence: float) -> None:
-    res = hpd_calibration(levels, n_bins=40, confidence=confidence)
-    nom, emp = as_numpy(res.nominal), as_numpy(res.empirical)
+def _tarp(samples: torch.Tensor, y: torch.Tensor, seed: int) -> Dict[str, Any]:
+    """TARP curve with another row's observed targets as each row's reference point.
+
+    Distances are in units of each target's standard deviation over ``y``; the
+    reference of row ``i`` is ``y`` of row ``perm[i] != i`` (independent of row
+    ``i``'s truth when rows are independent).
+    """
+    n = int(y.shape[0])
+    gen = torch.Generator().manual_seed(seed)
+    perm = torch.randperm(n, generator=gen)
+    fixed = perm == torch.arange(n)
+    perm[fixed] = (perm[fixed] + 1) % n  # no row is its own reference
+    scale = y.double().std(0).clamp_min(1e-12)
+    s = samples.double() / scale
+    t = y.double() / scale
+    out = tarp_coverage(s.cpu(), t.cpu(), t.cpu()[perm], alphas=torch.linspace(0, 1, 201))
+    # TARP ranks are uniform under calibration: the coverage curve is their ECDF.
+    return {"alpha": as_numpy(out["alpha"]), "coverage": as_numpy(out["coverage"])}
+
+
+def _panel_hpd(
+    ax: Axes,
+    levels: Optional[torch.Tensor],
+    confidence: float,
+    tarp: Dict[str, Any],
+    n: int,
+) -> None:
+    """Joint coverage curves: HPD levels (with a density) and TARP (from draws)."""
+    eps = math.sqrt(math.log(2.0 / (1.0 - confidence)) / (2.0 * n))
+    grid = np.linspace(0.0, 1.0, 201)
     ax.fill_between(
-        nom,
-        as_numpy(res.lower),
-        as_numpy(res.upper),
+        grid,
+        np.clip(grid - eps, 0, 1),
+        np.clip(grid + eps, 0, 1),
         color=_BAND,
         lw=0,
         label=f"{100 * confidence:.0f}% simultaneous band (DKW)",
     )
     ax.plot([0, 1], [0, 1], color=_GREY, lw=1.0, ls="--", label="Calibrated")
-    ax.plot(nom, emp, color=_MAIN, lw=2.0, label="Empirical")
+    outside = []
+    if levels is not None:
+        res = hpd_calibration(levels, n_bins=40, confidence=confidence)
+        ax.plot(
+            as_numpy(res.nominal),
+            as_numpy(res.empirical),
+            color=_MAIN,
+            lw=2.0,
+            label=f"HPD (KS {_p(float(res.p_value))})",
+        )
+        if not bool(res.within_band):
+            outside.append("HPD")
+    gap = float(np.max(np.abs(tarp["coverage"] - tarp["alpha"])))
+    ax.plot(
+        tarp["alpha"],
+        tarp["coverage"],
+        color=_ALERT,
+        lw=1.6,
+        ls="-.",
+        label=f"TARP (max gap {gap:.3f})",
+    )
+    if gap > eps:
+        outside.append("TARP")
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
     ax.set_aspect("equal")
-    ax.set_xlabel("Nominal HPD mass", fontsize=8.5)
+    ax.set_xlabel("Nominal mass", fontsize=8.5)
     ax.set_ylabel("Fraction of observations inside", fontsize=8.5)
     ax.legend(fontsize=7, loc="upper left", frameon=False)
-    verdict = "inside band" if bool(res.within_band) else "leaves band"
+    verdict = ["inside band", f"{outside[0]} leaves band" if outside else "", "both leave band"]
     _title(
         ax,
-        f"Joint HPD calibration (KS {_p(float(res.p_value))}, {verdict})",
+        f"Joint coverage ({verdict[len(outside)]})",
         "Below the diagonal: regions too small (over-confident); above: too large.",
     )
     _clean(ax)
@@ -400,9 +450,13 @@ def plot_joint_diagnostics(
 
     Rows (every statistic from :mod:`torchregress.joint.diagnostics`):
 
-    1. **Joint HPD calibration** (:func:`~torchregress.joint.hpd_calibration`
-       of :meth:`~torchregress.joint.JointPredictive.hpd_level`) with its
-       simultaneous DKW band, next to the **predicted and empirical correlation
+    1. **Joint coverage curves** with one simultaneous DKW band: the **HPD**
+       curve (:func:`~torchregress.joint.hpd_calibration` of
+       :meth:`~torchregress.joint.JointPredictive.hpd_level`, when the
+       predictive has a density) and the **TARP** curve
+       (:func:`~torchregress.metrics.tarp_coverage`, from draws only: balls
+       around another row's observed targets, in units of each target's
+       standard deviation), next to the **predicted and empirical correlation
        matrices** and their difference
        (:func:`~torchregress.joint.dependence_error`).
     2. **Pre-rank histograms** (:func:`~torchregress.joint.prerank_histograms`)
@@ -532,14 +586,7 @@ def plot_joint_diagnostics(
 
     top = outer[0].subgridspec(1, 4, wspace=0.42)
     axes["hpd"] = fig.add_subplot(top[0])
-    if hpd_levels is not None:
-        _panel_hpd(axes["hpd"], hpd_levels, confidence)
-    else:
-        _unavailable(
-            axes["hpd"],
-            "Joint HPD calibration",
-            f"{type(predictive).__name__} has no density:\nHPD levels need log_prob.",
-        )
+    _panel_hpd(axes["hpd"], hpd_levels, confidence, _tarp(samples, y_t, seed + 3), n)
     dep_axes = [fig.add_subplot(top[k]) for k in (1, 2, 3)]
     axes["corr_predicted"], axes["corr_empirical"], axes["corr_difference"] = dep_axes
     if d >= 2:
