@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   kernel integrals) on `EstimatingEquationPPI`, with design weights `a/pi` (GREG) or
   density-ratio weights (doubly robust AIPW), block resampling and score-test regions;
   `grid_expectation`, `cross_fit_density_ratio` (out-of-fold logistic ratio, fails on
-  separable samples). Moved from `torchz.population`, which it replaces. Simulated
+  separable samples). Generic for any scalar label; replaces a domain-specific copy
+  that lived downstream in torchz. Simulated
   informative sampling (20 replicates): max bin bias below 0.01 against a naive gold
   histogram's larger bias.
 - `EstimatingEquationPPI(lam="auto_diag")` and vector `lam`: one PPI++ weight per score
@@ -22,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `torchregress.utils.HistogramBasis`, `CDFBasis`, `LinearSplineBasis`.
 - `torchregress.constraints.project_simplex`, `project_monotone_cdf`,
   `project_simplex_euclidean`, `active_set_qp`: exact projections in any quadratic
-  metric (replacing SciPy SLSQP in `torchz.population`).
+  metric (replacing a downstream SciPy SLSQP version).
 - `torchregress.inference.EstimatingEquationPPI`: prediction-powered inference for any
   estimating equation `E[psi(theta; Z)] = 0` (`Q >= P` components), with Hájek gold and
   unlabeled weights, PPI++ power tuning from block influence functions, iterated-GMM

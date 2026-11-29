@@ -158,7 +158,7 @@ inside = region.grid[region.contains]
 
 Population functionals $\theta = \mathbb E_T[h(Y)]$ of a scalar label over a target
 population: histogram masses, CDF values, linear-spline coefficients, a mean, or a
-kernel integral such as a lensing efficiency. The score is $h(y) - \theta$ on
+kernel integral $\int K(y)\,p(y)\,dy$. The score is $h(y) - \theta$ on
 `EstimatingEquationPPI`, with per-row predictions $m(x) = \mathbb E_q[h(Y)\mid x]$ from a
 predictive distribution. The gold weights carry the design:
 

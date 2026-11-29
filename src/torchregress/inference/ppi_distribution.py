@@ -2,7 +2,7 @@ r"""Prediction-powered inference for population distributions of a scalar label.
 
 The estimand is a vector of population functionals :math:`\theta = \mathbb E_T[h(Y)]`
 over a *target* population :math:`T` with analysis weights, for a feature map
-:math:`h` (histogram masses, CDF values, spline coefficients, a mean, a lensing-type
+:math:`h` (histogram masses, CDF values, spline coefficients, a mean, any
 kernel integral; see :mod:`torchregress.utils.bases`).  A model gives each target row
 a predictive distribution :math:`q(y \mid x)`; :math:`m(x) = \mathbb E_q[h(Y) \mid x]`
 is the per-row prediction (:func:`grid_expectation`).  A small *gold* sample has true
@@ -18,7 +18,7 @@ with Hájek weights :math:`b` on the gold rows, block resampling and a diagonal
 
 The gold weights :math:`b` carry the sampling design:
 
-* **Probability sample of the target** (a spectroscopic subsample drawn with known
+* **Probability sample of the target** (a labelled subsample drawn with known
   inclusion probabilities :math:`\pi_i`): :math:`b_i = a_i / \pi_i`.  This is the
   generalised-regression (GREG / model-assisted) estimator of survey sampling
   (Särndal, Swensson & Wretman 1992), with the prediction as auxiliary variable.
