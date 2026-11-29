@@ -158,7 +158,7 @@ Predict several targets *together*: one joint distribution per row, and a predic
 ```python
 from torchregress.joint import JointRegressor
 
-model = JointRegressor().fit(X, Y)        # X [N, p], Y [N, d]; NaN marks a missing target
+model = JointRegressor().fit(X, Y)        # X [N, p], Y [N, d] (arrays, tensors or pandas/polars frames); NaN marks a missing target
 dist = model.predict(X_new)               # one joint distribution per row
 draws = dist.sample(1000)                 # [n, 1000, d] plausible target vectors
 region = model.region(X_new, alpha=0.1)   # 90% region per row
