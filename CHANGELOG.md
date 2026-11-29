@@ -440,6 +440,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ScaleRecalibrator(..., about="mean" | "center")` takes its per-target scaling about either.
 ### Changed
 
+- `JointRegressor(method="auto")` mixes a heavy-tailed defensive component into its
+  predictive, weight `defensive=0.001`: independent Student-t distributions with 3 degrees
+  of freedom per target at the training median, scale 3 normalised MADs (training rows
+  only). The log score of a row whose target is far outside what the heads learned is
+  then bounded (in the harness, `joint_regression / mt_rf1` split 5 lost 15 nats per row on
+  average to a few such rows), and every row costs at most `-log(1 - 0.001)`. On
+  heavy-tailed targets (Student-t noise, 2 degrees of freedom, five draws) the mean test
+  log score fell by 0.11 nats and the worst row from up to 600 nats to about 36; on
+  Gaussian targets it rose by 0.001. `defensive=0` restores the previous predictive; a
+  single named head has no defensive component unless asked.
 - `viz.plot_joint_diagnostics`: the first panel draws the TARP coverage curve (Lemos et al.
   2023; references are other rows' observed targets, distances in units of each target's
   standard deviation) next to the HPD curve, under one DKW band, so predictives without a
