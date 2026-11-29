@@ -111,3 +111,107 @@ def _fit_on(device: str):
         skip_nonfinite=True,
     )
     return model, result, None
+
+
+def _cuda_device() -> str:
+    import os
+
+    return os.environ.get("TORCHREGRESS_PARITY_DEVICE", "cuda")
+
+
+def _fit_graphed(device: str, graphs: bool, monkeypatch: pytest.MonkeyPatch, sync_in_loss: bool):
+    monkeypatch.setattr(common, "_CUDA_GRAPHS", graphs)
+    gen = torch.Generator().manual_seed(0)
+    x = torch.randn(4096, 5, generator=gen).to(device)
+    y = (x[:, :2].sin() + 0.1 * torch.randn(4096, 2, generator=gen).to(device)).to(device)
+    torch.manual_seed(0)
+    model = nn.Sequential(nn.Linear(5, 32), nn.SiLU(), nn.Linear(32, 4)).to(device)
+
+    def batch_loss(idx: Tensor) -> Tensor:
+        r = idx.to(device)
+        out = model(x[r])
+        mu, log_s = out[:, :2], out[:, 2:].clamp(-5, 5)
+        loss = (0.5 * ((y[r] - mu) / log_s.exp()).square() + log_s).mean()
+        if sync_in_loss:
+            float(loss)  # a host read: the step cannot be captured
+        return loss
+
+    result = train(
+        model,
+        batch_loss,
+        3500,
+        lambda: (model(x[3500:])[:, :2] - y[3500:]).square().mean(),
+        max_epochs=6,
+        patience=50,
+        batch_size=128,
+        lr=3e-3,
+        generator=torch.Generator().manual_seed(1),
+        clip_norm=10.0,
+        skip_nonfinite=True,
+    )
+    return model, result
+
+
+@pytest.mark.cuda
+def test_cuda_graph_steps_train_the_same_model_as_eager_steps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    device = _cuda_device()
+    eager, r_eager = _fit_graphed(device, False, monkeypatch, sync_in_loss=False)
+    graphed, r_graph = _fit_graphed(device, True, monkeypatch, sync_in_loss=False)
+    assert r_graph.graphed is (device == "cuda") and not r_eager.graphed
+    assert r_eager.n_steps == r_graph.n_steps and r_eager.best_epoch == r_graph.best_epoch
+    for a, b in zip(eager.parameters(), graphed.parameters(), strict=True):
+        torch.testing.assert_close(a, b, rtol=1e-4, atol=1e-5)
+
+
+@pytest.mark.cuda
+def test_a_step_that_cannot_be_captured_trains_eagerly(monkeypatch: pytest.MonkeyPatch) -> None:
+    device = _cuda_device()
+    eager, r_eager = _fit_graphed(device, False, monkeypatch, sync_in_loss=True)
+    fallback, r_fall = _fit_graphed(device, True, monkeypatch, sync_in_loss=True)
+    assert not r_fall.graphed and r_fall.n_steps == r_eager.n_steps
+    for a, b in zip(eager.parameters(), fallback.parameters(), strict=True):
+        torch.testing.assert_close(a, b, rtol=1e-4, atol=1e-5)
+
+
+@pytest.mark.cuda
+@pytest.mark.parametrize(
+    ("covariance", "max_std"),
+    [("full", 3.0), ("diagonal", (1.0, 2.0, 30.0))],
+)
+def test_mixture_density_losses_are_captured(covariance: str, max_std: object) -> None:
+    """MDN steps (full precision factors with a spread bound, diagonal with per-target
+    bounds) stay capturable: no host copies or reads inside the loss."""
+    from torchregress.losses import MixtureDensityLoss
+
+    device = _cuda_device()
+    bound = torch.tensor(max_std) if isinstance(max_std, tuple) else max_std
+    gen = torch.Generator().manual_seed(0)
+    x = torch.randn(4096, 4, generator=gen).to(device)
+    y = torch.randn(4096, 3, generator=gen).to(device)
+    mdn = MixtureDensityLoss(
+        n_components=3, n_features=3, covariance_type=covariance, max_std=bound
+    )
+    torch.manual_seed(0)
+    net = nn.Sequential(nn.Linear(4, 32), nn.SiLU(), nn.Linear(32, mdn.expected_output_size))
+    net = net.to(device)
+
+    def batch_loss(idx: Tensor) -> Tensor:
+        r = idx.to(device)
+        return mdn(net(x[r]), y[r])
+
+    result = train(
+        net,
+        batch_loss,
+        3500,
+        lambda: mdn(net(x[3500:]), y[3500:]),
+        max_epochs=3,
+        patience=50,
+        batch_size=128,
+        lr=1e-3,
+        generator=torch.Generator().manual_seed(1),
+        skip_nonfinite=True,
+    )
+    assert result.graphed is (device == "cuda")
+    assert result.n_skipped == 0 and all(bool(torch.isfinite(p).all()) for p in net.parameters())

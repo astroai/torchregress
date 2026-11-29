@@ -441,13 +441,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   standard deviation) next to the HPD curve, under one DKW band, so predictives without a
   density (draws only, such as the energy head) get a joint coverage check too; the panel
   is titled "Joint coverage".
-- `torchregress.joint` trains on CUDA and MPS without a host synchronisation per step:
-  each epoch's batch order is moved to the device once, and batches with a non-finite
-  loss are skipped through the fused Adam/AdamW `found_inf` flag on the device instead of
-  reading the loss on the host. On an Apple M-series GPU (MPS), a Gaussian head on
-  200,000 rows: 1.87 to 0.69 ms per step at batch 256, 3.71 to 0.76 at 1,024 and 4.92 to
-  1.21 at 4,096, with the same validation losses. The CPU loop is unchanged. Fits on an
-  accelerator use the fused optimisers, so their results move by rounding.
+- `torchregress.joint` trains much faster on accelerators. On CUDA every training step
+  of the heads, marginal engines and dependence rungs (loss, backward, clipping and the
+  fused Adam/AdamW step) is captured once as a CUDA graph and replayed for each full
+  batch; small networks were launch-bound (on an H100 MIG `1g.12gb` slice a Gaussian
+  head's step took 5.4 ms, of which the GPU worked 0.4 ms). `JointRegressor(method)` on
+  100,000 rows there, one copy, 40 epochs: Gaussian head 81.0 to 2.5 s, mixture head 76.7
+  to 5.4 s, flow head 345 to 17 s, with the same validation and test log scores. On
+  CUDA and MPS a step no longer waits for the device: each epoch's batch order is moved
+  to the device once, and batches with a non-finite loss are skipped through the fused
+  optimiser's `found_inf` flag instead of reading the loss on the host (MPS, Gaussian
+  head on 200,000 rows: 1.87 to 0.69 ms per step at batch 256, 4.92 to 1.21 at 4,096).
+  A step that cannot be captured trains eagerly (the Gaussian head with missing targets,
+  whose factorisation retries with jitter). The CPU loop is unchanged. To make the steps
+  capturable, `MixtureDensityLoss` builds its triangular indices on the device and
+  finds the diagonal by arithmetic, caps component spreads without boolean indexing
+  (same values and gradients), and keeps `max_std` on the device; `StudentTMixture`
+  fills its degrees of freedom on the device; the quantile engine's levels are made on
+  the device.
 - The Sklar route of `JointRegressor` (`method="sklar"` and the Sklar member of `"auto"`)
   also offers a one-component marginal engine, `MixtureNetworkEngine(1)` (a
   heteroscedastic Gaussian per target, `marginal_scores_["gaussian"]`), next to the

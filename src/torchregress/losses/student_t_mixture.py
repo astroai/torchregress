@@ -208,7 +208,8 @@ def _validated_df(df: float | Tensor, like: Tensor) -> Tensor:
     value = float(df)
     if math.isnan(value) or value <= 0.0:
         raise ValueError(f"df must be > 0 (math.inf for the Gaussian), got {df}")
-    return torch.tensor(value, device=like.device, dtype=like.dtype)
+    # A fill, not a copy from the host (CUDA-graph capturable).
+    return torch.full((), value, device=like.device, dtype=like.dtype)
 
 
 def _chunk_rows(elements_per_row: int) -> int:
@@ -484,7 +485,8 @@ class StudentTMixture(Distribution):
         mask = mask.to(value.device)
         value = torch.where(mask, value, torch.zeros_like(value))
         m = mask.unsqueeze(-2)  # [..., 1, P]
-        resid = torch.where(m, value.unsqueeze(-2) - self.loc, torch.zeros((), dtype=value.dtype))
+        zero = torch.zeros((), dtype=value.dtype, device=value.device)  # not a host copy
+        resid = torch.where(m, value.unsqueeze(-2) - self.loc, zero)
         dim = mask.sum(-1, keepdim=True).to(resid.dtype)  # [..., 1]
         if self._form == "diag":
             s = self._factor

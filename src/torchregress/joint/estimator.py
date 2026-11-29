@@ -587,9 +587,14 @@ class QuantileNetworkEngine(_NetworkEngine):
         steps = nn.functional.softplus(out[..., 1:])
         return torch.cat([first, first + torch.cumsum(steps, dim=-1)], dim=-1)
 
+    def _levels_like(self, params: Tensor) -> Tensor:
+        """``levels`` made on the device of ``params`` (no host copy: CUDA-graph capturable)."""
+        k = self.n_quantiles
+        grid = torch.arange(1, k + 1, dtype=torch.float32, device=params.device) / (k + 1)
+        return grid.to(params.dtype)
+
     def _entry_loss(self, params: Tensor, y: Tensor) -> Tensor:
-        levels = self.levels.to(params.device, params.dtype)
-        return pinball_residual(params, y.unsqueeze(-1), levels).mean(-1)
+        return pinball_residual(params, y.unsqueeze(-1), self._levels_like(params)).mean(-1)
 
     def _marginals(self, params: Tensor) -> QuantileMarginals:
         return QuantileMarginals(self.levels.to(params.device, params.dtype), params)

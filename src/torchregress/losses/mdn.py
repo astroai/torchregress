@@ -24,6 +24,11 @@ from .student_t_mixture import StudentTMixture, _work_dtype
 TensorTriplet = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
 
 
+def _capturing() -> bool:
+    """Whether a CUDA graph is being captured on the current stream."""
+    return torch.cuda.is_available() and torch.cuda.is_current_stream_capturing()
+
+
 @register_regression_loss("mdn")
 class MixtureDensityLoss(DistributionLoss):
     """
@@ -215,13 +220,15 @@ class MixtureDensityLoss(DistributionLoss):
             # This ensures stds are always positive and not too close to zero
             stds = F.softplus(log_stds) + self.min_std
             if self.max_std is not None:
-                stds = torch.minimum(stds, torch.as_tensor(self.max_std).to(stds))
+                stds = torch.minimum(stds, self._max_std_like(stds))
 
             return log_weights, means, stds
         else:  # 'full'
             # For full covariance, we extract parameters for lower triangular matrices
             # using Cholesky decomposition parameterization
-            tril_indices = torch.tril_indices(self.n_features, self.n_features)
+            tril_indices = torch.tril_indices(
+                self.n_features, self.n_features, device=y_pred.device
+            )
             n_tril_elements = len(tril_indices[0])
 
             tril_start = means_end
@@ -257,14 +264,15 @@ class MixtureDensityLoss(DistributionLoss):
                 device=y_pred.device,
                 dtype=tril_values.dtype,
             )
-            i_idx = tril_indices[0].to(y_pred.device)
-            j_idx = tril_indices[1].to(y_pred.device)
+            i_idx, j_idx = tril_indices[0], tril_indices[1]
             L_offdiag[..., i_idx, j_idx] = tril_values  # registers grad via tril_values
 
             # Compute the diagonal transform purely functionally from the raw
-            # diagonal entries of ``tril_values``.  ``diag_positions[k]`` is
-            # the location within the tril-flat array that maps to ``(k, k)``.
-            diag_in_tril = (i_idx == j_idx).nonzero(as_tuple=True)[0]
+            # diagonal entries of ``tril_values``.  Row ``k`` of the row-major lower
+            # triangle starts at ``k (k + 1) / 2``, so ``(k, k)`` is at ``k (k + 3) / 2``
+            # (arithmetic instead of ``nonzero``, which reads the device).
+            k_diag = torch.arange(self.n_features, device=y_pred.device)
+            diag_in_tril = k_diag * (k_diag + 3) // 2
             raw_diag = tril_values.index_select(-1, diag_in_tril)  # (*batch, C, F)
             softplus_diag = F.softplus(raw_diag) + self.min_std  # (*batch, C, F)
             # Coverage invariants (TOR003): chain .to() on torch.diag_embed
@@ -281,6 +289,20 @@ class MixtureDensityLoss(DistributionLoss):
             L_matrices = torch.where(diag_mask, L_diag, L_offdiag)
 
             return log_weights, means, self._bound_factor(L_matrices)
+
+    def _max_std_like(self, like: torch.Tensor) -> torch.Tensor:
+        """``max_std`` on the device and dtype of ``like``, copied there once.
+
+        Cached per device and dtype, so a training step does not copy it from the host
+        (which a CUDA graph cannot capture).
+        """
+        key = (id(self.max_std), like.device, like.dtype)
+        cache: dict[tuple[int, torch.device, torch.dtype], torch.Tensor]
+        cache = self.__dict__.setdefault("_max_std_cache", {})
+        if key not in cache:
+            cache.clear()
+            cache[key] = torch.as_tensor(self.max_std).to(like)
+        return cache[key]
 
     def _bound_factor(self, factor: torch.Tensor) -> torch.Tensor:
         r"""Apply ``max_std`` to full components ``[..., C, F, F]`` (see the class docstring).
@@ -320,11 +342,16 @@ class MixtureDensityLoss(DistributionLoss):
             finite = torch.isfinite(factor).all(dim=-1).all(dim=-1)
             norm = total_std(factor)
             bad = finite & ~(norm <= limit)  # a non-finite norm is beyond any bound
-        if not bool(bad.any()):
+        if not _capturing() and not bool(bad.any()):
             return factor
-        chosen = factor[bad]
+        # Every component at once (no boolean indexing, no host read, so a CUDA graph can
+        # capture it): components within the bound see the identity as a stand-in, which
+        # keeps NaN out of the unselected branch and its gradient, and are returned as is.
+        bad_m = bad[..., None, None]
+        eye = torch.eye(factor.shape[-1], dtype=factor.dtype, device=factor.device)
+        chosen = torch.where(bad_m, factor, eye)
         spread = total_std(chosen)  # with gradient
-        ratio = (spread / limit).to(factor.dtype)[:, None, None]
+        ratio = (spread / limit).to(factor.dtype)[..., None, None]
         fixed = chosen * ratio if precision else chosen / ratio
         if precision:
             conditioning = (
@@ -333,12 +360,8 @@ class MixtureDensityLoss(DistributionLoss):
             hopeless = ~torch.isfinite(fixed).all(dim=-1).all(dim=-1) | ~(
                 conditioning <= 0.01 / torch.finfo(factor.dtype).eps
             )
-            if bool(hopeless.any()):
-                eye = torch.eye(factor.shape[-1], dtype=factor.dtype, device=factor.device)
-                fixed = torch.where(hopeless[:, None, None], eye / bound, fixed)
-        out = factor.clone()
-        out[bad] = fixed
-        return out
+            fixed = torch.where(hopeless[..., None, None], eye / bound, fixed)
+        return torch.where(bad_m, fixed, factor)
 
     @property
     def df(self) -> float | torch.Tensor:

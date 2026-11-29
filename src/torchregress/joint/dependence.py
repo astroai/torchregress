@@ -564,7 +564,7 @@ class _CholeskyNet(nn.Module):
         out = self.net(x)
         d = self.d
         rows, cols = torch.tril_indices(d, d, offset=-1, device=x.device)
-        eye = torch.eye(d).to(device=x.device, dtype=x.dtype)
+        eye = torch.eye(d, device=x.device, dtype=x.dtype)
         tril = eye.expand(x.shape[0], d, d).clone()
         tril[:, rows, cols] = out[:, : self.n_off]
         return tril, out[:, self.n_off :]
