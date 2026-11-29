@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Dependency floors lowered back to `torch>=2.13` and `numpy>=2.5`, as the 0.3.0
+  notes state; the `2.14.1`/`2.5.4` floors were a same-day refresh, not an API need.
+  Full suite on torch 2.13.0 matches torch 2.15.0 except three tight-tolerance
+  numeric tests run with older numpy/scipy (scipy floor unchanged).
+
 ### Added
 
 - `torchregress.inference.DistributionPPI`: prediction-powered population
