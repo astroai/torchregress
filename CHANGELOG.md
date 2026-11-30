@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `NonExchangeableConformalRegressor.two_sided_coverage_bounds()` is removed, with the
+  `weight_tv_gap_` and `max_weight_ratio_` attributes behind it. Its bound,
+  `1 - alpha ∓ 2Δ` with Δ the spread of the weights around uniform, depends on the weights
+  only and was wrong in both directions: (0.900, 0.910) when target coverage was 0.000
+  (unchanged inputs, shifted residuals), and a mean lower bound of 0.135 under covariate
+  shift with the true weights, where Tibshirani et al. (2019) guarantee at least 0.90
+  (observed 0.912). `weight_diagnostics()` reports the effective sample size, the largest
+  weight share and the distance from uniform, as diagnostics with no coverage claim.
+  `JointDistributionalTTA` no longer reports `diagnostics["coverage_bounds"]`, and its
+  docstring no longer claims Barber et al. (2023, Theorems 2–3) after adaptation. The
+  module header and the `MultivariateScoreConformal` docstring now state the weighted
+  guarantee that applies (Tibshirani et al. 2019; Lei & Candès 2021 for estimated weights).
+
 - `zuko>=1.6` is a core dependency and the `flows` extra is gone. `torchregress.joint`
   reaches it through its default heads (`JointRegressor()`, `"sklar"`, `"flow"`), so a
   plain install could not fit the default estimator. The guarded imports and the
@@ -20,6 +33,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `torchregress.calibration.DriftRobustConformal` and `DriftBudget` (research-track):
+  split or weighted conformal thresholds that keep `1 - alpha` under a declared drift of
+  `p(y | x)`, which no weights of `x` can see. Budgets: averaged KL, Pearson chi-square and
+  TV balls (Cauchois et al. 2024; Ai & Ren 2024), an odds tilt at every `x`, and a
+  Lévy–Prokhorov ball on the score (Aolaritei et al. 2025). Weight boxes take the worst
+  case over per-point weight bounds in one sort (`selection_weight_box` for labelling that
+  depends on `y`, Jin, Ren & Candès 2023; confidence boxes on estimated weights, Jonkers &
+  Ziegel 2026) and compose with any budget. Outputs: per-point thresholds and intervals,
+  CDF bands, breakdown budgets (the largest certifiable drift, and the drift that would
+  overturn a decision), budget curves, an optional calibration-conditional guarantee, and
+  `statement()` listing the assumptions. A zero budget reproduces `finite_sample_quantile`
+  and the weighted helper bit for bit. `DriftBudget.effective_alpha` gives the level for
+  any other conformal predictor. In `examples/drift_robust_conformal.py`, a 0.6 sd residual
+  shift takes split CP to 0.837 coverage; a KL budget at the true drift gives 0.984 and a
+  Lévy–Prokhorov radius of 0.6 gives 0.947.
+- Choosing and checking drift budgets: `worst_subgroup_budget` (backtested on labelled
+  source groups), `check_budget` (exact binomial test on a few target labels; a rejection
+  falsifies the budget), `labels_needed` (exact label count for a target power) and
+  `BudgetMonitor` (anytime-valid betting test as labels arrive).
 - `torchregress.inference.DistributionPPI`: prediction-powered population
   distributions `E_T[h(Y)]` (histogram masses, CDF values, spline coefficients, means,
   kernel integrals) on `EstimatingEquationPPI`, with design weights `a/pi` (GREG) or

@@ -227,6 +227,7 @@ nav = [
       "methods/conformal/index.md",
       { "Prediction Intervals" = "methods/conformal/predictors.md" },
       { "Distributional Conformal" = "methods/conformal/distributional.md" },
+      { "Drift-Budgeted Conformal" = "methods/conformal/drift.md" },
     ] },
     { "Ensembles for Uncertainty" = [
       "methods/ensemble/index.md",
@@ -298,6 +299,7 @@ nav = [
     ] },
     { "Prediction Intervals" = [
       { "Conformal Regression" = "examples/conformal_regression_example.md" },
+      { "Drift-Budgeted Conformal" = "examples/drift_robust_conformal.md" },
       { "Expectile Regression" = "examples/expectile_regression.md" },
       { "Normalizing Flows (Multi-Target)" = "examples/normalizing_flows_multitarget.md" },
       { "Contrastive Flow Estimation" = "examples/contrastive_flow_parameter_estimation.md" },

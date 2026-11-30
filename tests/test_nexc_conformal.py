@@ -1,4 +1,4 @@
-"""Unit tests for the weighted NexCP split conformal regressor (ICLR MTTA)."""
+"""Unit tests for the weighted split conformal regressor."""
 
 from __future__ import annotations
 
@@ -23,38 +23,56 @@ def test_uniform_weights_recover_finite_sample_quantile() -> None:
         # None-weights path is identical by construction.
         nexc_none = NonExchangeableConformalRegressor(alpha).calibrate(scores)
         assert float(nexc_none.threshold_) == float(finite_sample_quantile(scores, alpha))
-        assert nexc.weight_tv_gap_ == 0.0
-        lo, hi = nexc.two_sided_coverage_bounds()
-        assert lo == 1.0 - alpha
-        assert hi == pytest.approx(1.0 - alpha + 1.0 / 300.0)
+        diag = nexc.weight_diagnostics()
+        assert diag["tv_from_uniform"] == 0.0
+        assert diag["effective_sample_size"] == pytest.approx(300.0)
+        assert diag["max_weight_ratio"] == pytest.approx(1.0 / 300.0)
+        assert nexc_none.weight_diagnostics() == {
+            "n": 300.0,
+            "effective_sample_size": 300.0,
+            "max_weight_ratio": 1.0 / 300.0,
+            "tv_from_uniform": 0.0,
+        }
 
 
-def test_two_sided_bounds_contain_empirical() -> None:
-    """Covariate shift with known density ratio; bounds must contain coverage.
+def test_oracle_weights_cover_under_covariate_shift() -> None:
+    """Covariate shift with the true density ratio: coverage >= 1 - alpha.
 
-    Over 200 seeded runs of a shifted Gaussian location family (source x~N(0,1),
-    target x~N(1,1), heteroscedastic residual noise sigma(x)=0.3+0.2|x|), empirical
-    target-side coverage of the weighted interval must lie inside
-    ``two_sided_coverage_bounds()`` for at least 95% of seeds.
+    Source x ~ N(0, 1), target x ~ N(1, 1), residual noise sigma(x) = 0.3 + 0.2|x|,
+    w(x) = exp(x - 1/2), absolute-residual scores and the test point's own weight
+    (Tibshirani et al. 2019).  One test point per calibration draw, 3000 draws;
+    the bound is 1 - alpha minus three binomial standard errors.
     """
-    alpha = 0.1
-    shift = 1.0
-    n_cal, n_test = 250, 4000
-    inside = 0
-    for seed in range(200):
-        g = torch.Generator().manual_seed(seed)
-        x_cal = torch.randn(n_cal, generator=g)
-        # Known density ratio w(x) = exp(shift*x - shift^2/2).
+    alpha, shift, n_cal, reps = 0.1, 1.0, 250, 3000
+    g = torch.Generator().manual_seed(0)
+    covered = 0
+    for _ in range(reps):
+        x_cal = torch.randn(n_cal, generator=g, dtype=torch.float64)
+        r_cal = (0.3 + 0.2 * x_cal.abs()) * torch.randn(n_cal, generator=g, dtype=torch.float64)
         w_cal = torch.exp(shift * x_cal - 0.5 * shift**2)
-        nexc = NonExchangeableConformalRegressor(alpha).calibrate(x_cal.abs(), w_cal)
+        nexc = NonExchangeableConformalRegressor(alpha).calibrate(r_cal.abs(), w_cal)
+        x_new = torch.randn(1, generator=g, dtype=torch.float64) + shift
+        r_new = (0.3 + 0.2 * x_new.abs()) * torch.randn(1, generator=g, dtype=torch.float64)
+        thr = nexc.thresholds(torch.exp(shift * x_new - 0.5 * shift**2))
+        covered += int(bool(r_new.abs() <= thr))
+    sd = (alpha * (1.0 - alpha) / reps) ** 0.5
+    assert covered / reps >= 1.0 - alpha - 3.0 * sd
 
-        x_new = torch.randn(n_test, generator=g) + shift
-        r_new = (0.3 + 0.2 * x_new.abs()) * torch.randn(n_test, generator=g)
-        emp = float((r_new <= float(nexc.threshold_)).float().mean())
-        lo, hi = nexc.two_sided_coverage_bounds()
-        if lo <= emp <= hi:
-            inside += 1
-    assert inside >= 190  # >=95% of 200 seeds
+
+def test_weights_cannot_see_conditional_drift() -> None:
+    """Same inputs, changed p(y | x): no weighting of x restores coverage.
+
+    100 calibration residuals of zero and target residuals of one: the threshold
+    is zero for uniform and for unequal weights alike, so target coverage is
+    zero.  The class reports no coverage bound for this reason.
+    """
+    scores = torch.zeros(100, dtype=torch.float64)
+    target_scores = torch.ones(1000, dtype=torch.float64)
+    for w in (None, torch.linspace(0.5, 2.0, 100, dtype=torch.float64)):
+        nexc = NonExchangeableConformalRegressor(0.1).calibrate(scores, w)
+        assert float(nexc.threshold_) == 0.0
+        assert float((target_scores <= nexc.threshold_).double().mean()) == 0.0
+    assert not hasattr(nexc, "two_sided_coverage_bounds")
 
 
 def test_interval_from_model_matches_manual_scores() -> None:
@@ -81,7 +99,7 @@ def test_invalid_inputs_rejected() -> None:
         NonExchangeableConformalRegressor(1.5)
     nexc = NonExchangeableConformalRegressor(0.1)
     with pytest.raises(RuntimeError):
-        nexc.two_sided_coverage_bounds()
+        nexc.weight_diagnostics()
     with pytest.raises(ValueError):
         nexc.calibrate(torch.randn(10), torch.ones(11))
     with pytest.raises(ValueError):

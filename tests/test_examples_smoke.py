@@ -87,6 +87,7 @@ def test_hard_problem_examples_import_smoke() -> None:
     _load_example_module("metrics_suite_showcase")
     _load_example_module("test_time_adaptation_suite")
     _load_example_module("bayesian_learning_rule_demo")
+    _load_example_module("drift_robust_conformal")
 
     # Optional dependency path (zuko/flow backend) may not be present in all environments.
     try:
