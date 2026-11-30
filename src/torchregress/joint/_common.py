@@ -375,7 +375,9 @@ def to_tensor(data: Any) -> Tensor:
     other object that converts to an array (a pandas or polars frame or series, an
     xarray array) is converted by NumPy first; torch alone rejects a frame and reads
     a series element by element.  A read-only array is copied, so the tensor never
-    aliases memory torch may not write to.
+    aliases memory torch may not write to, and a column-major one (what a polars
+    frame gives) is copied to row-major, so the same numbers give the same fit to the
+    last bit whatever container they came in.
     """
     if isinstance(data, Tensor):
         return data
@@ -383,6 +385,6 @@ def to_tensor(data: Any) -> Tensor:
         data, "__array__"
     ):
         data = np.asarray(data)
-    if isinstance(data, np.ndarray) and not data.flags.writeable:
-        data = data.copy()
+    if isinstance(data, np.ndarray) and not (data.flags.writeable and data.flags.c_contiguous):
+        data = np.array(data, order="C")  # a writable, row-major copy
     return torch.as_tensor(data)

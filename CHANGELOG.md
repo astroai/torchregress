@@ -637,6 +637,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (a second step would not move) rather than always `True`.
 - `LatentRecalibrator.transform` no longer draws a sample (and moves the global RNG) to
   learn the dtype and device.
+- `torchregress.joint` copies column-major inputs (a polars frame) to row-major, so a
+  frame and the same array give the same fit to the last bit on every BLAS.
 - Removed the class-level defaults kept for pickles from before `max_std` and the
   mixture mean range existed.
 
