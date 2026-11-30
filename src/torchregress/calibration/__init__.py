@@ -16,6 +16,14 @@ from .drift import (
     DriftStatement,
     selection_weight_box,
 )
+from .drift_audit import (
+    BudgetCheck,
+    BudgetMonitor,
+    SubgroupBudget,
+    check_budget,
+    labels_needed,
+    worst_subgroup_budget,
+)
 from .metrics import (
     ExpectedCalibrationError,
     MarginalCalibrationError,
@@ -57,6 +65,13 @@ __all__ = [
     "DriftRobustConformal",
     "DriftStatement",
     "selection_weight_box",
+    # choosing and checking a drift budget
+    "SubgroupBudget",
+    "worst_subgroup_budget",
+    "BudgetCheck",
+    "check_budget",
+    "labels_needed",
+    "BudgetMonitor",
     # calibration metrics
     "ExpectedCalibrationError",
     "MarginalCalibrationError",
