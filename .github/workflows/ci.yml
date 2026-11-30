@@ -41,8 +41,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install package with test extras
-        run: pip install -e ".[test,viz]"
+      - name: Install package with test, viz and flows extras
+        run: pip install -e ".[test,viz,flows]"
       - name: Run tests
         run: pytest -q
 
