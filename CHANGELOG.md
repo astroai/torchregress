@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `NonExchangeableConformalRegressor.two_sided_coverage_bounds()` is removed, with the
+  `weight_tv_gap_` and `max_weight_ratio_` attributes behind it. Its bound,
+  `1 - alpha ∓ 2Δ` with Δ the spread of the weights around uniform, depends on the weights
+  only and was wrong in both directions: (0.900, 0.910) when target coverage was 0.000
+  (unchanged inputs, shifted residuals), and a mean lower bound of 0.135 under covariate
+  shift with the true weights, where Tibshirani et al. (2019) guarantee at least 0.90
+  (observed 0.912). `weight_diagnostics()` reports the effective sample size, the largest
+  weight share and the distance from uniform, as diagnostics with no coverage claim.
+  `JointDistributionalTTA` no longer reports `diagnostics["coverage_bounds"]`, and its
+  docstring no longer claims Barber et al. (2023, Theorems 2–3) after adaptation. The
+  module header and the `MultivariateScoreConformal` docstring now state the weighted
+  guarantee that applies (Tibshirani et al. 2019; Lei & Candès 2021 for estimated weights).
+
 - `zuko>=1.6` is a core dependency and the `flows` extra is gone. `torchregress.joint`
   reaches it through its default heads (`JointRegressor()`, `"sklar"`, `"flow"`), so a
   plain install could not fit the default estimator. The guarded imports and the

@@ -1,10 +1,12 @@
 """Joint distributional test-time adaptation with conformal recalibration.
 
-Safe-ordering protocol (adapt once -> freeze -> estimate weights from features
--> recalibrate last): importance weights are fixed BEFORE the adapted model's
-calibration scores are computed, so the weighted NexCP coverage bounds of
-:class:`~torchregress.losses.conformal.MultivariateScoreConformal` apply to the
-adapted model (Barber et al. 2023, arXiv:2202.13415, Thms. 2-3).
+Ordering (adapt once -> freeze -> estimate weights from features -> recalibrate
+last): importance weights are fixed before the adapted model's calibration
+scores are computed, and the region is calibrated with the frozen model.  For a
+covariate shift whose density ratio the weights recover, the weighted guarantee
+of Tibshirani et al. (2019) then applies to the frozen model.  The weights are
+estimated from the same source rows they weight, so it holds only
+approximately, and no guarantee covers a change in ``p(y | x)``.
 """
 
 from __future__ import annotations
@@ -65,7 +67,8 @@ class JointTTAResult:
 class JointDistributionalTTA:
     """Adapt a distributional regressor at test time, then recalibrate jointly.
 
-    Pipeline (ordered; the ordering IS the theorem assumption):
+    Pipeline (ordered, so that the weights never depend on the adapted
+    model's calibration scores):
       1. optional SSA feature alignment (source features only);
       2. fit the density-ratio weight estimator on frozen source/target
          features -> ``w_cal`` fixed from now on;
@@ -81,7 +84,7 @@ class JointDistributionalTTA:
             model exposes a ``feature_extractor`` attribute; skipped silently
             (with a diagnostics note) otherwise — architectures are never guessed.
         pseudo_label_rounds: Number of pseudo-label fine-tuning rounds
-            (0 = calibrator-only adaptation, pure weighted-NexCP baseline).
+            (0 = calibrator-only adaptation, the weighted conformal baseline).
         pseudo_label_quantile: Fraction of tightest-predictive target points
             kept as pseudo-labeled training data each round.
     """
@@ -346,11 +349,6 @@ class JointDistributionalTTA:
         with torch.no_grad():
             mu_c, var_c = gaussian_outputs(model, X_cal_src)
         conformal = MultivariateScoreConformal(self.alpha).calibrate(mu_c, var_c, y_cal_src, w_cal)
-        tv_gap = float(0.5 * (w_norm - 1.0 / float(w_norm.numel())).abs().sum())
-        diagnostics["coverage_bounds"] = (
-            1.0 - self.alpha - 2.0 * tv_gap,
-            1.0 - self.alpha + 2.0 * tv_gap + float(w_norm.max()),
-        )
 
         if was_training:
             model.train()
