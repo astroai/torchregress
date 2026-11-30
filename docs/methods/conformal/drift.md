@@ -156,7 +156,7 @@ The tests are exact for the miss rate given the calibration set. With a marginal
 ## References
 
 | # | Reference |
-|:--|:--|
+|:-:|:----------|
 | 1 | Ai, J. and Ren, Z. (2024). Not all distributional shifts are equal: fine-grained robust conformal inference. ICML 2024. |
 | 2 | Aolaritei, L., Wang, Z. O., Zhu, J., Jordan, M. I. and Marzouk, Y. (2025). Conformal prediction under Lévy–Prokhorov distribution shifts: robustness to local and global perturbations. NeurIPS 2025. arXiv:2502.14105 |
 | 3 | Cauchois, M., Gupta, S., Ali, A. and Duchi, J. C. (2024). Robust validation: confident predictions even when distributions shift. JASA 119(548). arXiv:2008.04267 |

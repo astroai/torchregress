@@ -906,6 +906,8 @@ class DriftRobustConformal:
             raise ValueError("breakdown budgets need a budget family other than 'none'")
         upper_w = self._test_upper(test_weights, test_weight_box)
         scores = self._check_calibrated()
+        if upper_w is not None and self.calibration_conditional is not None:
+            raise ValueError("calibration_conditional supports unweighted scores only")
         c = 1.0 - self.alpha
         if score is None:
             n = scores.numel()
