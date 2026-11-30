@@ -449,7 +449,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   heavy-tailed targets (Student-t noise, 2 degrees of freedom, five draws) the mean test
   log score fell by 0.11 nats and the worst row from up to 600 nats to about 36; on
   Gaussian targets it rose by 0.001. `defensive=0` restores the previous predictive; a
-  single named head has no defensive component unless asked.
+  single named head has no defensive component unless asked. Over ten paired splits in the
+  harness (`reports/joint_protocol_2026-11-29.md`, section 3.2): `mt_rf1` split 5 from 21.57
+  to 6.12 nats, `joint_heavy_tail` -0.028 nats on every split, and +0.001 elsewhere.
 - `viz.plot_joint_diagnostics`: the first panel draws the TARP coverage curve (Lemos et al.
   2023; references are other rows' observed targets, distances in units of each target's
   standard deviation) next to the HPD curve, under one DKW band, so predictives without a
