@@ -3118,11 +3118,10 @@ _COMPARATIVE_EVIDENCE_ROWS: tuple[ComparativeEvidenceRow, ...] = (
         ),
         gaps=(
             "Needs domain-specific real-data multimodal benchmark(s) (beyond synthetic multimodal "
-            "targets on real covariates) and optional-dependency CI coverage for zuko flow runs."
+            "targets on real covariates)."
         ),
         notes=(
-            "Dedicated comparisons now include synthetic and real-covariate tracks; flow path is "
-            "optional and may be skipped in minimal environments without zuko. "
+            "Dedicated comparisons now include synthetic and real-covariate tracks. "
             "joint_regression_comparison.py scores every JointRegressor head against the true "
             "conditional density of one synthetic problem (NLL gap, energy and variogram scores, "
             "joint region coverage and volume)."

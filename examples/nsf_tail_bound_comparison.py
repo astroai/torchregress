@@ -32,7 +32,6 @@ Notes / caveats
 * The default-bound row triggers ``NormalizingFlowLoss``'s one-time out-of-range
   ``UserWarning``; it is captured and recorded in the ``Notes`` column instead of
   being printed.
-* Requires the optional ``zuko`` dependency (``pip install 'torchregress[flows]'``).
 """
 
 from __future__ import annotations

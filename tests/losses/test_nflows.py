@@ -2,74 +2,55 @@
 Tests for the normalizing flow loss module with conditional flows.
 """
 
-from typing import Any
 from unittest.mock import Mock
 
 import pytest
 import torch
+import zuko
 
-try:
-    import zuko
+from torchregress.losses.nflows import NormalizingFlowLoss
 
-    HAS_ZUKO = True
-except ImportError:
-    HAS_ZUKO = False
 
-if HAS_ZUKO:
-    from torchregress.losses.nflows import NormalizingFlowLoss
-
-    def create_flow_model(
-        n_features,
-        context_dim,
-        flow_type="nsf",
-        n_transforms=2,
-        hidden_features=32,
-        n_hidden_layers=2,
-    ):
-        """Helper to create flow models for testing."""
-        if flow_type == "nsf":
-            return zuko.flows.NSF(
+def create_flow_model(
+    n_features,
+    context_dim,
+    flow_type="nsf",
+    n_transforms=2,
+    hidden_features=32,
+    n_hidden_layers=2,
+):
+    """Helper to create flow models for testing."""
+    if flow_type == "nsf":
+        return zuko.flows.NSF(
+            features=n_features,
+            context=context_dim,
+            transforms=n_transforms,
+            hidden_features=[hidden_features] * n_hidden_layers,
+        )
+    elif flow_type == "maf":
+        return zuko.flows.MAF(
+            features=n_features,
+            context=context_dim,
+            transforms=n_transforms,
+            hidden_features=[hidden_features] * n_hidden_layers,
+        )
+    elif flow_type == "realnvp":
+        if hasattr(zuko.flows, "NICE"):
+            return zuko.flows.NICE(
                 features=n_features,
                 context=context_dim,
                 transforms=n_transforms,
                 hidden_features=[hidden_features] * n_hidden_layers,
             )
-        elif flow_type == "maf":
-            return zuko.flows.MAF(
-                features=n_features,
-                context=context_dim,
-                transforms=n_transforms,
-                hidden_features=[hidden_features] * n_hidden_layers,
-            )
-        elif flow_type == "realnvp":
-            if hasattr(zuko.flows, "NICE"):
-                return zuko.flows.NICE(
-                    features=n_features,
-                    context=context_dim,
-                    transforms=n_transforms,
-                    hidden_features=[hidden_features] * n_hidden_layers,
-                )
-            # Fallback
-            return zuko.flows.MAF(
-                features=n_features,
-                context=context_dim,
-                transforms=n_transforms,
-                hidden_features=[hidden_features] * n_hidden_layers,
-            )
-        else:
-            raise ValueError(f"Invalid flow_type: {flow_type}")
-
-else:
-    # Dummy classes for collection
-    class NormalizingFlowLoss:  # type: ignore[no-redef]
-        pass
-
-    def create_flow_model(*args: Any, **kwargs: Any) -> Any:  # type: ignore[no-redef, misc]
-        pass
-
-
-# Skip all tests in this module if zuko is not installed
-pytestmark = pytest.mark.skipif(not HAS_ZUKO, reason="zuko not installed")
+        # Fallback
+        return zuko.flows.MAF(
+            features=n_features,
+            context=context_dim,
+            transforms=n_transforms,
+            hidden_features=[hidden_features] * n_hidden_layers,
+        )
+    else:
+        raise ValueError(f"Invalid flow_type: {flow_type}")
 
 
 # Fixtures

@@ -568,7 +568,7 @@ the mixture: one affine map per block cannot split a mode.
 2. **Mask semantics**: Flow objectives model a **joint density** over all target dimensions. Only **sample-level** masking is supported — if one target dimension is missing, drop the whole sample.
 3. **Architecture choice matters**: `RealNVP` is fast but less expressive; `NSF` is most expressive but slower. Match the flow type to your target: use `NSF` for complex multimodality, `MAF` for conditional density estimation, `RealNVP` for a quick baseline.
 4. **ContrastiveFlowLoss is task-specific**: It optimises a contrastive likelihood-ratio/ranking objective, not density calibration. `temperature != 1` or `margin != 0` leave the calibrated-likelihood-ratio regime; negative contexts must follow a meaningful reference distribution for the ratios to be interpretable. If you need well-calibrated conditional densities for sampling or downstream UQ, start with `NormalizingFlowLoss`. For classifier-based NRE see [`NeuralRatioLoss`](nre.md).
-5. **Dependency**: Requires [`zuko`](https://github.com/probabilists/zuko). Not installed by default; use `pip install torchregress[flows]`.
+5. **Dependency**: Built on [`zuko`](https://github.com/probabilists/zuko), a core dependency.
 
 ## When To Use Which Flow Objective
 

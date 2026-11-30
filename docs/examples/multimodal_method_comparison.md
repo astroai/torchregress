@@ -19,7 +19,7 @@ Select the dataset with `--dataset`. Each dataset keeps its own fixed seed, spli
 
 - Diagonal Gaussian NLL baseline ([`GaussianNLLLoss`](../api/losses.md))
 - Mixture Density Network ([`MixtureDensityLoss`](../api/losses.md))
-- Conditional normalizing flow ([`NormalizingFlowLoss`](../api/losses.md), optional if `zuko` is installed)
+- Conditional normalizing flow ([`NormalizingFlowLoss`](../api/losses.md))
 
 ## Metrics Reported
 
@@ -40,7 +40,6 @@ Select the dataset with `--dataset`. Each dataset keeps its own fixed seed, spli
 
 - Synthetic 2D multimodal data is useful for method behavior, not external performance claims.
 - With `--dataset diabetes` the covariates are real, but multimodality is still **synthetically induced**; this reduces synthetic-only evidence risk but is not a domain benchmark for multimodal regression.
-- Flow row is optional and may be skipped if `zuko` is not installed (`torchregress[flows]`).
 - Gaussian baseline is intentionally unimodal and can look artificially strong on point metrics while missing modes.
 
 ## Run

@@ -260,7 +260,7 @@ should land alongside a direct test in
 
 ## INDIRECT-only symbols (refactor risk)
 
-The authoritative list is the **Coverage** column of the [supplementary symbol coverage](#supplementary-symbol-coverage) table: symbols marked `DIRECT-LIGHT` or `INDIRECT` have no dedicated `Test*` class. The zuko-dependent flow factories (`create_flow_model`, `create_flow_loss`, `create_contrastive_flow_loss`) remain the canonical example: optional dependency, covered indirectly.
+The authoritative list is the **Coverage** column of the [supplementary symbol coverage](#supplementary-symbol-coverage) table: symbols marked `DIRECT-LIGHT` or `INDIRECT` have no dedicated `Test*` class. The flow factories (`create_flow_model`, `create_flow_loss`, `create_contrastive_flow_loss`) remain the canonical example: covered indirectly.
 
 Any **non-trivial** change to these symbols should land alongside a small
 direct test in `tests/losses/test_indirect_utilities.py` (or *specific*

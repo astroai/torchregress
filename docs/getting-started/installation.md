@@ -21,14 +21,13 @@ pip install torchregress
 
 | Extra | Installs | Needed for |
 |:--|:--|:--|
-| `flows` | zuko | normalizing-flow losses (`NormalizingFlowLoss`, `ContrastiveFlowLoss`) |
 | `viz` | matplotlib | `torchregress.viz` plots |
 | `test` | pytest, scikit-learn, pandas, polars, pyarrow, scoringrules, properscoring, hypothesis | running the test suite |
 | `docs` | zensical | building this site |
 | `all` | all of the above | development |
 
 ```bash
-pip install "torchregress[flows,viz]"
+pip install "torchregress[viz]"
 ```
 
 `import torchregress` works without the extras; a module that needs one

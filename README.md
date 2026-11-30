@@ -44,7 +44,6 @@ pip install torchregress
 Optional extras:
 
 ```bash
-pip install "torchregress[flows]"   # normalizing flows (zuko)
 pip install "torchregress[viz]"     # plotting helpers (matplotlib)
 ```
 

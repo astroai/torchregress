@@ -206,8 +206,7 @@ $$
 
 where $\mathbf{T}$ is the flow's transformer. Suitable for
 *arbitrarily complex* joint densities (banana-shaped, disjoint,
-skewed). Requires the optional `[flows]` extra (`pip install
-torchregress[flows]`).
+skewed).
 
 **Tradeoffs:** training is the most expensive of the alternatives;
 the head is the deepest of all the parameterisations discussed; the

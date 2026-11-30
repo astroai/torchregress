@@ -335,9 +335,8 @@ def test_ratio_classifier_score_tracks_analytic_mle() -> None:
 
 
 def test_flow_score_on_contrastive_flow_loss() -> None:
-    nflows = pytest.importorskip("torchregress.losses.nflows")
-    if not nflows.HAS_ZUKO:
-        pytest.skip("zuko is not installed")
+    from torchregress.losses import nflows
+
     torch.manual_seed(0)
     flow = nflows.create_flow_model(
         2, context_dim=2, flow_type="maf", n_transforms=2, hidden_features=16

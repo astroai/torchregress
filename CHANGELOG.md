@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `zuko>=1.6` is a core dependency and the `flows` extra is gone. `torchregress.joint`
+  reaches it through its default heads (`JointRegressor()`, `"sklar"`, `"flow"`), so a
+  plain install could not fit the default estimator. The guarded imports and the
+  "zuko not installed" skips are removed.
 - Dependency floors lowered back to `torch>=2.13` and `numpy>=2.5`, as the 0.3.0
   notes state; the `2.14.1`/`2.5.4` floors were a same-day refresh, not an API need.
   Full suite on torch 2.13.0 matches torch 2.15.0 except three tight-tolerance

@@ -14,9 +14,6 @@ from torchregress.losses.nflows import (
     recommended_tail_bound,
 )
 
-zuko = pytest.importorskip("zuko")
-
-
 # --- recommended_tail_bound (pure torch) ------------------------------------
 
 

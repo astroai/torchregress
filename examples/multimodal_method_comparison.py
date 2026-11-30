@@ -4,7 +4,7 @@ Shared-budget comparison for multimodal / multi-target regression methods.
 Compares:
 - Diagonal Gaussian NLL (unimodal baseline)
 - MDN (multimodal baseline)
-- Normalizing flow (optional, if zuko is installed)
+- Normalizing flow
 
 Datasets (each keeps its own fixed seed, size, and training budget):
 
@@ -192,13 +192,9 @@ DATASETS: dict[str, DatasetSpec] = {
         caveats=(
             "Synthetic 2D data does not establish real-world ranking.",
             "Gaussian baseline is intentionally unimodal and may average across modes.",
-            "Flow row is optional and may be skipped when zuko is not installed.",
         ),
         task="Multimodal / multi-target non-Gaussian",
-        notes=(
-            "Flow row is optional when zuko is unavailable",
-            "Common metrics include NLL, energy score, and marginal calibration error",
-        ),
+        notes=("Common metrics include NLL, energy score, and marginal calibration error",),
     ),
     "diabetes": DatasetSpec(
         config_cls=MultimodalRealDataConfig,
@@ -210,7 +206,6 @@ DATASETS: dict[str, DatasetSpec] = {
         summary_title="Multimodal / Multi-Target Comparison Summary (Real Data Features)",
         caveats=(
             "Real covariates are used, but multimodal targets are synthetically constructed.",
-            "Flow row is optional and may be skipped when zuko is not installed.",
             "This reduces synthetic-only risk but is not a domain benchmark for multimodal "
             "regression.",
         ),
@@ -218,7 +213,6 @@ DATASETS: dict[str, DatasetSpec] = {
         notes=(
             "Real covariates from sklearn Diabetes; synthetic conditional multimodal target "
             "construction",
-            "Flow row is optional when zuko is unavailable",
             "Common metrics include NLL, energy score, and marginal calibration error",
         ),
     ),
@@ -392,7 +386,7 @@ def _flow_predict_and_metrics(
         flow_samples = loss_fn.sample(context, n_samples=n_samples)  # [B, S, D]
         samples = flow_samples.transpose(0, 1)  # [S, B, D]
         metrics = _sample_metrics(samples.mean(dim=0), samples, y_test, nll, n_samples=n_samples)
-    return metrics, {"Notes": "conditional NSF flow (zuko optional)"}
+    return metrics, {"Notes": "conditional NSF flow"}
 
 
 def run_comparison(cfg: AnyConfig) -> list[dict[str, object]]:

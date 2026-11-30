@@ -186,12 +186,8 @@ simulation-based inference, and recipes.
 pip install torchregress
 ```
 
-*Requires PyTorch 2.4+ and Python 3.12–3.14 (3.13 recommended).* For normalizing flows, install
-the optional extra:
-
-```bash
-pip install torchregress[flows]
-```
+*Requires PyTorch 2.13+ and Python 3.12–3.14 (3.13 recommended).* Normalizing flows (zuko)
+are included.
 
 ---
 

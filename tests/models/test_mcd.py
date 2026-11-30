@@ -112,7 +112,8 @@ def test_oracle_works_with_model_hpd_level() -> None:
 
 
 def test_learned_model_approaches_the_true_density() -> None:
-    zuko = pytest.importorskip("zuko")
+    import zuko
+
     del zuko
     from torchregress.losses import create_flow_model
 
@@ -243,7 +244,8 @@ def test_classifier_is_registered_once() -> None:
 
 
 def test_float64_contexts_round_trip_through_a_float32_flow() -> None:
-    zuko = pytest.importorskip("zuko")
+    import zuko
+
     del zuko
     from torchregress.losses import create_flow_model
 

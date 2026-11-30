@@ -26,6 +26,9 @@ from .base import (
 # Heteroscedastic Gaussian: β-NLL
 from .beta_nll import BetaNLLLoss, beta_nll_loss
 
+# Neural ratio estimation (classifier-based likelihood ratios)
+from .cdf import CumulativeCDFLoss, cumulative_cdf_loss
+
 # Censored regression
 from .censored import AFTLoss, CensoredGaussianNLLLoss, CensoredQuantileLoss
 from .conformal import (
@@ -137,42 +140,16 @@ from .loss_registry import create_loss_from_config, get_regression_loss, list_re
 from .mdn import MixtureDensityLoss
 from .multisource import MarginalizedMultiSourceGaussianNLLLoss, PackedObservations
 from .multisource_robust import RobustMultiSourceGaussianNLLLoss
-from .rank_sim import RankSimLoss, rank_sim_regularizer
 
-# SLS regression
-from .sls import (
-    MahalanobisFrontier,
-    SLSLoss,
-    UnionFrontier,
-    VolumePreservingFlow,
+# Normalizing flows
+from .nflows import (
+    ContrastiveFlowLoss,
+    NormalizingFlowLoss,
+    create_contrastive_flow_loss,
+    create_flow_loss,
+    create_flow_model,
+    recommended_tail_bound,
 )
-
-# Imbalanced regression losses
-from .waldo import (
-    WaldoConformal,
-    WaldoCriticalValueRegressor,
-    WaldoDensityConformal,
-    WaldoPosteriorCalibrator,
-    waldo_statistic,
-)
-from .wasserstein1d import DiscreteWasserstein1Loss, discrete_wasserstein1
-
-# Normalizing flows (zuko is an optional dependency)
-try:
-    from .nflows import (
-        ContrastiveFlowLoss,
-        NormalizingFlowLoss,
-        create_contrastive_flow_loss,
-        create_flow_loss,
-        create_flow_model,
-        recommended_tail_bound,
-    )
-except ImportError:
-    pass  # zuko not installed; normalizing flow features unavailable
-
-
-# Neural ratio estimation (classifier-based likelihood ratios)
-from .cdf import CumulativeCDFLoss, cumulative_cdf_loss
 from .noise_aware_density import BinnedDensityLoss, JointBinnedDensityLoss, NoiseAwareDensityLoss
 
 # Neural ratio estimation (classifier-based likelihood ratios)
@@ -212,6 +189,7 @@ from .quantile import (
     QuantileLoss,
     quantile_loss,
 )
+from .rank_sim import RankSimLoss, rank_sim_regularizer
 
 # Robust losses
 from .robust import (
@@ -223,6 +201,14 @@ from .robust import (
     LogCoshLoss,
     PseudoHuberLoss,
     TukeyBiweightLoss,
+)
+
+# SLS regression
+from .sls import (
+    MahalanobisFrontier,
+    SLSLoss,
+    UnionFrontier,
+    VolumePreservingFlow,
 )
 
 # Split-measurement and corrected-score EIV losses
@@ -264,6 +250,16 @@ from .uncertain_gt import (
     PseudoLabelConsistencyLoss,
     PseudoLabelNLL,
 )
+
+# Imbalanced regression losses
+from .waldo import (
+    WaldoConformal,
+    WaldoCriticalValueRegressor,
+    WaldoDensityConformal,
+    WaldoPosteriorCalibrator,
+    waldo_statistic,
+)
+from .wasserstein1d import DiscreteWasserstein1Loss, discrete_wasserstein1
 
 __all__ = [
     "AFTLoss",

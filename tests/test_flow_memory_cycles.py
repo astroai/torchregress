@@ -18,8 +18,6 @@ from typing import Any
 import pytest
 import torch
 
-pytest.importorskip("zuko")
-
 from torchregress.losses import ContrastiveFlowLoss, NormalizingFlowLoss, create_flow_model
 from torchregress.models.copula_spline import GaussianCopulaSplineHead
 from torchregress.utils.pytorch_compat import _collect_transform_cycles

@@ -353,12 +353,7 @@ def test_conformal_regression_example_sweep_mode_smoke(monkeypatch) -> None:
 
 
 def test_normalizing_flows_multitarget_main_smoke(monkeypatch) -> None:
-    try:
-        mod = _load_example_module("normalizing_flows_multitarget")
-    except ImportError as exc:
-        if "zuko" in str(exc).lower():
-            pytest.skip("optional zuko dependency not available")
-        raise
+    mod = _load_example_module("normalizing_flows_multitarget")
 
     class _StubLoss:
         pass
@@ -817,7 +812,6 @@ def test_nsf_tail_bound_comparison_main_smoke() -> None:
     import json
     import tempfile
 
-    pytest.importorskip("zuko")
     mod = _load_example_module("nsf_tail_bound_comparison")
     cfg = mod.TailBoundConfig(
         n_train=120,

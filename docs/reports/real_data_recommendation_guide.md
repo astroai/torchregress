@@ -13,7 +13,7 @@ This guide is evidence-first and claim-bounded. It is generated from committed c
 
 _Generated provenance_: `tools/render_realdata_recommendation_guide.py:render_generated_section`
 _Source artifact_: `reports/comparative_evidence_matrix_latest.json`
-_Generated date_: `2026-11-26`
+_Generated date_: `2026-11-29`
 
 ## Evidence Band Summary
 
@@ -42,7 +42,7 @@ _Generated date_: `2026-11-26`
 | Ordinal regression / ordered targets | `OrdinalCrossEntropyLoss`, `CumulativeLinkLoss` | `Real proxy` | Task-fit and transfer plausibility; avoid production-readiness claims. | Includes one quantile-binned real-data benchmark; needs domain-native ordinal-label datasets for stronger external validity. |
 | Censored / interval-censored regression | `CensoredGaussianNLLLoss`, `CensoredQuantileLoss`, `AFTLoss` | `Real proxy` | Task-fit and transfer plausibility; avoid production-readiness claims. | Includes one real-data synthetic-censoring benchmark; needs naturally censored datasets for stronger external validity. |
 | OOD robustness / selective prediction | `BaseEnsembleModel`, `HeteroscedasticEnsembleModel`, `MCDropoutWrapper` | `Real proxy` | Task-fit and transfer plausibility; avoid production-readiness claims. | Needs multiple real-data OOD/selective benchmarks (beyond one covariate-shift proxy) for stronger external validity and regression tracking. |
-| Multimodal / multi-target non-Gaussian | `GaussianNLLLoss`, `MixtureDensityLoss`, `NormalizingFlowLoss` | `Real proxy` | Task-fit and transfer plausibility; avoid production-readiness claims. | Needs domain-specific real-data multimodal benchmark(s) (beyond synthetic multimodal targets on real covariates) and optional-dependency CI coverage for zuko flow runs. |
+| Multimodal / multi-target non-Gaussian | `GaussianNLLLoss`, `MixtureDensityLoss`, `NormalizingFlowLoss` | `Real proxy` | Task-fit and transfer plausibility; avoid production-readiness claims. | Needs domain-specific real-data multimodal benchmark(s) (beyond synthetic multimodal targets on real covariates). |
 | Noisy features / EIV | `FunctionalEIVLoss`, `StructuralEIVLoss`, `OrthogonalDistanceRegressionLoss` | `Real proxy` | Task-fit and transfer plausibility; avoid production-readiness claims. | Needs additional larger-scale/nonlinear real-data benchmarks (beyond Diabetes and one astronomical domain benchmark) for stronger external validity. |
 | Noisy labels / corruption | `WeightedHuberLoss`, `PseudoHuberLoss`, `LogCoshLoss` | `Real proxy` | Task-fit and transfer plausibility; avoid production-readiness claims. | Needs comparisons against explicit noisy-label algorithms (co-teaching / sample-weight meta-learning) if/when implemented, plus more than one real dataset for stronger external validity. |
 | Low-shot linear adaptation on fixed features (last layer) | `BayesianLinearHead`, `RecursiveBayesianHead`, `WeightedMSELoss` | `Synthetic only` | Algorithmic feasibility only; no domain transfer claims. | Synthetic Gaussian linear benchmarks only; needs real frozen-backbone protocols before deployment-grade ranking against ensembles or SWAG. |

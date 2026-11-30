@@ -5,8 +5,6 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-import pytest
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES_DIR = REPO_ROOT / "examples"
 
@@ -42,12 +40,7 @@ def test_contrastive_flow_parameter_estimation_main_smoke() -> None:
         make_plot=False,
     )
 
-    try:
-        metrics = mod.run_demo(cfg)
-    except ImportError as exc:
-        if "zuko" in str(exc).lower():
-            pytest.skip("optional zuko dependency not available")
-        raise
+    metrics = mod.run_demo(cfg)
 
     assert set(metrics) == {"mu_mae", "nuisance_mae"}
 
@@ -69,12 +62,7 @@ def test_contrastive_flow_comparison_smoke() -> None:
         n_posterior_samples=16,
     )
 
-    try:
-        rows = mod.run_comparison(cfg)
-    except ImportError as exc:
-        if "zuko" in str(exc).lower():
-            pytest.skip("optional zuko dependency not available")
-        raise
+    rows = mod.run_comparison(cfg)
 
     methods = {row["Method"] for row in rows}
     assert {

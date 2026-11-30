@@ -44,6 +44,7 @@ dependencies = [
     "numpy>=2.5",
     "torchmetrics>=1.9",
     "scipy>=1.18.1",
+    "zuko>=1.6",
 ]
 
 [project.urls]
@@ -76,10 +77,7 @@ docs = [
 viz = [
     "matplotlib>=3.11.2",
 ]
-flows = [
-    "zuko>=1.6",
-]
-all = ["torchregress[test,docs,viz,flows]"]
+all = ["torchregress[test,docs,viz]"]
 
 [tool.setuptools]
 [tool.setuptools.packages.find]

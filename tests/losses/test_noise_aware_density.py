@@ -16,7 +16,6 @@ from torchregress.losses import (
 
 
 def _flow_loss(n_features: int = 1, context_dim: int = 4) -> NormalizingFlowLoss:
-    pytest.importorskip("zuko")
     flow = create_flow_model(
         n_features=n_features,
         context_dim=context_dim,
@@ -84,7 +83,6 @@ def test_noise_aware_mdn_analytic_matches_mc() -> None:
 
 
 def test_bpf_and_cinn_flow_types() -> None:
-    pytest.importorskip("zuko")
     context = torch.randn(6, 3)
     target = torch.randn(6, 1)
     bpf = create_flow_model(n_features=1, context_dim=3, flow_type="bpf", degree=8)

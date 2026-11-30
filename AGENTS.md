@@ -256,7 +256,7 @@ Core dependencies:
 in `pixi.lock` and were raised for 0.3.0.)
 
 Optional (feature-specific) dependencies:
-- **zuko >= 1.6** (normalizing flows, install via `pip install 'torchregress[flows]'` or pixi default env)
+- **zuko >= 1.6** (normalizing flows; core dependency)
 - **pandas, scikit-learn, polars, pyarrow** (data handling, in the `test` extra)
 - **zensical** (docs tooling, in the `docs` extra)
 
@@ -273,8 +273,6 @@ except ImportError:
 ```
 
 If a module is not installed, the import will fail immediately - this is the desired behavior. Users must install required dependencies for the features they use.
-
-**Exception:** `zuko` (normalizing flows) is an optional dependency. The `nflows` module uses a guarded `try/except ImportError` in `losses/__init__.py` so that `import torchregress` works without zuko installed.
 
 ## Adoption Standards
 

@@ -6,8 +6,6 @@ import pytest
 import torch
 from scipy import stats
 
-zuko = pytest.importorskip("zuko")
-
 from torchregress.losses import nflows  # noqa: E402
 from torchregress.losses.nflows import NormalizingFlowLoss, create_flow_model  # noqa: E402
 
