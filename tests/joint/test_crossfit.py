@@ -445,3 +445,15 @@ def test_constructor_and_fit_validation() -> None:
         JointRegressor("gaussian", cv=51, **TINY).fit(x, y)
     with pytest.raises(ValueError, match="at least 50 rows"):
         JointRegressor("gaussian", cv=2, **TINY).fit(x[:40], y[:40])
+
+
+def test_sklar_route_scores_its_engines_in_chunks_of_rows(monkeypatch) -> None:
+    import torchregress.joint.estimator as est
+
+    x, y = _three_features(160, seed=6)
+    whole = JointRegressor("sklar", seed=0, **TINY).fit(x, y)
+    monkeypatch.setattr(est, "_LOCATION_CHUNK", 7)
+    chunked = JointRegressor("sklar", seed=0, **TINY).fit(x, y)
+    assert chunked.marginal_scores_ == pytest.approx(whole.marginal_scores_, rel=1e-6)
+    assert chunked.dependence_scores_ == pytest.approx(whole.dependence_scores_, rel=1e-5)
+    assert chunked.dependence_ == whole.dependence_

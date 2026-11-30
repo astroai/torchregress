@@ -111,6 +111,20 @@ def _location_mean(nets: Iterable[nn.Module], xs: Tensor) -> Tensor:
     return torch.cat(parts)
 
 
+def _engine_rows(engine: Any, xs: Tensor, ys: Tensor, score: str) -> Tensor:
+    """``engine.predict(x).<score>(y)`` over ``xs``, ``ys`` in chunks of rows.
+
+    A marginal engine's predictive holds per-row, per-target component tensors; a
+    whole fold of a 10^7-row fit at once ran a 12 GB GPU out of memory.
+    """
+    with torch.no_grad():
+        parts = [
+            getattr(engine.predict(xp), score)(yp)
+            for xp, yp in zip(xs.split(_LOCATION_CHUNK), ys.split(_LOCATION_CHUNK))
+        ]
+    return torch.cat(parts)
+
+
 def _auto_batch_size(n_train: int) -> int:
     """Minibatch size of ``batch_size="auto"`` for ``n_train`` training rows.
 
@@ -1638,8 +1652,7 @@ class JointRegressor:
         templates = self._marginal_templates()
         for name, template in templates.items():
             engine = copy.deepcopy(template).fit(xs[train], ys[train], mask[train])
-            with torch.no_grad():
-                lp = engine.predict(xs[val_complete]).log_prob(ys[val_complete]).sum(-1)
+            lp = _engine_rows(engine, xs[val_complete], ys[val_complete], "log_prob").sum(-1)
             fitted[name] = engine
             self.marginal_scores_[name] = float(lp.mean()) - log_jac
         finite = {k: v for k, v in self.marginal_scores_.items() if math.isfinite(v)}
@@ -1654,10 +1667,10 @@ class JointRegressor:
             keep[folds[fold :: self.n_folds]] = False
             rest = complete[keep]
             engine = copy.deepcopy(template).fit(xs[rest], ys[rest], mask[rest])
-            z_parts.append(engine.predict(xs[held]).normal_scores(ys[held]))
+            z_parts.append(_engine_rows(engine, xs[held], ys[held], "normal_scores"))
             row_parts.append(held)
         z_train, rows = torch.cat(z_parts), torch.cat(row_parts)
-        z_val = self._engine.predict(xs[val_complete]).normal_scores(ys[val_complete])
+        z_val = _engine_rows(self._engine, xs[val_complete], ys[val_complete], "normal_scores")
         # Simplest first.  The affine rungs absorb a global bias or mis-scaling of the
         # marginals, so the conditional and flow rungs are kept for dependence only.
         candidates: list[Dependence] = [

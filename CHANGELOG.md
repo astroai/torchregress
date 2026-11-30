@@ -639,6 +639,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   learn the dtype and device.
 - `torchregress.joint` copies column-major inputs (a polars frame) to row-major, so a
   frame and the same array give the same fit to the last bit on every BLAS.
+- The Sklar route scores its marginal engines in chunks of 65,536 rows: a fold of a
+  10^7-row fit ran a 12 GB GPU out of memory in one `normal_scores` call.
 - Removed the class-level defaults kept for pickles from before `max_std` and the
   mixture mean range existed.
 
