@@ -14,6 +14,7 @@ import os
 
 import pytest
 import torch
+import zuko
 
 from torchregress.losses.nflows import (
     NormalizingFlowLoss,
@@ -22,8 +23,6 @@ from torchregress.losses.nflows import (
     _StableRealNVP,
     create_flow_model,
 )
-
-zuko = pytest.importorskip("zuko")
 
 AFFINE_TYPES = ["maf", "realnvp", "cinn", "nice"]
 PAIRS = [(zuko.flows.MAF, _StableMAF), (zuko.flows.RealNVP, _StableRealNVP)]

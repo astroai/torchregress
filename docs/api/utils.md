@@ -44,6 +44,7 @@ density_batch = batch.with_density(n_support=256)
 
 | Symbol | Description |
 |:-------|:------------|
+| `HistogramBasis` / `CDFBasis` / `LinearSplineBasis` | `(edges)` / `(thresholds)` / `(knots)` — feature maps `evaluate(y) -> [..., K]` (bin indicators, `1{y <= t_k}`, hat functions) for population functionals; zero outside the support, `partition_of_unity` flag. See `DistributionPPI`. |
 | `BSplineDensityBasis` | `(breakpoints, degree=3)` — Unit-integral (M-spline) B-spline basis on a clamped knot vector. `evaluate`, `density`, `bin_integrals(edges, *, dtype=None, device=None)` (returns a fresh tensor in the dtype/device of `edges`; `float64` for sequences), `cdf`, `cumulative_moment`, `absolute_deviation`, `basis_means`; constructors `from_uniform`, `from_quantiles`. Guide: [Grid & basis densities](../losses/density_basis.md). |
 
 ---

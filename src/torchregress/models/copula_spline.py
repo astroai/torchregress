@@ -8,6 +8,7 @@ from collections.abc import Sequence
 import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
+from zuko.transforms import MonotonicRQSTransform
 
 from ..utils.pytorch_compat import _collect_transform_cycles
 
@@ -17,6 +18,9 @@ _Check = tuple[Tensor, type[Exception], str]
 
 class GaussianCopulaSplineHead(nn.Module):
     """Conditional vector flow: a full Gaussian followed by coordinate splines.
+
+    Joint API: ``torchregress.joint.as_joint(head, context)`` gives its
+    :class:`~torchregress.joint.CopulaSplineJoint`.
 
     Every coordinate has a context-dependent monotone rational-quadratic spline;
     the Gaussian base has a full Cholesky covariance. Consequently the output
@@ -49,11 +53,6 @@ class GaussianCopulaSplineHead(nn.Module):
             raise ValueError("Positive dimensions and at least two bins are required")
         if not math.isfinite(bound) or bound <= 0 or not 0 < min_scale < 1:
             raise ValueError("Positive spline bound and a scale floor below one required")
-        # Import lazily so torchregress without the optional flows extra still imports.
-        try:
-            from zuko.transforms import MonotonicRQSTransform
-        except ImportError as error:
-            raise ImportError("GaussianCopulaSplineHead requires the flows extra (zuko)") from error
         self._transform_class = MonotonicRQSTransform
         self.target_dim, self.bins, self.bound, self.min_scale = target_dim, bins, bound, min_scale
         row, col = torch.tril_indices(target_dim, target_dim)

@@ -3,9 +3,7 @@
 import pytest
 import torch
 
-from torchregress.losses.nflows import HAS_ZUKO, create_flow_model
-
-pytestmark = pytest.mark.skipif(not HAS_ZUKO, reason="optional zuko dependency")
+from torchregress.losses.nflows import create_flow_model
 
 
 def _transform(logits):

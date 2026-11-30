@@ -12196,10 +12196,11 @@ packages:
 - pypi: ./
   name: torchregress
   requires_dist:
-  - torch>=2.14.1
-  - numpy>=2.5.4
+  - torch>=2.13
+  - numpy>=2.5
   - torchmetrics>=1.9
   - scipy>=1.18.1
+  - zuko>=1.6
   - pytest>=9.1.1 ; extra == 'test'
   - pytest-cov>=7.1 ; extra == 'test'
   - polars>=2.1 ; extra == 'test'
@@ -12213,8 +12214,7 @@ packages:
   - hypothesis>=6.170.11 ; extra == 'test'
   - zensical>=0.0.73 ; extra == 'docs'
   - matplotlib>=3.11.2 ; extra == 'viz'
-  - zuko>=1.6 ; extra == 'flows'
-  - torchregress[test,docs,viz,flows] ; extra == 'all'
+  - torchregress[test,docs,viz] ; extra == 'all'
   requires_python: '>=3.12,<3.16'
 - pypi: https://files.pythonhosted.org/packages/51/25/2a75b47cb057b1e164c604fb81ab690a6cdb5e2260ce651194eae90f64a3/deepmerge-2.1.0-py3-none-any.whl
   name: deepmerge

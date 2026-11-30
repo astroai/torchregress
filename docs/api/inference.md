@@ -3,9 +3,13 @@
 Complete reference for `torchregress.inference`. This package implements
 **Prediction-Powered Inference (PPI)** — confidence-interval estimators that
 combine a small trusted-labeled set with a large model-predicted unlabeled set
-to improve statistical efficiency while preserving frequentist coverage — and
+to improve statistical efficiency while preserving frequentist coverage —,
 **likelihood-ratio posterior reweighting** utilities for neural ratio
-estimation (NRE), contrastive ratio models and grid likelihood scans.
+estimation (NRE), contrastive ratio models and grid likelihood scans,
+**marginal ratio estimation** with posteriors from learned ratios, and
+**maximum-likelihood estimates with profile-likelihood intervals** for any
+score function, and **Neyman confidence sets** with learned,
+parameter-dependent critical values (LF2I).
 
 For background, see [PPI + conformal](../guide/method-selection.md) and the
 [inference example](../examples/index.md).
@@ -77,6 +81,105 @@ res = ppi_calibrated_mean_ci(y_labeled, pred_labeled, pred_unlabeled,
 | Symbol | Description |
 |:-------|:------------|
 | `ppi_diagnostics` | `(y_labeled, pred_labeled, pred_unlabeled)` — Returns `{"n_labeled", "n_unlabeled", "prediction_label_correlation", "residual_rmse_labeled", "residual_mean_labeled", "prediction_mean_shift_unlabeled_vs_labeled", "prediction_range_overlap_ratio"}`. Use to assess PPI validity before trusting a CI. |
+
+---
+
+## Estimating equations with block resampling
+
+Prediction-powered inference for any parameter defined by a moment condition
+$\mathbb{E}[\psi(\theta; Z)] = 0$ with $Q \ge P$ components (means, quantiles,
+regression, GMM systems, physical models), for rows that are dependent within blocks
+(spatial cells, exposures, fields). The power-tuned PPI score is
+
+$$
+\hat U_\lambda(\theta) = \lambda\,\frac{\sum_{j\in\mathcal U} a_j\,m_j(\theta)}{\sum_{j\in\mathcal U} a_j}
++ \frac{\sum_{i\in\mathcal G} b_i\,[\psi_i(\theta) - \lambda\,m_i(\theta)]}{\sum_{i\in\mathcal G} b_i},
+$$
+
+where $\psi_i$ is the score on gold row $i$ with its true label, $m_i$ the same score
+with the label replaced by its out-of-fold prediction, and $a, b$ Hájek weights.
+$\lambda=0$ is gold only, $\lambda=1$ classical PPI, `lam="auto"` the PPI++ choice.
+Gold and unlabeled rows that share a block label are one resampling unit. A
+hypothesis $\theta_0$ (nuisance coordinates profiled) is tested with the score
+statistic $T = \hat U^\top M \hat U$, $M$ the nuisance-projected inverse of the block
+covariance, against $\chi^2_{Q-P_N}$ or a studentized block bootstrap computed exactly
+from block totals (no re-evaluation of $\psi$). Regions are the grid points with
+$p > \alpha$; they do not need a well-identified point estimate.
+
+| Symbol | Description |
+|:-------|:------------|
+| `EstimatingEquationPPI(score, labeled, labeled_pred, unlabeled_pred, *, labeled_weights=None, unlabeled_weights=None, labeled_blocks=None, unlabeled_blocks=None, lam="auto" | "auto_diag" | float | Tensor[Q], chunk_size=65536)` | `score(theta, batch) -> [rows, Q]`, applied to true and predicted batches (a Tensor or a mapping of row-aligned Tensors). Methods: `fit(theta0, *, method="solve" \| "one_step", fixed=None)` returns a `PPIEstimate`; `test(theta, *, lam, nuisance=None, critical="block_bootstrap" \| "chi2", alpha, n_boot, seed)` returns `(statistic, critical, pvalue, theta_profiled)`; `region(estimate, grid, *, interest, alpha=0.05, critical="block_bootstrap", n_boot=999, seed=0)` returns a `PPIRegion`. |
+| `PPIEstimate` | `theta`, Godambe sandwich `cov` and `se` (diagnostics), `cov_gold` (same at `lam=0`), `variance_ratio`, `lam`, `statistic` (Hansen J when over-identified), `converged`, `n_iter`, `n_blocks`, `method`. |
+| `PPIRegion` | `grid`, `interest`, `statistic`, `critical`, `pvalue`, `contains`, profiled `theta`, `dof`, `alpha`, `critical_method`, `lam`. |
+| `block_folds(blocks, n_folds, *, seed=0, weights=None)` | Fold index per row with whole blocks kept together, balanced by size. |
+| `cross_fit_predict(fit, predict, x_labeled, y_labeled, x_unlabeled, folds)` | Out-of-fold gold predictions and fold-averaged unlabeled predictions (cross-prediction). |
+
+`lam="auto_diag"` tunes one PPI++ weight per score component, exactly over
+$[0,1]^Q$ (the objective is quadratic in $\lambda$): the optimal diagonal control
+variate when components are predicted with unequal quality, such as histogram bins.
+
+`method="one_step"` takes one Gauss-Newton step on the full PPI score from `theta0`:
+the one-step estimator that corrects a first guess (a published value, or a
+prediction-only fit) with the gold labels.
+
+**References:** Angelopoulos et al., "Prediction-Powered Inference" (Science 2023);
+Angelopoulos, Duchi & Zrnic, "PPI++" (arXiv 2311.01453); Zrnic & Candès,
+"Cross-prediction-powered inference" (PNAS 2024); Stock & Wright, "GMM with weak
+identification" (Econometrica 2000); Cameron, Gelbach & Miller, "Bootstrap-based
+improvements for inference with clustered errors" (REStat 2008).
+
+```python
+import torch
+from torchregress.inference import EstimatingEquationPPI
+
+def score(theta, z):          # two population means
+    return z - theta
+
+g = torch.Generator().manual_seed(0)
+blocks_g = torch.arange(40).repeat_interleave(10)
+blocks_u = torch.arange(40).repeat_interleave(200)
+effect = 0.5 * torch.randn(40, 2, generator=g, dtype=torch.float64)
+y = effect[blocks_g] + torch.randn(400, 2, generator=g, dtype=torch.float64)
+f = y + 0.5 * torch.randn(400, 2, generator=g, dtype=torch.float64)
+fu = effect[blocks_u] + 1.1 * torch.randn(8000, 2, generator=g, dtype=torch.float64)
+
+ee = EstimatingEquationPPI(score, y, f, fu,
+                           labeled_blocks=blocks_g, unlabeled_blocks=blocks_u)
+est = ee.fit(torch.zeros(2))
+grid = torch.cartesian_prod(torch.linspace(-0.6, 0.6, 21, dtype=torch.float64),
+                            torch.linspace(-0.6, 0.6, 21, dtype=torch.float64))
+region = ee.region(est, grid, interest=[0, 1], alpha=0.05, n_boot=499)
+inside = region.grid[region.contains]
+```
+
+---
+
+## Population distributions (`DistributionPPI`)
+
+Population functionals $\theta = \mathbb E_T[h(Y)]$ of a scalar label over a target
+population: histogram masses, CDF values, linear-spline coefficients, a mean, or a
+kernel integral $\int K(y)\,p(y)\,dy$. The score is $h(y) - \theta$ on
+`EstimatingEquationPPI`, with per-row predictions $m(x) = \mathbb E_q[h(Y)\mid x]$ from a
+predictive distribution. The gold weights carry the design:
+
+- probability sample of the target with inclusion probabilities $\pi_i$: weights
+  $a_i/\pi_i$ give the generalised-regression (GREG) estimator;
+- covariate shift: weights $a_i\,r(x_i)$, $r = p_T/p_G$, give the doubly robust
+  (AIPW) estimator; `cross_fit_density_ratio` estimates $r$ out of fold.
+
+For a partition-of-unity basis the implied last coordinate is dropped from the free
+parameters (the score covariance would be singular) and restored in the result.
+
+| Symbol | Description |
+|:-------|:------------|
+| `DistributionPPI(features, labels, labeled_pred, unlabeled_pred, *, labeled_weights=None, unlabeled_weights=None, labeled_blocks=None, unlabeled_blocks=None, lam="auto_diag", sum_to_one=None, atol=1e-6)` | `features`: a basis from `torchregress.utils` (`HistogramBasis`, `CDFBasis`, `LinearSplineBasis`), a callable `y -> [..., Q]`, or `None` for precomputed features. `fit()` returns a `DistributionEstimate`; `region(estimate, grid, *, interest, ...)` inverts the score test. Labels or predictions outside a sum-to-one basis raise. |
+| `DistributionEstimate` | `theta [Q]`, `cov [Q, Q]`, `se`, `variance_ratio`, `gold_support` (gold rows with a non-zero feature, per coordinate: a near-empty bin has an untrustworthy `se`), `ppi`; `constrained("simplex" \| "monotone", metric="mahalanobis" \| "euclidean")` projects exactly onto the simplex or monotone CDFs as a point summary. |
+| `grid_expectation(prob, grid, features)` | `E_q[h(Y)]` per row from gridded predictive masses `[N, G]`. |
+| `cross_fit_density_ratio(x_gold, x_target, gold_folds, target_folds, *, target_weights=None, gold_weights=None, l2=0.0)` | Out-of-fold $p_T(x)/p_G(x)$ at gold rows from a weighted logistic classifier (Newton); raises on separable samples instead of returning unbounded weights. |
+
+**References:** Särndal, Swensson & Wretman, *Model Assisted Survey Sampling* (1992);
+Robins, Rotnitzky & Zhao, JASA 89, 846 (1994); Bickel, Brückner & Scheffer, JMLR 10
+(2009).
 
 ---
 
@@ -208,6 +311,102 @@ mle, index = maximum_likelihood_estimate(log_ratio[None, :], theta)
     These utilities summarize a *finite supplied bank*. They do not correct for a truncated or
     poorly covering proposal; check the ESS and widen the bank/proposal if it is small. `-inf`
     log-ratios are rejected — encode hard exclusions with a large finite penalty.
+
+## Marginal ratio estimation
+
+→ **Guide:** [NRE: marginal ratio estimation](../losses/nre.md#marginal-ratio-estimation)
+
+The posterior of chosen subsets ("marginals") $\vartheta = \theta_M$ of the parameters, one ratio
+$r_M(\vartheta, x) = p(\vartheta \mid x)/p(\vartheta)$ per marginal, without learning the joint
+(the marginal estimation of TMNRE, Miller et al. 2021; no truncation, no rounds). The nuisance
+parameters are integrated out by the simulator, so a head's cost does not depend on their number.
+
+| Symbol | Description |
+|:-------|:------------|
+| `MarginalRatioEstimator(n_params, marginals, observation_dim=None, *, embedding=None, embedding_dim=32, embedding_hidden=(64, 64), head_hidden=(64, 64), criterion="cnre", gamma=1.0, n_negatives=None)` | `nn.Module`: one embedding of `x` shared by every marginal and one `build_ratio_classifier` head per marginal, each trained by its own `NeuralRatioLoss` (CNRE, $\gamma = 1$ by default). Negatives are drawn inside the batch (`in_batch_negative_index`), $K$ = half the batch by default; every marginal is scored on the same pairs. Static helpers `univariate(dims)`, `pairs(dims)`, `jointly(dims)` build marginal lists. |
+| `.fit(theta, x, *, max_epochs=200, patience=20, batch_size=256, lr=1e-3, weight_decay=0.0, val_fraction=0.1, standardize=True, seed=0)` | AdamW with early stopping on held-out rows (best checkpoint restored, eval mode); `theta` and `x` are standardised by default (the ratio is invariant). Returns `self`; the record is `training_result_`. |
+| `.loss(theta, x, *, generator=None)` | Sum over marginals of the ratio losses on one batch, for custom training loops. |
+| `.log_ratio(theta, x, marginal=None)` / `.candidate_log_ratio(theta, x, marginal=None)` | $\log r_M$ on matched rows `[N]`, or for `S` candidates per row (`[n, S, d]` or a shared `[S, d]` bank) `[n, S]`, embedding each `x` once. |
+| `.posterior(x, prior_samples, marginal=None, prior_log_prob=None, *, n_proposals=4096, min_ess=100.0)` | `RatioPosterior` of one marginal. `prior_samples`: draws of the training prior, `[M, d]` for the marginal or `[M, P]` (its columns are taken), or a sampler `m -> [m, d]`. Also `torchregress.joint.as_joint(estimator, x, prior_samples=..., marginal=...)`. |
+| `RatioPosterior(log_ratio, x, prior_samples, *, prior_log_prob=None, n_proposals=4096, min_ess=100.0)` | `JointPredictive` $p(\vartheta \mid x) = p(\vartheta)\,r(\vartheta, x)$ from any `log_ratio(theta [n, S, d], x [n, ...]) -> [n, S]` and prior draws. `sample(S)` `[n, S, d]` by importance resampling of the prior draws (warns when an ESS is below `min_ess`); `log_prob` (with `prior_log_prob`) $\log r + \log p - \log \hat Z$; `normalisation()` $\hat Z = \frac1M\sum_k r(\vartheta_k, x)$, 1 for an exact ratio (relative Monte Carlo error $\approx\sqrt{1/\mathrm{ESS} - 1/M}$); `effective_sample_size()`, `log_weights()` (from `posterior_log_weights`); `mean()` and `covariance()` are the weighted moments of the prior draws. `marginal(dims)` is draws-only. |
+
+```python
+import torch
+from torchregress.inference import MarginalRatioEstimator
+
+estimator = MarginalRatioEstimator(
+    n_params=20,
+    marginals=MarginalRatioEstimator.univariate([0, 1]) + MarginalRatioEstimator.pairs([0, 1]),
+    observation_dim=4,
+)
+estimator.fit(theta, x)                       # theta [N, 20] prior draws, x [N, 4] simulations
+with torch.no_grad():
+    post = estimator.posterior(x_obs, torch.randn(16_384, 2), (0, 1))
+    draws = post.sample(1000)                 # [n_obs, 1000, 2]
+    z = post.normalisation()                  # ~1 per row for a well-trained ratio
+```
+
+## Maximum likelihood and profile intervals (`inference.likelihood`)
+
+→ **Guide:** [Likelihood-ratio inference](../methods/likelihood_inference.md)
+
+A *score function* is any callable `score(theta [M, P], x [M, ...]) -> [M]` equal to
+$\log p(x \mid \theta)$ up to an additive function of $x$, evaluated row by row and twice
+differentiable in $\theta$. All results are detached; `bounds` is a `[P, 2]` box.
+
+| Symbol | Description |
+|:-------|:------------|
+| `maximize_score(score, x, bounds, *, n_candidates=256, n_starts=4, steps=50, init=None, tol=None, chunk_size=None, generator=None)` | Batched global maximization (the MLE). Scrambled Sobol candidates, topographical start selection (discrete local maxima over the $2P$ nearest candidates), projected saddle-free Newton ascent with exact Hessians and Armijo backtracking. `init` `[N, P]` adds a start per row. Returns `ScoreMaximum(theta [N, P], score [N], at_bound [N, P])`. Deterministic given `generator`. |
+| `profile_interval(score, x, theta_hat, s_max, index, threshold, bounds, *, n_scan=8, steps=20, max_iter=50, tol=None, chunk_size=None)` | Profile-likelihood interval $\{t: \max_{\theta_j = t} s \ge s_{\max} - c\}$ for parameter `index`; `threshold` $c$ is a scalar or `[N]`. Scans the profile to each bound (warm-started inner Newton maximization), brackets the **outermost** crossing, refines it by Illinois regula falsi on $\sqrt{2(s_{\max} - p)}$. Returns `ProfileInterval(lower, upper, lower_at_bound, upper_at_bound)`. |
+| `likelihood_ratio_statistic(score, x, theta0, s_max, *, clamp=True, chunk_size=None)` | $\lambda = s_{\max} - s(\theta_0, x)$ for `theta0` `[N, P]` (result `[N]`) or a bank `[N or 1, K, P]` (result `[N, K]`). Clamped at 0: a negative value means `theta0` scores above the reported maximum and is never rejected. |
+| `wilks_threshold(confidence, df=1)` | $\tfrac12\chi^2_{\mathrm{df}}(\text{confidence})$ (0.5 for 68.27 %, 1.92 for 95 % at `df=1`). |
+| `ratio_classifier_score(classifier)` | Score of a `build_ratio_classifier` module or of the `NeuralRatioLoss` holding it. |
+| `flow_score(flow)` | Score of a `ContrastiveFlowLoss` / `NormalizingFlowLoss` (`log_prob(theta, x)`) or of a conditional flow (`flow(theta).log_prob(x)`). |
+| `ScoreMaximum` / `ProfileInterval` | Named tuples returned by `maximize_score` and `profile_interval`. |
+
+```python
+from torchregress.inference import (
+    maximize_score, profile_interval, ratio_classifier_score, wilks_threshold,
+)
+
+score = ratio_classifier_score(classifier.eval())           # NRE logit = log p(x|theta) + c(x)
+theta_hat, s_max, at_bound = maximize_score(score, x, bounds, init=posterior_mean)
+lo, hi, lo_flag, hi_flag = profile_interval(
+    score, x, theta_hat, s_max, index=2, threshold=wilks_threshold(0.68), bounds=bounds
+)
+```
+
+---
+
+## Neyman confidence sets (LF2I)
+
+→ **Guide:** [Neyman Confidence Sets](../methods/neyman.md)
+
+Neyman construction $R(x) = \{\theta : \lambda(\theta; x) \le C_\alpha(\theta)\}$
+for any statistic $\lambda$ that is large for incompatible $\theta$, with
+$C_\alpha(\theta)$, the $1-\alpha$ quantile of $\lambda(\theta; X)$ under
+$X \sim p(x \mid \theta)$, learned by quantile regression of
+$\lambda_i = \lambda(\theta_i; x_i)$ on $\theta_i$ over labelled calibration pairs
+(Dalmasso et al., LF2I).  Coverage targets every $\theta$, independently of the
+calibration population.
+
+| Symbol | Description |
+|:-------|:------------|
+| `CriticalValueRegressor(alpha=0.1, *, method="mlp", hidden=(64, 64), max_epochs=300, batch_size=512, lr=3e-3, weight_decay=0.0, val_fraction=0.2, patience=25, n_neighbors=None, transform="auto", seed=0)` | Estimates $C_\alpha(\theta)$ for one level (`alpha` scalar, `predict -> [M]`) or several (`alpha` sequence, `predict -> [M, L]`, columns in the given order, never crossing). `method="mlp"`: quantile-regression MLP on standardised `theta` (pinball loss, head = lowest quantile + softplus increments, initialised at the marginal quantiles, held-out early stopping with reduce-on-plateau, deterministic for a `seed`); `transform="auto"` fits `log(lambda + 0.01 mean(lambda))` when every statistic is non-negative. `method="knn"`: finite-sample quantile of the `k` nearest calibration statistics in standardised `theta` (default `k = ceil(N**(4/(4+P))/2)`, at least `ceil(10/min(alpha))`; `+inf` when `alpha < 1/(k+1)`). `fit(theta [N, P], statistic [N])`, `predict(theta)`, `predict_critical(theta)` (single level; the `WaldoConformal(critical_value_regressor=...)` interface). Attributes `levels`, `method_`, `transform_`, `n_neighbors_`, `best_epoch_`, `history_`. |
+| `NeymanConfidenceSet(critical_value)` | Wraps a fitted `CriticalValueRegressor` or a callable `theta [M, P] -> [M]` / `[M, L]`. `NeymanConfidenceSet.calibrate(theta, statistic, alpha=0.1, **regressor_kwargs)` fits and wraps. `contains(statistic [...], theta [..., P]) -> bool [...]` (or `[..., L]`); `region(statistic_fn, theta_bank, x, *, chunk_size=None) -> bool [N, K]` (or `[N, K, L]`) with `statistic_fn(theta_bank, x) -> [n, K]` and a shared `[K, P]` or per-row `[N, K, P]` bank; `critical_value(theta [..., P])`. |
+| `binned_conditional_coverage(theta, covered, *, nominal, bins=10, binning="uniform", confidence=0.95, bonferroni=True)` | Empirical coverage in bins along each parameter, with Wilson score intervals (Bonferroni over all non-empty bins). Returns one `BinnedCoverage` per parameter. |
+| `BinnedCoverage` | Frozen dataclass: `parameter`, `edges`, `count`, `coverage`, `lower`, `upper`, `under_covered` (upper bound below nominal), `over_covered`, `nominal`. |
+| `smooth_conditional_coverage(theta, covered, *, nominal, evaluate_at=None, degree=3, interactions=True, ridge=1e-3, confidence=0.95, simultaneous=True, max_iter=100, tol=1e-10)` | Logistic regression of the indicators on a polynomial basis of standardised `theta` (ridge-penalised Newton), with a Scheffé simultaneous band (or pointwise). Returns `SmoothCoverage`. |
+| `SmoothCoverage` | Frozen dataclass: `probability`, `lower`, `upper`, `under_covered`, `over_covered`, `nominal`, `coefficients`, `covariance`. |
+
+```python
+from torchregress.inference import NeymanConfidenceSet, binned_conditional_coverage
+
+cs = NeymanConfidenceSet.calibrate(theta_cal, stat_cal, alpha=[0.32, 0.05])
+covered = cs.contains(stat_test, theta_test)            # [N, 2] bool
+report = binned_conditional_coverage(theta_test, covered[:, 0], nominal=0.68)
+masks = cs.region(statistic_fn, theta_bank, x_test)     # [N, K, 2] bool
+```
 
 ---
 

@@ -13,13 +13,14 @@ For conceptual guides, derivations, and worked examples, see
 | `torchregress.losses` | Regression losses: point, robust, Gaussian, quantile, ordinal, censored, Poisson/Tweedie, EIV, conformal, … | [Losses API](losses.md) |
 | `torchregress.models` | Strong-default tabular MLP, robust preprocessing, `fit_tabular` trainer | [Models API](models.md) |
 | `torchregress.estimators` | Experimental model-agnostic `ConformalRegressor`, `CalibratedRegressor` and `calibrated_deep_ensemble` | [Estimators API](estimators.md) |
+| `torchregress.joint` | Joint multi-target predictives (`JointRegressor`), Sklar marginals and dependence ladder, joint conformal regions, recalibration, multivariate calibration diagnostics | [Joint API](joint.md) |
 | `torchregress.ensemble` | Deep ensembles, heteroscedastic ensembles, batch ensembles, SWAG, MC-dropout, BNN | [Ensemble API](ensemble.md) |
 | `torchregress.losses.conformal` | Conformal predictors & `ConformalLoss` | [Conformal API](conformal.md) |
 | `torchregress.algorithms` | IRLS (single and batched), batched normal equations / NNLS, SIMEX, RC, LatentNN, TicTac, heteroscedastic Laplace, IVON | [Algorithms API](algorithms.md) |
 | `torchregress.metrics` | Point, distribution, interval, calibration, OOD, ensemble, multivariate, ordinal, censored, decision | [Metrics API](metrics.md) |
 | `torchregress.calibration` | Variance temperature, isotonic mean, PIT, semi-conformal, label shift | [Calibration API](calibration.md) |
 | `torchregress.constraints` | Output-head constraints (non-negative, bounded, non-crossing, simplex, spectral norm) | [Constraints API](constraints.md) |
-| `torchregress.inference` | Prediction-powered inference (PPI) | [Inference API](inference.md) |
+| `torchregress.inference` | Prediction-powered inference (PPI), orthogonal inference, likelihood-ratio inference, Neyman confidence sets (LF2I) | [Inference API](inference.md) |
 | `torchregress.causal` | Doubly-robust ATE/CATE, overlap diagnostics, policy value | [Causal API](causal.md) |
 | `torchregress.viz` | Diagnostic, monitoring, results, and utility plotting | [Visualization API](viz.md) |
 | `torchregress.test_time` | Bayesian linear heads, OT shift conformal, BLR predictive adapters | [Test-time API](test_time.md) |
@@ -39,6 +40,7 @@ For conceptual guides, derivations, and worked examples, see
 | `algorithms` | Lazy submodule of error-in-variables and robust algorithms (IRLS, SIMEX, RC, LatentNN, TicTac, IVON). |
 | `models` | Lazy submodule of the tabular MLP, its preprocessor and trainer. |
 | `estimators` | Lazy submodule of experimental model-agnostic conformal / calibration wrappers and the calibrated deep-ensemble recipe. |
+| `joint` | Lazy submodule of joint multi-target predictive distributions, dependence models, joint conformal regions, recalibrators and diagnostics. |
 | `ensemble` | Lazy submodule of deep ensembles, MC-dropout, SWAG, snapshot and Bayesian model building blocks. |
 | `semi_supervised` | Lazy submodule of teacher–student semi-supervised training. |
 | `test_time` | Lazy submodule of test-time adaptation (Bayesian heads, label shift, OT conformal reweighting, alignment). |
@@ -98,7 +100,8 @@ torchregress/
 ├── ensemble/              # Ensemble models and building blocks
 ├── algorithms/            # IRLS, SIMEX, RC, LatentNN, TicTac, IVON
 ├── test_time/             # Bayesian linear heads, OT shift, BLR adapters
-├── inference/             # Prediction-powered inference
+├── inference/             # PPI, ratio reweighting, Neyman confidence sets
+├── joint/                 # JointRegressor, JointPredictive, dependence ladder, regions, recalibration, diagnostics
 ├── constraints/           # Output-head constraints
 ├── comparison.py          # Comparison-example helpers (seeds, JSON summary)
 ├── prediction.py          # Predictive batch containers
@@ -128,6 +131,7 @@ viz = tr.viz                  # tr.viz.set_style(); tr.viz.plot_residuals(...)
 constraints = tr.constraints
 causal = tr.causal
 inference = tr.inference
+joint = tr.joint              # tr.joint.JointRegressor().fit(X, Y)
 algorithms = tr.algorithms
 test_time = tr.test_time
 utils = tr.utils

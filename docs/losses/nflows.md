@@ -540,14 +540,18 @@ the mixture: one affine map per block cannot split a mode.
     before switching.
 
 !!! warning "Sample through the loss, not the raw zuko flow"
-    Inverting an autoregressive flow (NSF, MAF, BPF, TarFlow) rebuilds every
-    layer's univariate parameters once per target per layer, and torch's cached
-    inverse transforms keep them in reference cycles until Python's garbage
-    collector runs. `NormalizingFlowLoss.sample` collects them after each
-    block of at most 8192 draws (contexts × samples). Large requests are also
-    faster that way: 51,200 NSF draws at 16 targets took 33 s instead of 84 s.
-    Calling `flow(context).sample(...)` directly skips both: in the benchmark
-    above, repeated raw calls at 16 targets grew one process to about 18 GB on Linux.
+    zuko inverts an autoregressive flow by sweeping each layer once per target,
+    rebuilding the univariate parameters of every target at each sweep, and
+    torch's cached inverse transforms keep them in reference cycles until
+    Python's garbage collector runs. `NormalizingFlowLoss.sample` collects them
+    after each block of at most 8192 draws (contexts × samples). With that
+    inverse (a flow built directly from `zuko.flows`, or TarFlow), 51,200 NSF
+    draws at 16 targets took 33 s through the loss and 84 s through
+    `flow(context).sample(...)`, and repeated raw calls grew one process to
+    about 18 GB on Linux. NSF, MAF and BPF flows built by `create_flow_model`
+    solve each target once per layer instead (the same map; 4 times faster at
+    16 targets, 7 times at 32), so they build $d$ times fewer of these
+    parameters; sampling through the loss still bounds what is alive at once.
 
 ## Flow Architectures
 
@@ -564,7 +568,7 @@ the mixture: one affine map per block cannot split a mode.
 2. **Mask semantics**: Flow objectives model a **joint density** over all target dimensions. Only **sample-level** masking is supported — if one target dimension is missing, drop the whole sample.
 3. **Architecture choice matters**: `RealNVP` is fast but less expressive; `NSF` is most expressive but slower. Match the flow type to your target: use `NSF` for complex multimodality, `MAF` for conditional density estimation, `RealNVP` for a quick baseline.
 4. **ContrastiveFlowLoss is task-specific**: It optimises a contrastive likelihood-ratio/ranking objective, not density calibration. `temperature != 1` or `margin != 0` leave the calibrated-likelihood-ratio regime; negative contexts must follow a meaningful reference distribution for the ratios to be interpretable. If you need well-calibrated conditional densities for sampling or downstream UQ, start with `NormalizingFlowLoss`. For classifier-based NRE see [`NeuralRatioLoss`](nre.md).
-5. **Dependency**: Requires [`zuko`](https://github.com/probabilists/zuko). Not installed by default; use `pip install torchregress[flows]`.
+5. **Dependency**: Built on [`zuko`](https://github.com/probabilists/zuko), a core dependency.
 
 ## When To Use Which Flow Objective
 
@@ -683,6 +687,15 @@ log_p_std = ensemble.log_prob_std(x_test, y_test)  # [N]
 !!! tip "Cost"
     `entropy_decomposition` scores every member's draws under every member: $M^2 S$ flow
     evaluations per row. Use small $S$ (32–128) for monitoring and larger $S$ only for reports.
+
+## Joint predictives, regions and recalibration
+
+A fitted flow head becomes a `torchregress.joint.JointPredictive` with
+`FlowJoint(flow_loss, context)` (latent map, masks when the flow supports them)
+or `ConditionalModelJoint(flow_loss_or_ensemble, context)` (any head with
+`log_prob(context, y)` and `sample(context, n)`, including `DensityEnsemble`),
+which gives conformal regions, recalibration and calibration diagnostics:
+→ See [Joint Multi-Target Regression](../guide/joint-regression.md).
 
 ## References
 

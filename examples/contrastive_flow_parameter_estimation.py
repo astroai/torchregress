@@ -25,7 +25,6 @@ Modes (``--mode``):
     Runs ``demo`` then ``compare``. Each mode reseeds itself, so its output matches a
     standalone run.
 
-Requires the optional ``zuko`` dependency (``pip install 'torchregress[flows]'``).
 """
 
 import argparse
@@ -1137,7 +1136,6 @@ def run_comparison(
             rows=summary_rows,
             notes=[
                 "Shared pseudoexperiment generator and shared parameter scan grid",
-                "Flow/NRE/NPE rows are optional when zuko is unavailable",
                 "SBC/TARP are computed from posterior weights resampled on the scan grid "
                 "(scan methods) or from NPE posterior samples",
             ],

@@ -42,7 +42,7 @@ $$\mathcal{L} = \frac{1}{\sum w_i m_i} \sum w_i m_i \, \ell(y_{\text{pred}, i}, 
 
 ## Gaussian & heteroscedastic
 
-→ **Guides:** [Gaussian losses](../losses/gaussian.md) · [Faithful Gaussian](../losses/faithful_gaussian.md) · [Beta-NLL](../losses/beta_nll.md) · [Wasserstein bound](../losses/gaussian_wasserstein.md)
+→ **Guides:** [Gaussian losses](../losses/gaussian.md) · [Faithful Gaussian](../losses/faithful_gaussian.md) · [Beta-NLL](../losses/beta_nll.md) · [Wasserstein bound](../losses/gaussian_wasserstein.md) · [Known + model covariance](../losses/known_covariance.md)
 
 | Symbol | Signature | Output |
 |:-------|:----------|:-------|
@@ -56,6 +56,9 @@ $$\mathcal{L} = \frac{1}{\sum w_i m_i} \sum w_i m_i \, \ell(y_{\text{pred}, i}, 
 | `symmetric_spd_matrix_sqrt` | `symmetric_spd_matrix_sqrt(sigma, *, eps=1e-8)` | Matrix square root for Wasserstein bound |
 | `MultivariateGaussianLoss` | `MultivariateGaussianLoss(...)` | mean + full Σ |
 | `LowRankGaussianLoss` | `LowRankGaussianLoss(min_variance=1e-6, jitter=1e-6, eps=1e-8, reduction="mean")` | mean + W·Wᵀ + D |
+| `known_covariance_gaussian_nll` | `known_covariance_gaussian_nll(residual, known_covariance=None, *, known_variance=None, model_scale=None, model_factor=None, mask=None, return_whitened=False, jitter=0.0, max_jitter=0.0, compute_dtype=None) → KnownCovarianceGaussianResult` | Exact per-row NLL of `N(0, C_known + diag(s²) + U Uᵀ)`; equilibrated batched Cholesky, masked dimensions marginalised (principal submatrix), χ², log-det, dof, whitened residuals |
+| `KnownCovarianceGaussianNLL` | `KnownCovarianceGaussianNLL(n_features=None, *, scatter="none", rank=0, factor="fractional", init_fraction=1e-2, init_floor=1e-3, learn_floor=True, init_factor_scale=None, jitter=0.0, max_jitter=0.0, compute_dtype=None, reduction="mean")`; `forward(y_pred, target, known_covariance=None, known_variance=None, model_scale=None, model_factor=None, mask=None, weights=None)`; `evaluate(...)`; `model_covariance_terms(y_pred)` | Reducing loss over rows with learned model covariance: `scatter="fractional"` → `(a⊙ŷ)² + b²`, `"constant"` → `b²`, `rank=k` → `U = ŷ⊙V` or `V` |
+| `KnownCovarianceGaussianResult` | `NamedTuple(nll, chi2, log_det, dof, whitened, jitter)` | Result of `known_covariance_gaussian_nll` / `KnownCovarianceGaussianNLL.evaluate` |
 | `create_gaussian_nll` | `create_gaussian_nll(covariance_type="diagonal")` | Factory |
 | `low_rank_output_dim` | `low_rank_output_dim(n_features, rank) → int` | → See [Utilities API](utils.md) |
 | `split_low_rank_gaussian_output` | `split_low_rank_gaussian_output(y_pred, n_features, rank)` | → See [Utilities API](utils.md) |
@@ -114,7 +117,7 @@ For `[..., N]` sequences (spectra, light curves, profiles), batched over the lea
 
 ## Quantile, expectile, distributional
 
-→ **Guides:** [Quantile & expectile](../losses/quantile_expectile.md) · [MDN](../losses/mdn.md) · [Flows](../losses/nflows.md) · [Evidential](../losses/advanced.md)
+→ **Guides:** [Quantile & expectile](../losses/quantile_expectile.md) · [MDN](../losses/mdn.md) · [Student-t mixtures](../losses/student_t_mixture.md) · [Flows](../losses/nflows.md) · [Evidential](../losses/advanced.md)
 
 | Symbol | Signature | Description |
 |:-------|:----------|:------------|
@@ -126,7 +129,8 @@ For `[..., N]` sequences (spectra, light curves, profiles), batched over the lea
 | `ExpectileCrossoverLoss` | `ExpectileCrossoverLoss(expectiles=[...])` | + non-crossing penalty (levels must be strictly ascending) |
 | `quantile_loss` | `quantile_loss(y_pred, target, quantile=0.5, mask=None, weights=None, reduction="mean")` | Functional pinball loss |
 | `expectile_loss` | `expectile_loss(y_pred, target, expectile=0.5, mask=None, weights=None, reduction="mean")` | Functional expectile loss |
-| `MixtureDensityLoss` | `MixtureDensityLoss(n_components=5, reduction="mean")` | Mixture Density Network NLL |
+| `MixtureDensityLoss` | `MixtureDensityLoss(n_components, n_features, covariance_type="diagonal", min_std=1e-3, eps=1e-8, reduction="mean", full_parameterization="precision", df=math.inf, learn_df=False, max_std=None)`; `distribution(y_pred) → StudentTMixture` | Mixture Density Network NLL; Gaussian components at `df=math.inf`, multivariate Student-t otherwise |
+| `StudentTMixture` | `StudentTMixture(logits, loc, *, scale_tril=None, precision_tril=None, scale_diag=None, df=math.inf)` | Batched mixture of multivariate Student-t: `log_prob`/`component_log_prob(value, mask=None)`, `component_observation_log_prob(value, design, noise_var, *, offset=None, valid=None)`, `component_censored_log_prob(limit, design, noise_var, *, offset=None, upper=True, valid=None)`, `mixture_log_prob`, `condition(index, value, noise_var)`, `marginal_cdf`, `marginal_quantile`, `sample`, moments |
 | `NormalizingFlowLoss` | `NormalizingFlowLoss(flow=..., reduction="mean")` | Conditional flow NLL (requires `zuko`) |
 | `NoiseAwareDensityLoss` | `NoiseAwareDensityLoss(base_loss, sigma=None, mode="auto", ...)` | Marginal likelihood with Gaussian label noise; GH for scalar flows, analytic for diagonal MDNs |
 | `BinnedDensityLoss` | `BinnedDensityLoss(bin_edges, label_smoothing=0.0)` | Smoothed histogram / ordinal-CDF scalar density head |
@@ -141,6 +145,7 @@ For `[..., N]` sequences (spectra, light curves, profiles), batched over the lea
 | `NeuralRatioLoss` | `NeuralRatioLoss(classifier, *, criterion="bce", reduction="mean")` | Classifier-based neural ratio estimation; `forward(context, observations, negative_context=..., negative_target=None, ...)` |
 | `build_ratio_classifier` | `build_ratio_classifier(context_dim, observable_dim, hidden_dims=(64,64), activation="silu")` | Default MLP logit scorer for NRE |
 | `neural_ratio_logits` | `neural_ratio_logits(classifier, context, observable)` | Per-candidate log-ratio logits |
+| `in_batch_negative_index` | `in_batch_negative_index(batch_size, n_negatives, *, generator=None, device=None)` | `[N, K]` indices of `K` distinct other rows per row (never the row itself): `theta[index]` is a negative bank drawn from the batch |
 | `neural_ratio_loss` | `neural_ratio_loss(classifier, context, observable, negative_context, negative_target=None, criterion="bce", reduction="mean")` | Functional NRE loss |
 | `EvidentialRegressionLoss` | `EvidentialRegressionLoss(coeff_nig=1e-2, reduction="mean", unconstrained_inputs=True)` | NIG evidential regression |
 | `DiscreteWasserstein1Loss` | `DiscreteWasserstein1Loss(bin_edges=None, from_logits=False, reduction="mean")` | 1-Wasserstein between mass vectors on a shared grid; see [Grid & basis densities](../losses/density_basis.md) |

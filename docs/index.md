@@ -156,6 +156,28 @@ For full end-to-end workflows, see the
 [Quick Start](getting-started/quickstart.md) and the
 [comprehensive comparison examples](examples/index.md).
 
+### Joint multi-target prediction
+
+Predict several targets together: one joint distribution per row, and a
+prediction region for the whole vector with a calibrated coverage statement.
+
+```python
+from torchregress.joint import JointRegressor
+
+model = JointRegressor().fit(X, Y)        # X [N, p], Y [N, d]; NaN marks a missing target
+dist = model.predict(X_new)               # one joint distribution per row
+draws = dist.sample(1000)                 # [n, 1000, d] plausible target vectors
+region = model.region(X_new, alpha=0.1)   # 90% region per row
+inside = region.contains(Y_new)           # [n] booleans: is the whole vector inside?
+```
+
+![Corner plot of one joint prediction with its 90% prediction region and the true value](assets/images/joint/guide/example_corner.png)
+
+Read [Joint Multi-Target Regression](guide/joint-regression.md): one guide,
+from the three-layer picture (heads, joint predictives, tools) and a worked
+example to the mathematics, a section for readers who know MCMC or
+simulation-based inference, and recipes.
+
 ---
 
 ## Installation
@@ -164,12 +186,8 @@ For full end-to-end workflows, see the
 pip install torchregress
 ```
 
-*Requires PyTorch 2.4+ and Python 3.12–3.14 (3.13 recommended).* For normalizing flows, install
-the optional extra:
-
-```bash
-pip install torchregress[flows]
-```
+*Requires PyTorch 2.13+ and Python 3.12–3.14 (3.13 recommended).* Normalizing flows (zuko)
+are included.
 
 ---
 

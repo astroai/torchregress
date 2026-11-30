@@ -5,8 +5,6 @@ import math
 import pytest
 import torch
 
-pytest.importorskip("zuko")
-
 from torchregress.models.copula_spline import GaussianCopulaSplineHead
 
 

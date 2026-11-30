@@ -8,8 +8,6 @@ import warnings
 import pytest
 import torch
 
-zuko = pytest.importorskip("zuko")
-
 from torchregress.losses import (  # noqa: E402
     NormalizingFlowLoss,
     create_flow_model,

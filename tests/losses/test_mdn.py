@@ -99,75 +99,55 @@ class TestMixtureDensityLoss:
                 assert (torch.diagonal(L) > 0).all()
 
     def test_log_prob_diagonal(self):
-        """Test log probability calculation with diagonal covariance."""
+        """Component log densities for diagonal covariance (via the shared mixture)."""
         n_components, n_features = 2, 3
         loss_fn = MixtureDensityLoss(n_components, n_features)
 
         batch_size = 5
+        y_pred = torch.randn(batch_size, loss_fn.expected_output_size)
         target = torch.randn(batch_size, n_features)
-        means = torch.randn(batch_size, n_components, n_features)
-        stds = torch.rand(batch_size, n_components, n_features) + 0.1  # ensure positive
+        log_weights, means, stds = loss_fn._extract_distribution_parameters(y_pred)
 
-        log_probs = loss_fn._log_prob_diagonal(target, means, stds)
-
-        # Check shape
+        log_probs = loss_fn.distribution(y_pred).component_log_prob(target)
         assert log_probs.shape == (batch_size, n_components)
 
-        # Verify calculation for one example
-        b, c = 0, 0  # batch and component indices for verification
-        y = target[b]
-        mu = means[b, c]
-        sigma = stds[b, c]
-
-        # Manual calculation
-        norm_dist = (y - mu) / sigma
-        exponent = -0.5 * torch.sum(norm_dist**2)
-        log_det = -torch.sum(torch.log(sigma + loss_fn.eps))
-        const = -0.5 * n_features * loss_fn.log_2pi
-        expected_log_prob = exponent + log_det + const
-
+        b, c = 0, 0
+        norm_dist = (target[b] - means[b, c]) / stds[b, c]
+        expected_log_prob = (
+            -0.5 * torch.sum(norm_dist**2)
+            - torch.sum(torch.log(stds[b, c]))
+            - 0.5 * n_features * loss_fn.log_2pi
+        )
         assert torch.isclose(log_probs[b, c], expected_log_prob)
+        expected_nll = -torch.logsumexp(
+            log_weights
+            + torch.distributions.Normal(means, stds).log_prob(target.unsqueeze(-2)).sum(-1),
+            dim=-1,
+        )
+        torch.testing.assert_close(
+            loss_fn._calculate_nll(target, (log_weights, means, stds)), expected_nll
+        )
 
     def test_log_prob_full(self):
-        """Test log probability calculation with full covariance."""
-        n_components, n_features = 2, 2  # Using n_features=2 for simplicity
+        """Component log densities for a covariance-Cholesky full head."""
+        n_components, n_features = 2, 2
         # Covariance-Cholesky formula (precision form: tests/audit/test_audit_c2.py).
         loss_fn = MixtureDensityLoss(
             n_components, n_features, covariance_type="full", full_parameterization="covariance"
         )
 
         batch_size = 3
+        y_pred = torch.randn(batch_size, loss_fn.expected_output_size)
         target = torch.randn(batch_size, n_features)
-        means = torch.randn(batch_size, n_components, n_features)
+        _, means, L_matrices = loss_fn._extract_distribution_parameters(y_pred)
 
-        # Create valid lower triangular matrices
-        L_matrices = torch.zeros(batch_size, n_components, n_features, n_features)
-        for b in range(batch_size):
-            for c in range(n_components):
-                L = torch.tril(torch.randn(n_features, n_features))
-                L.diagonal().copy_(torch.exp(torch.randn(n_features)))  # Positive diagonal
-                L_matrices[b, c] = L
-
-        log_probs = loss_fn._log_prob_full(target, means, L_matrices)
-
-        # Check shape
+        log_probs = loss_fn.distribution(y_pred).component_log_prob(target)
         assert log_probs.shape == (batch_size, n_components)
 
-        # Verify calculation for one example
-        b, c = 0, 0  # batch and component indices for verification
-        y = target[b]
-        mu = means[b, c]
-        L = L_matrices[b, c]
-
-        # Manual calculation
-        residual = y - mu
-        z = torch.triangular_solve(residual.unsqueeze(1), L, upper=False)[0].squeeze(1)
-        quad_term = torch.sum(z**2)
-        log_det = 2 * torch.sum(torch.log(torch.diagonal(L) + loss_fn.eps))
-        const_term = n_features * loss_fn.log_2pi
-        expected_log_prob = -0.5 * (quad_term + log_det + const_term)
-
-        assert torch.isclose(log_probs[b, c], expected_log_prob, rtol=1e-4)
+        expected = torch.distributions.MultivariateNormal(means, scale_tril=L_matrices).log_prob(
+            target.unsqueeze(-2)
+        )
+        torch.testing.assert_close(log_probs, expected, rtol=1e-5, atol=1e-5)
 
     def test_forward_diagonal(self):
         """Test forward pass with diagonal covariance."""
@@ -458,3 +438,273 @@ class TestMDNMixtureAggregationNumerics:
         expected = -torch.log((weights * comp).sum(-1)).mean()
 
         assert torch.allclose(loss, expected, rtol=1e-5, atol=1e-6)
+
+
+class TestStudentTComponents:
+    """``df`` option: Student-t components through ``StudentTMixture`` (df=inf is Gaussian)."""
+
+    @pytest.mark.parametrize(
+        "cov_type,param",
+        [("diagonal", "precision"), ("full", "precision"), ("full", "covariance")],
+    )
+    @pytest.mark.parametrize("df", [1.5, 6.0])
+    def test_matches_scipy_multivariate_t(self, cov_type, param, df):
+        from scipy import stats
+
+        torch.manual_seed(3)
+        loss_fn = MixtureDensityLoss(
+            3, 2, covariance_type=cov_type, full_parameterization=param, df=df, reduction="none"
+        )
+        y_pred = torch.randn(5, loss_fn.expected_output_size, dtype=torch.float64)
+        target = torch.randn(5, 2, dtype=torch.float64)
+        logw, means, factor = loss_fn._extract_distribution_parameters(y_pred)
+        if cov_type == "diagonal":
+            cov = torch.diag_embed(factor.square()).to(device=factor.device, dtype=factor.dtype)
+        elif param == "precision":
+            cov = torch.linalg.inv(factor @ factor.mT)
+        else:
+            cov = factor @ factor.mT
+        expected = []
+        for b in range(5):
+            dens = [
+                stats.multivariate_t(means[b, k].numpy(), cov[b, k].numpy(), df=df).logpdf(
+                    target[b].numpy()
+                )
+                for k in range(3)
+            ]
+            expected.append(-torch.logsumexp(logw[b] + torch.tensor(dens), dim=0))
+        torch.testing.assert_close(
+            loss_fn(y_pred, target), torch.stack(expected), rtol=1e-10, atol=1e-10
+        )
+
+    def test_large_df_approaches_gaussian_head(self):
+        torch.manual_seed(4)
+        gauss = MixtureDensityLoss(2, 3, covariance_type="full")
+        y_pred = torch.randn(8, gauss.expected_output_size, dtype=torch.float64)
+        target = torch.randn(8, 3, dtype=torch.float64)
+        t_loss = MixtureDensityLoss(2, 3, covariance_type="full", df=1e9)
+        torch.testing.assert_close(
+            t_loss(y_pred, target), gauss(y_pred, target), rtol=1e-7, atol=1e-7
+        )
+        assert gauss.gaussian_components and not t_loss.gaussian_components
+
+    def test_learned_df_receives_gradient(self):
+        torch.manual_seed(5)
+        loss_fn = MixtureDensityLoss(2, 2, df=4.0, learn_df=True)
+        assert float(loss_fn.df) == pytest.approx(4.0)
+        y_pred = torch.randn(16, loss_fn.expected_output_size, requires_grad=True)
+        target = torch.randn(16, 2) * 3
+        loss_fn(y_pred, target).backward()
+        assert loss_fn.raw_df.grad is not None and torch.isfinite(loss_fn.raw_df.grad)
+        assert torch.isfinite(y_pred.grad).all()
+        assert any(p is loss_fn.raw_df for p in loss_fn.parameters())
+
+    def test_learned_df_is_exact_and_log_scale(self):
+        loss_fn = MixtureDensityLoss(2, 2, df=5.0, learn_df=True).double()
+        assert float(loss_fn.df) == 5.0  # exact in float64 (raw_df starts at 0)
+        assert loss_fn.df.dtype == torch.float64
+        # One Adam step moves df by the same fraction at any df (log scale).
+        for start in (3.0, 30.0):
+            loss_fn = MixtureDensityLoss(1, 1, df=start, learn_df=True)
+            opt = torch.optim.Adam(loss_fn.parameters(), lr=1e-2)
+            y_pred = torch.zeros(64, loss_fn.expected_output_size)
+            loss_fn(y_pred, torch.randn(64, 1) * 5).backward()  # heavy tails: df down
+            opt.step()
+            assert float(loss_fn.df) == pytest.approx(start * math.exp(-1e-2), rel=1e-5)
+
+    def test_partially_observed_rows_use_the_exact_marginal(self):
+        torch.manual_seed(8)
+        for cov in ("diagonal", "full"):
+            loss_fn = MixtureDensityLoss(3, 3, covariance_type=cov, df=4.0, reduction="none")
+            y_pred = torch.randn(6, loss_fn.expected_output_size, dtype=torch.float64)
+            target = torch.randn(6, 3, dtype=torch.float64)
+            mask = torch.tensor(
+                [[1, 1, 1], [1, 0, 1], [0, 1, 0], [0, 0, 0], [1, 1, 0], [0, 0, 1]],
+                dtype=torch.bool,
+            )
+            target_nan = torch.where(mask, target, torch.full_like(target, math.nan))
+            got = loss_fn(y_pred, target_nan, mask=mask)
+            exact = -loss_fn.distribution(y_pred).log_prob(target, mask=mask)
+            expected = torch.where(mask.any(-1), exact, torch.zeros_like(exact))
+            torch.testing.assert_close(got, expected)
+            assert torch.isfinite(got).all()
+            # Rows with no observed feature are excluded from the mean.
+            loss_fn.reduction = "mean"
+            mean = loss_fn(y_pred, target_nan, mask=mask)
+            torch.testing.assert_close(mean, exact[mask.any(-1)].mean())
+
+    def test_invalid_df(self):
+        with pytest.raises(ValueError, match="df"):
+            MixtureDensityLoss(2, 2, df=0.0)
+        with pytest.raises(ValueError, match="finite"):
+            MixtureDensityLoss(2, 2, learn_df=True)
+
+    def test_sampling_moments_and_distribution(self):
+        torch.manual_seed(6)
+        loss_fn = MixtureDensityLoss(2, 2, covariance_type="full", df=5.0)
+        y_pred = torch.randn(3, loss_fn.expected_output_size, dtype=torch.float64)
+        samples = loss_fn.sample(y_pred, n_samples=200_000)
+        assert samples.shape == (200_000, 3, 2)
+        mean, std = loss_fn.predict_mean_std(y_pred)
+        torch.testing.assert_close(samples.mean(0), mean, rtol=0, atol=0.03)
+        torch.testing.assert_close(samples.std(0), std, rtol=0.05, atol=0.0)
+        mixture = loss_fn.distribution(y_pred)
+        lower, upper = loss_fn.predict_interval(y_pred, confidence=0.9)
+        exact = mixture.marginal_quantile([0.05, 0.95])
+        torch.testing.assert_close(lower, exact[..., 0], rtol=1e-12, atol=1e-12)
+        torch.testing.assert_close(upper, exact[..., 1], rtol=1e-12, atol=1e-12)
+        # The exact bounds agree with the Monte Carlo quantiles of the samples.
+        mc = torch.quantile(samples, torch.tensor([0.05, 0.95], dtype=samples.dtype), dim=0)
+        torch.testing.assert_close(lower, mc[0], rtol=0.05, atol=0.02)
+        torch.testing.assert_close(upper, mc[1], rtol=0.05, atol=0.02)
+
+
+class TestMaxStd:
+    """Upper bound on the spread of every component (``max_std``)."""
+
+    FORMS = [("diagonal", "precision"), ("full", "precision"), ("full", "covariance")]
+
+    @staticmethod
+    def _loss(covariance: str, form: str, max_std, d: int = 3, k: int = 4) -> MixtureDensityLoss:
+        return MixtureDensityLoss(
+            n_components=k,
+            n_features=d,
+            covariance_type=covariance,
+            full_parameterization=form,
+            max_std=max_std,
+        )
+
+    @staticmethod
+    def _largest(loss: MixtureDensityLoss, out: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Largest standard deviation of any component, and largest root-mean variance."""
+        _, _, factor = loss._extract_distribution_parameters(out)
+        if loss.covariance_type == "diagonal":
+            return factor.amax(), factor.square().mean(-1).sqrt().amax()
+        if loss.full_parameterization == "precision":
+            eye = torch.eye(factor.shape[-1], dtype=factor.dtype)
+            factor = torch.linalg.solve_triangular(factor, eye.expand_as(factor), upper=False).mT
+        cov = factor @ factor.mT
+        top = torch.linalg.eigvalsh(cov)[..., -1].amax().sqrt()
+        mean = (cov.diagonal(dim1=-2, dim2=-1).mean(-1)).amax().sqrt()
+        return top, mean
+
+    @pytest.mark.parametrize(("covariance", "form"), FORMS)
+    def test_no_component_is_wider_than_the_bound(self, covariance: str, form: str) -> None:
+        gen = torch.Generator().manual_seed(0)
+        bounded = self._loss(covariance, form, 4.0)
+        free = self._loss(covariance, form, None)
+        # outputs far from zero: near-singular precisions, huge and tiny scales
+        out = 6.0 * torch.randn(
+            64, bounded.expected_output_size, generator=gen, dtype=torch.float64
+        )
+        _, free_mean = self._largest(free, out)
+        top, mean = self._largest(bounded, out)
+        assert float(free_mean) > 2 * 4.0  # the unbounded head does go beyond the bound
+        assert float(mean) <= 4.0 * (1 + 1e-9)  # average variance over the features
+        assert float(top) <= 4.0 * math.sqrt(3) * (1 + 1e-9)  # hence every direction
+        if covariance == "diagonal":
+            assert float(top) <= 4.0
+
+    @pytest.mark.parametrize(("covariance", "form"), FORMS)
+    def test_components_within_the_bound_are_untouched(self, covariance: str, form: str) -> None:
+        gen = torch.Generator().manual_seed(1)
+        bounded = self._loss(covariance, form, 50.0)
+        free = self._loss(covariance, form, None)
+        out = 0.3 * torch.randn(32, bounded.expected_output_size, generator=gen)
+        y = torch.randn(32, 3, generator=gen)
+        for a, b in zip(
+            bounded._extract_distribution_parameters(out),
+            free._extract_distribution_parameters(out),
+            strict=True,
+        ):
+            assert torch.equal(a, b)
+        assert torch.equal(bounded(out, y), free(out, y))
+
+    @pytest.mark.parametrize("form", ["precision", "covariance"])
+    def test_a_component_beyond_the_bound_keeps_its_shape(self, form: str) -> None:
+        gen = torch.Generator().manual_seed(4)
+        bounded = self._loss("full", form, 1.0, d=3, k=2)
+        free = self._loss("full", form, None, d=3, k=2)
+        out = torch.randn(6, bounded.expected_output_size, generator=gen, dtype=torch.float64)
+        out[:, 2 + 2 * 3 :] *= 0.2 if form == "precision" else 5.0  # wide components
+        _, _, f_b = bounded._extract_distribution_parameters(out)
+        _, _, f_f = free._extract_distribution_parameters(out)
+        ratio = f_b / f_f
+        lower = torch.tril(torch.ones(3, 3, dtype=torch.bool))
+        # one factor per component: the same matrix up to a scalar
+        per_component = ratio[..., lower].reshape(6, 2, -1)
+        spread = per_component.amax(-1) - per_component.amin(-1)
+        assert float(spread.abs().amax()) < 1e-9
+        assert bool((per_component[..., 0] != 1).any())  # and the bound was active
+
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+    @pytest.mark.parametrize("form", ["precision", "covariance"])
+    def test_draws_stay_in_range_for_nearly_singular_factors(self, form: str, dtype) -> None:
+        torch.manual_seed(2)
+        bounded = self._loss("full", form, 3.0, d=2, k=3)
+        free = self._loss("full", form, None, d=2, k=3)
+        out = torch.zeros(4, bounded.expected_output_size, dtype=dtype)
+        # one component with its precision diagonal at the min_std floor (1e-3), or with
+        # a scale of softplus(40) = 40, and a huge off-diagonal entry
+        tril_start = 3 + 3 * 2
+        out[:, tril_start] = -40.0 if form == "precision" else 40.0
+        out[:, tril_start + 1] = 1e4
+        wild = free.distribution(out).sample((4000,))
+        tame = bounded.distribution(out).sample((4000,))
+        assert float(wild.abs().amax()) > (1e3 if form == "precision" else 100.0)
+        assert float(tame.abs().amax()) < 3.0 * math.sqrt(2) * 8  # eight bounded deviations
+        mix = bounded.distribution(out)
+        draws = mix.sample((20000,))
+        assert bool(torch.isfinite(mix.log_prob(draws)).all())
+        cov = torch.cov(draws[:, 0].T.double())
+        assert float(cov.diagonal().mean()) <= 3.0**2 * 1.1
+
+    def test_gradients_are_finite_and_reach_a_bounded_component(self) -> None:
+        gen = torch.Generator().manual_seed(3)
+        for covariance, form in self.FORMS:
+            loss = self._loss(covariance, form, 2.0)
+            out = (5.0 * torch.randn(16, loss.expected_output_size, generator=gen)).requires_grad_()
+            y = torch.randn(16, 3, generator=gen)
+            loss(out, y).backward()
+            assert bool(torch.isfinite(out.grad).all())
+            if covariance == "full":
+                assert float(out.grad[:, 4 + 4 * 3 :].abs().sum()) > 0
+
+    def test_one_bound_per_feature_for_diagonal_components(self) -> None:
+        loss = self._loss("diagonal", "precision", torch.tensor([1.0, 2.0, 30.0]))
+        out = torch.full((5, loss.expected_output_size), 20.0)
+        _, _, stds = loss._extract_distribution_parameters(out)
+        torch.testing.assert_close(
+            stds.amax(dim=(0, 1)), torch.tensor([1.0, 2.0, 20.0 + 1e-3]), rtol=1e-4, atol=1e-4
+        )
+
+    def test_rejects_bad_bounds(self) -> None:
+        with pytest.raises(ValueError, match="max_std"):
+            self._loss("diagonal", "precision", 0.0)
+        with pytest.raises(ValueError, match="max_std"):
+            self._loss("diagonal", "precision", float("inf"))
+        with pytest.raises(ValueError, match="one max_std"):
+            self._loss("full", "precision", torch.tensor([1.0, 2.0, 3.0]))
+
+    @pytest.mark.parametrize("offdiag", [10.0, 100.0, 1e4])
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+    def test_a_precision_factor_whose_inverse_overflows_is_still_bounded(
+        self, dtype, offdiag: float
+    ) -> None:
+        # Eight features: with the diagonal at the floor and large off-diagonals the
+        # inverse of the precision factor grows like (offdiag / 1e-3)^7 and overflows
+        # float32, where an "is the norm finite" test would let the component through.
+        torch.manual_seed(5)
+        d, k = 8, 2
+        bounded = self._loss("full", "precision", 3.0, d=d, k=k)
+        out = torch.zeros(3, bounded.expected_output_size, dtype=dtype)
+        i, j = torch.tril_indices(d, d)
+        start = k + k * d
+        out[:, start : start + len(i)] = torch.where(i == j, -50.0, offdiag).to(dtype)
+        top, mean = self._largest(bounded, out.double())
+        assert float(mean) <= 3.0 * (1 + 1e-6)
+        draws = bounded.distribution(out).sample((2000,))
+        assert bool(torch.isfinite(draws).all())
+        assert float(draws.abs().amax()) < 3.0 * math.sqrt(d) * 8
+        mix = bounded.distribution(out)
+        assert bool(torch.isfinite(mix.log_prob(draws)).all())

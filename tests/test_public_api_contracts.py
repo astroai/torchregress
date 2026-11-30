@@ -27,6 +27,7 @@ EXPECTED_EXPORTS = {
         "utils",
         "models",
         "estimators",
+        "joint",
         "BaseLoss",
         "RegressionLoss",
         "DistributionLoss",
@@ -164,6 +165,71 @@ EXPECTED_EXPORTS = {
         "CalibratedRegressor",
         "calibrated_deep_ensemble",
     ],
+    "joint": [
+        "AffineJoint",
+        "BinnedMarginals",
+        "ConditionalGaussianCopula",
+        "ConditionalModelJoint",
+        "ConformalScore",
+        "CopulaSplineJoint",
+        "CoverageByMask",
+        "CoverageGap",
+        "CrossConformalRegion",
+        "DensityScore",
+        "Dependence",
+        "DependenceError",
+        "DistributionJoint",
+        "FlowDependence",
+        "FlowJoint",
+        "GaussianCopula",
+        "GaussianJoint",
+        "GaussianMarginals",
+        "HPDCalibration",
+        "HPDScore",
+        "IndependenceDependence",
+        "JointConformal",
+        "JointPredictive",
+        "JointRegion",
+        "JointRegressor",
+        "LatentRecalibratedJoint",
+        "LatentRecalibrator",
+        "LatentScore",
+        "MahalanobisScore",
+        "MarginalEngine",
+        "MaskedMarginalJoint",
+        "MarginalRecalibratedJoint",
+        "MarginalRecalibrator",
+        "Marginals",
+        "MaxResidualScore",
+        "MixtureDependence",
+        "MixtureJoint",
+        "MixtureMarginals",
+        "MixtureNetworkEngine",
+        "NEESConsistency",
+        "PreRankHistograms",
+        "ProjectedJoint",
+        "QuantileMarginals",
+        "QuantileNetworkEngine",
+        "SLSRegion",
+        "SampleBallScore",
+        "SampleJoint",
+        "SampleMarginals",
+        "ScaleRecalibrator",
+        "SchaakeShuffle",
+        "SklarJoint",
+        "TemplateJoint",
+        "WorstSlabCoverage",
+        "as_joint",
+        "conditional_coverage_gap",
+        "coverage_by_mask",
+        "dependence_error",
+        "hpd_calibration",
+        "latent_calibration_error",
+        "nees_consistency",
+        "prerank_histograms",
+        "select_dependence",
+        "worst_slab_coverage",
+    ],
     "ensemble": [
         "BaseEnsembleModel",
         "EnsembleFitConfig",
@@ -253,12 +319,37 @@ EXPECTED_EXPORTS = {
         "ppi_quantile_ci",
         "ppi_ols_ci",
         "ppi_diagnostics",
+        "EstimatingEquationPPI",
+        "DistributionEstimate",
+        "DistributionPPI",
+        "cross_fit_density_ratio",
+        "grid_expectation",
+        "PPIEstimate",
+        "PPIRegion",
+        "block_folds",
+        "cross_fit_predict",
         "posterior_log_weights",
         "effective_sample_size",
         "grid_log_posterior",
         "maximum_likelihood_estimate",
+        "MarginalRatioEstimator",
+        "RatioPosterior",
         "MixtureFractionEstimate",
         "WifiRatioEnsemble",
+        "ProfileInterval",
+        "ScoreMaximum",
+        "flow_score",
+        "likelihood_ratio_statistic",
+        "maximize_score",
+        "profile_interval",
+        "ratio_classifier_score",
+        "wilks_threshold",
+        "BinnedCoverage",
+        "CriticalValueRegressor",
+        "NeymanConfidenceSet",
+        "SmoothCoverage",
+        "binned_conditional_coverage",
+        "smooth_conditional_coverage",
     ],
     "constraints": [
         "NonNegativeHead",
@@ -266,6 +357,10 @@ EXPECTED_EXPORTS = {
         "SimplexHead",
         "NonCrossingSort",
         "SpectralNormWrapper",
+        "active_set_qp",
+        "project_monotone_cdf",
+        "project_simplex",
+        "project_simplex_euclidean",
     ],
     "comparison": [
         "compute_point_metrics",
@@ -479,6 +574,84 @@ EXPECTED_SIGNATURES = {
         "(self, X: 'torch.Tensor', y: 'torch.Tensor') -> \"'WarmupMCTrainer'\""
     ),
     "algorithms.WarmupMCTrainer.predict": ("(self, X: 'torch.Tensor') -> 'torch.Tensor'"),
+    "joint.JointRegressor": (
+        "(method: 'Method' = 'auto', *, marginals: 'Optional[MarginalEngine]' = None, "
+        "hidden: 'Sequence[int]' = (128, 128), n_components: 'int' = 5, "
+        "rank: 'Optional[int]' = None, max_epochs: 'int' = 300, patience: 'int' = 30, "
+        "batch_size: 'Union[int, str]' = 'auto', lr: 'float' = 0.002, "
+        "weight_decay: 'float' = 1e-05, "
+        "val_fraction: 'float' = 0.1, recal_fraction: 'float' = 0.05, "
+        "conformal_fraction: 'float' = 0.1, max_holdout: 'int' = 20000, "
+        "cv: 'Optional[int]' = None, location: 'Optional[str]' = None, recalibrate: 'bool' = True, clip_features: 'bool' = True, "
+        "score: 'Union[str, ConformalScore]' = 'auto', n_folds: 'int' = 3, "
+        "n_members: 'Optional[int]' = None, "
+        "noise_dim: 'Optional[int]' = None, energy_draws: 'int' = 2, "
+        "device: 'Optional[Union[str, torch.device]]' = None, seed: 'int' = 0) -> 'None'"
+    ),
+    "joint.JointRegressor.fit": "(self, X: 'ArrayLike', Y: 'ArrayLike') -> \"'JointRegressor'\"",
+    "joint.JointRegressor.calibrate": (
+        "(self, X: 'ArrayLike', Y: 'ArrayLike') -> \"'JointRegressor'\""
+    ),
+    "joint.JointRegressor.predict": "(self, X: 'ArrayLike') -> 'JointPredictive'",
+    "joint.JointRegressor.region": (
+        "(self, X: 'ArrayLike', alpha: 'Union[float, Sequence[float]]' = 0.1, *, "
+        "interest: 'Optional[Sequence[int]]' = None) -> 'JointRegion'"
+    ),
+    "joint.JointConformal": (
+        "(score: 'ConformalScore', alpha: 'Union[float, Sequence[float]]' = 0.1) -> 'None'"
+    ),
+    "joint.CrossConformalRegion": (
+        "(predictive: 'JointPredictive', "
+        "score: 'Union[ConformalScore, Sequence[ConformalScore]]', "
+        "alpha: 'Union[float, Sequence[float]]', "
+        "fold_predictives: 'Sequence[JointPredictive]', fold_scores: 'Sequence[Tensor]', *, "
+        "masked: 'bool' = False) -> 'None'"
+    ),
+    "joint.JointConformal.calibrate": (
+        "(self, predictive: 'JointPredictive', y: 'Tensor', *, "
+        "mask: 'Optional[Tensor]' = None, weights: 'Optional[Tensor]' = None, "
+        "groups: 'Optional[Tensor]' = None) -> \"'JointConformal'\""
+    ),
+    "joint.JointConformal.region": (
+        "(self, predictive: 'JointPredictive', *, test_weights: 'Optional[Tensor]' = None, "
+        "groups: 'Optional[Tensor]' = None) -> \"'JointRegion'\""
+    ),
+    "joint.ConditionalModelJoint": (
+        "(model: 'Any', context: 'Tensor', event_dim: 'Optional[int]' = None) -> 'None'"
+    ),
+    "joint.as_joint": (
+        "(obj: 'Any', inputs: 'Any' = None, /, **kwargs: 'Any') "
+        "-> 'Union[JointPredictive, JointRegion]'"
+    ),
+    "joint.CopulaSplineJoint": ("(head: 'GaussianCopulaSplineHead', context: 'Tensor') -> 'None'"),
+    "joint.SLSRegion": (
+        "(conformal: 'SLSConformal', x: 'Tensor', *, groups: 'Optional[Tensor]' = None, "
+        "test_weights: 'Optional[Tensor]' = None) -> 'None'"
+    ),
+    "joint.GaussianJoint.from_known_covariance": (
+        "(y_pred: 'Tensor', *, loss: 'Any' = None, "
+        "known_covariance: 'Optional[Tensor]' = None, "
+        "known_variance: 'Optional[Tensor]' = None, "
+        "model_scale: 'Optional[Tensor]' = None, "
+        "model_factor: 'Optional[Tensor]' = None) -> \"'GaussianJoint'\""
+    ),
+    "inference.MarginalRatioEstimator": (
+        "(n_params: 'int', marginals: 'Sequence[Union[int, Sequence[int]]]', "
+        "observation_dim: 'Optional[int]' = None, *, embedding: 'Optional[nn.Module]' = None, "
+        "embedding_dim: 'int' = 32, embedding_hidden: 'Sequence[int]' = (64, 64), "
+        "head_hidden: 'Sequence[int]' = (64, 64), criterion: 'str' = 'cnre', "
+        "gamma: 'float' = 1.0, n_negatives: 'Optional[int]' = None) -> 'None'"
+    ),
+    "inference.RatioPosterior": (
+        "(log_ratio: 'LogRatioFn', x: 'Tensor', prior_samples: 'PriorSource', *, "
+        "prior_log_prob: 'Optional[Callable[[Tensor], Tensor]]' = None, "
+        "n_proposals: 'int' = 4096, min_ess: 'float' = 100.0) -> 'None'"
+    ),
+    "joint.select_dependence": (
+        "(candidates: 'Sequence[Dependence]', z_val: 'Tensor', "
+        "x_val: 'Optional[Tensor]' = None, n_se: 'float' = 2.0) "
+        "-> 'tuple[Dependence, dict[str, float]]'"
+    ),
 }
 
 
@@ -512,6 +685,28 @@ EXPECTED_PARAM_ORDERS = {
         "config",
     ],
     "inference.ppi_diagnostics": ["y_labeled", "pred_labeled", "pred_unlabeled"],
+    "inference.MarginalRatioEstimator.fit": [
+        "self",
+        "theta",
+        "x",
+        "max_epochs",
+        "patience",
+        "batch_size",
+        "lr",
+        "weight_decay",
+        "val_fraction",
+        "standardize",
+        "seed",
+    ],
+    "inference.MarginalRatioEstimator.posterior": [
+        "self",
+        "x",
+        "prior_samples",
+        "marginal",
+        "prior_log_prob",
+        "n_proposals",
+        "min_ess",
+    ],
     "causal.dr_ate": [
         "x",
         "t",
@@ -704,6 +899,7 @@ def test_public_exports_snapshot_non_losses() -> None:
         "metrics": tr.metrics,
         "models": tr.models,
         "estimators": tr.estimators,
+        "joint": tr.joint,
         "ensemble": tr.ensemble,
         "semi_supervised": tr.semi_supervised,
         "algorithms": tr.algorithms,

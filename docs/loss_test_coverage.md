@@ -209,6 +209,10 @@ The matrix above covers the core loss surface; these additional public symbols a
 | `StructuralSimilarity1dLoss` | `ssim.py` | `tests/losses/test_ssim.py::TestLossClass` | DEDICATED |
 | `marginalize_linear_nuisance` | `linear_nuisance.py` | `tests/losses/test_linear_nuisance.py::TestDenseParity` + `TestFlatPrior` + `TestMasking` | DEDICATED |
 | `MarginalizedNuisanceGaussianNLLLoss` | `linear_nuisance.py` | `tests/losses/test_linear_nuisance.py::TestLossClass` | DEDICATED |
+| `known_covariance_gaussian_nll` | `known_covariance.py` | `tests/losses/test_known_covariance.py::TestScipyParity` + `TestMasking` + `TestSpecialCases` + `TestGradients` + `TestNumerics` | DEDICATED |
+| `KnownCovarianceGaussianNLL` | `known_covariance.py` | `tests/losses/test_known_covariance.py::TestLearnedScatter` + `TestLossClass` | DEDICATED |
+| `KnownCovarianceGaussianResult` | `known_covariance.py` | `tests/losses/test_known_covariance.py::TestScipyParity::test_dense_known_plus_model_matches_scipy` | DIRECT-LIGHT |
+| `StudentTMixture` | `student_t_mixture.py` | `tests/losses/test_student_t_mixture.py::TestLogProb` + `TestObservation` + `TestCondition` + `TestQuantilesAndSampling` + `TestGradients` + `TestRobustness` | DEDICATED |
 | `LinearNuisanceMarginal` | `linear_nuisance.py` | `tests/losses/test_linear_nuisance.py::TestDenseParity::test_full_prior_covariance_matches_multivariate_normal` | DIRECT-LIGHT |
 
 ### Internal helpers in `utils/gaussian_output.py`
@@ -256,7 +260,7 @@ should land alongside a direct test in
 
 ## INDIRECT-only symbols (refactor risk)
 
-The authoritative list is the **Coverage** column of the [supplementary symbol coverage](#supplementary-symbol-coverage) table: symbols marked `DIRECT-LIGHT` or `INDIRECT` have no dedicated `Test*` class. The zuko-dependent flow factories (`create_flow_model`, `create_flow_loss`, `create_contrastive_flow_loss`) remain the canonical example: optional dependency, covered indirectly.
+The authoritative list is the **Coverage** column of the [supplementary symbol coverage](#supplementary-symbol-coverage) table: symbols marked `DIRECT-LIGHT` or `INDIRECT` have no dedicated `Test*` class. The flow factories (`create_flow_model`, `create_flow_loss`, `create_contrastive_flow_loss`) remain the canonical example: covered indirectly.
 
 Any **non-trivial** change to these symbols should land alongside a small
 direct test in `tests/losses/test_indirect_utilities.py` (or *specific*

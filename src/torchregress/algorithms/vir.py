@@ -427,7 +427,7 @@ class VIRLoss(DistributionLoss):
         Returns:
             ``self``, fitted.
         """
-        values = _flatten_target(targets.detach()).to(device="cpu", dtype=torch.float64)
+        values = _flatten_target(targets.detach()).cpu().to(torch.float64)
         finite = values[torch.isfinite(values)]
         if finite.numel() == 0:
             raise ValueError("VIRLoss.fit() needs at least one finite training target")

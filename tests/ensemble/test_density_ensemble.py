@@ -166,7 +166,6 @@ def test_ensemble_is_a_conformal_density_score() -> None:
 
 
 def test_flow_heads_integrate() -> None:
-    pytest.importorskip("zuko")
     from torchregress.losses import create_flow_loss
 
     torch.manual_seed(7)

@@ -74,7 +74,7 @@ class _BatchStats(NamedTuple):
 def _as_edge_tensor(value: Sequence[float] | Tensor) -> Tensor:
     """Return ``value`` as a 1-D ``float64`` CPU tensor (no validation)."""
     if isinstance(value, Tensor):
-        return value.detach().to(device="cpu", dtype=torch.float64).reshape(-1)
+        return value.detach().cpu().to(torch.float64).reshape(-1)
     return torch.as_tensor(list(value), dtype=torch.float64, device="cpu")
 
 

@@ -7,8 +7,325 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `zuko>=1.6` is a core dependency and the `flows` extra is gone. `torchregress.joint`
+  reaches it through its default heads (`JointRegressor()`, `"sklar"`, `"flow"`), so a
+  plain install could not fit the default estimator. The guarded imports and the
+  "zuko not installed" skips are removed.
+- Dependency floors lowered back to `torch>=2.13` and `numpy>=2.5`, as the 0.3.0
+  notes state; the `2.14.1`/`2.5.4` floors were a same-day refresh, not an API need.
+  Full suite on torch 2.13.0 matches torch 2.15.0 except three tight-tolerance
+  numeric tests run with older numpy/scipy (scipy floor unchanged).
+
 ### Added
 
+- `torchregress.inference.DistributionPPI`: prediction-powered population
+  distributions `E_T[h(Y)]` (histogram masses, CDF values, spline coefficients, means,
+  kernel integrals) on `EstimatingEquationPPI`, with design weights `a/pi` (GREG) or
+  density-ratio weights (doubly robust AIPW), block resampling and score-test regions;
+  `grid_expectation`, `cross_fit_density_ratio` (out-of-fold logistic ratio, fails on
+  separable samples). Generic for any scalar label; replaces a domain-specific copy
+  that lived downstream in torchz. Simulated
+  informative sampling (20 replicates): max bin bias below 0.01 against a naive gold
+  histogram's larger bias.
+- `EstimatingEquationPPI(lam="auto_diag")` and vector `lam`: one PPI++ weight per score
+  component, solved exactly over `[0, 1]^Q`.
+- `torchregress.utils.HistogramBasis`, `CDFBasis`, `LinearSplineBasis`.
+- `torchregress.constraints.project_simplex`, `project_monotone_cdf`,
+  `project_simplex_euclidean`, `active_set_qp`: exact projections in any quadratic
+  metric (replacing a downstream SciPy SLSQP version).
+- `torchregress.inference.EstimatingEquationPPI`: prediction-powered inference for any
+  estimating equation `E[psi(theta; Z)] = 0` (`Q >= P` components), with Hájek gold and
+  unlabeled weights, PPI++ power tuning from block influence functions, iterated-GMM
+  Gauss-Newton (`fit`, or `method="one_step"` to correct a first guess), nuisance
+  profiling, and joint confidence regions by inverting a score statistic against
+  `chi2` or a studentized block bootstrap computed exactly from block totals. Gold and
+  unlabeled rows sharing a block label resample together. `block_folds` and
+  `cross_fit_predict` build block-respecting out-of-fold predictions. Simulated 2-D
+  means with a shared block effect, 300 replicates, nominal 90%: 15 blocks, coverage
+  0.17 treating rows as independent, 0.84 with block covariance and `chi2`, 0.92 with
+  the block bootstrap; 40 blocks, 0.11, 0.89 and 0.90.
+- `JointRegressor` and the joint predictives take pandas and polars frames (and series, and
+  any object NumPy can read) wherever they took arrays: `fit`, `predict`, `region`,
+  `calibrate`, `log_prob`, `contains`, masks. Torch alone rejects a frame ("could not
+  determine the shape of object type 'DataFrame'") and reads a series element by element. A
+  read-only array is copied instead of raising torch's "not writable" warning. A
+  one-dimensional `Y` is a single target (`fit`, `calibrate`). `repr(JointRegressor(...))`
+  lists the arguments that differ from their defaults.
+- `JointRegressor(location="mse")` (off by default): a point model first. Five networks are
+  trained by squared error on the training rows, each without one fifth of them; the heads
+  (whatever `method` says) then model the residuals in units of their out-of-fold spread, and
+  `predict` adds the average of the five back. Training rows use the network that did not see
+  them; validation, recalibration and conformal rows use the average, so stacking,
+  recalibration and the coverage of `region` hold as before. It exists because the heads'
+  centres can be less accurate than a squared-error network's (on the 16-target harness set
+  `mt_scm20d` the Gaussian head's mean had a root mean square error of 0.63 standard
+  deviations against 0.37), which is what the default's poor energy score there came from.
+  Harness suite `joint_regression` on CANFAR, ten sets, three seeds (harness report, section
+  4.7): on that set the energy score goes from 425 to 242 (Gaussian head), 300 to 243 (flow),
+  279 to 238 (the default) and the log score from 92.4 to 89.7, 88.3 to 88.8 and 86.8 to 87.8.
+  A single Gaussian head gets a better log score in every seed on nine of the ten sets, a
+  single Sklar head on seven. Off by default: the stacked default without it has the better
+  mean log score on all ten sets (by 0.01 to 1.5 nats), and better than every head with a
+  point model, so neither turning it on nor adding point-model heads to the stack is
+  supported by these runs.
+- `MixtureDensityLoss(max_std=...)`: an upper bound on the spread of every component
+  (`None`, the default, leaves it unbounded). Diagonal components have every standard
+  deviation clamped (a tensor gives one bound per feature); a full-covariance component whose
+  average variance `trace(Sigma_k) / n_features` exceeds `max_std**2` is shrunk as a whole to
+  that total, in either parametrisation, without a decomposition and with gradients.
+  Components within the bound are returned exactly as before.
+- Cross-fitting for small data: `JointRegressor(cv=K)`. `K` fold models are fitted, each on
+  the other `K - 1` folds (inner validation split for early stopping only, one copy per head
+  unless `n_members` is given); the stacking weights and the scale recalibration are fitted on
+  the out-of-fold predictive of every row; `predict` is the equal-weight average of the fold
+  models; `region` returns a `torchregress.joint.CrossConformalRegion` (cross-conformal
+  prediction, Vovk 2015) built from the out-of-fold scores of every training row, with coverage
+  at least `1 - 2 alpha - min{2(1 - 1/K)/(N/K + 1), (1 - K/N)/(K + 1)}` for exchangeable data
+  (Barber, Candès, Ramdas, Tibshirani 2021, Theorem 4 and Remark 1), not `1 - alpha`.
+  `calibrate` keeps working (split conformal on the external rows). New attributes `folds_` and
+  `fold_choices_`. On 200 synthetic data sets of 120 rows (`d = 2`, `K = 5`, `alpha = 0.2`,
+  Gaussian head) the cross-conformal region covered 0.807 on average with a standard deviation
+  of 0.046 across data sets, against 0.846 and 0.107 for the default single split (12 conformal
+  rows); the proven bound is 0.536. On two small real data sets (193 and 410 training rows,
+  four seeds, `JointRegressor()` against `JointRegressor(cv=5)`) the range of realised 90%
+  coverage went from 0.75-0.97 to 0.92-0.96 and from 0.87-0.96 to 0.97-0.99 (conservative),
+  and the log score did not change beyond the spread across seeds. `cv=None` (the default)
+  leaves every fitted number unchanged.
+- `JointRegressor.n_parameters_`: number of network parameters of the fitted model (every
+  ensemble copy, and the Sklar route's engine and dependence networks).
+- Dependence ladder rung 4, `torchregress.joint.MixtureDependence(n_components=3, ...)`: a
+  Gaussian mixture on the normal scores whose weights, means and covariances depend on `x`
+  (a mixture density network; constant without `x`), for dependence with a few regimes such
+  as targets that move together between modes. Its predictive keeps exact marginals and exact
+  densities under missing targets, which the flow rung does not. On the ladder test with a
+  hidden-sign mixture (4,000 training, 2,000 held-out rows, 3 targets) it reaches 3.434 nats
+  against 3.420 for the truth and 3.479 for the flow rung, and fits four times faster;
+  on Gaussian dependence it is within 0.01 nats of the well-specified rung.
+  `JointRegressor(method="sklar")` fits it between the conditional Gaussian copula and the
+  flow (name `conditional_mixture`); on `examples/joint_regression_comparison.py` the Sklar
+  route's gap to the oracle went from 0.56 to 0.42 nats.
+- Mixture marginals for the Sklar route of `torchregress.joint`: `MixtureMarginals(weights,
+  means, stds)` holds a univariate Gaussian mixture per row and target (`[n, d, K]`), with a
+  closed-form CDF (float64, from the log CDF below the median and the log survival above it)
+  and density, quantiles by the safeguarded Newton-bisection solver of
+  `StudentTMixture.marginal_quantile` (now shared), and normal scores taken on the side of the
+  median where the tail probability is small (in float32 the default path moved upper-tail
+  scores by up to 3e-3). `MixtureNetworkEngine(n_components=5, ...)` is a marginal engine that
+  predicts one mixture per target in the parametrisation of a one-feature `MixtureDensityLoss`
+  and trains it by the sum of marginal negative log densities (missing targets left out), with
+  the training scaffolding of `QuantileNetworkEngine`. `as_joint` of a one-feature
+  `MixtureDensityLoss` applied per target (output `[n, d, 3K]`) gives the `SklarJoint` of its
+  `MixtureMarginals` (`dependence=`, `x=`). On the problem of the joint comparison example
+  (2,400 training rows) the gap to the true marginal log density is +0.09 nats against +0.32
+  for the quantile engine.
+- `examples/joint_regression_comparison.py` (docs page "Joint Regression Comparison"): every
+  `JointRegressor` head and the stacked default against the true conditional density of a
+  three-target problem, next to the oracle and to independent targets: NLL gap, energy and
+  variogram scores, coverage and volume of the joint 90% region, runtime, and a summary JSON.
+- Energy-score (engression) head for `torchregress.joint.JointRegressor`: `method="energy"`
+  fits a generator `g(x, eps)` (Gaussian noise of dimension `noise_dim`, default `d`,
+  concatenated to the features; Shen and Meinshausen 2024) by the energy score of
+  `energy_draws=2` draws per row with the unbiased cross term (Gneiting and Raftery 2007),
+  early-stopped on the validation energy score with the same noise every epoch. Its
+  predictive is draws only (no log score, no HPD region, not in `"auto"`): regions use the
+  sample-ball score, recalibration the variance objective (kept only if it lowers the
+  validation energy score), and `validation_energy_score_` reports the validation score
+  (`validation_log_score_` has no entry for it). Missing targets enter through the energy
+  score of the observed sub-vector. One forward pass per draw block: 1,000 rows x 200 draws
+  take 0.09 s at `d = 16` against 15 s for the flow head (4-core laptop CPU), 0.2 s at
+  `d = 64`. `ConditionalModelJoint` now also wraps a model with `sample(context, n)` and no
+  `log_prob` (a draws-only predictive, `has_density` per instance), and `as_joint` accepts
+  such a generator.
+
+- Marginal neural ratio estimation: `torchregress.inference.MarginalRatioEstimator(n_params,
+  marginals, observation_dim=None, *, embedding=None, ...)` learns the posterior of chosen
+  subsets of the parameters directly (the marginal estimation of TMNRE, Miller et al. 2021; no
+  truncation, no rounds), one `build_ratio_classifier` head per marginal on one shared embedding
+  of `x`, each trained by its own `NeuralRatioLoss` (CNRE, `gamma=1` by default) with negatives
+  drawn inside the batch (`K` = half the batch). Nuisance parameters are integrated out by the
+  simulator, so a head's size and step time do not depend on their number (tested for 2, 14 and
+  62 nuisances). `fit` uses the early-stopping trainer of `torchregress.joint`; `univariate`,
+  `pairs` and `jointly` build marginal lists. `torchregress.inference.RatioPosterior(log_ratio,
+  x, prior_samples, *, prior_log_prob=None, ...)` is the `JointPredictive` of
+  `p(theta) r(theta, x)` for any learned log ratio: importance resampling of prior draws with
+  its effective sample size and a low-ESS warning, a Monte-Carlo-normalised `log_prob`, and
+  `normalisation()` (the CNRE check `E_p[r] = 1`). `MarginalRatioEstimator.posterior(...)` and
+  `torchregress.joint.as_joint(estimator, x, prior_samples=..., marginal=...)` return it, so
+  joint regions, diagnostics and corner plots apply. On a linear-Gaussian simulator with exact
+  answers the learned marginal posteriors match the exact means to 0.1 posterior sd and pass
+  SBC and HPD expected-coverage tests. New helper `torchregress.losses.in_batch_negative_index`.
+- Every multi-target tool of the library reaches `torchregress.joint` in one call:
+  `torchregress.joint.as_joint(obj, inputs, **kwargs)` dispatches on the head, loss (with the
+  network output it was trained on), ensemble or distribution and returns its
+  `JointPredictive` (Gaussian, low-rank and known-covariance Gaussian losses, MDN and
+  Student-t mixtures, input-noise MDN, evidential, every `create_flow_model` flow type,
+  contrastive flows, noise-aware and joint-binned densities, multi-quantile heads and
+  `Marginals` with a dependence rung, the copula spline head, MCD, flow maps, flow matching,
+  density / heteroscedastic / MDN ensembles, `HeteroscedasticBNN`), or the `JointRegion` of a
+  calibrated `SLSConformal`; it raises a `TypeError` naming the supported types otherwise.
+  New adapters: `CopulaSplineJoint` (density and exact masked densities of
+  `GaussianCopulaSplineHead`, batch-first draws, latent map) and `SLSRegion` (super-level-set
+  regions as a `JointRegion`: the membership of `SLSConformal`, exact volume of a
+  volume-preserving frontier and Monte Carlo volume of a union frontier, uniform draws,
+  bounding box, corner plots and diagnostics). `GaussianJoint.from_known_covariance` is the
+  predictive of `KnownCovarianceGaussianNLL` (total covariance, learned terms included).
+  `SLSConformal.contains(x, y, *, groups=None, test_weights=None)` gives the membership of the
+  set `predict_interval_from_grid` bounds. The joint guide has a table of every multi-target
+  tool and its one-line call; `tests/joint/test_all_heads.py` checks each row (densities equal
+  the head's own, masked densities where it has them, conformal coverage on a well-specified
+  case, corner plots).
+- `torchregress.viz.plot_joint_diagnostics(predictive, y, *, x=None, region=None, ...)`: a
+  one-call figure of joint HPD calibration, pre-rank histograms, per-target PITs with
+  simultaneous bands, correlation error, and region coverage, size and conditional coverage,
+  all computed by `torchregress.joint.diagnostics`, with a plain-language reading aid on every
+  panel. `plot_corner_plot` now accepts a `JointPredictive` (`row=`, `n_samples=`) and draws
+  2-D highest-density contours that enclose the stated fraction of the draws (fast FFT KDE,
+  10^6 draws), with the convention always stated in the legend: `levels=`,
+  `level_convention="mass"` (68% / 95%) or `"sigma"` (39.3% / 86.5%). New options: smoothed or
+  histogram 1-D marginals with central or HPD intervals and `median^{+}_{-}` titles;
+  conformal-region overlays (`region=`); colour-blind-safe comparisons (`others=`); `dims=`
+  and automatic selection of the most dependent targets above `max_dims`; quantile-based
+  limits for heavy tails; `return_axes=`. `tools/render_joint_figures.py` regenerates the
+  documentation images.
+- `torchregress.joint` (lazy submodule, 56 exports): joint predictive distributions over
+  `d` targets. `JointPredictive` gives every head one interface (`sample` -> `[n, S, d]`,
+  `log_prob` on `[n, d]` or `[n, S, d]`, `marginal(dims)`, latent maps, masks) with declared
+  capabilities (`has_density`, `has_latent`, `exact_marginals`); adapters `GaussianJoint`,
+  `DistributionJoint`, `FlowJoint`, `SampleJoint`, `ProjectedJoint`, `AffineJoint`,
+  `MixtureJoint`, and `ConditionalModelJoint` for any density head with `log_prob(context, y)`
+  and `sample(context, n)` (`NormalizingFlowLoss`, `DensityEnsemble`,
+  `MarginalContrastiveDensity`, `NormalizingFlowMap`). `SklarJoint` joins any `Marginals` (`GaussianMarginals`,
+  `QuantileMarginals`, `BinnedMarginals`, `SampleMarginals`) with a density on normal scores,
+  a valid joint density for any score model; the dependence ladder `IndependenceDependence`,
+  `SchaakeShuffle`, `GaussianCopula` (Ledoit-Wolf shrinkage, optional low rank),
+  `ConditionalGaussianCopula` (modified Cholesky in `x`), `FlowDependence`
+  (identity-initialised spline flow) is gated by `select_dependence` (lowest rung within 2
+  paired standard errors of the best, never below independence). `JointConformal` /
+  `JointRegion`: split conformal regions with `P(Y in R(X)) >= 1 - alpha` under
+  exchangeability (marginal over `x`, not per `x`), for density, HPD, latent-ball,
+  Mahalanobis (with missing targets via the chi-square CDF), max-residual (box with a joint
+  guarantee) and sample-ball scores, weighted and Mondrian variants, nested levels,
+  closed-form or importance-sampled log-volumes, rejection sampling and bounding boxes.
+  Recalibration: `ScaleRecalibrator`, `LatentRecalibrator` (Dheur and Ben Taieb 2025),
+  `MarginalRecalibrator` (per-target conformal calibrators, finite-sample per-target
+  calibration). Diagnostics: `prerank_histograms` (six pre-ranks, Holm-adjusted),
+  `nees_consistency`, `hpd_calibration`, `coverage_by_mask`, `worst_slab_coverage`,
+  `conditional_coverage_gap` (ERT), `dependence_error`, `latent_calibration_error`, with
+  their result dataclasses (`PreRankHistograms`, `NEESConsistency`, `HPDCalibration`,
+  `CoverageByMask`, `WorstSlabCoverage`, `CoverageGap`, `DependenceError`) exported.
+  The package reuses the library's primitives: conformal thresholds from
+  `losses.conformal.finite_sample_quantile` and its weighted helper (the same thresholds as
+  `MultivariateScoreConformal` for the same scores), HPD levels from
+  `metrics.sample_hpd_level`, masked Gaussian densities from
+  `known_covariance_gaussian_nll`, `utils.distributions.normal_cdf`,
+  `utils.quantile.pinball_residual`, and one mixture-weight EM shared with
+  `DensityEnsemble.fit_weights`; `inverse_softplus` moved to `utils.distributions`.
+  `JointRegressor().fit(X, Y)` (`NaN` = missing target) fits Gaussian, mixture, flow and Sklar
+  heads on standardised targets, stacks them by held-out log score, recalibrates per-target
+  scales and conformalises on a separate split; `region(X, alpha, interest=...)` calibrates a
+  region for targets of interest; with missing targets in the conformal rows,
+  `region(X).contains(y)` is calibrated on the complete conformal rows (guarantee for complete
+  test rows) and `contains(y, mask=m)` on the masked score (same missingness mechanism).
+  `fit` leaves the caller's torch RNG state untouched. Inputs to `log_prob`, `to_latent`,
+  `from_latent`, `hpd_level` (which also takes `[n, S, d]` candidates), `JointConformal.calibrate`
+  and `JointRegion.contains` may be NumPy arrays or tensors of any floating dtype and device; every
+  predictive declares `dtype` and `device`. `score="auto"` uses `LatentScore` only for Gaussian
+  predictives and `HPDScore` for other densities. `JointRegressor.calibrate(X, Y)` replaces the
+  conformal rows; `n_train_`, `n_val_`, `n_recal_`, `n_conformal_` report the split and
+  `validation_log_score_` is in data units. `viz.plot_joint_diagnostics(seed=...)` is reproducible
+  without touching the global RNG, and corner plots of one or two targets keep the legend outside
+  the grid. Tests (289 in `tests/joint/`) check: coverage of every score
+  within 4 standard errors of 0.9 (4,000 calibration and 8,000 test rows, well-specified and
+  misspecified predictives) and of `JointRegressor` regions at two levels, with missing targets
+  and for targets of interest; the ladder choosing the simulated rung, with held-out NLL within
+  0.01 (constant copula) and 0.03 nats (x-dependent copula) of the truth and the flow rung
+  0.22 nats better than the Gaussian copula on non-Gaussian dependence (`d = 3`, 4,000
+  training rows); latent recalibration taking L-ECE from above 0.15 to below 0.03 on
+  mis-scaled Gaussians. New guide page "Joint Multi-Target Regression" and API page "Joint";
+  the multi-target guide no longer claims a joint guarantee for `MultiTargetConformal`, and its
+  worked example now runs.
+- `torchregress.losses.KnownCovarianceGaussianNLL` and `known_covariance_gaussian_nll`:
+  Gaussian NLL of `[B, D]` residuals under a per-row **known** covariance (dense
+  `[B, D, D]` / shared `[D, D]`, or diagonal `known_variance`) plus a **model**
+  covariance `diag(s^2) + U U^T`, learned by the loss (`scatter="fractional"`:
+  `(a * y_pred)^2 + b^2`; `scatter="constant"`: `b^2`; `rank=k` with a fractional
+  `U = y_pred * V` or constant `U = V` factor; `a`, `b` on the log scale) and/or passed
+  per row (`model_scale`, `model_factor`; they add). Exact batched Cholesky of the
+  Jacobi-equilibrated total covariance, masked dimensions marginalised exactly
+  (principal submatrix, `NaN` at masked entries ignored), fail-closed validation in
+  one host sync, opt-in relative jitter for failing rows only (reported per row).
+  The functional returns `KnownCovarianceGaussianResult(nll, chi2, log_det, dof,
+  whitened, jitter)` for chi2 / whitened-residual calibration diagnostics;
+  `KnownCovarianceGaussianNLL.evaluate` gives the same with the learned terms. New
+  guide page "Known + Model Covariance" and `tools/benchmark_known_covariance.py`.
+- `torchregress.inference.likelihood`: estimator-agnostic maximum-likelihood estimates and
+  profile-likelihood intervals for continuous multivariate parameters in a box, from any score
+  `score(theta [M, P], x [M, ...]) -> [M]` equal to `log p(x | theta)` up to a function of `x`.
+  `maximize_score` (batched over rows: scrambled Sobol candidates, topographical start selection
+  over the `2P` nearest candidates, projected saddle-free Newton ascent with exact autograd
+  Hessians and Armijo backtracking, optional `init` start, `at_bound` flags, deterministic given a
+  generator); `profile_interval` (continuation scan of the profile to each bound with warm-started
+  inner Newton maximization, outermost crossing refined by Illinois regula falsi on the signed root
+  `sqrt(2 (s_max - p))`, scalar or per-row thresholds, bound flags);
+  `likelihood_ratio_statistic` (per-row hypotheses or banks, clamped at 0); `wilks_threshold`
+  (`chi2` quantile / 2); adapters `ratio_classifier_score` (`NeuralRatioLoss` classifiers) and
+  `flow_score` (`ContrastiveFlowLoss` / conditional flows). New guide page
+  "Likelihood-Ratio Inference" and `tools/benchmark_likelihood_inference.py`.
+- `torchregress.inference` Neyman confidence sets with parameter-dependent critical values
+  (LF2I; Dalmasso et al., arXiv:2107.03920): `{theta : lambda(theta; x) <= C_alpha(theta)}`
+  for any statistic oriented so that large values reject (likelihood ratio, WALDO, ...), with
+  coverage targeting every `theta` independently of the calibration population.
+  `CriticalValueRegressor(alpha, method="mlp" | "knn")` learns `C_alpha(theta)` from labelled
+  calibration pairs `theta [N, P]`, `statistic [N]` for one or several levels: a
+  quantile-regression MLP (pinball loss from `utils.quantile`, standardised inputs, head =
+  lowest quantile + softplus increments so levels never cross, initialised at the marginal
+  quantiles, held-out early stopping with reduce-on-plateau, seeded and deterministic; a
+  non-negative statistic is fitted on the log scale, exact by quantile equivariance) or a
+  chunked k-nearest-neighbour finite-sample quantile. The k-NN estimator takes
+  `statistic_fn` (with `fit(..., x=...)`): the neighbours' observations are re-scored at the
+  query parameter, which keeps coverage for count data, where the exact critical value is a
+  saw-tooth that a smooth or pooled estimate cannot follow (Poisson with background, 20 000
+  pairs: minimum coverage 0.67 / 0.89 at 68.27% / 90% against 0.55 / 0.81 for the MLP); and
+  `confidence`, the binomial upper confidence bound for the quantile in place of the
+  finite-sample order statistic. `NeymanConfidenceSet` gives
+  `contains(statistic, theta)` and candidate-bank masks `region(statistic_fn, theta_bank, x)`;
+  `binned_conditional_coverage` (Wilson intervals, Bonferroni over bins) and
+  `smooth_conditional_coverage` (ridge-penalised logistic regression with a Scheffé
+  simultaneous band) estimate `P(covered | theta)` on held-out data and flag the regions
+  significantly below nominal. A single-level `CriticalValueRegressor` is accepted as
+  `critical_value_regressor` by `WaldoConformal`, `WaldoPosteriorCalibrator` and
+  `WaldoDensityConformal` (their behaviour is otherwise unchanged).
+- `torchregress.losses.StudentTMixture`: batched mixture of multivariate Student-t
+  distributions (a `torch.distributions.Distribution`; `df = math.inf` components are
+  Gaussian), with covariance-Cholesky (`scale_tril`), precision-Cholesky (`precision_tril`)
+  or diagonal (`scale_diag`) scale matrices and `df` per row and/or component (fixed or a
+  tensor with gradients). The components are folded into the batch of every linear-algebra
+  call (no Python loop over components or rows): `log_prob` / `component_log_prob` of full
+  or partially observed targets (exact marginals, rows with nothing observed give 0);
+  `component_observation_log_prob` for noisy linear observations `z = A_k x + b_k + e` with
+  per-component designs and validity masks (closed form `t(A mu, A Sigma A^T + diag(n))`,
+  noise treated inside the t, exact for Gaussians; `D x D` Cholesky for `D <= P`, otherwise
+  an information form whose quadratic is a sum of squares); `component_censored_log_prob`
+  for upper/lower limits with the exact Student-t log-CDF; `mixture_log_prob` to mix summed
+  per-component terms; `condition` on a noisy coordinate (`df + 1`, `(df + q)/(df + 1)`
+  scale, reweighted components; the conditional Cholesky factor is a closed-form rank-one
+  downdate built from tail sums, so a nearly exact measurement keeps full relative
+  accuracy, applied in O(P²) per component without forming the P x P downdate factor);
+  `marginal_cdf` and `marginal_quantile` (safeguarded Newton with a guaranteed
+  Student-t tail-bound bracket and an active set, float64, chunked; no probability
+  clipping; levels above 1/2 are solved on the survival function, so upper-tail quantiles
+  are as accurate relative to `1 - q` as lower ones are to `q`); `sample`, `mean`, `variance`, `covariance_matrix`. The `df`-dependent
+  normaliser uses a Stirling-difference series above `df = 100`, so the Gaussian limit is
+  approached as `O(1/df)` with no numerical floor. `tools/benchmark_student_t_mixture.py`
+  times it against a per-component loop.
+- `MixtureDensityLoss(df=..., learn_df=...)`: Student-t components (fixed `df`, or one
+  shared `df = df_init * exp(raw_df)` learned on the log scale: `raw_df` starts at 0, so the
+  initial `df` is exact in any dtype, and an optimiser step moves `df` by a fixed fraction,
+  reaching the Gaussian regime geometrically instead of stalling near `df ~ 10`), and `MixtureDensityLoss.distribution(y_pred)`
+  returning the head's `StudentTMixture`. The Gaussian MDN is the `df = math.inf` case of
+  the same code path.
 - `torchregress.losses.structural_similarity_1d` and `StructuralSimilarity1dLoss` (`1 - SSIM`):
   structural similarity along the last dimension of `[..., N]` sequences (spectra, light
   curves, profiles), batched over leading dimensions. Masks and per-sample weights (e.g.
@@ -108,8 +425,185 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (default) or affine maps. On a synthetic skewed copula its KL gap is about half of NSF's
   at 8 targets and a quarter at 16; on multimodal targets and for 2-4 targets NSF/MAF
   remain better and sample much faster (see the flow docs).
+- Affine rungs of the dependence ladder: `IndependenceDependence(affine=True)` and
+  `GaussianCopula(affine=True)` fit a per-target location and scale of the normal scores,
+  `q(z) = N(m, D R D)` (names `affine_independence`, `affine_gaussian_copula`). The
+  conditional and flow rungs can move and rescale the score marginals, so with globally
+  biased or mis-scaled marginals they gained log score without modelling any dependence; a
+  cheap affine rung now absorbs that miscalibration and the richer rungs are kept by
+  `select_dependence` only for what they add beyond it. `JointRegressor(method="sklar")` fits
+  independence, affine independence, Gaussian copula, affine Gaussian copula, conditional
+  Gaussian copula and flow, and passes its batch size to the conditional and flow rungs.
+- `JointPredictive.center(n_samples=512)`: a location summary that avoids sampling (the image
+  of the latent origin when the predictive has a latent map, otherwise the mean, closed form
+  for mixtures; wrappers combine the centers of what they wrap).
+  `ScaleRecalibrator(..., about="mean" | "center")` takes its per-target scaling about either.
 ### Changed
 
+- `viz.plot_joint_diagnostics`: the first panel draws the TARP coverage curve (Lemos et al.
+  2023; references are other rows' observed targets, distances in units of each target's
+  standard deviation) next to the HPD curve, under one DKW band, so predictives without a
+  density (draws only, such as the energy head) get a joint coverage check too; the panel
+  is titled "Joint coverage".
+- `torchregress.joint` trains much faster on accelerators. On CUDA every training step
+  of the heads, marginal engines and dependence rungs (loss, backward, clipping and the
+  fused Adam/AdamW step) is captured once as a CUDA graph and replayed for each full
+  batch; small networks were launch-bound (on an H100 MIG `1g.12gb` slice a Gaussian
+  head's step took 5.4 ms, of which the GPU worked 0.4 ms). `JointRegressor(method)` on
+  100,000 rows there, one copy, 40 epochs: Gaussian head 81.0 to 2.5 s, mixture head 76.7
+  to 5.4 s, flow head 345 to 17 s, with the same validation and test log scores. On
+  CUDA and MPS a step no longer waits for the device: each epoch's batch order is moved
+  to the device once, and batches with a non-finite loss are skipped through the fused
+  optimiser's `found_inf` flag instead of reading the loss on the host (MPS, Gaussian
+  head on 200,000 rows: 1.87 to 0.69 ms per step at batch 256, 4.92 to 1.21 at 4,096).
+  A step that cannot be captured trains eagerly (the Gaussian head with missing targets,
+  whose factorisation retries with jitter). The CPU loop is unchanged. To make the steps
+  capturable, `MixtureDensityLoss` builds its triangular indices on the device and
+  finds the diagonal by arithmetic, caps component spreads without boolean indexing
+  (same values and gradients), and keeps `max_std` on the device; `StudentTMixture`
+  fills its degrees of freedom on the device; the quantile engine's levels are made on
+  the device.
+- The Sklar route of `JointRegressor` (`method="sklar"` and the Sklar member of `"auto"`)
+  also offers a one-component marginal engine, `MixtureNetworkEngine(1)` (a
+  heteroscedastic Gaussian per target, `marginal_scores_["gaussian"]`), next to the
+  quantile and five-component engines; the larger held-out marginal log score still
+  wins. At 32 targets the Sklar member chose mixture marginals that cost about 0.1
+  nats per target (harness joint report, finding 6). On the harness designs (4,000
+  training rows, seed 0, test rows) the one-component engine was 1.3 nats above the
+  five-component one at 32 targets and 0.3 at 8, and lost on the skewed (by 0.08) and
+  heavy-tailed (by 0.36 to the quantile engine) designs, where validation keeps the
+  others. One more engine fit per Sklar fit.
+- `JointRegressor(batch_size="auto")` (the default) shrinks the batch on small data: 256 is
+  halved while an epoch would have fewer than 8 gradient steps, down to 16 (it already grew
+  above 100,000 rows). Early stopping counts epochs, so with 300 training rows and batches of
+  256 an epoch was two steps and a patience of 30 epochs was 60 steps: the heads stopped
+  before their means were fitted, which showed as predicted centres twice as far off as a
+  squared-error network's and as poor energy scores. On the harness's small real sets on
+  CANFAR, three seeds (harness report, section 4.7): `mt_enb` (308 training rows, batch 32)
+  log score 2.41 to 1.74 and energy score 1.38 to 0.81; `mt_jura` (145 rows, batch 16) 5.85 to
+  5.64, second in every seed behind `cv=5`; in `density_parity` -2.81 to -3.16 (`mt_enb`),
+  1.33 to 1.21 (`mt_jura`) and -2.75 to -3.10 (`energy_efficiency`), the best of 15 rows in
+  every seed on all three. Fits take three to four times as long there (49 s against 19 s on
+  `mt_enb`). Fitted models with fewer than about 2,000 training rows change; larger ones do
+  not.
+- `JointRegressor.predict` and `region` raise a `ValueError` for rows with `NaN` or infinite
+  features, as `fit` does, naming how many rows; such a row used to get a `NaN` predictive
+  without a word. Before `fit` they raise `RuntimeError("Call fit() first.")` (`predict` used
+  to say "X must be [n, None]"). Shape errors print the shapes received, and a single row
+  passed as a vector gets the hint to pass `X[None]`. `region(interest=...)` validates the
+  indices (a `ValueError`, where an out-of-range index was a bare `IndexError`).
+- `MixtureJoint.mean`, `center` and `covariance` (the moments of the stacked predictive of
+  `JointRegressor()`) ask a member without closed forms for about `n_samples` times its
+  weight draws (at least 32), not for `n_samples` each. With three flow copies and a Sklar
+  member in the stack, every moment used to cost four times the draws of one sample of the
+  mixture. The estimate from these stratified draws is still more precise than one from
+  `n_samples` draws of the mixture (its variance leaves out the spread of the member means),
+  and members with closed forms stay exact. Measured on a laptop for the default stack on
+  4 targets and 300 rows: 3.5 s to 0.7 s for mean and covariance; error of the mean 0.035
+  standard deviations, against 0.044 for 512 draws of the mixture and 0.015 for the previous
+  512 draws per member. Seeded results that use these moments change within Monte Carlo
+  error.
+- Sampling is faster at many targets. The maps and distributions are the same (flow draws
+  and mixture quantiles agree with the previous code to floating-point rounding). Monte
+  Carlo moments are now drawn once per predictive instead of at every call, so a seeded
+  result that uses them (a Mahalanobis or residual score of a predictive without closed-form
+  moments, `ScaleRecalibrator` about the mean) can differ from earlier versions within Monte
+  Carlo error. Three pieces, found by profiling the harness's `joint_regression`
+  suite, where 98% of the evaluation time of `JointRegressor()` at 8 targets was the inverse
+  of the autoregressive flow:
+  - Flows built by `create_flow_model` (`"nsf"`, `"maf"`, `"bpf"`) invert each autoregressive
+    layer with every conditioner unit and every target's univariate transform evaluated once,
+    instead of zuko's `d` sweeps that each run the whole conditioner and rebuild all `d`
+    transforms. Same map, parameters, masks and state-dict keys (one difference: a `nan` or
+    `inf` input coordinate reaches only the coordinates that depend on it, where zuko's
+    sweeps return the whole row as `nan`); conditioners that are not a plain masked MLP
+    (residual blocks, a custom adjacency) keep zuko's inverse. One spline
+    layer on 4,096 rows (context 128, hidden 128-128, CPU): 2.6 times faster at 8 targets,
+    4.4 at 16, 6.8 at 32 (Bernstein flows 3.5, 6.5, 10.6; affine MAF 1.4, 1.6, 1.8).
+  - `JointPredictive.mean` and `covariance` without a closed form are computed once per
+    predictive object and sample size and reused (the same object returns the same moments,
+    unless its draws carry gradients);
+    asking for the covariance draws once for both. They were redrawn on every call, three
+    times for one Mahalanobis score of a mixture. The draws still come from the caller's
+    generators, so calibration and test predictives keep independent Monte Carlo noise and
+    conformal guarantees are unchanged. Returned tensors are copies; draws that carry
+    gradients are never kept; replacing or editing `SampleJoint.samples` drops its kept
+    moments. `ScaleRecalibrator` keeps its fixed-seed moments apart from these, so its fit
+    and transform do not depend on earlier calls. `ProjectedJoint` takes its moments from
+    the predictive it projects.
+  - `MixtureMarginals.icdf` / `from_normal_scores` (and `StudentTMixture.marginal_quantile`
+    when every `df` is infinite) solve Gaussian mixtures with the range of the components'
+    own quantiles as bracket and closed-form Gaussian CDF and density, instead of the
+    Student-t bounds and incomplete-beta evaluation: 3.4 times faster on 200 rows x 256 draws
+    x 32 targets x 5 components, identical output.
+
+  Measured on a laptop CPU (4 threads) with the harness's evaluation of one row on 100 test
+  and 1,000 calibration rows (six scores, volumes, interest regions): `JointRegressor()` at 8
+  targets 532 s before, 58 s after; `JointRegressor("sklar")` with mixture marginals at 32
+  targets 129 s with the first two changes, 39 s with all three.
+- `JointRegressor(method="auto")` trains its flow head up to 32 targets (it stopped at 16,
+  because of the cost of sampling, which the change above removes). On the harness design
+  `joint_nuisance_d32` (32 targets, 4,000 rows, seed 0) the default goes from 10.6 to 3.3 nats
+  from the oracle and from an energy score of 2.701 to 2.578 (oracle 2.561); the stack puts
+  0.997 of its weight on the flow copies. It fits in 155 s instead of 51 s. Fitted models
+  with 17 to 32 targets change; `method="flow"` never had a limit. Beyond 32 targets the flow
+  head is still left out of `"auto"` (not measured).
+- `JointRegressor(method="auto")` now trains three independently initialised copies of each
+  network head (Gaussian, mixture, flow) and averages them with equal weights before
+  stacking across head types: a deep ensemble (`n_members=None`: 3 for `"auto"`, 1 for a
+  single named head; set `n_members=1` for the old behaviour). The first full-size harness
+  run had the library's own 3-flow `DensityEnsemble` ahead of the stacked default on every
+  dataset. Measured on three harness designs with known densities (4,000 rows, one seed):
+  test log-score gap to the oracle 0.26, 0.37, 0.41 nats with one copy and 0.21, 0.30, 0.33
+  with three (flow head alone 0.38, 0.45, 0.58 against 0.25, 0.34, 0.42; mixture head 0.37,
+  0.49, 0.78 against 0.31, 0.41, 0.52), for two to three times the fit time (13 to 19 s
+  against 27 to 41 s on a laptop CPU).
+- `JointRegressor` holds out less by default: `val_fraction=0.1`, `recal_fraction=0.05`,
+  `conformal_fraction=0.1` (were 0.15, 0.10, 0.15), so 75% of the rows train the heads instead
+  of 60%. Measured on three harness designs with known densities (4,000 rows, two seeds), the
+  test log-score gap to the oracle fell by 0.02 to 0.12 nats for the Gaussian and mixture
+  heads on every design, and region coverage was unchanged within its sampling noise. The
+  first full-size harness run had shown a hand-written Gaussian MLP trained on 85% of the rows
+  ahead of the library's Gaussian head (0.33 against 0.41 nats).
+- `JointRegressor(method="sklar")` and the Sklar member of `method="auto"` with
+  `marginals=None` now fit both built-in marginal engines (`QuantileNetworkEngine`,
+  `MixtureNetworkEngine` with `n_components` components) once on the training rows and keep
+  the one with the larger mean held-out sum of marginal log densities on the complete
+  validation rows (`marginal_scores_`, `marginal_engine_`); only that engine is cross-fitted
+  for the normal scores. Fitted numbers move: on the joint comparison example the mixture
+  engine is chosen, the Sklar test NLL gap to the oracle goes from 0.569 to 0.560 nats and the
+  stacked default's from 0.146 to 0.143. A user-supplied `marginals=` engine is used as before.
+- The diagnostics of `torchregress.joint` (`prerank_histograms`, `nees_consistency`,
+  `hpd_calibration`, `coverage_by_mask`, `worst_slab_coverage`, `conditional_coverage_gap`,
+  `dependence_error`) accept NumPy arrays and lists as well as tensors, like the rest of the
+  joint API.
+- `JointRegressor` recalibrates its per-target scale about `center()` instead of the
+  Monte Carlo mean, so `predict(X).log_prob(Y)` on a flow or stacked predictive no longer
+  draws samples. Measured on one laptop CPU run (4 threads, d = 4, 2,000 test rows, flow
+  head): scoring 5.9 s to 0.03 s, `region(...).contains(...)` 17.7 s to 5.9 s, fit of a
+  5-epoch flow 5.7 s to 0.9 s.
+- `JointRegressor(batch_size="auto", max_holdout=20_000)` (new defaults; attribute
+  `batch_size_`): each held-out split is capped at `max_holdout` rows, so with a million
+  rows 94% train the heads instead of 60%, and the batch size grows from 256 up to 4096 so
+  that an epoch stays under about 400 steps. Behaviour is unchanged below about 100,000
+  training rows.
+- `plot_corner_plot` draws the 68% and 95% mass contours by default (it drew the 39.3% and
+  86.5% "sigma" levels before; pass `level_convention="sigma"` for those). Default colours
+  and target names changed; every existing argument keeps its meaning.
+
+- `MixtureDensityLoss` evaluates its log density, moments and samples through
+  `StudentTMixture`. The diagonal and full log densities no longer add `eps` to the
+  (already `min_std`-floored) scales, so Gaussian NLLs change by `O(eps / min_std)`; the
+  private `_log_prob_diagonal`, `_log_prob_full` and `_component_marginal_std` are removed.
+  `NoiseAwareDensityLoss` uses its analytic diagonal-MDN shortcuts only for Gaussian
+  components.
+- `MixtureDensityLoss.forward(mask=...)` with a per-feature mask uses the exact marginal
+  NLL of each row's observed features (rows with none are dropped) instead of dropping
+  every partially labelled row; masked target entries may be NaN. Per-feature `weights`
+  are averaged over each row's observed features.
+- `MixtureDensityLoss.predict_interval` returns exact marginal quantiles
+  (`StudentTMixture.marginal_quantile`) instead of Monte Carlo estimates from 10,000 draws;
+  `n_samples` is accepted and ignored.
 - `solve_normal_equations` does less work per call, with bit-identical results (6,144
   randomized cases, both dtypes, all flags): the non-negative solve's standard errors reuse
   each row's last free-block Cholesky factor instead of factorising every final free block
@@ -129,9 +623,144 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Training in `torchregress.joint` raises when the validation loss is not finite in any
+  epoch, instead of silently restoring the untrained weights.
+- The joint recalibrators (`MarginalRecalibrator`, `LatentRecalibrator`,
+  `latent_calibration_error`), the diagnostics, `plot_joint_diagnostics`,
+  `RatioPosterior.sample` and conformal region draws run on MPS: their float64 work is
+  done on the CPU. Each float64 copy moves first, then casts, because a single
+  `.to(device="cpu", dtype=torch.float64)` of a strided MPS view returns wrong values on
+  torch 2.14 (zeros for a `diagonal()`); `VIR` and `GroupDRO` had the same copy.
+- `MarginalRatioEstimator.posterior` reads `[M, P]` draws in parameter order for a
+  marginal over all parameters in another order, such as `(1, 0)`.
+- `EstimatingEquationPPI.fit(method="one_step")` reports `converged` from the tolerance
+  (a second step would not move) rather than always `True`.
+- `LatentRecalibrator.transform` no longer draws a sample (and moves the global RNG) to
+  learn the dtype and device.
+- `torchregress.joint` copies column-major inputs (a polars frame) to row-major, so a
+  frame and the same array give the same fit to the last bit on every BLAS.
+- The Sklar route scores its marginal engines in chunks of 65,536 rows: a fold of a
+  10^7-row fit ran a 12 GB GPU out of memory in one `normal_scores` call.
+- Removed the class-level defaults kept for pickles from before `max_std` and the
+  mixture mean range existed.
+
+- `MahalanobisScore` with missing targets scores the observed quadratic form on the
+  $\chi^2_{|O|}$ log survival function, $-\log(1 - F_{\chi^2_{|O|}})$, instead of the CDF
+  itself. The CDF rounded to exactly 1 for distant rows in float32, so an over-confident
+  head tied its calibration scores and its masked region was the whole space (harness
+  image report, finding 8: the energy head on Galaxy Zoo, threshold exactly 1.0 with 11 to
+  23% of calibration scores tied). The new scale orders rows the same way, is computed in
+  double precision with an asymptotic tail (relative error below 4e-8 against 400-digit
+  arithmetic up to $q = 10^5$, $k \le 128$), and keeps distinct values far out. Thresholds of
+  regions calibrated with a mask change scale (no longer in $[0, 1]$); coverage and regions
+  of rows that did not saturate do not change.
+- `JointRegressor(max_epochs=..., patience=...)` now also bounds the network dependence rungs
+  of the Sklar route (conditional Gaussian copula, mixture and flow dependence), which kept
+  their own 200 to 300 epochs whatever the estimator's budget: with `max_epochs=12` on
+  200,000 rows they ran 104 and 135 epochs and took three quarters of the fit. Each rung keeps
+  its own budget when the estimator's is larger, so default fits do not change.
+- `JointConformal` regions calibrated with missing targets (`calibrate(..., mask=)`) by
+  `DensityScore` or `MaxResidualScore` were used as they were for complete rows. Those scores
+  grow with the number of observed targets (a negative log density gains about 1.4 nats per
+  standard-normal target; a maximum over more targets is larger), so the threshold was too
+  small: with a correct five-target Gaussian predictive and half the calibration targets
+  missing, the 90% region covered 33% (density) and 84% (max residual) of complete test rows,
+  and `log_volume`, `sample` and `bounding_box` described that set. Such a region now answers
+  `contains(y, mask=...)` only and raises for the complete-row uses
+  (`JointRegion.covers_complete_rows` is `False`; scores declare `mask_comparable`).
+  `MahalanobisScore` puts every pattern on the chi-square scale and is unchanged (0.913).
+  `JointRegressor.region` was not affected: it calibrates complete rows separately.
+- `JointRegressor.fit`: a target with fewer than two observed values among the training rows
+  was standardised with mean 0 and spread 1e-6, a point mass at 0 in data units wherever
+  the data were (validation log score -5e12 in one example). It is now a `ValueError` that
+  names the target and its count.
+- `JointRegressor` with inputs or a model on an accelerator: `fit` crashed on tensors that
+  live on CUDA or MPS (the split indexed them with CPU indices), and a model fitted that way
+  could not predict from CPU arrays. The split, the statistics and the kept rows now live on
+  the CPU. On MPS, `method="auto"` and `"sklar"` could not fit at all (float64 casts on the
+  device; `ndtri` and `log_ndtr` are not implemented there): the casts happen on the CPU and
+  the two functions fall back to the CPU for MPS tensors
+  (`utils.distributions.normal_icdf`, `normal_log_cdf`). Every method now fits, samples,
+  scores and builds regions on MPS, also with `location="mse"` and `cv`.
+- `JointRegressor.calibrate` and `fit(cv=...)` kept the caller's `X` array itself; the
+  conformal scores are computed at the first `region()` call, so changing the array in
+  between changed the calibration. They keep a copy.
+- Refitting a `JointRegressor` left the dependence model, marginal engine and their scores
+  of the previous fit when the new fit has no Sklar head (`dependence_`, `n_parameters_`).
+- `MahalanobisScore` with a mask raised "total covariance must have a positive finite
+  diagonal" for a row whose covariance is singular (a target that is constant in the draws,
+  fewer draws than targets), where the unmasked path adds jitter. Both paths now use the
+  same jittered matrix.
+- `MaxResidualScore`: a target with zero predicted spread and zero residual gave 0/0, counted
+  as `+inf`, so every calibration score was infinite and the region was the whole space. It
+  now contributes 0 (and `+inf` when the residual is not zero).
+- `JointConformal.region` accepted a predictive with another number of targets than the
+  calibration and returned a region with a meaningless threshold; it raises. An infinite
+  test weight gives a `+inf` threshold (the limit of large finite weights) instead of an
+  error from the quantile helper.
+- `JointRegressor`: absurd draws from mixture components of small weight. The mixture head
+  and the mixture marginal engine put no upper limit on a component's spread or on how far
+  its mean could sit from the data, and the likelihood hardly penalises a low-weight
+  component for either. On the harness job `density_parity / mt_rf1` (8 targets, three seeds)
+  the default had the best log score of 16 rows in every seed but an energy score of 6.63 in
+  seed 2, against 0.09 in the other two: one stacked mixture copy gave draws 17,000 standard
+  deviations out on a test row. Both now bound each component by the range of the training
+  targets: no mean further than 1.25 times the largest standardised target (between 5 and 25
+  standard deviations, as for the flow's spline domain) and no average variance beyond that
+  squared (`MixtureDensityLoss(max_std=...)`); the engine uses each target's own range. On
+  that job the energy scores become 0.091, 0.090 and 0.086, the share of rows with a draw
+  beyond 1,000 standard deviations goes from 0.1-0.2% to zero, and the log scores from
+  -17.75, -17.31, -18.03 to -17.54, -17.51, -17.69 (still the best row in every seed); the
+  fits took 330 to 470 s against 290 to 350 s. Fitted mixture heads change wherever a
+  component was beyond the bounds, which
+  includes ordinary data: the guide's posterior example moves from a KL of 0.069 to 0.067
+  (± 0.008), the comparison example's stacked row by 0.0005 nats.
+- Seeded blocks inside `torchregress.joint` (`JointRegressor.fit`, `ScaleRecalibrator.fit`
+  and `transform`) restore the MPS generator as well as the CPU and CUDA ones. On a Mac with
+  MPS they left it reset to the block's seed, so the caller's next MPS draws repeated.
+- `JointRegressor` clamps every feature to the range of its training rows before it enters
+  the networks (`clip_features=True`, the default; `False` restores the old behaviour). On the
+  river-flow set `mt_rf1` one test row has a feature 178 standard deviations out, and its log
+  density was -1.4e11 under the Gaussian head, which made the mean log score meaningless for
+  every head. With the clamp (seed 0, 1,000 test rows): Gaussian 11.1 nats, mixture 9.7 (was
+  30.4), flow 8.9 (13.1), Sklar 7.0 (54.0), against 10.1 for the harness's 3-flow ensemble;
+  regions cover 0.91 to 0.93. Rows inside the training range are untouched, and the clamp is
+  applied to calibration and test rows alike.
+- `GaussianJoint.from_covariance`, `from_low_rank`, `marginal`, `condition` and
+  `MahalanobisScore` factorise through the jittered Cholesky of the package, so a covariance
+  that is positive definite only up to float32 rounding (condition numbers of 1e7 and beyond
+  on `mt_rf1`) no longer raises `linalg.cholesky: not positive-definite`. `JointRegressor()`
+  and its Gaussian head failed that way in the full-size harness run.
+- `SampleMarginals` no longer uses every draw as a quantile knot: a density built from single
+  spacings is too low by `1 - gamma` = 0.42 nats per target on average, whatever the number
+  of draws (measured -0.40 to -0.44 for 50, 200 and 1,000 Gaussian draws). The default keeps
+  `round(2 sqrt(S))` evenly spaced order statistics (`n_knots="auto"`; measured -0.16, -0.08
+  and -0.04); `n_knots="all"` restores the old grid, whose CDF and draws were never affected.
+  Found in the harness, where the sample-marginals row sat 1.3 nats above the quantile grid it
+  was drawn from on three targets.
+- `QuantileMarginals`, `SampleMarginals` and `BinnedMarginals`: the exponential tail scales
+  are floored at `tail_floor` (default 0.5) times the scale of a Gaussian tail matched to the
+  interquartile range. Outer knots that almost coincide (noisy extreme quantiles, two close
+  order statistics, a narrow outermost bin) gave a tail scale near zero, hence log densities
+  of -100 and below just outside the grid. Found in the first full-size harness run, where
+  the quantile-grid ladder rows had a log-score gap of 1.3 to 1.7 nats with a standard error
+  of 0.38 on one design; with the floor the mean marginal log density on that design goes
+  from -1.57 +/- 0.09 to -1.40 +/- 0.04 and the worst row from -129 to -16. `tail_floor=0`
+  restores the old tails.
+- `metrics.energy_score`: the distance to the observation is `torch.linalg.vector_norm`, whose
+  gradient is zero where a draw equals the observation; the square root of a sum of squares
+  gave a NaN gradient there, which a float32 generator trained by the score hits within a few
+  hundred steps. Values are unchanged.
+- `maximize_score` / `profile_interval`: the projected-Newton step diagonalised every active
+  row-start's Hessian in one `torch.linalg.eigh` call; on CUDA the batched solver's workspace
+  grows with the batch (6M row-starts asked for 253 GiB). Batches are now split into chunks of
+  8192 matrices (results unchanged).
 - `NormalizingFlowLoss` spline-range warning identified spline flows by searching the class
   name for "nsf", which also matched "TransformerFlow"; it now checks for zuko's NSF or a
   `tail_bound` attribute.
+- `test_large_df_tends_to_gaussian` failed for about 4% of global RNG states: at
+  `df = 1e12` the test's own subtraction of two log densities has an absolute error of
+  `df * eps * |log p|` (about 2e-3); its tolerance now includes that bound.
 - `test_recommended_tail_bound_is_data_range_with_margin_clipped` used an unseeded
   `torch.randn(500)` and failed for about 1.6% of global RNG states; the input is now seeded.
 - Docs: corrected author lists for Miller, Weniger & Forré (CNRE) and Elsharkawy & Kahn;

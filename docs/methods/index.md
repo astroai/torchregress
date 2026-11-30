@@ -145,6 +145,23 @@ mean and covariance, with a critical-value regressor calibrated on held-out
 data. **Start here when you want parameter confidence sets rather than
 prediction intervals.**
 
+### [Likelihood-Ratio Inference](likelihood_inference.md)
+
+Maximum-likelihood estimates and profile-likelihood intervals for continuous
+multivariate parameters from any score function (ratio classifier, conditional
+flow or analytic log-likelihood), batched over rows. **Start here when a
+posterior is pulled toward the training population and you need frequentist
+estimates instead.**
+
+### [Neyman Confidence Sets (LF2I)](neyman.md)
+
+Confidence sets with nominal coverage at every parameter value, independent of
+the calibration population: the Neyman construction with a critical value
+$C_\alpha(\theta)$ learned by non-crossing quantile regression, for any test
+statistic (likelihood ratio, WALDO, ...), plus conditional-coverage
+diagnostics. **Start here when intervals under-cover the rare part of
+parameter space.**
+
 ### [Visualization](visualization.md)
 
 Diagnostic plots for calibration, residuals, learning curves, and method

@@ -44,7 +44,6 @@ pip install torchregress
 Optional extras:
 
 ```bash
-pip install "torchregress[flows]"   # normalizing flows (zuko)
 pip install "torchregress[viz]"     # plotting helpers (matplotlib)
 ```
 
@@ -151,6 +150,25 @@ with torch.no_grad():
     y_test_pred = base_model(x_test)
 lower, upper = conformal.predict_interval(y_test_pred)
 ```
+
+### 4. Joint Multi-Target Prediction
+Predict several targets *together*: one joint distribution per row, and a prediction region for the whole vector with a calibrated coverage statement.
+
+```python
+from torchregress.joint import JointRegressor
+
+model = JointRegressor().fit(X, Y)        # X [N, p], Y [N, d] (arrays, tensors or pandas/polars frames); NaN marks a missing target
+dist = model.predict(X_new)               # one joint distribution per row
+draws = dist.sample(1000)                 # [n, 1000, d] plausible target vectors
+region = model.region(X_new, alpha=0.1)   # 90% region per row
+inside = region.contains(Y_new)           # [n] booleans: is the whole vector inside?
+```
+
+<p align="center">
+<img src="docs/assets/images/joint/guide/example_corner.png" alt="Corner plot of one joint prediction with its 90% prediction region and the true value" width="520">
+</p>
+
+Read the [joint guide](https://astroai.github.io/torchregress/guide/joint-regression/): heads (NSF, MDN, Gaussian, copula spline, ...) model p(y | x), `as_joint` turns any of them into one joint predictive, and regions, recalibration, diagnostics and corner plots work on it; with a worked example, a section for MCMC and simulation-based-inference users, and recipes.
 
 ---
 

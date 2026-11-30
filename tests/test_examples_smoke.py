@@ -68,6 +68,7 @@ def test_hard_problem_examples_import_smoke() -> None:
     _load_example_module("eiv_method_comparison")
     _load_example_module("noisy_label_comparison")
     _load_example_module("multimodal_method_comparison")
+    _load_example_module("joint_regression_comparison")
     _load_example_module("contrastive_flow_parameter_estimation")
     _load_example_module("ordinal_regression_comparison")
     _load_example_module("ordinal_uncertain_ground_truth_comparison")
@@ -352,12 +353,7 @@ def test_conformal_regression_example_sweep_mode_smoke(monkeypatch) -> None:
 
 
 def test_normalizing_flows_multitarget_main_smoke(monkeypatch) -> None:
-    try:
-        mod = _load_example_module("normalizing_flows_multitarget")
-    except ImportError as exc:
-        if "zuko" in str(exc).lower():
-            pytest.skip("optional zuko dependency not available")
-        raise
+    mod = _load_example_module("normalizing_flows_multitarget")
 
     class _StubLoss:
         pass
@@ -495,6 +491,16 @@ def test_multimodal_method_comparison_main_smoke() -> None:
         flow_transforms=2,
     )
     mod.main(cfg)
+
+
+def test_joint_regression_comparison_main_smoke() -> None:
+    mod = _load_example_module("joint_regression_comparison")
+    cfg = mod.JointComparisonConfig(
+        n_train=240, n_test=40, max_epochs=1, patience=1, eval_samples=16
+    )
+    rows = mod.main(cfg)
+    assert [r["Method"] for r in rows][:2] == ["oracle", "independent targets"]
+    assert len(rows) == 2 + len(mod.METHODS)
 
 
 def test_multimodal_method_comparison_diabetes_main_smoke() -> None:
@@ -806,7 +812,6 @@ def test_nsf_tail_bound_comparison_main_smoke() -> None:
     import json
     import tempfile
 
-    pytest.importorskip("zuko")
     mod = _load_example_module("nsf_tail_bound_comparison")
     cfg = mod.TailBoundConfig(
         n_train=120,

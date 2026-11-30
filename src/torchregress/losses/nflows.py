@@ -14,42 +14,31 @@ from typing import Any, Callable, Optional, cast
 import torch
 from torch import Tensor
 from torch.nn import Module
-
-try:
-    from zuko.distributions import DiagNormal  # type: ignore[import-untyped]
-    from zuko.flows import (  # type: ignore[import-untyped]
-        BPF,
-        MAF,
-        NSF,
-        Flow,
-        GeneralCouplingTransform,
-        MaskedAutoregressiveTransform,
-        RealNVP,
-        UnconditionalDistribution,
-    )
-    from zuko.transforms import (  # type: ignore[import-untyped]
-        BoundedBernsteinTransform,
-        MonotonicAffineTransform,
-        MonotonicRQSTransform,
-        MonotonicTransform,
-    )
-
-    from .tarflow import TransformerFlow
-
-    HAS_ZUKO = True
-except ImportError:
-    HAS_ZUKO = False
-
-    BPF = MAF = NSF = RealNVP = Flow = None  # type: ignore[assignment]
-    GeneralCouplingTransform = MaskedAutoregressiveTransform = None  # type: ignore[assignment]
-    DiagNormal = UnconditionalDistribution = None  # type: ignore[assignment]
-    BoundedBernsteinTransform = MonotonicRQSTransform = MonotonicTransform = None  # type: ignore[assignment]
-    MonotonicAffineTransform = None  # type: ignore[assignment]
-    TransformerFlow = None  # type: ignore[assignment,misc]
+from zuko.distributions import DiagNormal  # type: ignore[import-untyped]
+from zuko.flows import (  # type: ignore[import-untyped]
+    BPF,
+    MAF,
+    NSF,
+    Flow,
+    GeneralCouplingTransform,
+    MaskedAutoregressiveTransform,
+    RealNVP,
+    UnconditionalDistribution,
+)
+from zuko.nn import MaskedLinear  # type: ignore[import-untyped]
+from zuko.transforms import (  # type: ignore[import-untyped]
+    AutoregressiveTransform,
+    BoundedBernsteinTransform,
+    MonotonicAffineTransform,
+    MonotonicRQSTransform,
+    MonotonicTransform,
+)
+from zuko.utils import broadcast, unpack  # type: ignore[import-untyped]
 
 from ..utils.pytorch_compat import _collect_transform_cycles
 from .base import DistributionLoss
 from .loss_registry import register_regression_loss
+from .tarflow import TransformerFlow
 
 #: Largest number of draws (contexts x samples) that ``NormalizingFlowLoss.sample``
 #: inverts in one block.  Inverting an autoregressive flow rebuilds every layer's
@@ -129,6 +118,10 @@ def _soft_clip(x: Tensor, bound: float) -> Tensor:
 
 
 _MAFBase: Any = MAF
+_AutoregressiveBase: Any = AutoregressiveTransform
+_MaskedLinearBase: Any = MaskedLinear
+_broadcast: Any = broadcast
+_unpack: Any = unpack
 _RealNVPBase: Any = RealNVP
 _FlowBase: Any = Flow
 _ARTransformBase: Any = MaskedAutoregressiveTransform
@@ -141,227 +134,405 @@ _BPFBase: Any = BPF
 _BernsteinBase: Any = BoundedBernsteinTransform
 _MonotonicBase: Any = MonotonicTransform
 
-if HAS_ZUKO:
 
-    class _IdentityTailBernsteinTransform(_BernsteinBase):
-        """Bounded Bernstein polynomial with continuous, exact identity tails.
+class _IdentityTailBernsteinTransform(_BernsteinBase):
+    """Bounded Bernstein polynomial with continuous, exact identity tails.
 
-        The upstream bounded transform anchors at the true endpoints but its
-        inherited extrapolation subtracts an inverse-solver epsilon. That shifts
-        the tails and creates jumps. Solver tolerance must not change the map.
-        """
+    The upstream bounded transform anchors at the true endpoints but its
+    inherited extrapolation subtracts an inverse-solver epsilon. That shifts
+    the tails and creates jumps. Solver tolerance must not change the map.
+    """
 
-        def f(self, x: Tensor) -> Tensor:
-            unit = (x + self.bound) / (2 * self.bound)
-            interior = (unit > 0) & (unit < 1)
-            # Beta basis evaluation is undefined at endpoints. Unused branches
-            # receive an interior value so their gradients remain finite.
-            safe_unit = torch.where(interior, unit, torch.full_like(unit, 0.5))
-            # de Casteljau evaluation avoids the near-endpoint cancellation of
-            # a Beta-density/log-probability representation of the same basis.
-            polynomial = self.theta
-            weight = safe_unit.unsqueeze(-1)
-            for _ in range(self.order):
-                polynomial = torch.lerp(polynomial[..., :-1], polynomial[..., 1:], weight)
-            return cast(Tensor, torch.where(interior, polynomial.squeeze(-1), x))
+    def f(self, x: Tensor) -> Tensor:
+        unit = (x + self.bound) / (2 * self.bound)
+        interior = (unit > 0) & (unit < 1)
+        # Beta basis evaluation is undefined at endpoints. Unused branches
+        # receive an interior value so their gradients remain finite.
+        safe_unit = torch.where(interior, unit, torch.full_like(unit, 0.5))
+        # de Casteljau evaluation avoids the near-endpoint cancellation of
+        # a Beta-density/log-probability representation of the same basis.
+        polynomial = self.theta
+        weight = safe_unit.unsqueeze(-1)
+        for _ in range(self.order):
+            polynomial = torch.lerp(polynomial[..., :-1], polynomial[..., 1:], weight)
+        return cast(Tensor, torch.where(interior, polynomial.squeeze(-1), x))
 
-        def _inverse(self, y: Tensor) -> Tensor:
-            interior_inverse = _MonotonicBase._inverse(self, y)
-            return cast(
-                Tensor,
-                torch.where((y <= -self.bound) | (y >= self.bound), y, interior_inverse),
-            )
-
-    class _IdentityTailBPF(_BPFBase):
-        """State-compatible BPF using the corrected local bounded transform."""
-
-        def __init__(
-            self, features: int, context: int = 0, degree: int = 16, **kwargs: Any
-        ) -> None:
-            if degree < 1:
-                raise ValueError("BPF degree must be at least 1")
-            _MAFBase.__init__(
-                self,
-                features=features,
-                context=context,
-                univariate=_IdentityTailBernsteinTransform,
-                shapes=[(degree + 1,)],
-                **kwargs,
-            )
-
-    class _SoftClippedAutoregressiveTransform(_ARTransformBase):
-        """MADE transform whose conditioner sees soft-clipped autoregressive inputs.
-
-        The univariate parameters of ``x_i`` are a function of
-        ``_soft_clip(x_<i)`` (and the context) instead of ``x_<i``.  This is
-        still an exact autoregressive bijection with the same triangular
-        Jacobian; only the conditioner's view of extreme preceding coordinates
-        is bounded.  Without it, sampling (the inverse pass) is unstable: a
-        far-tail base draw gives an out-of-range ``x_j``, the ReLU conditioner
-        extrapolates linearly to a huge shift and a saturated small scale, so
-        ``x_{j+1} = (z - shift) / scale`` is larger still, and the error compounds
-        geometrically over the coordinates and layers (finite samples of
-        ``1e11`` and beyond from a flow with a sound test NLL).
-        """
-
-        def __init__(self, *args: Any, conditioner_bound: float, **kwargs: Any) -> None:
-            super().__init__(*args, **kwargs)
-            self.conditioner_bound = float(conditioner_bound)
-
-        def meta(self, c: Optional[Tensor], x: Tensor) -> Any:
-            return super().meta(c, _soft_clip(x, self.conditioner_bound))
-
-    class _SoftClippedCouplingTransform(_CouplingTransformBase):
-        """Coupling transform whose conditioner sees soft-clipped conditioning inputs.
-
-        Same rationale as :class:`_SoftClippedAutoregressiveTransform`: the
-        coupling remains an exact bijection, and an extreme coordinate produced
-        by one layer cannot drive the next layer's conditioner into linear
-        extrapolation.
-        """
-
-        def __init__(self, *args: Any, conditioner_bound: float, **kwargs: Any) -> None:
-            super().__init__(*args, **kwargs)
-            self.conditioner_bound = float(conditioner_bound)
-
-        def meta(self, c: Optional[Tensor], x: Tensor) -> Any:
-            return super().meta(c, _soft_clip(x, self.conditioner_bound))
-
-    def _affine_univariate(slope: float, kwargs: dict[str, Any]) -> Any:
-        if "univariate" in kwargs:
-            return kwargs.pop("univariate")
-        if not 0.0 < float(slope) < 1.0:
-            raise ValueError("slope must lie in (0, 1)")
-        return partial(_AffineTransform, slope=float(slope))
-
-    def _standard_normal_base(features: int) -> Any:
-        return _UnconditionalDistribution(
-            _DiagNormal,
-            loc=torch.zeros(features),
-            scale=torch.ones(features),
-            buffer=True,
+    def _inverse(self, y: Tensor) -> Tensor:
+        interior_inverse = _MonotonicBase._inverse(self, y)
+        return cast(
+            Tensor,
+            torch.where((y <= -self.bound) | (y >= self.bound), y, interior_inverse),
         )
 
-    class _StableMAF(_MAFBase):
-        """Masked autoregressive flow with numerically safe affine layers.
 
-        Layout, masks and state-dict keys are those of :class:`zuko.flows.MAF`
-        (alternating ascending/descending orders, standard normal base); two
-        changes make sampling stable: each layer's log-scale is softly bounded
-        by ``-log(slope)`` (default 3) and the conditioner sees
-        ``_soft_clip(x_<i, conditioner_bound)``.
-        """
+class _IdentityTailBPF(_BPFBase):
+    """State-compatible BPF using the corrected local bounded transform."""
 
-        def __init__(
+    def __init__(self, features: int, context: int = 0, degree: int = 16, **kwargs: Any) -> None:
+        if degree < 1:
+            raise ValueError("BPF degree must be at least 1")
+        _MAFBase.__init__(
             self,
-            features: int,
-            context: int = 0,
-            transforms: int = 3,
-            randperm: bool = False,
-            slope: float = math.exp(-_AFFINE_LOG_SCALE_BOUND),
-            conditioner_bound: float = _AFFINE_CONDITIONER_BOUND,
-            **kwargs: Any,
-        ) -> None:
-            univariate = _affine_univariate(slope, kwargs)
-            orders = [torch.arange(features), torch.flipud(torch.arange(features))]
-            # One feature: zuko builds a context-only element-wise transform with
-            # no autoregressive inputs, so there is nothing to clip.
-            clip = {"conditioner_bound": conditioner_bound} if features > 1 else {}
-            layer_cls = _SoftClippedAutoregressiveTransform if features > 1 else _ARTransformBase
-            layers = [
+            features=features,
+            context=context,
+            univariate=_IdentityTailBernsteinTransform,
+            shapes=[(degree + 1,)],
+            **kwargs,
+        )
+
+
+#: Activations applied unit by unit, so a subset of a layer can be evaluated alone.
+_ELEMENTWISE_ACTIVATIONS: tuple[type, ...] = (
+    torch.nn.ReLU,
+    torch.nn.ELU,
+    torch.nn.SiLU,
+    torch.nn.GELU,
+    torch.nn.Tanh,
+    torch.nn.LeakyReLU,
+    torch.nn.Softplus,
+    torch.nn.Sigmoid,
+)
+
+
+def _conditioner_plan(layer: Any, device: torch.device) -> Optional[dict[str, Any]]:
+    """Evaluation order of a MADE conditioner's units, or ``None`` if not a plain MADE.
+
+    ``rank`` of a unit is the number of autoregressive sweeps after which all the
+    coordinates it depends on are known: 0 for a unit that sees the context only,
+    ``1 + max(order of its inputs)`` otherwise, propagated through the masks.  The
+    parameters of a coordinate of order ``k`` depend on units of rank at most
+    ``k`` only.  Returns the per-layer unit indices by rank and the output rows by
+    order.  The plan is kept on the layer and rebuilt when the device, the order or
+    a mask differs from the ones it was built from (``load_state_dict`` can replace
+    them).  It is built outside inference mode, so that an inverse first called
+    under ``torch.inference_mode()`` leaves index tensors a later differentiable
+    inverse can use.
+    """
+    modules = list(layer.hyper)
+    masks = [m.mask for m in modules if isinstance(m, _MaskedLinearBase)]
+    cached = getattr(layer, "_grouped_plan", None)
+    if (
+        cached is not None
+        and cached["device"] == device
+        and (layer.order is None) == (cached["order"] is None)
+        and (layer.order is None or torch.equal(layer.order, cached["order"]))
+        and len(masks) == len(cached["masks"])
+        and all(torch.equal(a, b) for a, b in zip(masks, cached["masks"], strict=True))
+    ):
+        return cast(Optional[dict[str, Any]], cached["plan"])
+    with torch.inference_mode(False):
+        plan = _build_conditioner_plan(layer, modules, device)
+        layer._grouped_plan = {
+            "device": device,
+            "order": None if layer.order is None else layer.order.clone(),
+            "masks": [mask.clone() for mask in masks],
+            "plan": plan,
+        }
+    return plan
+
+
+def _build_conditioner_plan(
+    layer: Any, modules: list[Any], device: torch.device
+) -> Optional[dict[str, Any]]:
+    """The plan of :func:`_conditioner_plan` for the layer as it is now."""
+    plan: Optional[dict[str, Any]] = None
+    plain = (
+        layer.order is not None
+        and len(modules) % 2 == 1
+        and all(isinstance(m, _MaskedLinearBase) for m in modules[0::2])
+        and all(isinstance(m, _ELEMENTWISE_ACTIVATIONS) for m in modules[1::2])
+    )
+    if plain:
+        order = layer.order.to(device)
+        features, total = int(order.numel()), int(layer.total)
+        linears, activations = modules[0::2], modules[1::2]
+        rank = torch.zeros(linears[0].mask.shape[1], dtype=torch.long, device=device)
+        rank[:features] = order + 1
+        units = []
+        for linear in linears:
+            mask = linear.mask.to(device)
+            rank = (mask * rank).amax(dim=-1)  # [units of this layer]
+            units.append([(rank == k).nonzero().squeeze(-1) for k in range(layer.passes)])
+        out_rank = rank.reshape(features, total)
+        if bool((out_rank <= order.unsqueeze(-1)).all()):
+            offsets = torch.arange(total, device=device)
+            groups = [(order == k).nonzero().squeeze(-1) for k in range(layer.passes)]
+            plan = {
+                "linears": linears,
+                "activations": activations,
+                "hidden_units": units[:-1],
+                "groups": groups,
+                "rows": [(g.unsqueeze(-1) * total + offsets).reshape(-1) for g in groups],
+            }
+    return plan
+
+
+class _GroupedAutoregressiveTransform(_AutoregressiveBase):
+    r"""Autoregressive transform whose inverse evaluates every unit and spline once.
+
+    zuko inverts ``y_i = f(x_i | x_{<i})`` with ``passes`` sweeps of
+    ``x <- meta(x).inv(y)``: every sweep runs the whole conditioner and rebuilds
+    and inverts the univariate transform of all ``d`` coordinates, although
+    sweep ``k`` only fixes the coordinates of autoregressive order ``k``.  For a
+    plain MADE conditioner (masked linear layers and element-wise activations)
+    this inverse does each piece of that work once:
+
+    - a hidden unit is evaluated in the sweep in which the coordinates it
+      depends on become known (its rank, see :func:`_conditioner_plan`) and
+      kept afterwards, so the ``passes`` sweeps together cost about one
+      conditioner pass;
+    - the output layer and the univariate transform are evaluated for the
+      coordinates of order ``k`` only.
+
+    The map is the same: the masks make the parameters of order ``k``
+    independent of everything not known at sweep ``k``.  Coordinates and units
+    not solved yet are held at zero instead of the intermediate values of
+    zuko's sweeps; the one visible difference is for a non-finite input, where
+    zuko's last sweep spreads a ``nan`` or ``inf`` coordinate to the whole row
+    (``0 * nan`` in the masked product) and this inverse only to the coordinates
+    that depend on it.  A conditioner of another shape (residual blocks, a
+    custom adjacency) uses zuko's inverse.
+    """
+
+    def __init__(self, layer: Any, c: Optional[Tensor]) -> None:
+        super().__init__(partial(layer.meta, c), layer.passes)
+        self._layer = layer
+        self._context = c
+
+    def _inverse(self, y: Tensor) -> Tensor:
+        layer, c = self._layer, self._context
+        plan = _conditioner_plan(layer, y.device)
+        if plan is None:
+            return cast(Tensor, super()._inverse(y))
+        linears, activations = plan["linears"], plan["activations"]
+        last = linears[-1]
+        last_weight = last.mask * last.weight
+        weights = [linear.mask * linear.weight for linear in linears[:-1]]
+        if c is not None:
+            # zuko broadcasts the context against ``y``; so does this inverse.
+            batch = torch.broadcast_shapes(y.shape[:-1], c.shape[:-1])
+            y = y.expand(*batch, y.shape[-1])
+        x = torch.zeros_like(y)
+        hidden: list[Optional[Tensor]] = [None] * len(weights)
+        for k in range(layer.passes):
+            group = plan["groups"][k]
+            below = layer._conditioner_input(x)
+            if c is not None:
+                below = torch.cat(_broadcast(below, c, ignore=1), dim=-1)
+            for index, weight in enumerate(weights):
+                units = plan["hidden_units"][index][k]
+                state = hidden[index]
+                if state is None:
+                    state = below.new_zeros(*below.shape[:-1], weight.shape[0])
+                if units.numel() > 0:
+                    value = torch.nn.functional.linear(
+                        below, weight[units], linears[index].bias[units]
+                    )
+                    state = state.index_copy(-1, units, activations[index](value))
+                hidden[index] = below = state
+            if group.numel() == 0:  # units of this rank are evaluated all the same
+                continue
+            rows = plan["rows"][k]
+            phi = torch.nn.functional.linear(below, last_weight[rows], last.bias[rows])
+            phi = _unpack(phi.unflatten(-1, (-1, int(layer.total))), layer.shapes)
+            solved = layer.univariate(*phi)._inverse(y[..., group])
+            x = x.index_copy(-1, group, solved)
+        return x
+
+
+class _GroupedInverseAutoregressiveTransform(_ARTransformBase):
+    """zuko's MADE transform with the inverse of :class:`_GroupedAutoregressiveTransform`.
+
+    Same parameters, masks, state-dict keys, forward map and log-determinant;
+    only the inverse (sampling) is computed differently.
+    """
+
+    def _conditioner_input(self, x: Tensor) -> Tensor:
+        """What the conditioner sees of the autoregressive inputs (``meta`` must agree)."""
+        return x
+
+    def forward(self, c: Optional[Tensor] = None) -> Any:
+        return _GroupedAutoregressiveTransform(self, c)
+
+
+def _use_grouped_inverse(flow: Any) -> Any:
+    """Give every plain zuko MADE layer of ``flow`` the grouped inverse, in place.
+
+    Layers of another class (coupling, element-wise, transformer, or a subclass
+    with its own ``meta``) are left as they are.
+    """
+    layers = getattr(getattr(flow, "transform", None), "transforms", None)
+    if layers is None:
+        return flow
+    for layer in layers:
+        if type(layer) is _ARTransformBase:
+            layer.__class__ = _GroupedInverseAutoregressiveTransform
+    return flow
+
+
+class _SoftClippedAutoregressiveTransform(_GroupedInverseAutoregressiveTransform):
+    """MADE transform whose conditioner sees soft-clipped autoregressive inputs.
+
+    The univariate parameters of ``x_i`` are a function of
+    ``_soft_clip(x_<i)`` (and the context) instead of ``x_<i``.  This is
+    still an exact autoregressive bijection with the same triangular
+    Jacobian; only the conditioner's view of extreme preceding coordinates
+    is bounded.  Without it, sampling (the inverse pass) is unstable: a
+    far-tail base draw gives an out-of-range ``x_j``, the ReLU conditioner
+    extrapolates linearly to a huge shift and a saturated small scale, so
+    ``x_{j+1} = (z - shift) / scale`` is larger still, and the error compounds
+    geometrically over the coordinates and layers (finite samples of
+    ``1e11`` and beyond from a flow with a sound test NLL).
+    """
+
+    def __init__(self, *args: Any, conditioner_bound: float, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.conditioner_bound = float(conditioner_bound)
+
+    def _conditioner_input(self, x: Tensor) -> Tensor:
+        return _soft_clip(x, self.conditioner_bound)
+
+    def meta(self, c: Optional[Tensor], x: Tensor) -> Any:
+        return super().meta(c, self._conditioner_input(x))
+
+
+class _SoftClippedCouplingTransform(_CouplingTransformBase):
+    """Coupling transform whose conditioner sees soft-clipped conditioning inputs.
+
+    Same rationale as :class:`_SoftClippedAutoregressiveTransform`: the
+    coupling remains an exact bijection, and an extreme coordinate produced
+    by one layer cannot drive the next layer's conditioner into linear
+    extrapolation.
+    """
+
+    def __init__(self, *args: Any, conditioner_bound: float, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.conditioner_bound = float(conditioner_bound)
+
+    def meta(self, c: Optional[Tensor], x: Tensor) -> Any:
+        return super().meta(c, _soft_clip(x, self.conditioner_bound))
+
+
+def _affine_univariate(slope: float, kwargs: dict[str, Any]) -> Any:
+    if "univariate" in kwargs:
+        return kwargs.pop("univariate")
+    if not 0.0 < float(slope) < 1.0:
+        raise ValueError("slope must lie in (0, 1)")
+    return partial(_AffineTransform, slope=float(slope))
+
+
+def _standard_normal_base(features: int) -> Any:
+    return _UnconditionalDistribution(
+        _DiagNormal,
+        loc=torch.zeros(features),
+        scale=torch.ones(features),
+        buffer=True,
+    )
+
+
+class _StableMAF(_MAFBase):
+    """Masked autoregressive flow with numerically safe affine layers.
+
+    Layout, masks and state-dict keys are those of :class:`zuko.flows.MAF`
+    (alternating ascending/descending orders, standard normal base); two
+    changes make sampling stable: each layer's log-scale is softly bounded
+    by ``-log(slope)`` (default 3) and the conditioner sees
+    ``_soft_clip(x_<i, conditioner_bound)``.
+    """
+
+    def __init__(
+        self,
+        features: int,
+        context: int = 0,
+        transforms: int = 3,
+        randperm: bool = False,
+        slope: float = math.exp(-_AFFINE_LOG_SCALE_BOUND),
+        conditioner_bound: float = _AFFINE_CONDITIONER_BOUND,
+        **kwargs: Any,
+    ) -> None:
+        univariate = _affine_univariate(slope, kwargs)
+        orders = [torch.arange(features), torch.flipud(torch.arange(features))]
+        # One feature: zuko builds a context-only element-wise transform with
+        # no autoregressive inputs, so there is nothing to clip.
+        clip = {"conditioner_bound": conditioner_bound} if features > 1 else {}
+        layer_cls = _SoftClippedAutoregressiveTransform if features > 1 else _ARTransformBase
+        layers = [
+            layer_cls(
+                features=features,
+                context=context,
+                order=torch.randperm(features) if randperm else orders[i % 2],
+                univariate=univariate,
+                **clip,
+                **kwargs,
+            )
+            for i in range(transforms)
+        ]
+        _FlowBase.__init__(self, layers, _standard_normal_base(features))
+
+
+class _StableRealNVP(_RealNVPBase):
+    """Affine coupling flow (RealNVP / cINN) with numerically safe layers.
+
+    Masks and state-dict keys are those of :class:`zuko.flows.RealNVP`;
+    log-scale bound and conditioner soft clipping as in :class:`_StableMAF`.
+    """
+
+    def __init__(
+        self,
+        features: int,
+        context: int = 0,
+        transforms: int = 3,
+        randmask: bool = False,
+        slope: float = math.exp(-_AFFINE_LOG_SCALE_BOUND),
+        conditioner_bound: float = _AFFINE_CONDITIONER_BOUND,
+        **kwargs: Any,
+    ) -> None:
+        univariate = _affine_univariate(slope, kwargs)
+        clip = {"conditioner_bound": conditioner_bound} if features > 1 else {}
+        layer_cls = _SoftClippedCouplingTransform if features > 1 else _CouplingTransformBase
+        layers = []
+        for i in range(transforms):
+            if randmask:
+                mask = torch.randperm(features) % 2 == i % 2
+            else:
+                mask = torch.arange(features) % 2 == i % 2
+            layers.append(
                 layer_cls(
                     features=features,
                     context=context,
-                    order=torch.randperm(features) if randperm else orders[i % 2],
+                    mask=mask,
                     univariate=univariate,
                     **clip,
                     **kwargs,
                 )
-                for i in range(transforms)
-            ]
-            _FlowBase.__init__(self, layers, _standard_normal_base(features))
-
-    class _StableRealNVP(_RealNVPBase):
-        """Affine coupling flow (RealNVP / cINN) with numerically safe layers.
-
-        Masks and state-dict keys are those of :class:`zuko.flows.RealNVP`;
-        log-scale bound and conditioner soft clipping as in :class:`_StableMAF`.
-        """
-
-        def __init__(
-            self,
-            features: int,
-            context: int = 0,
-            transforms: int = 3,
-            randmask: bool = False,
-            slope: float = math.exp(-_AFFINE_LOG_SCALE_BOUND),
-            conditioner_bound: float = _AFFINE_CONDITIONER_BOUND,
-            **kwargs: Any,
-        ) -> None:
-            univariate = _affine_univariate(slope, kwargs)
-            clip = {"conditioner_bound": conditioner_bound} if features > 1 else {}
-            layer_cls = _SoftClippedCouplingTransform if features > 1 else _CouplingTransformBase
-            layers = []
-            for i in range(transforms):
-                if randmask:
-                    mask = torch.randperm(features) % 2 == i % 2
-                else:
-                    mask = torch.arange(features) % 2 == i % 2
-                layers.append(
-                    layer_cls(
-                        features=features,
-                        context=context,
-                        mask=mask,
-                        univariate=univariate,
-                        **clip,
-                        **kwargs,
-                    )
-                )
-            _FlowBase.__init__(self, layers, _standard_normal_base(features))
-
-    class BoundedNSF(_MAFBase):
-        """Neural spline flow with a configurable spline tail bound.
-
-        Identical to :class:`zuko.flows.NSF` except that the spline domain is
-        ``[-bound, bound]`` instead of the fixed ``[-5, 5]``.
-        """
-
-        def __init__(
-            self,
-            features: int,
-            context: int = 0,
-            bins: int = 8,
-            slope: float = 1e-3,
-            bound: float = DEFAULT_TAIL_BOUND,
-            **kwargs: Any,
-        ) -> None:
-            super().__init__(
-                features=features,
-                context=context,
-                univariate=partial(_RQSTransform, slope=slope, bound=bound),
-                shapes=[(bins,), (bins,), (bins - 1,)],
-                **kwargs,
             )
-            self.tail_bound = float(bound)
-else:
+        _FlowBase.__init__(self, layers, _standard_normal_base(features))
 
-    class _StableMAF:  # type: ignore[no-redef]
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            raise ImportError("MAF requires the optional 'zuko' package")
 
-    class _StableRealNVP:  # type: ignore[no-redef]
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            raise ImportError("RealNVP requires the optional 'zuko' package")
+class BoundedNSF(_MAFBase):
+    """Neural spline flow with a configurable spline tail bound.
 
-    class _IdentityTailBPF:  # type: ignore[no-redef]
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            raise ImportError("BPF requires the optional 'zuko' package")
+    Identical to :class:`zuko.flows.NSF` except that the spline domain is
+    ``[-bound, bound]`` instead of the fixed ``[-5, 5]``.
+    """
 
-    class BoundedNSF:  # type: ignore[no-redef]
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            raise ImportError(
-                "BoundedNSF requires the 'zuko' package. Install with: pip install zuko"
-            )
+    def __init__(
+        self,
+        features: int,
+        context: int = 0,
+        bins: int = 8,
+        slope: float = 1e-3,
+        bound: float = DEFAULT_TAIL_BOUND,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(
+            features=features,
+            context=context,
+            univariate=partial(_RQSTransform, slope=slope, bound=bound),
+            shapes=[(bins,), (bins,), (bins - 1,)],
+            **kwargs,
+        )
+        self.tail_bound = float(bound)
 
 
 def create_flow_model(
@@ -461,9 +632,6 @@ def create_flow_model(
     ``1e12`` from a flow whose NLL looks sound).  Both directions use the
     same conditioner, so ``log_prob`` stays exact.
     """
-    if not HAS_ZUKO:
-        raise ImportError("zuko is required for normalizing flows. Install torchregress[flows].")
-
     flow_type_key = flow_type.lower()
     # "cinn" is a conditional RealNVP coupling flow with learned permutations:
     # the same affine-coupling family used by cINN (Ardizzone et al. 2019), not
@@ -525,6 +693,8 @@ def create_flow_model(
             hidden_features=hidden,
             **kwargs,
         )
+    # Sampling: each coordinate's univariate transform is solved once per layer.
+    _use_grouped_inverse(flow)
     # Store context dim in a stable attribute used by NormalizingFlowLoss.
     setattr(flow, "context", context_dim)
     return cast(Module, flow)
@@ -578,6 +748,9 @@ def create_contrastive_flow_loss(
 class NormalizingFlowLoss(DistributionLoss):
     """
     Negative Log-Likelihood loss for conditional normalizing flow models using zuko.
+
+    Joint API: ``torchregress.joint.as_joint(loss, context)`` gives its
+    :class:`~torchregress.joint.FlowJoint`.
 
     This loss allows modeling complex multi-dimensional target distributions
     for regression tasks using various normalizing flow architectures. The flow
@@ -635,7 +808,6 @@ class NormalizingFlowLoss(DistributionLoss):
 
     Notes
     -----
-    - Requires the ``zuko`` package (``pip install torchregress[flows]``).
     - The flow must be a trainable ``nn.Module`` — its parameters are
       trained alongside the model via backpropagation.
     - The model should output context vectors that condition the flow.

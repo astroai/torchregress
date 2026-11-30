@@ -2,13 +2,13 @@
   "artifact": "method_catalog",
   "version": 1,
   "summary": {
-    "total_methods": 165,
+    "total_methods": 177,
     "families": {
       "bnn": 7,
-      "calibration_transform": 7,
+      "calibration_transform": 10,
       "causal": 2,
       "censored": 3,
-      "conformal": 18,
+      "conformal": 19,
       "constraints": 2,
       "density_loss": 3,
       "eiv": 16,
@@ -21,16 +21,18 @@
       "imbalanced_algorithm": 4,
       "imbalanced_loss": 11,
       "inference": 1,
-      "likelihood_ratio": 2,
+      "joint_distribution": 2,
+      "likelihood_ratio": 5,
       "mc_dropout": 1,
-      "mdn": 1,
+      "mdn": 2,
       "multivariate": 1,
+      "neyman_construction": 1,
       "observation_mapping": 3,
       "ordinal": 2,
       "point_loss": 2,
       "poisson": 4,
       "poisson_gaussian": 4,
-      "probabilistic_loss": 12,
+      "probabilistic_loss": 13,
       "quantile": 2,
       "representation_regularizer": 1,
       "robust_algorithm": 2,
@@ -47,7 +49,7 @@
     "maturity": {
       "Core": 7,
       "Strong": 20,
-      "Available": 138
+      "Available": 150
     },
     "peer_uq_methods_present": {
       "SWAG": true,
@@ -604,6 +606,29 @@
       "notes": "Exact Gaussian NLL of [B, N] rows with known per-sample precision and a linear nuisance (continuum, baseline, calibration polynomial) integrated out by Woodbury: one m x m Cholesky per row, exact masking, flat priors as the restricted likelihood (fail closed when unidentified). marginalize_linear_nuisance also returns the posterior nuisance and the conditional residual. Noise is known, not learned."
     },
     {
+      "name": "KnownCovarianceGaussianNLL",
+      "family": "probabilistic_loss",
+      "public_path": "torchregress.losses.KnownCovarianceGaussianNLL",
+      "task_tags": [
+        "multi_target",
+        "known_noise",
+        "missing_labels",
+        "calibration"
+      ],
+      "maturity": "Available",
+      "multimodal": "no",
+      "multi_target": "yes",
+      "non_gaussian": "no",
+      "epistemic": "no",
+      "aleatoric": "yes",
+      "decomposition": "no",
+      "calibration": "partial",
+      "ood_support": "partial",
+      "imbalance": "no",
+      "noisy_features_eiv": "no",
+      "notes": "Exact Gaussian NLL of [B, D] residuals under a per-row known covariance (dense or diagonal) plus a model covariance diag(s^2) + U U^T that is learned (fractional (a*y)^2 + b^2 or constant scatter, fractional or constant low-rank factor) and/or predicted per row. Equilibrated batched Cholesky, exact marginalisation of masked dimensions, opt-in reported jitter; known_covariance_gaussian_nll returns chi2, log-det, dof and whitened residuals for calibration diagnostics. O(D^3) per row."
+    },
+    {
       "name": "StructuralSimilarity1dLoss",
       "family": "point_loss",
       "public_path": "torchregress.losses.StructuralSimilarity1dLoss",
@@ -841,7 +866,7 @@
       "ood_support": "partial",
       "imbalance": "no",
       "noisy_features_eiv": "no",
-      "notes": "Conformal prediction regions using Super-Level-Set regression frontiers."
+      "notes": "Conformal prediction regions using Super-Level-Set regression frontiers; torchregress.joint.SLSRegion exposes them as a JointRegion (exact volume, uniform draws, corner plots, diagnostics)."
     },
     {
       "name": "SplitConformal",
@@ -1872,7 +1897,31 @@
       "ood_support": "partial",
       "imbalance": "no",
       "noisy_features_eiv": "no",
-      "notes": "Single-model mixture predictive spread is not epistemic/aleatoric decomposition; use MDNEnsembleModel for model-disagreement signals."
+      "notes": "Gaussian components by default; df < inf gives multivariate Student-t components (df fixed or learned) through StudentTMixture. Single-model mixture predictive spread is not epistemic/aleatoric decomposition; use MDNEnsembleModel for model-disagreement signals."
+    },
+    {
+      "name": "StudentTMixture",
+      "family": "mdn",
+      "public_path": "torchregress.losses.StudentTMixture",
+      "task_tags": [
+        "multimodal",
+        "non_gaussian",
+        "multi_target",
+        "missing_labels",
+        "censored"
+      ],
+      "maturity": "Available",
+      "multimodal": "yes",
+      "multi_target": "yes",
+      "non_gaussian": "yes",
+      "epistemic": "no",
+      "aleatoric": "yes",
+      "decomposition": "no",
+      "calibration": "partial",
+      "ood_support": "partial",
+      "imbalance": "no",
+      "noisy_features_eiv": "no",
+      "notes": "Batched mixture of multivariate Student-t (df = inf is Gaussian) with components folded into the batch: masked log densities, noisy linear observations with per-component designs (Gaussian noise treated inside the t), exact Student-t censored limits, conditioning on a measured coordinate, exact marginal CDF and quantiles, sampling and moments."
     },
     {
       "name": "NoiseAwareDensityLoss",
@@ -1984,7 +2033,7 @@
       "ood_support": "partial",
       "imbalance": "no",
       "noisy_features_eiv": "no",
-      "notes": "Joint conditional spline flow with a Gaussian copula; intrinsic arbitrary-mask marginals are exact, while Gaussian-error convolution uses finite quadrature."
+      "notes": "Joint conditional spline flow with a Gaussian copula; intrinsic arbitrary-mask marginals are exact, while Gaussian-error convolution uses finite quadrature. torchregress.joint.CopulaSplineJoint wraps it for the joint API (latent map, exact masks)."
     },
     {
       "name": "MarginalContrastiveDensity",
@@ -2170,6 +2219,168 @@
       "notes": "Dependency-free local quantile approximation to WALDO's critical-value function, learned from held-out scores instead of simulator draws. Simulator-free local approximation; not the original conditional guarantee."
     },
     {
+      "name": "NeymanConfidenceSet",
+      "family": "neyman_construction",
+      "public_path": "torchregress.inference.NeymanConfidenceSet",
+      "task_tags": [
+        "parameter_estimation",
+        "confidence_regions",
+        "calibration",
+        "simulation_based_inference",
+        "heteroscedastic",
+        "imbalance"
+      ],
+      "maturity": "Available",
+      "multimodal": "no",
+      "multi_target": "yes",
+      "non_gaussian": "yes",
+      "epistemic": "no",
+      "aleatoric": "no",
+      "decomposition": "no",
+      "calibration": "yes",
+      "ood_support": "partial",
+      "imbalance": "partial",
+      "noisy_features_eiv": "no",
+      "notes": "LF2I Neyman construction {theta : lambda(theta; x) <= C(theta)} for any test statistic (likelihood ratio, WALDO, ...). CriticalValueRegressor learns C(theta) by non-crossing multi-level quantile regression (MLP) or a k-NN finite-sample quantile on labelled calibration pairs, so coverage targets every theta independently of the calibration population; binned_conditional_coverage and smooth_conditional_coverage flag regions below nominal. Approximate: accuracy is limited where calibration data are sparse."
+    },
+    {
+      "name": "JointRegressor",
+      "family": "joint_distribution",
+      "public_path": "torchregress.joint.JointRegressor",
+      "task_tags": [
+        "multi_target",
+        "correlated_targets",
+        "conditional_density",
+        "coverage_guarantees",
+        "missing_targets"
+      ],
+      "maturity": "Available",
+      "multimodal": "yes",
+      "multi_target": "yes",
+      "non_gaussian": "yes",
+      "epistemic": "no",
+      "aleatoric": "yes",
+      "decomposition": "no",
+      "calibration": "yes",
+      "ood_support": "partial",
+      "imbalance": "no",
+      "noisy_features_eiv": "no",
+      "notes": "Joint predictive p(y | x) for y in R^d from arrays: Gaussian (full or low-rank), mixture, conditional-flow and Sklar heads on standardised targets (Sklar: quantile- or mixture-network marginals, whichever has the better held-out marginal log score), stacked by held-out log score, per-target scale recalibration, and conformal regions with finite-sample marginal (not per-x) coverage under exchangeability. NaN targets are integrated out exactly by the Gaussian and mixture heads. method='energy' is an engression generator trained by the energy score (draws only, no log score, not stacked; sample-ball regions). cv=K cross-fits for small data: K fold models, out-of-fold stacking and recalibration, an averaged predictive and cross-conformal regions (CrossConformalRegion; coverage >= 1 - 2 alpha - O(K/N) proved, Barber et al. 2021, not 1 - alpha). Stacking weights are not a posterior (same EM as DensityEnsemble.fit_weights). Related shipped classes: MultivariateGaussianLoss / LowRankGaussianLoss / MixtureDensityLoss / NormalizingFlowLoss (the head losses), DensityEnsemble; every multi-target head, loss and ensemble enters the joint API through torchregress.joint.as_joint."
+    },
+    {
+      "name": "SklarJoint",
+      "family": "joint_distribution",
+      "public_path": "torchregress.joint.SklarJoint",
+      "task_tags": [
+        "multi_target",
+        "correlated_targets",
+        "conditional_density",
+        "copula"
+      ],
+      "maturity": "Available",
+      "multimodal": "no",
+      "multi_target": "yes",
+      "non_gaussian": "yes",
+      "epistemic": "no",
+      "aleatoric": "yes",
+      "decomposition": "no",
+      "calibration": "partial",
+      "ood_support": "partial",
+      "imbalance": "no",
+      "noisy_features_eiv": "no",
+      "notes": "Any per-target marginals (Gaussian, Gaussian mixture, quantile grid, histogram, draws) joined by a density on normal scores: a valid joint density for any score model. Dependence ladder IndependenceDependence / SchaakeShuffle / GaussianCopula / ConditionalGaussianCopula / MixtureDependence / FlowDependence, chosen by select_dependence on held-out out-of-fold scores (lowest rung within 2 paired standard errors of the best, never below independence). Score models with drifting marginals also reshape the marginals (Dependence.marginal_drift). Related shipped class: GaussianCopulaSplineHead (Gaussian copula with spline marginals, trained end to end)."
+    },
+    {
+      "name": "JointConformal",
+      "family": "conformal",
+      "public_path": "torchregress.joint.JointConformal",
+      "task_tags": [
+        "coverage_guarantees",
+        "multi_target",
+        "prediction_regions",
+        "missing_targets"
+      ],
+      "maturity": "Available",
+      "multimodal": "no",
+      "multi_target": "yes",
+      "non_gaussian": "yes",
+      "epistemic": "no",
+      "aleatoric": "no",
+      "decomposition": "no",
+      "calibration": "yes",
+      "ood_support": "partial",
+      "imbalance": "no",
+      "noisy_features_eiv": "no",
+      "notes": "Split conformal regions for any JointPredictive with P(Y in R(X)) >= 1 - alpha under exchangeability (marginal over x): density, HPD, latent-ball, Mahalanobis, max-residual (joint box) and sample-ball scores; weighted (covariate shift with the true likelihood ratio) and Mondrian variants; missing calibration targets via the chi-square-mapped Mahalanobis score; closed-form or importance-sampled volumes. Thresholds from finite_sample_quantile and the weighted helper of losses.conformal: same rule as the raw-tensor MultivariateScoreConformal (Mahalanobis / NLL) and ConformalizedDensity (density level sets); MultiTargetConformal is per-target with no joint guarantee."
+    },
+    {
+      "name": "ScaleRecalibrator",
+      "family": "calibration_transform",
+      "public_path": "torchregress.joint.ScaleRecalibrator",
+      "task_tags": [
+        "calibration",
+        "posthoc_calibration",
+        "multi_target"
+      ],
+      "maturity": "Available",
+      "multimodal": "no",
+      "multi_target": "yes",
+      "non_gaussian": "partial",
+      "epistemic": "no",
+      "aleatoric": "no",
+      "decomposition": "no",
+      "calibration": "yes",
+      "ood_support": "partial",
+      "imbalance": "no",
+      "noisy_features_eiv": "no",
+      "notes": "One scale factor per target about the predictive mean (variance or held-out NLL objective) for any joint predictive; dependence kept. Fixes global over- or under-dispersion only; no finite-sample guarantee. Univariate counterpart: VarianceTemperatureScaler."
+    },
+    {
+      "name": "LatentRecalibrator",
+      "family": "calibration_transform",
+      "public_path": "torchregress.joint.LatentRecalibrator",
+      "task_tags": [
+        "calibration",
+        "posthoc_calibration",
+        "multi_target"
+      ],
+      "maturity": "Available",
+      "multimodal": "no",
+      "multi_target": "yes",
+      "non_gaussian": "yes",
+      "epistemic": "no",
+      "aleatoric": "no",
+      "decomposition": "no",
+      "calibration": "yes",
+      "ood_support": "partial",
+      "imbalance": "no",
+      "noisy_features_eiv": "no",
+      "notes": "Latent recalibration (Dheur and Ben Taieb, NeurIPS 2025): a radial map of the latent space of a Gaussian or flow predictive so the latent norm follows its calibration distribution; keeps a density and a latent map. Corrects the norm, not the direction; measured by latent_calibration_error."
+    },
+    {
+      "name": "MarginalRecalibrator",
+      "family": "calibration_transform",
+      "public_path": "torchregress.joint.MarginalRecalibrator",
+      "task_tags": [
+        "calibration",
+        "posthoc_calibration",
+        "multi_target",
+        "coverage_guarantees"
+      ],
+      "maturity": "Available",
+      "multimodal": "no",
+      "multi_target": "yes",
+      "non_gaussian": "yes",
+      "epistemic": "no",
+      "aleatoric": "no",
+      "decomposition": "no",
+      "calibration": "yes",
+      "ood_support": "partial",
+      "imbalance": "no",
+      "noisy_features_eiv": "no",
+      "notes": "Per-target conformal calibrators (split conformal predictive systems) with the base dependence kept: finite-sample probabilistic calibration of each target at the knot levels, marginal over x; nothing about joint calibration. Exact density for a GaussianJoint, draws-only otherwise. Univariate counterpart: PITCalibrator."
+    },
+    {
       "name": "FlowMatchingMLP",
       "family": "flow_matching",
       "public_path": "torchregress.models.FlowMatchingMLP",
@@ -2280,6 +2491,75 @@
       "imbalance": "no",
       "noisy_features_eiv": "no",
       "notes": "wifi ensembles (Benevedes & Thaler 2025): log r = w0 + sum_i w_i f_i over frozen ratio estimators, convex weight fit on held-out data, sandwich covariance; frequentist error bars on log r(x) and mixture fractions (Gong-Samaniego). Valid when the member span contains the true log ratio."
+    },
+    {
+      "name": "MarginalRatioEstimator",
+      "family": "likelihood_ratio",
+      "public_path": "torchregress.inference.MarginalRatioEstimator",
+      "task_tags": [
+        "parameter_estimation",
+        "simulation_based_inference",
+        "likelihood_ratio",
+        "multi_target"
+      ],
+      "maturity": "Available",
+      "multimodal": "no",
+      "multi_target": "yes",
+      "non_gaussian": "yes",
+      "epistemic": "no",
+      "aleatoric": "no",
+      "decomposition": "no",
+      "calibration": "partial",
+      "ood_support": "partial",
+      "imbalance": "no",
+      "noisy_features_eiv": "no",
+      "notes": "Marginal neural ratio estimation (the marginal half of TMNRE, Miller et al. 2021): one shared embedding of x and one CNRE ratio head per requested marginal of the parameters, in-batch negatives (K = half the batch), all marginals on the same pairs. Nuisance parameters are integrated out by the simulator, so head cost does not grow with their number. No truncation or sequential rounds; amortised over the training prior. posterior() returns a RatioPosterior."
+    },
+    {
+      "name": "RatioPosterior",
+      "family": "likelihood_ratio",
+      "public_path": "torchregress.inference.RatioPosterior",
+      "task_tags": [
+        "parameter_estimation",
+        "simulation_based_inference",
+        "likelihood_ratio",
+        "multi_target"
+      ],
+      "maturity": "Available",
+      "multimodal": "no",
+      "multi_target": "yes",
+      "non_gaussian": "yes",
+      "epistemic": "no",
+      "aleatoric": "no",
+      "decomposition": "no",
+      "calibration": "partial",
+      "ood_support": "partial",
+      "imbalance": "no",
+      "noisy_features_eiv": "no",
+      "notes": "JointPredictive p(theta|x) = p(theta) r(theta, x) from any learned log ratio and prior draws: sampling-importance-resampling with Kish ESS and a low-ESS warning, Monte-Carlo-normalised log_prob, and normalisation() = E_p[r] (1 for an exact ratio, the CNRE diagnostic). Works with joint regions, diagnostics and corner plots; validate with SBC/TARP/HPD calibration."
+    },
+    {
+      "name": "maximize_score",
+      "family": "likelihood_ratio",
+      "public_path": "torchregress.inference.maximize_score",
+      "task_tags": [
+        "parameter_estimation",
+        "simulation_based_inference",
+        "likelihood_ratio",
+        "confidence_intervals"
+      ],
+      "maturity": "Available",
+      "multimodal": "partial",
+      "multi_target": "yes",
+      "non_gaussian": "yes",
+      "epistemic": "no",
+      "aleatoric": "no",
+      "decomposition": "no",
+      "calibration": "partial",
+      "ood_support": "partial",
+      "imbalance": "no",
+      "noisy_features_eiv": "no",
+      "notes": "Estimator-agnostic MLE and profile-likelihood intervals (inference.likelihood: maximize_score, profile_interval, likelihood_ratio_statistic, wilks_threshold) for any score log p(x|theta) + c(x): NRE classifier, conditional flow or analytic. Batched Sobol multistart with topographical start selection and projected Newton ascent in a box; profile intervals by continuation scan + Illinois root finding (outermost crossing). Prior-free, so no pull toward the training population; Wilks thresholds are asymptotic, pass per-row Neyman critical values otherwise."
     },
     {
       "name": "NeuralRatioLoss",

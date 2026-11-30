@@ -89,7 +89,9 @@ def _scalar_log_density_from_loss(
     if hasattr(base_loss, "_extract_distribution_parameters") and hasattr(
         base_loss, "covariance_type"
     ):
-        if str(base_loss.covariance_type).lower() == "diagonal":
+        if str(base_loss.covariance_type).lower() == "diagonal" and getattr(
+            base_loss, "gaussian_components", True
+        ):
             return _mdn_diagonal_log_prob(base_loss, y_pred, target)
 
     # Generic NLL callable: temporarily force reduction='none'.
@@ -146,6 +148,9 @@ def _gauss_hermite(order: int, device: torch.device, dtype: torch.dtype) -> tupl
 
 class NoiseAwareDensityLoss(BaseLoss):
     """Marginal likelihood for a density head with noisy target labels.
+
+    Joint API: ``torchregress.joint.as_joint(loss, y_pred)`` gives the clean predictive of the
+    base head.
 
     Given a density head ``p_base(y | x)`` and per-label standard deviations
     ``sigma``, this loss maximizes ``log E_{y ~ p_base(.|x)}[N(y; y_obs, sigma^2)]``.
@@ -213,8 +218,12 @@ class NoiseAwareDensityLoss(BaseLoss):
     def _clean_log_prob(self, y_pred: Tensor, target: Tensor, sigma: Tensor) -> Tensor:
         n_features = target.shape[-1]
         flow_log_prob = hasattr(self.base_loss, "log_prob")
-        mdn_diag = hasattr(self.base_loss, "covariance_type") and (
-            str(self.base_loss.covariance_type).lower() == "diagonal"
+        # The analytic convolution is Gaussian-only: Student-t MDN components
+        # fall through to quadrature / Monte Carlo.
+        mdn_diag = (
+            hasattr(self.base_loss, "covariance_type")
+            and str(self.base_loss.covariance_type).lower() == "diagonal"
+            and getattr(self.base_loss, "gaussian_components", True)
         )
 
         if self.mode in {"auto", "quadrature"} and flow_log_prob and n_features == 1:
@@ -489,6 +498,9 @@ class BinnedDensityLoss(BaseLoss):
 
 class JointBinnedDensityLoss(BaseLoss):
     """Joint binned density / CDF head for low-dimensional multi-target data.
+
+    Joint API: ``torchregress.joint.as_joint(loss, logits)`` gives its
+    :class:`~torchregress.joint.ConditionalModelJoint`.
 
     The model emits one logit per joint histogram cell.  With ``D`` targets and
     ``K_d`` bins on target ``d`` the output has ``prod_d K_d`` entries, flattened

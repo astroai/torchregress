@@ -283,7 +283,6 @@ def test_A_LOSS_008_inverse_softplus_skew_normal_value_and_grad() -> None:
 
 
 def test_A_LOSS_009_nflow_reduction_policy() -> None:
-    pytest.importorskip("zuko")
     torch.manual_seed(0)
     flow = L.create_flow_model(n_features=1, context_dim=3, flow_type="maf", n_transforms=1)
     c, y = torch.randn(5, 3), torch.randn(5, 1)

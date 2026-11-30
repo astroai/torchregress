@@ -2,13 +2,13 @@
 
 _Generated provenance_: `tools/render_method_catalog.py:render_markdown`
 _Source artifacts_: `reports/method_catalog_latest.json`
-_Generated date_: `2026-11-12`
+_Generated date_: `2026-11-29`
 
 It is a code-backed snapshot used to reduce docs drift in the task-first matrix.
 
 ## Summary
 
-- Total methods: `165`
+- Total methods: `177`
 - Peer methods present: `SWAG`, `BayesianNeuralNetwork`, `MixtureDensityLoss`
 
 ### By Family
@@ -16,10 +16,10 @@ It is a code-backed snapshot used to reduce docs drift in the task-first matrix.
 | Family | Count |
 |---|---:|
 | `bnn` | 7 |
-| `calibration_transform` | 7 |
+| `calibration_transform` | 10 |
 | `causal` | 2 |
 | `censored` | 3 |
-| `conformal` | 18 |
+| `conformal` | 19 |
 | `constraints` | 2 |
 | `density_loss` | 3 |
 | `eiv` | 16 |
@@ -32,16 +32,18 @@ It is a code-backed snapshot used to reduce docs drift in the task-first matrix.
 | `imbalanced_algorithm` | 4 |
 | `imbalanced_loss` | 11 |
 | `inference` | 1 |
-| `likelihood_ratio` | 2 |
+| `joint_distribution` | 2 |
+| `likelihood_ratio` | 5 |
 | `mc_dropout` | 1 |
-| `mdn` | 1 |
+| `mdn` | 2 |
 | `multivariate` | 1 |
+| `neyman_construction` | 1 |
 | `observation_mapping` | 3 |
 | `ordinal` | 2 |
 | `point_loss` | 2 |
 | `poisson` | 4 |
 | `poisson_gaussian` | 4 |
-| `probabilistic_loss` | 12 |
+| `probabilistic_loss` | 13 |
 | `quantile` | 2 |
 | `representation_regularizer` | 1 |
 | `robust_algorithm` | 2 |
@@ -61,7 +63,7 @@ It is a code-backed snapshot used to reduce docs drift in the task-first matrix.
 |---|---:|
 | `Core` | 7 |
 | `Strong` | 20 |
-| `Available` | 138 |
+| `Available` | 150 |
 
 ## Method Rows
 
@@ -79,7 +81,10 @@ Legend: `*` suffix means partial support. This snapshot is for discovery and com
 | `BinnedLabelShiftEstimator` | `calibration_transform` | `Strong` | `calibration`, `shift_adaptation`, `label_shift` | `calibration`, `ood*` | `torchregress.calibration.BinnedLabelShiftEstimator` |
 | `CalibratedRegressor` | `calibration_transform` | `Available` | `calibration`, `posthoc_calibration`, `prediction_intervals` | `calibration`, `ood*` | `torchregress.estimators.CalibratedRegressor` |
 | `IsotonicMeanCalibrator` | `calibration_transform` | `Available` | `calibration`, `posthoc_calibration` | `calibration`, `ood*` | `torchregress.calibration.IsotonicMeanCalibrator` |
+| `LatentRecalibrator` | `calibration_transform` | `Available` | `calibration`, `posthoc_calibration`, `multi_target` | `calibration`, `ood*` | `torchregress.joint.LatentRecalibrator` |
+| `MarginalRecalibrator` | `calibration_transform` | `Available` | `calibration`, `posthoc_calibration`, `multi_target`, `coverage_guarantees` | `calibration`, `ood*` | `torchregress.joint.MarginalRecalibrator` |
 | `PITCalibrator` | `calibration_transform` | `Available` | `calibration`, `posthoc_calibration`, `distribution_calibration` | `calibration`, `ood*` | `torchregress.calibration.PITCalibrator` |
+| `ScaleRecalibrator` | `calibration_transform` | `Available` | `calibration`, `posthoc_calibration`, `multi_target` | `calibration`, `ood*` | `torchregress.joint.ScaleRecalibrator` |
 | `SemiConformalCalibrator` | `calibration_transform` | `Strong` | `calibration`, `conformal`, `semi_supervised`, `shift_adaptation` | `calibration`, `ood*` | `torchregress.calibration.SemiConformalCalibrator` |
 | `VarianceRestoringCalibrator` | `calibration_transform` | `Available` | `calibration`, `posthoc_calibration`, `distribution_matching`, `attenuation_bias` | `calibration`, `ood*` | `torchregress.calibration.VarianceRestoringCalibrator` |
 | `VarianceTemperatureScaler` | `calibration_transform` | `Available` | `calibration`, `posthoc_calibration` | `calibration`, `ood*` | `torchregress.calibration.VarianceTemperatureScaler` |
@@ -97,6 +102,7 @@ Legend: `*` suffix means partial support. This snapshot is for discovery and com
 | `ContrastiveFlowConformal` | `conformal` | `Available` | `conformal`, `contrastive`, `density`, `calibration` | `calibration`, `ood*` | `torchregress.losses.ContrastiveFlowConformal` |
 | `DensityConformal` | `conformal` | `Available` | `coverage_guarantees`, `density_conformal`, `imbalance` | `calibration`, `ood*` | `torchregress.losses.DensityConformal` |
 | `EnsembleBatchCP` | `conformal` | `Available` | `coverage_guarantees`, `calibration`, `ensemble` | `calibration`, `ood*` | `torchregress.losses.EnsembleBatchCP` |
+| `JointConformal` | `conformal` | `Available` | `coverage_guarantees`, `multi_target`, `prediction_regions`, `missing_targets` | `calibration`, `ood*` | `torchregress.joint.JointConformal` |
 | `MonteCarloConformal` | `conformal` | `Available` | `coverage_guarantees`, `density_conformal`, `epistemic_uq` | `epistemic*`, `calibration`, `ood*` | `torchregress.losses.MonteCarloConformal` |
 | `PrevalenceAdjustedCP` | `conformal` | `Available` | `coverage_guarantees`, `density_conformal`, `imbalance` | `calibration`, `ood*` | `torchregress.losses.PrevalenceAdjustedCP` |
 | `SLSConformal` | `conformal` | `Available` | `coverage_guarantees`, `multimodal`, `calibration` | `calibration`, `ood*` | `torchregress.losses.SLSConformal` |
@@ -162,11 +168,18 @@ Legend: `*` suffix means partial support. This snapshot is for discovery and com
 | `PropensityWeightedLoss` | `imbalanced_loss` | `Available` | `imbalance`, `selection_bias`, `missing_labels` | `calibration*`, `ood*` | `torchregress.losses.PropensityWeightedLoss` |
 | `RankSimLoss` | `imbalanced_loss` | `Available` | `imbalance`, `rare_targets`, `representation_learning`, `ranking` | `calibration*`, `ood*` | `torchregress.losses.RankSimLoss` |
 | `PredictionPoweredInference` | `inference` | `Available` | `inference`, `limited_labels`, `population_estimation` | `calibration*`, `ood*` | `torchregress.inference.ppi_mean_ci` |
+| `JointRegressor` | `joint_distribution` | `Available` | `multi_target`, `correlated_targets`, `conditional_density`, `coverage_guarantees`, `missing_targets` | `aleatoric`, `calibration`, `ood*` | `torchregress.joint.JointRegressor` |
+| `SklarJoint` | `joint_distribution` | `Available` | `multi_target`, `correlated_targets`, `conditional_density`, `copula` | `aleatoric`, `calibration*`, `ood*` | `torchregress.joint.SklarJoint` |
+| `MarginalRatioEstimator` | `likelihood_ratio` | `Available` | `parameter_estimation`, `simulation_based_inference`, `likelihood_ratio`, `multi_target` | `calibration*`, `ood*` | `torchregress.inference.MarginalRatioEstimator` |
 | `NeuralRatioLoss` | `likelihood_ratio` | `Available` | `parameter_estimation`, `simulation_based_inference`, `domain_shift`, `likelihood_ratio` | `calibration*`, `ood*` | `torchregress.losses.NeuralRatioLoss` |
+| `RatioPosterior` | `likelihood_ratio` | `Available` | `parameter_estimation`, `simulation_based_inference`, `likelihood_ratio`, `multi_target` | `calibration*`, `ood*` | `torchregress.inference.RatioPosterior` |
 | `WifiRatioEnsemble` | `likelihood_ratio` | `Available` | `parameter_estimation`, `simulation_based_inference`, `likelihood_ratio`, `confidence_intervals` | `epistemic*`, `calibration`, `ood*` | `torchregress.inference.WifiRatioEnsemble` |
+| `maximize_score` | `likelihood_ratio` | `Available` | `parameter_estimation`, `simulation_based_inference`, `likelihood_ratio`, `confidence_intervals` | `calibration*`, `ood*` | `torchregress.inference.maximize_score` |
 | `MCDropoutWrapper` | `mc_dropout` | `Strong` | `epistemic_uq`, `low_compute` | `epistemic`, `aleatoric*`, `decomposition*`, `calibration*`, `ood*` | `torchregress.ensemble.MCDropoutWrapper` |
 | `MixtureDensityLoss` | `mdn` | `Available` | `multimodal`, `non_gaussian`, `multi_target` | `aleatoric`, `calibration*`, `ood*` | `torchregress.losses.MixtureDensityLoss` |
+| `StudentTMixture` | `mdn` | `Available` | `multimodal`, `non_gaussian`, `multi_target`, `missing_labels`, `censored` | `aleatoric`, `calibration*`, `ood*` | `torchregress.losses.StudentTMixture` |
 | `TaskAgnosticCorrelations` | `multivariate` | `Available` | `covariance_evaluation`, `conditioning` | `calibration*`, `ood*` | `torchregress.metrics.TaskAgnosticCorrelations` |
+| `NeymanConfidenceSet` | `neyman_construction` | `Available` | `parameter_estimation`, `confidence_regions`, `calibration`, `simulation_based_inference`, `heteroscedastic`, `imbalance` | `calibration`, `ood*` | `torchregress.inference.NeymanConfidenceSet` |
 | `CommonScaleSplineHead` | `observation_mapping` | `Available` | `multi_source`, `common_bias` | `calibration*`, `ood*` | `torchregress.calibration.CommonScaleSplineHead` |
 | `ConditionBiasHead` | `observation_mapping` | `Available` | `multi_source`, `conditional_bias` | `calibration*`, `ood*` | `torchregress.calibration.ConditionBiasHead` |
 | `RelativeSurveySplineHead` | `observation_mapping` | `Available` | `multi_source`, `relative_bias`, `correlated_targets` | `calibration*`, `ood*` | `torchregress.calibration.RelativeSurveySplineHead` |
@@ -188,6 +201,7 @@ Legend: `*` suffix means partial support. This snapshot is for discovery and com
 | `GaussianLatentForwardObservationNLLLoss` | `probabilistic_loss` | `Available` | `forward_observation`, `measurement_noise`, `quadrature` | `aleatoric`, `calibration*`, `ood*` | `torchregress.losses.GaussianLatentForwardObservationNLLLoss` |
 | `GaussianNLLLoss` | `probabilistic_loss` | `Core` | `heteroscedastic_noise`, `aleatoric_uq` | `aleatoric`, `calibration*`, `ood*` | `torchregress.losses.GaussianNLLLoss` |
 | `GaussianWassersteinBoundLoss` | `probabilistic_loss` | `Available` | `heteroscedastic_noise`, `multivariate_targets`, `mean_covariance_supervision` | `aleatoric*`, `calibration*`, `ood*` | `torchregress.losses.GaussianWassersteinBoundLoss` |
+| `KnownCovarianceGaussianNLL` | `probabilistic_loss` | `Available` | `multi_target`, `known_noise`, `missing_labels`, `calibration` | `aleatoric`, `calibration*`, `ood*` | `torchregress.losses.KnownCovarianceGaussianNLL` |
 | `LowRankGaussianLoss` | `probabilistic_loss` | `Strong` | `multi_target`, `scalability` | `aleatoric`, `calibration*`, `ood*` | `torchregress.losses.LowRankGaussianLoss` |
 | `MarginalizedMultiSourceGaussianNLLLoss` | `probabilistic_loss` | `Available` | `multi_target`, `correlated_targets`, `missing_labels`, `noisy_labels` | `aleatoric`, `calibration*`, `ood*` | `torchregress.losses.MarginalizedMultiSourceGaussianNLLLoss` |
 | `MarginalizedNuisanceGaussianNLLLoss` | `probabilistic_loss` | `Available` | `sequence`, `known_noise`, `nuisance_marginalization`, `missing_labels` | `aleatoric*`, `calibration*`, `ood*` | `torchregress.losses.MarginalizedNuisanceGaussianNLLLoss` |
@@ -239,7 +253,7 @@ Legend: `*` suffix means partial support. This snapshot is for discovery and com
 
 ### Multimodal (`multimodal=yes`)
 
-`SLSConformal`, `BinnedDensityLoss`, `JointBinnedDensityLoss`, `InputNoiseBinnedPDFLoss`, `InputNoiseMDNLoss`, `DensityEnsemble`, `ContrastiveFlowLoss`, `NormalizingFlowLoss`, `SLSLoss`, `NormalizingFlowMap`, `FlowMatchingMLP`, `MixtureDensityLoss`, `EnhancedPoissonGaussianContaminationMixtureLoss`, `PoissonGaussianContaminationMixtureLoss`
+`SLSConformal`, `BinnedDensityLoss`, `JointBinnedDensityLoss`, `InputNoiseBinnedPDFLoss`, `InputNoiseMDNLoss`, `DensityEnsemble`, `ContrastiveFlowLoss`, `NormalizingFlowLoss`, `SLSLoss`, `NormalizingFlowMap`, `FlowMatchingMLP`, `JointRegressor`, `MixtureDensityLoss`, `StudentTMixture`, `EnhancedPoissonGaussianContaminationMixtureLoss`, `PoissonGaussianContaminationMixtureLoss`
 
 ### Noisy Features / EIV (`noisy_features_eiv=yes`)
 
