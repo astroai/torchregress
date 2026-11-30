@@ -2,8 +2,8 @@
 
 Complete reference for `torchregress.calibration`. This package groups
 **post-hoc transforms** (validation-set calibration of means / variances / PIT),
-**metrics** (re-exported for convenience under the same umbrella), and
-**shift-aware test-time calibrators**.
+**metrics** (re-exported for convenience under the same umbrella),
+**drift-budgeted conformal thresholds**, and **shift-aware test-time calibrators**.
 
 For background, see [Calibration methods](../methods/calibration.md) and
 [Uncertainty decomposition](../guide/uncertainty-decomposition.md).
@@ -47,6 +47,32 @@ from torchregress.calibration.posthoc import PITCalibrator
 pit = PITCalibrator.pit_from_gaussian(pred_mean, pred_std, y)
 cal = PITCalibrator().fit(pit)
 pit_cal = cal.transform(pit)
+```
+
+---
+
+## Drift-budgeted conformal (`calibration.drift`)
+
+Conformal thresholds that keep $1 - \alpha$ under a declared drift of $p(y \mid x)$, which no weights of $x$ can see. Guide: [Drift-budgeted conformal](../methods/conformal/drift.md). Research-track: tested, not yet a library default.
+
+| Symbol | Description |
+|:-------|:------------|
+| `DriftBudget` | Frozen dataclass: `family` (`"none"`, `"kl"`, `"chi2"`, `"tv"`, `"odds_tilt"`, `"levy_prokhorov"`), `value`, `local`. Constructors `none()`, `kl(rho)`, `chi2(rho)`, `tv(eps)`, `odds_tilt(lam)`, `levy_prokhorov(local=, mass=)`. `worst_case_coverage(beta)` is $g(\beta)$; `required_level(coverage)` is $g^{-1}$; `effective_alpha(alpha)` is the miscoverage to run any conformal method at (exactly `alpha` at zero budget; `0.0` when no finite set can certify); `threshold_shift` (Lévy–Prokhorov local radius); `budget_for_level(beta, coverage)`; `with_value(v)`; `describe()`. Conventions: KL in nats, Pearson $\chi^2$ with $f(t) = (t-1)^2$, TV as half the $L_1$ distance. |
+| `DriftRobustConformal` | `DriftRobustConformal(alpha, budget=None, *, calibration_conditional=None)`. `calibrate(scores, weights=None, *, weight_box=None, weights_known=False, box_failure_prob=0.0)`; `thresholds(test_weights=None, *, test_weight_box=None)` (`[m]`, `+inf` where nothing can be certified); `interval(y_pred, *, scale=None, ...)`; `cdf_band(points, ...)`; `breakdown_budget(*, test_weights=None, test_weight_box=None, score=None)`; `budget_curve(values, ...)`; `statement()`; `weight_diagnostics()`; attributes `threshold_`, `effective_alpha_`, `n_calibrated_`. A zero budget reproduces `finite_sample_quantile` and the weighted helper bit for bit. |
+| `DriftStatement` | Frozen dataclass from `statement()`: `requested_coverage`, `shift_budget`, `modulus_kind`, `local_radius`, `budget_description`, `weights` (`none`, `known`, `estimated`, `bounded`), `guarantee` (`marginal` or `calibration-conditional`), `calibration_conditional`, `n_calibration`, `source_level`, `threshold`, `assumptions`, `status`; `str()` prints it in words. |
+| `selection_weight_box(propensity, gamma, *, target="unlabeled")` | Marginal-sensitivity-model box for labelling that depends on $y$: `[(1/e - 1)/gamma, gamma (1/e - 1)]` for the unlabelled rows, `1 +` those for `target="population"`. Pass as `weight_box` / `test_weight_box`. |
+| `worst_subgroup_budget(scores, groups, family, alpha, *, local=0.0, min_group_size=20)` | Backtested budget: smallest budget at which the pooled threshold reaches every group's own threshold. Returns `SubgroupBudget` (`per_group`, `coverage_at_zero`, `group_sizes`, `worst`, `worst_group`, `budget`). |
+| `check_budget(covered, alpha, *, level=0.05)` | Exact one-sided binomial test of the target miss rate on labelled rows. Returns `BudgetCheck` (`misses`, `p_value`, `rejected`, `miss_rate_upper`). A rejection falsifies the budget; a non-rejection certifies nothing. |
+| `labels_needed(alpha, miss_rate, *, level=0.05, power=0.8, max_labels=100_000)` | Fewest labels for `check_budget` to detect `miss_rate` with `power` (exact binomial power). |
+| `BudgetMonitor(alpha, *, level=0.05, max_bet=0.5)` | Anytime-valid betting test for labels that arrive one at a time: `update(covered)`, `e_value`, `rejected`, `rejected_at`. |
+
+```python
+from torchregress.calibration import DriftBudget, DriftRobustConformal
+
+cp = DriftRobustConformal(0.1, DriftBudget.odds_tilt(3.0)).calibrate(scores_cal)
+lower, upper = cp.interval(y_pred_test)
+print(cp.statement())
+cp.breakdown_budget()            # largest odds tilt with a finite set at this n
 ```
 
 ---

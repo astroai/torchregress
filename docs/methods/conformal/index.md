@@ -124,6 +124,9 @@ $$\sum_{i=1}^n \tilde{p}_i \mathbb{I}(s_i \leq s) \geq 1 - \alpha$$
 where the normalized weights are:
 $$\tilde{p}_i = \frac{w(X_i)}{\sum_{j=1}^n w(X_j) + w(X_{n+1})}, \quad \tilde{p}_{n+1} = \frac{w(X_{n+1})}{\sum_{j=1}^n w(X_j) + w(X_{n+1})}$$
 
+#### When $p(y \mid x)$ drifts
+Weights of $x$ cannot see a change in $P(Y \mid X)$, so no method that uses only unlabelled target inputs can certify coverage under conditional drift. [Drift-budgeted conformal](drift.md) certifies coverage under a declared amount of such drift (a KL, $\chi^2$ or TV ball, an odds tilt, or a Lévy–Prokhorov ball), alone or on top of the weights, and reports the largest drift each prediction can withstand.
+
 and the test-point mass $\tilde{p}_{n+1}$ sits at $s = +\infty$ (Tibshirani et al., 2019): if $\sum_{i} \tilde{p}_i \mathbb{I}(s_i \leq s)$ never reaches $1-\alpha$, then $\hat{q} = +\infty$. Only relative weights matter (the procedure is invariant to rescaling $w$). By default the test point receives the **mean calibration weight**; pass the test points' own density ratios with `predict_interval(..., test_weights=w_test)` (same scale as the calibration `weights`) to get the per-point thresholds of Tibshirani et al., which is what the covariate-shift guarantee requires:
 
 ```python
@@ -177,5 +180,6 @@ Continue with conformal prediction:
 
 - [Predictors and Scores](predictors.md) — per-class API reference with parameter tables for SplitConformal, CQR, UACQR, and all variants
 - [Distributional Conformal](distributional.md) — CDF/density-based methods (CTI, DistributionalConformal)
+- [Drift-Budgeted Conformal](drift.md) — coverage under a declared drift of $p(y \mid x)$, with breakdown budgets and label checks
 - [Test-Time Shift-Aware Conformal](../test-time/ot-shift-conformal.md) — maintain coverage when the test distribution shifts
 - [Conformal Regression Example](../../examples/conformal_regression_example.md) — runnable comparison of all conformal predictors

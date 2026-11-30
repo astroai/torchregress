@@ -986,3 +986,35 @@ def test_noisy_label_comparison_diabetes_writes_summary_json(tmp_path: Path) -> 
         _assert_non_negative(row["eval_s"])
     _assert_row_has_keys(rows["GaussianNLL"], ["NativeCov90", "NativeWidth90"])
     _assert_row_has_keys(rows["Quantile90"], ["NativeCov90", "NativeWidth90"])
+
+
+def test_drift_robust_conformal_writes_summary_json(tmp_path: Path) -> None:
+    mod = _load_example_module("drift_robust_conformal")
+    out = tmp_path / "drift_summary.json"
+    cfg = mod.DriftExampleConfig(n_train=60, n_cal=200, n_test=100, seeds=3)
+    mod.main(cfg, summary_json_path=str(out))
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert payload["artifact"] == "comparison_example_summary"
+    assert "conditional drift" in payload["task"].lower()
+    rows = {(row["Scenario"], row["Method"]): row for row in payload["rows"]}
+    assert ("location", "Split CP") in rows
+    assert ("tail selection", "Odds tilt 5") in rows
+    assert ("covariate + location", "Weighted CP (oracle weights)") in rows
+    for row in rows.values():
+        _assert_row_has_keys(row, ["Coverage", "Width", "Infinite_frac", "Budget"])
+        _assert_probability(row["Coverage"])
+        _assert_probability(row["Infinite_frac"])
+
+
+def test_drift_robust_conformal_diabetes_writes_summary_json(tmp_path: Path) -> None:
+    mod = _load_example_module("drift_robust_conformal")
+    out = tmp_path / "drift_diabetes_summary.json"
+    mod.main(summary_json_path=str(out), dataset="diabetes")
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert "real-data" in payload["task"]
+    methods = {row["Method"] for row in payload["rows"]}
+    assert {"Split CP", "Backtested kl budget"} <= methods
+    for row in payload["rows"]:
+        _assert_row_has_keys(row, ["Coverage", "Width", "Check_misses", "Check_p_value"])
+        _assert_probability(row["Coverage"])
+        _assert_probability(row["Check_p_value"])
