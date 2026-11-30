@@ -109,9 +109,6 @@ class MixtureDensityLoss(DistributionLoss):
         >>> loss = loss_fn(y_pred, target)
     """
 
-    #: Default for objects saved before ``max_std`` existed (their instances lack it).
-    max_std: float | torch.Tensor | None = None
-
     def __init__(
         self,
         n_components: int,

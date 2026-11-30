@@ -519,3 +519,10 @@ def test_as_joint_routes_the_estimator_to_its_posterior() -> None:
     assert as_joint(routed) is routed
     with pytest.raises(ValueError, match="observations"):
         as_joint(est)
+
+
+def test_full_draws_are_read_in_parameter_order_for_a_permuted_marginal() -> None:
+    est = MarginalRatioEstimator(2, [(1, 0)], observation_dim=2)
+    bank = torch.randn(64, 2, generator=torch.Generator().manual_seed(0))
+    post = est.posterior(torch.randn(3, 2), bank)
+    torch.testing.assert_close(post.prior_samples, bank[:, [1, 0]])

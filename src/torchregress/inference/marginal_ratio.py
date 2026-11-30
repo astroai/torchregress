@@ -465,7 +465,8 @@ class MarginalRatioEstimator(nn.Module):
             x: Observations ``[n, ...]``.
             prior_samples: Draws of the training prior: ``[M, len(M)]`` for the
                 marginal, ``[M, P]`` full parameter draws (the marginal's
-                columns are taken), or a sampler ``m -> [m, len(M)]`` called
+                columns are taken; a marginal over all ``P`` parameters reads
+                them in parameter order), or a sampler ``m -> [m, len(M)]`` called
                 once with ``n_proposals``.
             marginal: A trained marginal (optional when there is only one).
             prior_log_prob: Log density of the prior of the marginal,
@@ -480,8 +481,8 @@ class MarginalRatioEstimator(nn.Module):
             bank = prior_samples
             if bank.dim() == 1:
                 bank = bank.unsqueeze(-1)
-            if bank.dim() == 2 and bank.shape[1] == self.n_params and len(key) != self.n_params:
-                bank = bank[:, list(key)]
+            if bank.dim() == 2 and bank.shape[1] == self.n_params:
+                bank = bank[:, list(key)]  # full draws are in parameter order
             prior: PriorSource = bank
         else:
             prior = prior_samples
@@ -673,9 +674,9 @@ class RatioPosterior(JointPredictive):
                 RuntimeWarning,
                 stacklevel=2,
             )
-        probs = self.log_weights().double().exp()
+        probs = self.log_weights().cpu().double().exp()  # on the CPU: MPS has no float64
         index = torch.multinomial(probs, n_samples, replacement=True)
-        return self.prior_samples[index]
+        return self.prior_samples[index.to(self.prior_samples.device)]
 
     def log_prob(self, y: Tensor, mask: Optional[Tensor] = None) -> Tensor:
         if self.prior_log_prob is None:

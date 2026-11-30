@@ -215,3 +215,20 @@ def test_mixture_density_losses_are_captured(covariance: str, max_std: object) -
     )
     assert result.graphed is (device == "cuda")
     assert result.n_skipped == 0 and all(bool(torch.isfinite(p).all()) for p in net.parameters())
+
+
+def test_a_validation_loss_never_finite_raises_instead_of_keeping_the_initial_state() -> None:
+    x, y = _problem()
+    model = nn.Linear(3, 1)
+    with pytest.raises(RuntimeError, match="validation loss was not finite"):
+        train(
+            model,
+            lambda idx: (model(x[idx]) - y[idx]).square().mean(),
+            300,
+            lambda: torch.tensor(float("nan")),
+            max_epochs=3,
+            patience=5,
+            batch_size=32,
+            lr=1e-2,
+            generator=torch.Generator().manual_seed(1),
+        )

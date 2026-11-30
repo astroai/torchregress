@@ -340,7 +340,8 @@ class SLSRegion(JointRegion):
         log_vol = self._component_log_volumes(comps)
         finite = torch.isfinite(log_vol).all(-1, keepdim=True)
         probs = torch.softmax(torch.where(finite, log_vol, torch.zeros_like(log_vol)), dim=-1)
-        pick = torch.multinomial(probs.double(), n_draws, replacement=True)  # [n, B]
+        # float64 on the CPU (MPS has no float64)
+        pick = torch.multinomial(probs.cpu().double(), n_draws, replacement=True).to(x.device)
         direction = torch.randn(n, n_draws, d, dtype=x.dtype, device=x.device)
         direction = direction / torch.linalg.vector_norm(direction, dim=-1, keepdim=True)
         radius = torch.rand(n, n_draws, 1, dtype=x.dtype, device=x.device) ** (1.0 / d)

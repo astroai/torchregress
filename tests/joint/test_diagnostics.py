@@ -225,3 +225,27 @@ class TestCoverage:
         # Deterministic given the seed.
         again = conditional_coverage_gap(x, covered, alpha=0.1)
         torch.testing.assert_close(again.probability, res.probability)
+
+
+@pytest.mark.skipif(not torch.backends.mps.is_available(), reason="needs MPS")
+def test_diagnostics_take_mps_inputs_and_give_the_cpu_numbers() -> None:
+    gen = torch.Generator().manual_seed(0)
+    n, d = 60, 2
+    mean = torch.randn(n, d, generator=gen)
+    y = mean + torch.randn(n, d, generator=gen)
+    cov = torch.eye(d, dtype=torch.float32).expand(
+        n, d, d
+    )  # a strided view: the case a fused MPS copy got wrong
+    samples = mean.unsqueeze(1) + torch.randn(n, 40, d, generator=gen)
+    covered = torch.rand(n, generator=gen) < 0.9
+    for args, fn in (
+        ((samples, y), prerank_histograms),
+        ((mean, cov, y), nees_consistency),
+        ((samples, y), dependence_error),
+    ):
+        cpu = fn(*args)
+        mps = fn(*(a.to("mps") for a in args))
+        for name, value in vars(cpu).items():
+            if isinstance(value, torch.Tensor):
+                torch.testing.assert_close(getattr(mps, name).cpu(), value, equal_nan=True)
+    worst_slab_coverage(mean.to("mps"), covered.to("mps"))

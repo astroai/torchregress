@@ -651,8 +651,6 @@ class MixtureNetworkEngine(_NetworkEngine):
     """
 
     _name = "mixture engine"
-    #: Default for engines saved before the mean range existed (their instances lack it).
-    _mean_range: Optional[tuple[Tensor, Tensor]] = None
 
     def __init__(
         self,

@@ -18,6 +18,21 @@ from torch import Tensor, nn
 from ..losses.known_covariance import known_covariance_gaussian_nll
 
 
+def f64_device(device: Union[str, torch.device]) -> torch.device:
+    """Device for float64 work on ``device``: the CPU for MPS, which has no float64."""
+    device = torch.device(device)
+    return torch.device("cpu") if device.type == "mps" else device
+
+
+def to_f64(t: Tensor) -> Tensor:
+    """Float64 copy of ``t`` on :func:`f64_device` of its device.
+
+    Moved first, then cast: a single ``.to(device="cpu", dtype=torch.float64)`` of a
+    strided MPS view returns wrong values (zeros for ``diagonal()``) on torch 2.14.
+    """
+    return t.to(f64_device(t.device)).to(torch.float64)
+
+
 def target_index(dims: Union[int, Sequence[int]], event_dim: int) -> list[int]:
     """Validate a target index (an int or distinct ints in ``[0, event_dim)``)."""
     out = [int(dims)] if isinstance(dims, int) else [int(i) for i in dims]
@@ -247,6 +262,11 @@ def train(
             f"{result.n_skipped + result.n_steps} batches with a non-finite loss",
             RuntimeWarning,
             stacklevel=3,
+        )
+    if not math.isfinite(best):  # no epoch (nor the initial state) had a finite one
+        raise RuntimeError(
+            f"training {name}: the validation loss was not finite in any of the "
+            f"{len(result.history)} epochs"
         )
     module.load_state_dict(best_state)
     module.eval()

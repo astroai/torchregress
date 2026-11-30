@@ -222,3 +222,24 @@ def test_input_validation():
         )
     with pytest.raises(ValueError):
         EstimatingEquationPPI(mean_score, y, f, fu, lam=math.nan)
+
+
+def test_one_step_reports_convergence_from_the_tolerance():
+    # Linear score: one step is exact, so a second would not move.
+    g = torch.Generator().manual_seed(2)
+    x = torch.cat([torch.ones(300, 1, dtype=DT), torch.randn(300, 1, generator=g, dtype=DT)], 1)
+    y = x @ torch.tensor([1.0, -0.5], dtype=DT) + torch.randn(300, generator=g, dtype=DT)
+    xu = torch.cat([torch.ones(5000, 1, dtype=DT), torch.randn(5000, 1, generator=g, dtype=DT)], 1)
+    yu = xu @ torch.tensor([1.0, -0.5], dtype=DT)
+    linear = EstimatingEquationPPI(
+        linear_score, {"x": x, "y": y}, {"x": x, "y": y}, {"x": xu, "y": yu}, lam=1.0
+    )
+    assert linear.fit(torch.zeros(2), method="one_step", tol=1e-8).converged
+    # Mean of exp(y): a non-linear score, one step from far away is not converged.
+    y1, f1, fu1 = _mean_data()
+
+    def exp_mean_score(theta, z):
+        return z.exp() - theta.exp()
+
+    far = EstimatingEquationPPI(exp_mean_score, y1, f1, fu1).fit([5.0], method="one_step")
+    assert not far.converged

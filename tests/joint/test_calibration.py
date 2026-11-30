@@ -408,3 +408,31 @@ class TestCenter:
     def test_rejects_unknown_about(self) -> None:
         with pytest.raises(ValueError, match="about"):
             ScaleRecalibrator(about="median")
+
+
+def test_latent_transform_leaves_the_global_rng_alone() -> None:
+    m_c, y_c = _data(200, 10)
+    pred = GaussianJoint(m_c, 0.6 * _chol())
+    recal = LatentRecalibrator().fit(pred, y_c)
+    torch.manual_seed(5)
+    recal.transform(pred)
+    after = torch.rand(3)
+    torch.manual_seed(5)
+    torch.testing.assert_close(after, torch.rand(3))
+
+
+@pytest.mark.skipif(not torch.backends.mps.is_available(), reason="needs MPS")
+def test_recalibrators_on_mps_match_the_cpu() -> None:
+    # MPS has no float64: the float64 work runs on the CPU and must give the CPU numbers.
+    m_c, y_c = _data(300, 10)
+    mean, chol, y = m_c.float(), _chol().float(), y_c.float()
+    out = {}
+    for dev in ("cpu", "mps"):
+        pred = GaussianJoint(mean.to(dev), chol.to(dev))
+        yd = y.to(dev)
+        marg = MarginalRecalibrator().fit(pred, yd).transform(pred)
+        lat = LatentRecalibrator().fit(pred, yd).transform(pred)
+        out[dev] = [marg.log_prob(yd), marg.marginal_cdf(yd), lat.log_prob(yd)]
+        out[dev].append(latent_calibration_error(pred, yd))
+    for a, b in zip(out["cpu"], out["mps"]):
+        torch.testing.assert_close(b.cpu(), a, rtol=1e-4, atol=1e-5)

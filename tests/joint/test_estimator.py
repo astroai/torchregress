@@ -457,14 +457,6 @@ class TestComponentSpreadBound:
         assert bool(torch.isfinite(draws).all())
         assert float(reach) < 1.5 * head.bound * (1 + 8 * math.sqrt(d))
 
-    def test_engines_saved_before_the_bound_existed_still_predict(self) -> None:
-        from torchregress.joint import MixtureNetworkEngine
-
-        x, y = self._data(d=2)
-        engine = MixtureNetworkEngine(hidden=(8,), max_epochs=3, patience=1, seed=0).fit(x, y)
-        del engine.__dict__["_mean_range"], engine._mdn.__dict__["max_std"]
-        assert bool(torch.isfinite(engine.predict(x[:4]).scale).all())
-
     def test_mixture_marginal_engine_bounds_each_target_by_its_own_range(self) -> None:
         from torchregress.joint import MixtureNetworkEngine
 

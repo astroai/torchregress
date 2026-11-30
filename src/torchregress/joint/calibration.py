@@ -46,7 +46,7 @@ from scipy.stats import chi2
 from torch import Tensor
 
 from ..utils.distributions import normal_cdf
-from ._common import fixed_moment_seed, seeded, target_index, to_tensor
+from ._common import f64_device, fixed_moment_seed, seeded, target_index, to_f64, to_tensor
 from .predictive import AffineJoint, GaussianJoint, JointPredictive, SampleJoint
 
 __all__ = [
@@ -309,7 +309,7 @@ class _MonotoneSpline:
     """
 
     def __init__(self, xk: Tensor, yk: Tensor, tail_span: int = 1) -> None:
-        xk, yk = xk.to(_F64), yk.to(_F64)
+        xk, yk = to_f64(xk), to_f64(yk)
         if xk.dim() != 1 or xk.shape != yk.shape or xk.shape[0] < 2:
             raise ValueError("knots must be two 1-D tensors of the same length >= 2")
         if not bool((xk.diff() > 0).all() and (yk.diff() > 0).all()):
@@ -336,7 +336,7 @@ class _MonotoneSpline:
 
     def forward(self, x: Tensor) -> tuple[Tensor, Tensor]:
         """``(y, log dy/dx)`` at ``x``."""
-        x = x.to(_F64)
+        x = to_f64(x)
         xc = x.clamp(self.xk[0], self.xk[-1])
         x0, w, y0, h, d0, d1 = self._bin(self.xk, xc)
         s = h / w
@@ -358,7 +358,7 @@ class _MonotoneSpline:
 
     def inverse(self, y: Tensor) -> tuple[Tensor, Tensor]:
         """``(x, log dy/dx at x)`` for ``y``."""
-        y = y.to(_F64)
+        y = to_f64(y)
         yc = y.clamp(self.yk[0], self.yk[-1])
         x0, w, y0, h, d0, d1 = self._bin(self.yk, yc)
         s = h / w
@@ -386,7 +386,7 @@ class _MonotoneSpline:
 
 def _chi_cdf(norm: Tensor, d: int) -> Tensor:
     r""":math:`F_{\chi_d}(l) = P(d/2, l^2/2)` (regularised lower gamma), in float64."""
-    l64 = norm.to(_F64)
+    l64 = to_f64(norm)
     return torch.special.gammainc(torch.full_like(l64, 0.5 * d), 0.5 * l64.square())
 
 
@@ -418,7 +418,7 @@ def latent_calibration_error(predictive: JointPredictive, y: Tensor) -> Tensor:
     y = _check_pair(predictive, y)
     with torch.no_grad():
         z = predictive.to_latent(y)
-    u = _chi_cdf(z.to(_F64).norm(dim=-1), predictive.event_dim).sort().values
+    u = _chi_cdf(to_f64(z).norm(dim=-1), predictive.event_dim).sort().values
     n = u.shape[0]
     edges = torch.cat([u.new_zeros(1), u, u.new_ones(1)])
     level = torch.arange(n + 1, device=u.device, dtype=_F64) / n
@@ -469,9 +469,8 @@ class LatentRecalibratedJoint(JointPredictive):
         self.base = base
         self.spline = spline
         self.has_density = base.has_density
-        probe = base.sample(1)
-        self._dtype, self._device = probe.dtype, probe.device
-        self._spline_dev = spline.to(probe.device)
+        self._dtype, self._device = base.dtype, base.device
+        self._spline_dev = spline.to(f64_device(base.device))
 
     @property
     def batch_size(self) -> int:
@@ -491,12 +490,12 @@ class LatentRecalibratedJoint(JointPredictive):
 
     def _radial(self, z: Tensor, inverse: bool) -> tuple[Tensor, Tensor, Tensor]:
         """Apply ``R`` (or ``R^{-1}``); returns (image, log|z| before, log|z| after)."""
-        z64 = z.to(_F64)
+        z64 = to_f64(z)
         log_in = z64.norm(dim=-1).log().clamp_min(_LOG_TINY)
-        spline = self._spline_dev.to(z.device)
+        spline = self._spline_dev
         log_out = spline.inverse(log_in)[0] if inverse else spline.forward(log_in)[0]
         out = z64 * (log_out - log_in).exp().unsqueeze(-1)
-        return out.to(z.dtype), log_in, log_out
+        return out.to(z), log_in, log_out
 
     def sample(self, n_samples: int) -> Tensor:
         n, d = self.batch_size, self.event_dim
@@ -520,11 +519,11 @@ class LatentRecalibratedJoint(JointPredictive):
         y = self._check(y)
         base_lp = self.base.log_prob(y)
         z_prime = self.base.to_latent(y)
-        log_lp = z_prime.to(_F64).norm(dim=-1).log().clamp_min(_LOG_TINY)  # log l'
-        log_l, log_g = self._spline_dev.to(y.device).inverse(log_lp)  # log l, log g'(log l)
+        log_lp = to_f64(z_prime).norm(dim=-1).log().clamp_min(_LOG_TINY)  # log l'
+        log_l, log_g = self._spline_dev.inverse(log_lp)  # log l, log g'(log l)
         d = self.event_dim
         corr = -0.5 * ((2.0 * log_l).exp() - (2.0 * log_lp).exp()) - d * (log_lp - log_l) - log_g
-        return base_lp + corr.to(base_lp.dtype)
+        return base_lp + corr.to(base_lp)
 
 
 class LatentRecalibrator:
@@ -582,7 +581,7 @@ class LatentRecalibrator:
         y = _check_pair(predictive, y)
         with torch.no_grad():
             z = predictive.to_latent(y)
-        log_norm = z.to(_F64).norm(dim=-1).log().clamp_min(_LOG_TINY)
+        log_norm = to_f64(z).norm(dim=-1).log().clamp_min(_LOG_TINY)
         n, d = log_norm.shape[0], predictive.event_dim
         k = self.n_knots or int(min(20, max(4, round(0.5 * n ** (1.0 / 3.0)))))
         levels = (torch.arange(k, dtype=_F64) + 0.5) / k
@@ -625,7 +624,7 @@ def _draws_scores(sorted_draws: Tensor, spread: Tensor, y: Tensor) -> Tensor:
     x0 = sorted_draws.gather(1, idx.unsqueeze(1)).squeeze(1)
     x1 = sorted_draws.gather(1, (idx + 1).unsqueeze(1)).squeeze(1)
     frac = ((y - x0) / (x1 - x0).clamp_min(torch.finfo(_F64).tiny)).clamp(0.0, 1.0)
-    inner = torch.special.ndtri((idx.to(_F64) + frac + 0.5) / s)
+    inner = torch.special.ndtri((to_f64(idx) + frac + 0.5) / s)
     low = -edge + (y - sorted_draws[:, 0]) / spread
     high = edge + (y - sorted_draws[:, -1]) / spread
     out = torch.where(y < sorted_draws[:, 0], low, inner)
@@ -639,7 +638,7 @@ def _draws_quantile(sorted_draws: Tensor, spread: Tensor, w: Tensor) -> Tensor:
     pos = (normal_cdf(w) * s - 0.5).clamp(0.0, s - 1.0)
     lo = pos.floor().long().clamp_max(s - 1)
     hi = (lo + 1).clamp_max(s - 1)
-    frac = pos - lo.to(_F64)
+    frac = pos - to_f64(lo)
     value = sorted_draws[:, lo] * (1 - frac) + sorted_draws[:, hi] * frac
     tail = (w + edge).clamp_max(0.0) + (w - edge).clamp_min(0.0)
     return value + spread.unsqueeze(1) * tail
@@ -681,9 +680,9 @@ class MarginalRecalibratedJoint(JointPredictive):
         if len(calibrators) != base.event_dim:
             raise ValueError("one calibrator per target is required")
         self.base = base
-        self.calibrators = [c.to(base.loc.device) for c in calibrators]
-        self._mu = base.loc.to(_F64)
-        self._sd = base.covariance().diagonal(dim1=-2, dim2=-1).to(_F64).sqrt()
+        self.calibrators = [c.to(f64_device(base.loc.device)) for c in calibrators]
+        self._mu = to_f64(base.loc)
+        self._sd = to_f64(base.covariance().diagonal(dim1=-2, dim2=-1)).sqrt()
 
     @property
     def batch_size(self) -> int:
@@ -719,17 +718,17 @@ class MarginalRecalibratedJoint(JointPredictive):
         r"""Recalibrated marginal CDFs :math:`G_j(F_j(y_j))`, ``[n, d]`` or ``[n, S, d]``."""
         y = self._check(y)
         mu, sd = self._loc_scale(y)
-        return normal_cdf(self._map((y.to(_F64) - mu) / sd, inverse=False)[0]).to(y.dtype)
+        return normal_cdf(self._map((to_f64(y) - mu) / sd, inverse=False)[0]).to(y)
 
     def _to_base(self, y: Tensor) -> tuple[Tensor, Tensor]:
         mu, sd = self._loc_scale(y)
-        w_tilde, log_jac = self._map((y.to(_F64) - mu) / sd, inverse=False)
-        return (mu + sd * w_tilde).to(y.dtype), log_jac
+        w_tilde, log_jac = self._map((to_f64(y) - mu) / sd, inverse=False)
+        return (mu + sd * w_tilde).to(y), log_jac
 
     def _from_base(self, v: Tensor) -> Tensor:
         mu, sd = self._loc_scale(v)
-        w, _ = self._map((v.to(_F64) - mu) / sd, inverse=True)
-        return (mu + sd * w).to(v.dtype)
+        w, _ = self._map((to_f64(v) - mu) / sd, inverse=True)
+        return (mu + sd * w).to(v)
 
     def sample(self, n_samples: int) -> Tensor:
         return self._from_base(self.base.sample(n_samples))
@@ -740,9 +739,9 @@ class MarginalRecalibratedJoint(JointPredictive):
         if mask is not None:
             mask = self._check_mask(y, mask)
             m = mask if y.dim() == 2 else mask.unsqueeze(1)
-            log_jac = torch.where(m, log_jac, torch.zeros_like(log_jac))
+            log_jac = torch.where(m.to(log_jac.device), log_jac, torch.zeros_like(log_jac))
             v = torch.where(m, v, torch.zeros_like(v))
-        return self.base.log_prob(v, mask) + log_jac.sum(-1).to(y.dtype)
+        return self.base.log_prob(v, mask) + log_jac.sum(-1).to(y.dtype).to(y.device)
 
     def to_latent(self, y: Tensor) -> Tensor:
         return self.base.to_latent(self._to_base(self._check(y))[0])
@@ -871,10 +870,10 @@ class MarginalRecalibrator:
         """
         y = _check_pair(predictive, y)
         if isinstance(predictive, GaussianJoint):
-            sd = predictive.covariance().diagonal(dim1=-2, dim2=-1).to(_F64).sqrt()
-            return (y.to(_F64) - predictive.loc.to(_F64)) / sd
+            sd = to_f64(predictive.covariance().diagonal(dim1=-2, dim2=-1)).sqrt()
+            return (to_f64(y) - to_f64(predictive.loc)) / sd
         with torch.no_grad():
-            sorted_draws = predictive.sample(self.n_samples).to(_F64).sort(dim=1).values
+            sorted_draws = to_f64(predictive.sample(self.n_samples)).sort(dim=1).values
         spread = sorted_draws.std(dim=1).clamp_min(torch.finfo(_F64).tiny)
         y64 = y.to(sorted_draws)
         cols = [
@@ -896,7 +895,7 @@ class MarginalRecalibrator:
         w = self.scores(predictive, torch.where(obs, y, torch.zeros_like(y)))
         calibrators = []
         for j in range(predictive.event_dim):
-            wj = w[obs[:, j], j].sort().values.cpu()
+            wj = w[obs[:, j].to(w.device), j].sort().values.cpu()
             m = wj.shape[0]
             if m < 2 or bool((wj.diff() <= 0).any()):
                 raise ValueError(f"target {j} needs at least two distinct calibration PITs")
@@ -904,7 +903,7 @@ class MarginalRecalibrator:
             k = self._knot_count(m)
             if k < m:
                 ranks = torch.linspace(1, m, k, dtype=_F64).round().long().unique()
-            levels = torch.special.ndtri(ranks.to(_F64) / (m + 1))
+            levels = torch.special.ndtri(to_f64(ranks) / (m + 1))
             span = round(len(ranks) ** 0.5)
             calibrators.append(_MonotoneSpline(wj[ranks - 1], levels, tail_span=span))
         self.calibrators_ = calibrators
@@ -923,12 +922,12 @@ class MarginalRecalibrator:
         with torch.no_grad():
             draws = predictive.sample(self.n_samples)
         n, s, d = draws.shape
-        sorted_draws, order = draws.to(_F64).sort(dim=1)
+        sorted_draws, order = to_f64(draws).sort(dim=1)
         spread = sorted_draws.std(dim=1).clamp_min(torch.finfo(_F64).tiny)  # [n, d]
-        levels = (torch.arange(s, device=draws.device, dtype=_F64) + 0.5) / s
+        levels = (torch.arange(s, device=sorted_draws.device, dtype=_F64) + 0.5) / s
         out = torch.empty_like(draws)
         for j in range(d):
-            spline = self.calibrators_[j].to(draws.device)
+            spline = self.calibrators_[j].to(sorted_draws.device)
             w_new = spline.inverse(torch.special.ndtri(levels))[0]  # G~_j^{-1}
             col = sorted_draws[:, :, j].contiguous()
             value = _draws_quantile(col, spread[:, j], w_new)

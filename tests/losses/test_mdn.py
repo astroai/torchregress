@@ -708,9 +708,3 @@ class TestMaxStd:
         assert float(draws.abs().amax()) < 3.0 * math.sqrt(d) * 8
         mix = bounded.distribution(out)
         assert bool(torch.isfinite(mix.log_prob(draws)).all())
-
-    def test_objects_saved_before_the_bound_existed_still_work(self) -> None:
-        loss = self._loss("full", "precision", None)
-        del loss.__dict__["max_std"]  # what an older pickle restores
-        out = torch.zeros(2, loss.expected_output_size)
-        assert bool(torch.isfinite(loss(out, torch.zeros(2, 3))))

@@ -53,7 +53,7 @@ import torch
 from scipy.stats import chi2, chisquare, kstest
 from torch import Tensor
 
-from ._common import masked_gaussian_quadratic, to_tensor
+from ._common import f64_device, masked_gaussian_quadratic, to_tensor
 
 __all__ = [
     "CoverageByMask",
@@ -80,8 +80,12 @@ _PAIR_BUDGET = 1 << 22  # elements per chunk of pairwise-distance tensors
 
 
 def _tensor(value: Any) -> Tensor:
-    """``value`` as a tensor (the diagnostics accept NumPy arrays and lists as well)."""
-    return to_tensor(value)
+    """``value`` as a tensor on a device with float64 (the CPU for MPS).
+
+    The diagnostics accept NumPy arrays and lists as well.
+    """
+    t = to_tensor(value)
+    return t.to(f64_device(t.device))
 
 
 def _check_samples(samples: Tensor, y: Tensor) -> None:

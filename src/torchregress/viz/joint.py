@@ -26,7 +26,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from scipy.stats import kstest
 
-from torchregress.joint._common import seeded
+from torchregress.joint._common import f64_device, seeded
 from torchregress.joint.diagnostics import (
     conditional_coverage_gap,
     coverage_by_mask,
@@ -142,10 +142,11 @@ def _tarp(samples: torch.Tensor, y: torch.Tensor, seed: int) -> Dict[str, Any]:
     perm = torch.randperm(n, generator=gen)
     fixed = perm == torch.arange(n)
     perm[fixed] = (perm[fixed] + 1) % n  # no row is its own reference
-    scale = y.double().std(0).clamp_min(1e-12)
-    s = samples.double() / scale
-    t = y.double() / scale
-    out = tarp_coverage(s.cpu(), t.cpu(), t.cpu()[perm], alphas=torch.linspace(0, 1, 201))
+    y64 = y.cpu().double()  # on the CPU: MPS has no float64
+    scale = y64.std(0).clamp_min(1e-12)
+    s = samples.cpu().double() / scale
+    t = y64 / scale
+    out = tarp_coverage(s, t, t[perm], alphas=torch.linspace(0, 1, 201))
     # TARP ranks are uniform under calibration: the coverage curve is their ECDF.
     return {"alpha": as_numpy(out["alpha"]), "coverage": as_numpy(out["coverage"])}
 
@@ -527,7 +528,7 @@ def plot_joint_diagnostics(
             x_t = x_t.unsqueeze(1)
         if x_t.shape[0] != n:
             raise ValueError(f"x must have n = {n} rows, got {tuple(x_t.shape)}")
-        x_t = x_t.to(device=samples.device, dtype=torch.float64)
+        x_t = x_t.to(f64_device(samples.device)).to(torch.float64)
     if region is not None and (
         region.predictive.batch_size != n or region.predictive.event_dim != d
     ):

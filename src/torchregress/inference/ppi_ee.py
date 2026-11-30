@@ -159,7 +159,8 @@ class PPIEstimate:
             or a vector ``lam``).
         score_norm: ``||U(theta)||`` at the returned point.
         statistic: Score statistic ``U^T Sigma^{-1} U`` (Hansen J for ``Q > P``).
-        converged: Whether the Gauss-Newton iteration met its tolerance.
+        converged: Whether the Gauss-Newton iteration met its tolerance (for
+            ``method="one_step"``, whether a second step would move less than it).
         n_iter: Iterations run.
         n_blocks: Resampling blocks ``K``.
         method: ``"solve"`` or ``"one_step"``.
@@ -503,12 +504,17 @@ class EstimatingEquationPPI:
         it = 0
         if not bool(free.any()):
             return theta, tot, True, 0
-        for it in range(1, max_iter + 1):
+
+        def gauss_newton_step(tot: _BlockTotals) -> tuple[Tensor, Tensor, Tensor]:
             u = tot.score(lam)
             h = tot.jacobian(lam)[:, free]
             w = self._weight_matrix(tot.covariance(lam))
             hw = h.T @ w
             step = -torch.linalg.lstsq(hw @ h, (hw @ u).unsqueeze(-1)).solution.squeeze(-1)
+            return step, u, w
+
+        for it in range(1, max_iter + 1):
+            step, u, w = gauss_newton_step(tot)
             q0 = float(0.5 * u @ w @ u)
             t = 1.0
             candidate = theta.clone()
@@ -522,7 +528,10 @@ class EstimatingEquationPPI:
             theta = candidate
             tot = self.block_totals(theta, jacobian=True)
             scale = float(theta[free].abs().max().clamp_min(1.0))
-            if single_step or moved <= tol * scale:
+            if single_step:  # converged if a second step would not move
+                converged = float(gauss_newton_step(tot)[0].abs().max()) <= tol * scale
+                break
+            if moved <= tol * scale:
                 converged = True
                 break
         return theta, tot, converged, it

@@ -623,6 +623,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Training in `torchregress.joint` raises when the validation loss is not finite in any
+  epoch, instead of silently restoring the untrained weights.
+- The joint recalibrators (`MarginalRecalibrator`, `LatentRecalibrator`,
+  `latent_calibration_error`), the diagnostics, `plot_joint_diagnostics`,
+  `RatioPosterior.sample` and conformal region draws run on MPS: their float64 work is
+  done on the CPU. Each float64 copy moves first, then casts, because a single
+  `.to(device="cpu", dtype=torch.float64)` of a strided MPS view returns wrong values on
+  torch 2.14 (zeros for a `diagonal()`); `VIR` and `GroupDRO` had the same copy.
+- `MarginalRatioEstimator.posterior` reads `[M, P]` draws in parameter order for a
+  marginal over all parameters in another order, such as `(1, 0)`.
+- `EstimatingEquationPPI.fit(method="one_step")` reports `converged` from the tolerance
+  (a second step would not move) rather than always `True`.
+- `LatentRecalibrator.transform` no longer draws a sample (and moves the global RNG) to
+  learn the dtype and device.
+- Removed the class-level defaults kept for pickles from before `max_std` and the
+  mixture mean range existed.
+
 - `MahalanobisScore` with missing targets scores the observed quadratic form on the
   $\chi^2_{|O|}$ log survival function, $-\log(1 - F_{\chi^2_{|O|}})$, instead of the CDF
   itself. The CDF rounded to exactly 1 for distant rows in float32, so an over-confident
