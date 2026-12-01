@@ -137,9 +137,30 @@ Each route says what it proves.
 |:--|:--|:--|
 | Declared, with curves | `budget_curve`, `breakdown_budget` | nothing beyond the declaration; shows the cost of each size |
 | Worst source subgroup | `worst_subgroup_budget(scores, groups, family, alpha)` | backtested: the smallest budget at which the pooled threshold reaches every labelled group's own threshold. Covers a target only if it drifts no more than the groups differ (Cauchois et al. 2024, §3) |
+| Across labelled environments | `environment_threshold(scores, alpha, delta, ratios=..., target_ratios=...)` | $(\alpha, \delta)$: with probability $\ge 1-\delta$ over environments, the new target's coverage is $\ge 1-\alpha$, if $p_e(y\mid x)$ is exchangeable across environments (see below) |
 | A few target labels | `check_budget(covered, alpha)` | exact one-sided binomial test of the target miss rate: a rejection falsifies the budget, a non-rejection certifies nothing |
 | How many labels | `labels_needed(alpha, miss_rate, power=0.8)` | exact binomial power for detecting a given miss rate |
 | Labels as they arrive | `BudgetMonitor(alpha).update(covered)` | anytime-valid betting test (Waudby-Smith and Ramdas 2024): read it after every label without inflating false alarms |
+
+### Across labelled environments
+
+When the source data come in environments (surveys, instruments, sites, periods) and the target is a new one, the drift a target needs can be calibrated from the drift the environments show among themselves. `environment_threshold` takes each environment's calibration scores, computes its own $1-\alpha$ conformal quantile, and returns the conformal $1-\delta$ quantile of those over environments (Duchi, Gupta, Jiang and Sur 2024). With probability at least $1-\delta$ over environments, the target's coverage is at least $1-\alpha$. This is a statement about the target environment as a whole, not an average over environments, which is what hierarchical conformal prediction gives (Lee, Barber and Willett 2023).
+
+Without weights it needs whole environments, $p(x)$ included, to be exchangeable with the target. If the target's inputs sit where the environments rarely go, it under-covers. With density ratios $p_T(x)/p_k(x)$ to the target's unlabelled inputs (`ratios`, `target_ratios`; `ratios_from_class_probs` builds them from any $(K+1)$-class classifier), only the conditional laws $p_e(y\mid x)$ need be exchangeable. Every environment is rejection-sampled to one reference law close to the target's covariate law; the total variation between them is $\tau$, which the level absorbs. The accepted rows are then exactly exchangeable with a target batch, so the same guarantee holds.
+
+The price is overlap. At least $1/\delta - 1$ environments must cover the target's inputs, each keeping at least $1/\alpha - 1$ accepted rows. Otherwise the threshold is infinite, and `str(result)` says why. Weighting on a low-dimensional sketch of $x$ recovers overlap, but only if the target is typical in what the sketch leaves out. In synthetic runs where the target's inputs move into a noisier region, the unweighted threshold leaves 62–95% of targets below 0.90, while the weighted one stays within $\delta$ wherever it is finite (torchregress-research, `shared/drift/TRACK_R_2026-12-01.md`).
+
+```python
+from torchregress.calibration import environment_threshold
+
+res = environment_threshold(
+    [scores_e for scores_e in per_environment_scores], alpha=0.1, delta=0.1,
+    ratios=[ratios_e for ratios_e in per_environment_ratios],  # [n_e, K]: p_T / p_k
+    target_ratios=target_unlabelled_ratios,                    # [n_u, K]
+)
+print(res)  # the assumption and the threshold, or why none is finite
+lo, hi = y_pred - res.threshold, y_pred + res.threshold
+```
 
 The tests are exact for the miss rate given the calibration set. With a marginal guarantee that rate fluctuates around $\alpha$ by about $\sqrt{\alpha(1-\alpha)/n}$; use `calibration_conditional=delta` for a clean test.
 
@@ -151,7 +172,7 @@ The tests are exact for the miss rate given the calibration set. With a marginal
 
 - It does not estimate the drift of $p(y \mid x)$ from unlabelled data; nothing can.
 - It does not localise where intervals fail; a budget is global (or per-point through the weights).
-- Hierarchical conformal across environments (Dunn, Wasserman and Ramdas 2023) and mixtures of sources (Yang and Jin 2026) answer a different question, a new environment drawn like the others; they are planned baselines, not part of this module.
+- Hierarchical conformal across environments (Dunn, Wasserman and Ramdas 2023; Lee, Barber and Willett 2023) and mixtures of sources (MDCP; Yang and Jin 2026) are benchmarked against these routes in torchregress-research (`benchmarks/drift/`), not shipped here.
 
 ## References
 
@@ -161,10 +182,12 @@ The tests are exact for the miss rate given the calibration set. With a marginal
 | 2 | Aolaritei, L., Wang, Z. O., Zhu, J., Jordan, M. I. and Marzouk, Y. (2025). Conformal prediction under Lévy–Prokhorov distribution shifts: robustness to local and global perturbations. NeurIPS 2025. arXiv:2502.14105 |
 | 3 | Cauchois, M., Gupta, S., Ali, A. and Duchi, J. C. (2024). Robust validation: confident predictions even when distributions shift. JASA 119(548). arXiv:2008.04267 |
 | 4 | DeRobertis, L. and Hartigan, J. A. (1981). Bayesian inference using intervals of measures. Annals of Statistics 9(2). |
-| 5 | Jin, Y., Ren, Z. and Candès, E. J. (2023). Sensitivity analysis of individual treatment effects: a robust conformal inference approach. PNAS 120(6). arXiv:2111.12161 |
-| 6 | Jonkers, J. and Ziegel, J. (2026). Generalized conformal predictive systems under distributional shifts. arXiv:2606.11044 |
-| 7 | Lei, L. and Candès, E. J. (2021). Conformal inference of counterfactuals and individual treatment effects. JRSS-B 83(5). |
-| 8 | Tan, Z. (2006). A distributional approach for causal inference using propensity scores. JASA 101(476). |
-| 9 | Tibshirani, R. J., Barber, R. F., Candès, E. J. and Ramdas, A. (2019). Conformal prediction under covariate shift. NeurIPS 2019. |
-| 10 | Vovk, V. (2012). Conditional validity of inductive conformal predictors. ACML 2012. |
-| 11 | Waudby-Smith, I. and Ramdas, A. (2024). Estimating means of bounded random variables by betting. JRSS-B 86(1). |
+| 5 | Duchi, J. C., Gupta, S., Jiang, K. and Sur, P. (2024). Predictive inference in multi-environment scenarios. arXiv:2403.16336 |
+| 6 | Jin, Y., Ren, Z. and Candès, E. J. (2023). Sensitivity analysis of individual treatment effects: a robust conformal inference approach. PNAS 120(6). arXiv:2111.12161 |
+| 7 | Jonkers, J. and Ziegel, J. (2026). Generalized conformal predictive systems under distributional shifts. arXiv:2606.11044 |
+| 8 | Lee, Y., Barber, R. F. and Willett, R. (2023). Distribution-free inference with hierarchical data. arXiv:2306.06342 |
+| 9 | Lei, L. and Candès, E. J. (2021). Conformal inference of counterfactuals and individual treatment effects. JRSS-B 83(5). |
+| 10 | Tan, Z. (2006). A distributional approach for causal inference using propensity scores. JASA 101(476). |
+| 11 | Tibshirani, R. J., Barber, R. F., Candès, E. J. and Ramdas, A. (2019). Conformal prediction under covariate shift. NeurIPS 2019. |
+| 12 | Vovk, V. (2012). Conditional validity of inductive conformal predictors. ACML 2012. |
+| 13 | Waudby-Smith, I. and Ramdas, A. (2024). Estimating means of bounded random variables by betting. JRSS-B 86(1). |
