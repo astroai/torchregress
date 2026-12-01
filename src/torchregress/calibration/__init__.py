@@ -24,6 +24,7 @@ from .drift_audit import (
     labels_needed,
     worst_subgroup_budget,
 )
+from .drift_env import EnvironmentThreshold, environment_threshold, ratios_from_class_probs
 from .metrics import (
     ExpectedCalibrationError,
     MarginalCalibrationError,
@@ -72,6 +73,10 @@ __all__ = [
     "check_budget",
     "labels_needed",
     "BudgetMonitor",
+    # thresholds calibrated across labelled environments
+    "EnvironmentThreshold",
+    "environment_threshold",
+    "ratios_from_class_probs",
     # calibration metrics
     "ExpectedCalibrationError",
     "MarginalCalibrationError",

@@ -2242,6 +2242,21 @@ _METHODS: tuple[MethodMetadata, ...] = (
         ),
     ),
     MethodMetadata(
+        name="environment_threshold",
+        family="calibration_transform",
+        public_path="torchregress.calibration.environment_threshold",
+        task_tags=("calibration", "conformal", "shift_adaptation", "ood"),
+        maturity="Available",
+        multi_target="partial",
+        calibration="yes",
+        ood_support="partial",
+        notes=(
+            "Research-track. Threshold calibrated across labelled environments for a new target "
+            "environment: (alpha, delta) coverage (Duchi et al. 2024); with density ratios to "
+            "the target's unlabelled x, only p(y|x) must be exchangeable across environments."
+        ),
+    ),
+    MethodMetadata(
         name="BinnedLabelShiftEstimator",
         family="calibration_transform",
         public_path="torchregress.calibration.BinnedLabelShiftEstimator",

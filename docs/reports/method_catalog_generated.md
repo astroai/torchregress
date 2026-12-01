@@ -2,13 +2,13 @@
 
 _Generated provenance_: `tools/render_method_catalog.py:render_markdown`
 _Source artifacts_: `reports/method_catalog_latest.json`
-_Generated date_: `2026-11-30`
+_Generated date_: `2026-12-01`
 
 It is a code-backed snapshot used to reduce docs drift in the task-first matrix.
 
 ## Summary
 
-- Total methods: `179`
+- Total methods: `180`
 - Peer methods present: `SWAG`, `BayesianNeuralNetwork`, `MixtureDensityLoss`
 
 ### By Family
@@ -16,7 +16,7 @@ It is a code-backed snapshot used to reduce docs drift in the task-first matrix.
 | Family | Count |
 |---|---:|
 | `bnn` | 7 |
-| `calibration_transform` | 12 |
+| `calibration_transform` | 13 |
 | `causal` | 2 |
 | `censored` | 3 |
 | `conformal` | 19 |
@@ -63,7 +63,7 @@ It is a code-backed snapshot used to reduce docs drift in the task-first matrix.
 |---|---:|
 | `Core` | 7 |
 | `Strong` | 20 |
-| `Available` | 152 |
+| `Available` | 153 |
 
 ## Method Rows
 
@@ -89,6 +89,7 @@ Legend: `*` suffix means partial support. This snapshot is for discovery and com
 | `SemiConformalCalibrator` | `calibration_transform` | `Strong` | `calibration`, `conformal`, `semi_supervised`, `shift_adaptation` | `calibration`, `ood*` | `torchregress.calibration.SemiConformalCalibrator` |
 | `VarianceRestoringCalibrator` | `calibration_transform` | `Available` | `calibration`, `posthoc_calibration`, `distribution_matching`, `attenuation_bias` | `calibration`, `ood*` | `torchregress.calibration.VarianceRestoringCalibrator` |
 | `VarianceTemperatureScaler` | `calibration_transform` | `Available` | `calibration`, `posthoc_calibration` | `calibration`, `ood*` | `torchregress.calibration.VarianceTemperatureScaler` |
+| `environment_threshold` | `calibration_transform` | `Available` | `calibration`, `conformal`, `shift_adaptation`, `ood` | `calibration`, `ood*` | `torchregress.calibration.environment_threshold` |
 | `worst_subgroup_budget` | `calibration_transform` | `Available` | `calibration`, `conformal`, `shift_adaptation`, `diagnostics` | `calibration*`, `ood*` | `torchregress.calibration.worst_subgroup_budget` |
 | `dr_ate` | `causal` | `Available` | `causal_inference`, `ate`, `selection_bias` | `calibration*`, `ood*` | `torchregress.causal.dr_ate` |
 | `dr_cate` | `causal` | `Available` | `causal_inference`, `cate`, `selection_bias` | `calibration*`, `ood*` | `torchregress.causal.dr_cate` |
