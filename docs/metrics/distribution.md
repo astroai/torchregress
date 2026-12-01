@@ -248,6 +248,45 @@ score = crps_from_binned_cdf(edges, cdf, y)     # exact binned CRPS
 cvm = pit_cvm(pit_values, normalized=True)
 ```
 
+### Block bootstrap for dependent rows
+
+Rows that share a sky patch, a field or a subject are not independent, and an
+iid bootstrap then understates the error. `block_bootstrap_indices` draws the
+$B$ block labels with replacement and keeps every row of each drawn block;
+`block_bootstrap_ci` evaluates any statistic $T$ on each draw
+$\mathcal{I}^{*}_r$ and reports the percentile interval
+
+$$
+\bigl[\,Q_{\alpha/2}\{T(\mathcal{I}^{*}_r)\}_{r=1}^{R},\;
+Q_{1-\alpha/2}\{T(\mathcal{I}^{*}_r)\}_{r=1}^{R}\,\bigr]
+$$
+
+with the bootstrap standard error. The statistic may return a vector: pass
+`[metric_a(i), metric_b(i), metric_b(i) - metric_a(i)]` to compare two models on
+the same draws (a paired comparison).
+
+!!! warning
+    The interval covers test-sample variation with blocks as the sampling unit.
+    It needs enough blocks (tens, not a handful) and says nothing about
+    retraining variation.
+
+```python
+import numpy as np
+from torchregress.metrics import block_bootstrap_ci
+
+rng = np.random.default_rng(0)
+blocks = np.repeat(np.arange(40), 25)            # 40 patches, 25 objects each
+x = rng.normal(size=40)[blocks] + 0.1 * rng.normal(size=blocks.size)
+out = block_bootstrap_ci(lambda i: x[i].mean(), blocks, n_boot=500, seed=0)
+print(out["value"], out["lower"], out["upper"], out["se"])
+```
+
+| # | Reference |
+|:-:|:----------|
+| 1 | Davison, A. C. & Hinkley, D. V. (1997). *Bootstrap Methods and their Application*, §2.4 and §3.8 (cluster resampling). Cambridge University Press. |
+| 2 | Künsch, H. R. (1989). The jackknife and the bootstrap for general stationary observations. *Annals of Statistics* 17, 1217–1241. |
+| 3 | Lahiri, S. N. (2003). *Resampling Methods for Dependent Data*. Springer. |
+
 ---
 
 ## Summary Matrix

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `metrics.block_bootstrap_indices` and `metrics.block_bootstrap_ci`: block (cluster)
+  bootstrap for rows that share a sky patch, field or subject. Whole blocks are drawn
+  with replacement; `block_bootstrap_ci` takes any scalar or vector statistic of the row
+  indices, so paired model comparisons use the same draws.
+
 ### Changed
 
 - `NonExchangeableConformalRegressor.two_sided_coverage_bounds()` is removed, with the

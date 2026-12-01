@@ -143,5 +143,7 @@ For detailed guidance on metric selection and interpretation, see the [practical
 
 
 The [distribution metrics](distribution.md#binned-cdf-and-pit-helpers) also
-provide generic `binned_cdf`, `crps_from_binned_cdf`, `pit_cvm`, and
-`paired_bootstrap_ci` helpers. These no longer require a photo-z-specific module.
+provide generic `binned_cdf`, `crps_from_binned_cdf`, `pit_cvm`,
+`paired_bootstrap_ci`, and the block bootstrap for dependent rows
+(`block_bootstrap_indices`, `block_bootstrap_ci`). These no longer require a
+photo-z-specific module.

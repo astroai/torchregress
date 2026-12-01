@@ -70,6 +70,8 @@ EXPECTED_EXPORTS = {
         "pinball_loss",
         "pinball_metric",
         "paired_bootstrap_ci",
+        "block_bootstrap_ci",
+        "block_bootstrap_indices",
         "pit_cvm",
         "probability_integral_transform",
         "vario_score",

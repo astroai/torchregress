@@ -69,6 +69,8 @@ NO_REFERENCE: dict[str, str] = {
     "binned_cdf": "paper-defined conversion from bin masses to CDF; no external library",
     "crps_from_binned_cdf": "paper-defined exact piecewise-linear CRPS; no external library",
     "paired_bootstrap_ci": "torchregress-specific paired percentile bootstrap",
+    "block_bootstrap_indices": "cluster resampling of whole blocks; scipy.stats.bootstrap is iid only",
+    "block_bootstrap_ci": "percentile interval over block_bootstrap_indices draws; no library cluster bootstrap",
     "pit_cvm": "paper-defined PIT Cramér--von Mises statistic",
     "frozen_readout_metrics": "paper-defined frozen-feature OLS/k-NN readout diagnostic",
     "neighbour_target_gap": "paper-defined neighbourhood target-homogeneity diagnostic",

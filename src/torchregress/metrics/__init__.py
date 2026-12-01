@@ -18,6 +18,8 @@ from .decision import (
 )
 from .density import (
     binned_cdf,
+    block_bootstrap_ci,
+    block_bootstrap_indices,
     crps_from_binned_cdf,
     paired_bootstrap_ci,
     pit_cvm,
@@ -177,6 +179,8 @@ __all__ = [
     "pinball_loss",
     "pinball_metric",
     "paired_bootstrap_ci",
+    "block_bootstrap_ci",
+    "block_bootstrap_indices",
     "pit_cvm",
     "probability_integral_transform",
     "vario_score",
