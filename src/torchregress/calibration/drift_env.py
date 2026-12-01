@@ -16,8 +16,12 @@ common reference law ``P~ ∝ min(p_T, B min_k p_k)``, close to the target's cov
 exchangeable with a target batch and Duchi et al.'s argument applies unchanged.  The price is
 overlap: at least ``1 / delta - 1`` environments must cover the target's inputs, and each must
 keep ``1 / alpha - 1`` accepted rows; otherwise the threshold is infinite, which is the honest
-answer.  Weighting on a low-dimensional sketch of x recovers overlap, provided the target is
-typical in what the sketch leaves out.
+answer.  That price is unavoidable: if the target puts more than ``alpha`` of its mass where
+fewer than ``1 / delta - 1`` environments have data, no procedure with finite thresholds can
+make the ``(alpha, delta)`` statement for every exchangeable law (the overlap lower bound in
+torchregress-research, ``shared/drift/TRACK_R_THEORY_2026-12-01.md``).  Weighting on a
+low-dimensional sketch of x recovers overlap, provided the target is typical in what the
+sketch leaves out.
 
 Research track (added 2026-12): the evidence is in torchregress-research,
 ``shared/drift/TRACK_R_2026-12-01.md``.
@@ -110,9 +114,8 @@ def ratios_from_class_probs(probs: Tensor, counts: Sequence[int]) -> Tensor:
     return probs[:, -1:] / probs[:, :-1].clamp_min(tiny) * (c[:-1] / c[-1])[None, :]
 
 
-def _tau(r_u: Tensor, keep: Tensor, cap: float) -> float:
-    """``E_T[(1 - B min_k p_k / p_T)_+]`` on target rows (``p_k / p_T = 1 / r_k``)."""
-    inv_min = (1.0 / r_u[:, keep]).min(dim=1).values
+def _tau(inv_min: Tensor, cap: float) -> float:
+    """``E_T[(1 - B min_k p_k / p_T)_+]`` on target rows, from ``min_k p_k / p_T`` per row."""
     return float(torch.clamp(1.0 - cap * inv_min, min=0.0).mean())
 
 
@@ -124,7 +127,7 @@ def environment_threshold(
     ratios: Optional[Sequence[Tensor]] = None,
     target_ratios: Optional[Tensor] = None,
     tau_max: float = 0.03,
-    keep_fractions: Sequence[float] = (1.0, 0.75, 0.5),
+    keep_fractions: Optional[Sequence[float]] = None,
     generator: Optional[torch.Generator] = None,
 ) -> EnvironmentThreshold:
     """Threshold calibrated across labelled environments for a new target environment.
@@ -141,10 +144,15 @@ def environment_threshold(
         target_ratios: ``[n_u, K]`` ratios at the target's unlabelled rows; required with
             ``ratios``.
         tau_max: Largest total variation allowed between the reference and the target's
-            covariate law; the level is lowered by the realised ``tau``.
-        keep_fractions: Shares of environments, ranked by overlap with the target, to try;
-            the one keeping the most rows per environment wins.  The choice uses inputs and
-            random draws only, never labels, so it keeps the guarantee.
+            covariate law; the level is lowered by ``tau``, estimated on the target's
+            unlabelled rows.
+        keep_fractions: Shares of environments, ranked by overlap with the target, to try.
+            ``None`` (default) tries every count from ``1 / delta - 1`` to K.  The candidate
+            with the largest *expected* number of accepted rows per environment wins (ties go
+            to more environments).  Every kept environment accepts a row with probability
+            ``(1 - tau) / B``, so the choice depends only on the target's unlabelled rows and
+            the sample sizes: never on labels or on the source rows the batches are built
+            from, which the guarantee needs.
         generator: Random generator for the rejection step.
 
     Returns:
@@ -193,40 +201,51 @@ def environment_threshold(
         raise ValueError("target_ratios must be positive and finite")
 
     gen = generator if generator is not None else torch.Generator().manual_seed(0)
-    min_envs = max(math.ceil(1.0 / delta) - 1, 1)
+    min_envs = min(max(math.ceil(1.0 / delta) - 1, 1), k_all)
     overlap = torch.clamp(1.0 / r_u, max=1.0).mean(dim=0)
     order = torch.argsort(overlap, descending=True)
-    u_cal = [torch.rand(v.numel(), generator=gen, dtype=torch.float64) for v in flat]
-    perm = [torch.randperm(v.numel(), generator=gen) for v in flat]
+    sizes = torch.tensor([v.numel() for v in flat], dtype=torch.float64)
+    if keep_fractions is None:
+        n_keeps = list(range(min_envs, k_all + 1))
+    else:
+        n_keeps = sorted({max(min_envs, int(round(f * k_all))) for f in keep_fractions})
 
-    best = None
-    for frac in keep_fractions:
-        n_keep = max(min_envs, int(round(frac * k_all)))
+    # Choose the subset and the cap from the target's unlabelled rows and the sample sizes only.
+    choice = None
+    for n_keep in n_keeps:
         if n_keep > k_all:
             continue
         keep = torch.sort(order[:n_keep]).values
+        inv_min = (1.0 / r_u[:, keep]).min(dim=1).values
         lo, hi = 0.0, 60.0  # log cap, B >= 1
-        if _tau(r_u, keep, math.exp(hi)) > tau_max:
+        if _tau(inv_min, math.exp(hi)) > tau_max:
             continue
         for _ in range(60):
             mid = 0.5 * (lo + hi)
-            if _tau(r_u, keep, math.exp(mid)) <= tau_max:
+            if _tau(inv_min, math.exp(mid)) <= tau_max:
                 hi = mid
             else:
                 lo = mid
         cap = math.exp(hi)
-        tau = _tau(r_u, keep, cap)
+        tau = _tau(inv_min, cap)
+        expected = math.floor(float(sizes[keep].min()) * (1.0 - tau) / cap)
+        if choice is None or (expected, n_keep) > (choice[0], choice[1]):
+            choice = (expected, n_keep, keep, cap, tau)
+
+    best = None
+    if choice is not None:
+        _, n_keep, keep, cap, tau = choice
         batches = []
         for col, e in enumerate(keep.tolist()):
             r = r_cal[e][:, keep]
             w_e = r[:, col]
             # acceptance = min(p_T, B min_k p_k) / (B p_e) = min(w_e / B, min_k w_e / w_k)
             acc = torch.minimum(w_e / cap, (w_e[:, None] / r).min(dim=1).values)
-            p = perm[e]
-            batches.append(flat[e][p[u_cal[e][p] < acc[p]]])
+            u = torch.rand(acc.numel(), generator=gen, dtype=torch.float64)
+            p = torch.randperm(acc.numel(), generator=gen)
+            batches.append(flat[e][p[u[p] < acc[p]]])
         m = min(int(b.numel()) for b in batches)
-        if best is None or m > best[0]:
-            best = (m, n_keep, cap, tau, [b[:m] for b in batches])
+        best = (m, n_keep, cap, tau, [b[:m] for b in batches])
 
     if best is None or best[0] == 0:
         return EnvironmentThreshold(math.inf, alpha, delta, k_all, 0, math.inf, 1.0, True)

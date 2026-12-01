@@ -140,3 +140,58 @@ def test_validation():
     with pytest.raises(ValueError):
         environment_threshold([torch.tensor([float("nan")])], 0.1)
     assert isinstance(environment_threshold(s, 0.5, 0.5), EnvironmentThreshold)
+
+
+def _all_or_nothing(j, k=20, n=300, rho=0.3, floor=1e-6, seed=5):
+    """Sources 0..j-1 cover R = [0, 1]; the rest live on A = [-1, 0)."""
+    g = torch.Generator().manual_seed(seed)
+
+    def ratio(x):
+        on_r = x >= 0
+        p_t = torch.where(on_r, rho, 1 - rho)
+        cover = torch.full_like(x, 0.5)
+        other = torch.where(on_r, floor, 1 - floor)
+        p_e = torch.stack([cover if e < j else other for e in range(k)], 1)
+        return p_t[:, None] / p_e
+
+    xs, scores = [], []
+    for e in range(k):
+        u = torch.rand(n, generator=g, dtype=torch.float64)
+        x = 2 * u - 1 if e < j else -u
+        xs.append(x)
+        scores.append(torch.rand(n, generator=g, dtype=torch.float64))
+    on_r = torch.rand(400, generator=g, dtype=torch.float64) < rho
+    x_u = torch.where(
+        on_r,
+        torch.rand(400, generator=g, dtype=torch.float64),
+        -torch.rand(400, generator=g, dtype=torch.float64),
+    )
+    return scores, [ratio(x) for x in xs], ratio(x_u)
+
+
+def test_keeps_exactly_the_environments_that_overlap_the_target():
+    scores, ratios, r_u = _all_or_nothing(12)
+    res = environment_threshold(scores, 0.1, 0.1, ratios=ratios, target_ratios=r_u)
+    assert math.isfinite(res.threshold) and res.n_envs == 12 and res.tau <= 0.03
+    # Fewer than 1 / delta - 1 = 9 overlapping environments: nothing can be certified.
+    scores, ratios, r_u = _all_or_nothing(6)
+    res = environment_threshold(scores, 0.1, 0.1, ratios=ratios, target_ratios=r_u)
+    assert math.isinf(res.threshold)
+
+
+def test_subset_and_cap_do_not_depend_on_the_rejection_draws():
+    cal, x_u, _, ratio = _envs(7, shift=1.0)
+    scores = [s for _, s in cal]
+    ratios = [ratio(x) for x, _ in cal]
+    runs = [
+        environment_threshold(
+            scores,
+            0.1,
+            0.1,
+            ratios=ratios,
+            target_ratios=ratio(x_u),
+            generator=torch.Generator().manual_seed(seed),
+        )
+        for seed in (0, 1, 2)
+    ]
+    assert len({(r.n_envs, r.cap, r.tau) for r in runs}) == 1
