@@ -1074,6 +1074,29 @@ and calibration and test rows are treated alike, so the coverage statement of
 `region` is the same. A prediction for such a row is still only the prediction at
 the edge of what the model has seen.
 
+**Targets outside what the heads learned.** The log score of a row is unbounded: a
+head whose tails are too light can lose hundreds of nats on one unusual target value,
+and that row then dominates a mean. `JointRegressor(method="auto")` mixes a small,
+heavy-tailed defensive component into its predictive,
+
+$$
+p(\mathbf y \mid \mathbf x) = (1 - \varepsilon)\, \hat p(\mathbf y \mid \mathbf x)
++ \varepsilon \prod_{j=1}^d t_3\!\left(y_j;\ \tilde m_j,\ 3\,\widetilde{\mathrm{MAD}}_j\right),
+\qquad \varepsilon = 0.001,
+$$
+
+independent Student-t distributions with 3 degrees of freedom at the training median
+$\tilde m_j$ with scale three times the normalised median absolute deviation (training
+rows only). Every row then costs at most $-\log(1-\varepsilon) \approx 0.001$ nats,
+and a row far outside the training data costs at most about $-\log \varepsilon$ plus
+the Student-t's own log density instead of an unbounded loss. Three degrees of freedom
+keep the mean and covariance finite, so the energy and variogram scores, the CRPS and
+Mahalanobis regions still apply. On heavy-tailed targets (Student-t noise with 2
+degrees of freedom, 4 targets, 4,000 training rows, five draws) it lowered the mean test
+log score by 0.11 nats and the worst row from up to 600 nats to about 36; on Gaussian
+targets it cost 0.001 nats. `defensive=` sets $\varepsilon$ (`0` turns it off); a single
+named head has none unless asked, so a Gaussian head stays Gaussian.
+
 **Small data.** A few hundred rows: `JointRegressor(cv=5)` fits five fold
 models instead of one split, so every row trains and calibrates
 ([§4.5](#45-small-data-cross-fitting)). Five times the fits and five scores per

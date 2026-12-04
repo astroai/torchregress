@@ -47,6 +47,7 @@ from torch import Tensor, nn
 from ..ensemble.density import _em_mixture_weights
 from ..losses.mdn import MixtureDensityLoss
 from ..losses.nflows import NormalizingFlowLoss, create_flow_model, recommended_tail_bound
+from ..losses.student_t_mixture import StudentTMixture
 from ..metrics.distribution import energy_score
 from ..utils.distributions import inverse_softplus
 from ..utils.quantile import pinball_residual
@@ -93,6 +94,10 @@ _ENERGY_VAL_DRAWS = 16  # fixed draws per validation row for the energy head
 #: from the oracle against 10.6 without it; it fits in 155 s instead of 51 s.  Beyond 32
 #: targets it has not been measured.
 _AUTO_FLOW_MAX_TARGETS = 32
+#: Degrees of freedom of the defensive component (finite mean and covariance, heavy tails).
+_DEFENSIVE_DF = 3.0
+#: Default defensive weight of ``method="auto"``.
+_DEFENSIVE_AUTO = 1e-3
 #: Folds of the cross-fitted point model of ``location="mse"`` (fewer on tiny data).
 _LOCATION_FOLDS = 5
 _LOCATION_CHUNK = 65_536  # rows per forward pass of the point networks
@@ -825,6 +830,20 @@ class JointRegressor:
             data set) had a log density of :math:`-10^{11}` without it.  Rows inside
             the range are untouched; the clamp is applied to calibration and test
             rows alike, so the coverage statement of :meth:`region` is unchanged.
+        defensive: Weight :math:`\varepsilon` of a heavy-tailed defensive component
+            mixed into the predictive, :math:`(1 - \varepsilon)\, \hat p(y \mid x) +
+            \varepsilon\, s(y)`: independent Student-t distributions with 3 degrees of
+            freedom per target, centred at the training median with scale 3 times the
+            normalised median absolute deviation (training rows only).  A row far
+            outside what the heads learned then costs at most about
+            :math:`-\log \varepsilon - \log s(y)` instead of an unbounded log loss,
+            and every row costs at most :math:`-\log(1 - \varepsilon) \approx
+            \varepsilon` nats.  ``None`` (default): 0.001 for ``method="auto"``, 0 for a
+            single named head (which keeps its closed forms: a Gaussian head stays
+            Gaussian).  ``0`` turns it off.  On heavy-tailed targets (Student-t with 2
+            degrees of freedom, 4 targets, 4,000 training rows, five draws) it lowered
+            the mean test log score by 0.11 nats and the worst row from up to 600 nats
+            to about 36; on Gaussian targets it cost 0.001 nats.
         score: Conformity score of :meth:`region`; ``"auto"`` picks the latent norm
             (:class:`~torchregress.joint.LatentScore`) for a Gaussian predictive (whose
             latent ball is its highest-density region), the HPD level
@@ -998,6 +1017,7 @@ class JointRegressor:
         location: Optional[str] = None,
         recalibrate: bool = True,
         clip_features: bool = True,
+        defensive: Optional[float] = None,
         score: Union[str, ConformalScore] = "auto",
         n_folds: int = 3,
         n_members: Optional[int] = None,
@@ -1037,6 +1057,10 @@ class JointRegressor:
         self.conformal_fraction = float(conformal_fraction)
         self.recalibrate = bool(recalibrate)
         self.clip_features = bool(clip_features)
+        if defensive is not None and not 0.0 <= float(defensive) < 0.5:
+            raise ValueError(f"defensive must be None or in [0, 0.5), got {defensive!r}")
+        self.defensive: Optional[float] = None if defensive is None else float(defensive)
+        self._defensive_stats: Optional[tuple[Tensor, Tensor]] = None
         self.score = score
         if int(n_folds) < 2:
             raise ValueError(f"n_folds must be at least 2, got {n_folds}")
@@ -1164,6 +1188,7 @@ class JointRegressor:
         y_var = ((filled[train] - y_mean).square() * observed[train]).sum(0) / count
         y_std = y_var.sqrt().clamp_min(1e-6)
         self._x_stats, self._y_stats = (x_mean, x_std), (y_mean, y_std)
+        self._defensive_stats = _robust_location_scale(y[train], observed[train])
         log_y_std = y_std.log().to(self.device)
         self.n_train_, self.n_val_ = int(train.numel()), int(val.numel())
         self.n_recal_, self.n_conformal_ = int(rec.numel()), int(conf.numel())
@@ -1512,7 +1537,10 @@ class JointRegressor:
         model = self._fold_models[k]
         weights = model._own_weights if own else self.weights_
         assert weights is not None
-        return model._base_predictive(x, weights=weights)
+        # The defensive component from the fold model's own training rows: none of fold
+        # k's rows, so the cross-conformal scores stay valid; the recalibration of cv is
+        # fitted on these predictives as they are.
+        return self._defended(model._base_predictive(x, weights=weights), model._defensive_stats)
 
     def _fold_predictives(self, x: Tensor) -> list[JointPredictive]:
         """Recalibrated stacked predictive of every fold model for the rows of ``x``."""
@@ -1932,7 +1960,34 @@ class JointRegressor:
         if self._fold_models:
             return _average(self._fold_predictives(x))
         base = self._base_predictive(x)
-        return base if self._recalibrator is None else self._recalibrator.transform(base)
+        pred = base if self._recalibrator is None else self._recalibrator.transform(base)
+        return self._defended(pred, self._defensive_stats)
+
+    def _defensive_weight(self) -> float:
+        if self.defensive is not None:
+            return self.defensive
+        return _DEFENSIVE_AUTO if self.method == "auto" else 0.0
+
+    def _defended(
+        self, pred: JointPredictive, stats: Optional[tuple[Tensor, Tensor]]
+    ) -> JointPredictive:
+        """``pred`` mixed with the heavy-tailed defensive component (see ``defensive``)."""
+        eps = self._defensive_weight()
+        if eps <= 0.0 or stats is None:
+            return pred
+        n, d = pred.batch_size, pred.event_dim
+        dev, dt = pred.device, pred.dtype
+        loc, scale = (t.to(device=dev, dtype=dt) for t in stats)
+        safe = DistributionJoint(
+            StudentTMixture(
+                torch.zeros(n, 1, device=dev, dtype=dt),
+                loc.expand(n, 1, d).contiguous(),
+                scale_diag=scale.expand(n, 1, d).contiguous(),
+                df=_DEFENSIVE_DF,
+            )
+        )
+        weights = torch.tensor([1.0 - eps, eps], dtype=torch.float32, device=dev)
+        return MixtureJoint([pred, safe], weights)
 
     def _features(self, X: ArrayLike) -> Tensor:
         """Features of new rows as a finite float32 ``[n, p]`` tensor."""
@@ -2346,3 +2401,20 @@ class _RowBlockJoint(JointPredictive):
 
     def covariance(self, n_samples: int = 512) -> Tensor:
         return torch.cat([b.covariance(n_samples) for b in self.blocks], dim=0)
+
+
+def _robust_location_scale(y: Tensor, observed: Tensor) -> tuple[Tensor, Tensor]:
+    """Per-target median and 3 times the normalised MAD of the observed values ``[d]``.
+
+    The scale falls back to the standard deviation where the MAD is zero (repeated
+    values), and is floored at ``1e-6 (1 + |median|)``.
+    """
+    filled = torch.where(observed, y, torch.full_like(y, float("nan")))
+    med = torch.nanmedian(filled, dim=0).values
+    mad = 1.4826 * torch.nanmedian((filled - med).abs(), dim=0).values
+    count = observed.sum(0).clamp_min(1)
+    mean = torch.where(observed, y, torch.zeros_like(y)).sum(0) / count
+    var = (torch.where(observed, y - mean, torch.zeros_like(y)).square()).sum(0) / count
+    spread = torch.where(mad > 0, mad, var.sqrt())
+    floor = 1e-6 * (1.0 + med.abs())
+    return med, 3.0 * torch.maximum(spread, floor)

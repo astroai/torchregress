@@ -62,6 +62,8 @@ the stateful `OutlierFraction` below.
 | `binned_cdf` | `binned_cdf(probabilities)` | CDF values at bin edges from bin masses |
 | `pit_cvm` | `pit_cvm(pit, normalized=False)` | PIT Cramér–von Mises distance from uniformity |
 | `paired_bootstrap_ci` | `paired_bootstrap_ci(a, b, n_boot=2000, alpha=0.32)` | Paired percentile interval for the mean difference |
+| `block_bootstrap_indices` | `block_bootstrap_indices(blocks, n_boot, seed=None)` | Row indices of draws that resample whole blocks |
+| `block_bootstrap_ci` | `block_bootstrap_ci(statistic, blocks, n_boot=2000, alpha=0.32, seed=None)` | Block (cluster) bootstrap interval and SE of any scalar or vector statistic |
 | `neighbour_target_gap` | `neighbour_target_gap(features, target, k=10)` | Median k-NN target difference / target std |
 | `target_ordering` | `target_ordering(features, target)` | Spearman feature-distance vs target-distance correlation |
 | `frozen_readout_metrics` | `frozen_readout_metrics(features, target, k=25)` | OLS/k-NN RMSE, MAE, NMAD on frozen features |

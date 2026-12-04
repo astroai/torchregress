@@ -5,9 +5,13 @@ Provides standalone conformal predictors (calibration + prediction) and
 loss wrappers. Most methods provide finite-sample
 marginal coverage guarantees ``>= 1-alpha`` under exchangeability
 (split/CQR/CTI/etc.). Cross-validation variants (CV+/Jackknife+) provide
-``>= 1-2alpha`` (Barber et al. 2021, Thm 1); weighted variants provide
-``>= 1-alpha - 2*Delta`` where ``Delta`` is the total-variation gap to
-uniform (Barber et al. 2023).
+``>= 1-2alpha`` (Barber et al. 2021, Thm 1). Weighted variants with the true
+density ratio ``w(x) = dP_target/dP_source(x)`` provide ``>= 1-alpha`` under
+covariate shift (Tibshirani et al. 2019); weights estimated on independent
+data lose at most ``0.5 * E_source|w_hat - w|`` for weights of mean one
+(Lei & Candes 2021, Thm 3). No weights of ``x`` can detect a change in
+``p(y | x)``; ``torchregress.calibration.DriftRobustConformal`` covers a
+declared amount of such drift.
 ----------
 - SplitConformal: absolute residual scores, ŷ ± q_hat
 - CQR: conformalized quantile regression
@@ -249,64 +253,72 @@ def _weighted_conformal_threshold(
     return _weighted_quantile(flat, 1.0 - alpha, weights=w)
 
 
+def _weight_diagnostics(weights: Optional[Tensor], n: int) -> Dict[str, float]:
+    """Kish effective sample size, largest weight share and TV from uniform.
+
+    ``weights=None`` means uniform weights over ``n`` points.  Descriptive
+    only: see :meth:`NonExchangeableConformalRegressor.weight_diagnostics`.
+    """
+    if n <= 0:
+        raise ValueError("weight diagnostics need at least one calibration point")
+    if weights is None:
+        return {
+            "n": float(n),
+            "effective_sample_size": float(n),
+            "max_weight_ratio": 1.0 / n,
+            "tv_from_uniform": 0.0,
+        }
+    w = weights.reshape(-1).to(torch.float64)
+    p = w / w.sum()
+    return {
+        "n": float(n),
+        "effective_sample_size": float(1.0 / (p * p).sum()),
+        "max_weight_ratio": float(p.max()),
+        "tv_from_uniform": float(0.5 * (p - 1.0 / n).abs().sum()),
+    }
+
+
 class NonExchangeableConformalRegressor:
-    """Weighted nonexchangeable (NexCP) split conformal regression intervals.
+    """Weighted split conformal regression intervals with importance weights.
 
-    Implements weighted split conformal prediction beyond exchangeability
-    (Barber, Candès, Ramdas & Tibshirani, AoS 2023, arXiv:2202.13415):
-    a weighted finite-sample quantile of nonconformity scores with importance
-    weights ``w(x) = p_target(x) / p_source(x)`` pointing toward the test
-    distribution.
+    The threshold is the weighted split-conformal quantile of Tibshirani et
+    al. (2019): the level ``1 - alpha`` quantile of the augmented distribution
+    with the test point's atom at ``+inf``.  The weights are normalised (to
+    mean one) before the quantile is taken, so it is invariant to rescaling
+    ``w_cal``, and the test-point weight defaults to the mean calibration
+    weight.  Pass the test point's own weight (on the raw ``w_cal`` scale)
+    through ``test_weights`` of :meth:`interval_from_model` /
+    :meth:`thresholds` for per-point thresholds.  When the calibration mass
+    never reaches ``1 - alpha`` (too few or too unequal weights for the
+    requested ``alpha``) the threshold is ``+inf`` and the interval is the
+    whole real line, as the finite-sample guarantee requires.
 
-    Coverage statement transcribed from the paper.  Let ``R(z)`` denote the
-    residual vector of the (frozen) model on the full data sequence
-    ``Z = (Z_1, ..., Z_{n+1})``, let ``R(Z^i)`` be the same after swapping
-    data points ``i`` and ``n+1``, and let
-    ``w~_i = w(X_i) / (sum_j w(X_j) + w(X_{n+1}))``.  Then:
+    What is guaranteed:
 
-    * Theorem 2 (lower bound):
-      ``P{Y_{n+1} in C(X_{n+1})} >= 1 - alpha - sum_i w~_i * d_TV(R(Z), R(Z^i))``.
-    * Theorem 3 (upper bound, split-conformal special case stated there):
-      ``P{Y_{n+1} in C(X_{n+1})} < 1 - alpha + w~_{n+1} + sum_i w~_i * d_TV(R(Z), R(Z^i))``.
+    * Covariate shift with the true density ratio
+      ``w(x) = dP_target/dP_source(x)`` and ``p(y | x)`` unchanged:
+      ``P{Y in C(X)} >= 1 - alpha`` in finite samples (Tibshirani et al.
+      2019, with the test point's own weight).
+    * Weights estimated on data independent of the calibration rows lose at
+      most ``0.5 * E_source|w_hat(X) - w(X)|``, for weights of mean one under
+      the source (Lei & Candès 2021, Theorem 3).
+    * Fixed weights under general nonexchangeability (Barber, Candès, Ramdas
+      & Tibshirani 2023): the coverage gap is a weighted sum of swap
+      total-variation distances between residual vectors, which the weights
+      alone cannot bound.
 
-    Notation mapping to this class: ``scores_cal[i] = R(Z)_i``;
-    ``self.weights_normalized_[i] = w(X_i) / sum_j w(X_j)`` (calibration-only
-    normalization; the paper's ``w~_i`` additionally divides by
-    ``1 + sum_j w(X_j)``, which only shrinks the stored ratios);
-    ``self.max_weight_ratio_ = max_i w(X_i)/sum_j w(X_j)`` bounds the unknown
-    test-point mass ``w~_{n+1}``.
-
-    The swap TV terms ``d_TV(R(Z), R(Z^i))`` are not observable at calibration
-    time, so :meth:`two_sided_coverage_bounds` reports the conservative
-    computable instantiation used throughout this package: under fixed model +
-    weights independent of the scores (assumptions A1/A2 of the MTTA protocol),
-    each swap-TV term is bounded by twice the total-variation distance between
-    the weighted and uniform empirical score distributions, which Gibbs--Su
-    bounds by ``Delta = 0.5 * sum_i |w_i / sum_j w_j - 1/n|`` (stored as
-    ``self.weight_tv_gap_``).  Substituting (and ``sum_i w~_i <= 1``) yields
-    ``[1 - alpha - 2 * Delta, 1 - alpha + 2 * Delta + max_i w_i/sum_j w_j]``.
-    Uniform weights give ``Delta = 0``: the bounds collapse to the ordinary
-    finite-sample split-conformal statement.
-
-    The threshold itself is the Tibshirani et al. (2019) weighted quantile of
-    the augmented distribution with the test-point atom at ``+inf``: the
-    weights are normalised (to mean one) before the quantile is taken, so it
-    is invariant to rescaling ``w_cal``, and the test-point weight defaults
-    to the mean calibration weight.  Pass the test point's own weight (on
-    the raw ``w_cal`` scale) through ``test_weights`` of
-    :meth:`interval_from_model` / :meth:`thresholds` for per-point
-    thresholds.  When the calibration mass never reaches ``1 - alpha`` (too
-    few or too unequal weights for the requested ``alpha``) the threshold is
-    ``+inf`` and the interval is the whole real line, as the finite-sample
-    guarantee requires.
+    This class therefore reports no coverage bound.  :meth:`weight_diagnostics`
+    describes the weights and nothing more.  A change in ``p(y | x)`` is
+    invisible to any weights of ``x``; for coverage under a declared amount
+    of such drift use :class:`torchregress.calibration.DriftRobustConformal`,
+    which at zero budget gives the same thresholds as this class.
 
     Args:
         alpha: Miscoverage level in (0, 1).
-        normalize_weights: If ``True`` (default), the stored weight
-            diagnostics (``weights_normalized_``, ``max_weight_ratio_``,
-            ``weight_tv_gap_``) and the coverage bounds use ``w_cal``
-            normalised to sum to one; if ``False`` they use the raw weights.
-            The threshold is scale invariant and unaffected by this flag.
+        normalize_weights: If ``True`` (default), ``weights_normalized_``
+            stores ``w_cal`` normalised to sum to one; if ``False`` it stores
+            the raw weights.  The threshold is scale invariant and unaffected
+            by this flag.
 
     """
 
@@ -318,8 +330,6 @@ class NonExchangeableConformalRegressor:
         self.threshold_: Optional[Tensor] = None
         self.n_calibrated_: int = 0
         self.weights_normalized_: Optional[Tensor] = None
-        self.max_weight_ratio_: float = 0.0
-        self.weight_tv_gap_: float = 0.0
         self._scores_cal: Optional[Tensor] = None
         self._w_cal: Optional[Tensor] = None
 
@@ -342,8 +352,6 @@ class NonExchangeableConformalRegressor:
         self._w_cal = None
         if w_cal is None:
             self.weights_normalized_ = None
-            self.max_weight_ratio_ = 1.0 / float(self.n_calibrated_)
-            self.weight_tv_gap_ = 0.0
             self.threshold_ = finite_sample_quantile(flat, self.alpha)
             return self
         w = w_cal.reshape(-1).detach().to(dtype=flat.dtype, device=flat.device)
@@ -366,11 +374,7 @@ class NonExchangeableConformalRegressor:
             )
             w = torch.ones_like(flat)
             w_sum = w.sum()
-        w_norm = w / w_sum if self.normalize_weights else w
-        n = float(self.n_calibrated_)
-        self.weights_normalized_ = w_norm
-        self.max_weight_ratio_ = float(w_norm.max())
-        self.weight_tv_gap_ = float(0.5 * (w_norm - 1.0 / n).abs().sum())
+        self.weights_normalized_ = w / w_sum if self.normalize_weights else w
         self._w_cal = w
         # Scale-invariant Tibshirani threshold (test weight = mean weight);
         # +inf when the level falls on the test-point atom.
@@ -395,19 +399,23 @@ class NonExchangeableConformalRegressor:
             self._scores_cal, self._w_cal, self.alpha, test_weights=test_weights
         )
 
-    def two_sided_coverage_bounds(self) -> Tuple[float, float]:
-        """Two-sided coverage bounds for the calibrated predictor.
+    def weight_diagnostics(self) -> Dict[str, float]:
+        """Describe the calibration weights; this is not a coverage bound.
 
-        Returns the conservative computable instantiation of the Barber et al.
-        Theorems 2--3 documented in the class docstring:
-        ``[1 - alpha - 2 * weight_tv_gap_, 1 - alpha + 2 * weight_tv_gap_ +
-        max_weight_ratio_]``.  Callers must have run :meth:`calibrate` first.
+        Returns:
+            ``n`` (calibration points), ``effective_sample_size`` (Kish,
+            ``(sum w)^2 / sum w^2``), ``max_weight_ratio``
+            (``max_i w_i / sum_j w_j``) and ``tv_from_uniform``
+            (``0.5 * sum_i |w_i / sum_j w_j - 1/n|``).  They say how unequal
+            the weights are, which drives the width and the chance of an
+            infinite threshold.  None of them bounds coverage: correct weights
+            keep the guarantee however unequal they are, and no weights can
+            see a change in ``p(y | x)``.  Uniform (or no) weights give
+            ``n``, ``1/n`` and ``0``.
         """
         if self.threshold_ is None:
-            raise RuntimeError("call calibrate() before two_sided_coverage_bounds()")
-        lower = 1.0 - self.alpha - 2.0 * self.weight_tv_gap_
-        upper = 1.0 - self.alpha + 2.0 * self.weight_tv_gap_ + self.max_weight_ratio_
-        return lower, upper
+            raise RuntimeError("call calibrate() before weight_diagnostics()")
+        return _weight_diagnostics(self._w_cal, self.n_calibrated_)
 
     def interval_from_model(
         self,
@@ -472,11 +480,11 @@ class MultivariateScoreConformal:
     likelihood (``score_fn="nll"``, which adds the constant log-determinant
     terms).  Because the score is scalar, the resulting prediction region is a
     joint ellipsoid ``{y : s(mu, Sigma, y) <= r}`` whose radius carries a
-    joint-marginal coverage guarantee: under (weighted) exchangeability,
-    ``P(s(mu, Sigma, Y_new) <= r) >= 1 - alpha`` (weighted/NexCP semantics
-    when importance weights are supplied, per Barber et al. 2023,
-    arXiv:2202.13415).  Per-target conditional coverage is an empirical
-    diagnostic only and is deliberately NOT claimed as a guarantee.
+    joint-marginal coverage guarantee: under exchangeability,
+    ``P(s(mu, Sigma, Y_new) <= r) >= 1 - alpha``; with importance weights
+    equal to the density ratio of a covariate shift, the same holds for the
+    target (Tibshirani et al. 2019).  Per-target conditional coverage is an
+    empirical diagnostic only and is deliberately NOT claimed as a guarantee.
 
     Covariances may be full per-point ``[n, d, d]``, a single shared
     ``[d, d]`` matrix, or diagonal ``[n, d]`` / ``[d]``.

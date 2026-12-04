@@ -106,8 +106,8 @@ def test_adapt_and_calibrate_all_estimator_paths_run() -> None:
         assert isinstance(res, JointTTAResult)
         r = res.conformal.region_radius()
         assert r > 0.0
-        lo, hi = res.diagnostics["coverage_bounds"]
-        assert lo < hi
+        assert "coverage_bounds" not in res.diagnostics
+        assert 0.0 < res.diagnostics["weight_ess"] <= 320.0
         iv = tta.predict_intervals(res, torch.randn(50, 3) + 0.8)
         assert set(iv) == {"mean", "lower", "upper", "radius"}
         assert bool((iv["upper"] >= iv["lower"]).all())
@@ -117,7 +117,7 @@ def test_synthetic_covariate_shift_improves_coverage() -> None:
     """Rotated + scaled covariate shift on synthetic d=2.
 
     Vanilla split CP must under-cover by more than 0.05 under the shift, and
-    the joint-TTA weighted region must land inside its own NexCP bounds.
+    the joint-TTA weighted region must cover more than vanilla split CP does.
     """
     alpha = 0.1
 
@@ -146,7 +146,6 @@ def test_synthetic_covariate_shift_improves_coverage() -> None:
 
     vanilla_covs = []
     joint_covs = []
-    bounds_lo = []
     for seed in range(3):
         model, xs, ys = _train_source_model(seed)
         xs, ys, xt, yt = make_split(seed + 100)
@@ -179,13 +178,11 @@ def test_synthetic_covariate_shift_improves_coverage() -> None:
                 mu_b, var_b = out[:, :2], out[:, 2:].exp().clamp_min(1e-6)
             covered.append(result.conformal.covers(mu_b, var_b, yb))
         joint_covs.append(float(torch.cat(covered).float().mean()))
-        lo, hi = result.diagnostics["coverage_bounds"]
-        bounds_lo.append(lo)
 
     mean_vanilla = sum(vanilla_covs) / len(vanilla_covs)
+    mean_joint = sum(joint_covs) / len(joint_covs)
     assert mean_vanilla < alpha + 1.0 - 0.05, vanilla_covs  # under-covers by >5pts
-    for cov, lo in zip(joint_covs, bounds_lo):
-        assert cov >= lo, (cov, lo)
+    assert mean_joint > mean_vanilla, (joint_covs, vanilla_covs)
 
 
 def test_pseudo_label_round_zero_is_baseline() -> None:

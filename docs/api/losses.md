@@ -304,7 +304,7 @@ Call pattern: construct with `model=...`, then `loss(x_obs, y_obs, mask=...)`.
 | `LevelSetConformalPredictor` | `LevelSetConformalPredictor(alpha=0.1)` | Smallest density sets |
 | `MultiTargetConformal` | `MultiTargetConformal(alpha=0.1)` | Multi-target joint coverage |
 | `MultivariateScoreConformal` | `MultivariateScoreConformal(alpha, score_fn="mahalanobis")` | Joint ellipsoid from a scalar Mahalanobis / Gaussian-NLL score of `(mu, Sigma)`; optional importance weights |
-| `NonExchangeableConformalRegressor` | `NonExchangeableConformalRegressor(alpha, *, normalize_weights=True)` | Weighted (NexCP) split conformal beyond exchangeability, with `two_sided_coverage_bounds()` |
+| `NonExchangeableConformalRegressor` | `NonExchangeableConformalRegressor(alpha, *, normalize_weights=True)` | Weighted split conformal for covariate shift (Tibshirani et al. 2019); `weight_diagnostics()` reports effective sample size and weight spread, no coverage bound |
 | `PrevalenceAdjustedCP` | `PrevalenceAdjustedCP(alpha=0.1)` | Group-prevalence-adjusted |
 | `R2CConformal` | `R2CConformal(alpha=0.1, bin_edges=...)` | Regression-as-classification CP |
 | `SLSConformal` | `SLSConformal(alpha=0.1, ...)` | Super-level set conformal |

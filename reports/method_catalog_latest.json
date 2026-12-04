@@ -2,10 +2,10 @@
   "artifact": "method_catalog",
   "version": 1,
   "summary": {
-    "total_methods": 177,
+    "total_methods": 180,
     "families": {
       "bnn": 7,
-      "calibration_transform": 10,
+      "calibration_transform": 13,
       "causal": 2,
       "censored": 3,
       "conformal": 19,
@@ -49,7 +49,7 @@
     "maturity": {
       "Core": 7,
       "Strong": 20,
-      "Available": 150
+      "Available": 153
     },
     "peer_uq_methods_present": {
       "SWAG": true,
@@ -3710,6 +3710,76 @@
       "imbalance": "no",
       "noisy_features_eiv": "no",
       "notes": "Semi-supervised conformal prediction intervals under covariate/label shift."
+    },
+    {
+      "name": "DriftRobustConformal",
+      "family": "calibration_transform",
+      "public_path": "torchregress.calibration.DriftRobustConformal",
+      "task_tags": [
+        "calibration",
+        "conformal",
+        "shift_adaptation",
+        "ood",
+        "sensitivity_analysis"
+      ],
+      "maturity": "Available",
+      "multimodal": "no",
+      "multi_target": "partial",
+      "non_gaussian": "partial",
+      "epistemic": "no",
+      "aleatoric": "no",
+      "decomposition": "no",
+      "calibration": "yes",
+      "ood_support": "partial",
+      "imbalance": "no",
+      "noisy_features_eiv": "no",
+      "notes": "Research-track. Split/weighted conformal that keeps 1 - alpha under a declared drift of p(y|x) (KL, chi2, TV, odds tilt, Levy-Prokhorov; weight boxes for selection on y), with breakdown budgets, CDF bands and an assumptions statement."
+    },
+    {
+      "name": "worst_subgroup_budget",
+      "family": "calibration_transform",
+      "public_path": "torchregress.calibration.worst_subgroup_budget",
+      "task_tags": [
+        "calibration",
+        "conformal",
+        "shift_adaptation",
+        "diagnostics"
+      ],
+      "maturity": "Available",
+      "multimodal": "no",
+      "multi_target": "partial",
+      "non_gaussian": "partial",
+      "epistemic": "no",
+      "aleatoric": "no",
+      "decomposition": "no",
+      "calibration": "partial",
+      "ood_support": "partial",
+      "imbalance": "no",
+      "noisy_features_eiv": "no",
+      "notes": "Research-track. Backtests a drift budget on labelled source subgroups; pair with check_budget / BudgetMonitor on a few target labels to falsify it."
+    },
+    {
+      "name": "environment_threshold",
+      "family": "calibration_transform",
+      "public_path": "torchregress.calibration.environment_threshold",
+      "task_tags": [
+        "calibration",
+        "conformal",
+        "shift_adaptation",
+        "ood"
+      ],
+      "maturity": "Available",
+      "multimodal": "no",
+      "multi_target": "partial",
+      "non_gaussian": "partial",
+      "epistemic": "no",
+      "aleatoric": "no",
+      "decomposition": "no",
+      "calibration": "yes",
+      "ood_support": "partial",
+      "imbalance": "no",
+      "noisy_features_eiv": "no",
+      "notes": "Research-track. Threshold calibrated across labelled environments for a new target environment: (alpha, delta) coverage (Duchi et al. 2024); with density ratios to the target's unlabelled x, only p(y|x) must be exchangeable across environments."
     },
     {
       "name": "BinnedLabelShiftEstimator",
