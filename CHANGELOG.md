@@ -92,6 +92,10 @@ no compatibility aliases: update imports as below.
 - API docs: `tr.latent` and `tr.semi_supervised` (now under `tr.experimental`) and `losses.conformal`
   (now `conformal`) were still named in places; `FTTransformer`, `FeatureTokenizer`, `TransformerFlow`,
   `TransformerAutoregressiveTransform` and `BudgetFamily` had no API entry (API page coverage is now 100%).
+- Docs snippets that no longer ran: `docs/metrics/calibration.md` imported the calibration metrics from
+  `torchregress.metrics` (they live in `torchregress.calibration`), and `docs/examples/ensemble_methods.md`
+  called a nonexistent `prediction_interval_coverage` (now `prediction_interval_coverage_probability`).
+  `examples/README.md` lists `drift_robust_conformal.py` and the two latent-label examples.
 
 ## [0.4.0] - 2026-12-05
 

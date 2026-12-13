@@ -286,12 +286,12 @@ See [`examples/ensemble_tutorial.py`](https://github.com/astroai/torchregress/bl
 torchregress provides specialized metrics:
 
 ```python
+from torchregress.calibration import calibration_score
 from torchregress.metrics import (
     ensemble_mean,
     ensemble_std,
     ensemble_variance_decomposition,
-    prediction_interval_coverage,
-    calibration_score,
+    prediction_interval_coverage_probability,
 )
 
 # Basic statistics
@@ -299,7 +299,7 @@ mean = ensemble_mean(predictions)
 std = ensemble_std(predictions)
 
 # Coverage (should be ~95% for 95% intervals; `alpha` is the miscoverage, 1 - 0.95)
-coverage = prediction_interval_coverage(lower, upper, y_true, alpha=0.05)
+coverage = prediction_interval_coverage_probability(lower, upper, y_true, alpha=0.05)
 
 # Calibration (are uncertainties well-calibrated?)
 calibration = calibration_score(y_true, pred_mean, pred_std)
