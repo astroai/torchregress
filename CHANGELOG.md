@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-12
+## [0.5.0] - 2026-12-13
 
 ### Added
 
@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   guides, `api/joint.md` and `metrics/multivariate.md` as written. The full-covariance and
   low-rank Gaussian examples check the learned covariance against the true noise model,
   calibrate a joint ellipsoid, and have docs pages.
+- `torchregress.experimental.multiple_testing`: Benjamini–Hochberg (with the
+  Benjamini–Yekutieli correction for arbitrary dependence) and e-BH false-discovery-rate
+  control, Donoho–Jin higher criticism (HC and HC$^+$, missing tests allowed) and rank
+  $p$-values against null draws (`empirical_p_values`), for scans that test many cells.
 - `torchregress.experimental.semi_supervised.doubly_robust_pseudo_loss`: doubly robust
   self-training (Zhu et al. 2023) from per-row student losses on labelled rows
   (true and pseudo-labels) and unlabelled rows (pseudo-labels), with a correction

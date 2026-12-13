@@ -39,6 +39,7 @@ For conceptual guides, derivations, and worked examples, see
 | `torchregress.experimental.semi_supervised` | Teacher–student semi-supervised trainer, consensus/agreement, pseudo-loss, trust weighting | [Semi-supervised API](semi_supervised.md) |
 | `torchregress.experimental.drift` | `DriftRobustConformal`, `DriftBudget`, budget audits (`check_budget`, `BudgetMonitor`), `EnvironmentThreshold` | [Calibration API](calibration.md#drift-budgeted-conformal-experimentaldrift-research-track) |
 | `torchregress.experimental.ppi_selection` | PPI bounds when gold labels were selected on the label | [Inference API](inference.md) |
+| `torchregress.experimental.multiple_testing` | Benjamini–Hochberg and e-BH false-discovery-rate control, higher criticism, rank $p$-values against null draws | [Inference API](inference.md#multiple-testing-experimentalmultiple_testing-research-track) |
 | `torchregress.experimental.joint_tta` | `JointDistributionalTTA`: joint distributional test-time adaptation | [Test-time API](test_time.md) |
 | `torchregress.experimental.transport` | Shift-factored predictive transport (SPT) | [Test-time API](test_time.md) |
 
@@ -54,7 +55,7 @@ For conceptual guides, derivations, and worked examples, see
 | `estimators` | Lazy submodule of experimental model-agnostic conformal / calibration wrappers and the calibrated deep-ensemble recipe. |
 | `joint` | Lazy submodule of joint multi-target predictive distributions, dependence models, joint conformal regions, recalibrators and diagnostics. |
 | `ensemble` | Lazy submodule of deep ensembles, MC-dropout, SWAG, snapshot and Bayesian model building blocks. |
-| `experimental` | Lazy namespace of research-track submodules (`latent`, `semi_supervised`, `drift`, `ppi_selection`, `joint_tta`, `transport`). |
+| `experimental` | Lazy namespace of research-track submodules (`latent`, `semi_supervised`, `drift`, `ppi_selection`, `multiple_testing`, `joint_tta`, `transport`). |
 | `test_time` | Lazy submodule of test-time adaptation (Bayesian heads, label shift, OT conformal reweighting, alignment). |
 | `inference` | Lazy submodule of prediction-powered inference (PPI) estimators. |
 | `constraints` | Lazy submodule of output-head constraints (non-negative, bounded, non-crossing, simplex, spectral norm). |

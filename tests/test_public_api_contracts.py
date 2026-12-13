@@ -521,6 +521,7 @@ EXPECTED_EXPORTS = {
         "drift",
         "joint_tta",
         "latent",
+        "multiple_testing",
         "ppi_selection",
         "semi_supervised",
         "transport",
@@ -540,6 +541,12 @@ EXPECTED_EXPORTS = {
         "ratios_from_class_probs",
         "selection_weight_box",
         "worst_subgroup_budget",
+    ],
+    "experimental.multiple_testing": [
+        "benjamini_hochberg",
+        "e_benjamini_hochberg",
+        "empirical_p_values",
+        "higher_criticism",
     ],
     "experimental.ppi_selection": [
         "SelectionSensitivity",
@@ -1015,6 +1022,7 @@ def test_public_exports_snapshot_non_losses() -> None:
         "experimental.semi_supervised": tr.experimental.semi_supervised,
         "experimental.drift": tr.experimental.drift,
         "experimental.ppi_selection": tr.experimental.ppi_selection,
+        "experimental.multiple_testing": tr.experimental.multiple_testing,
         "experimental.joint_tta": tr.experimental.joint_tta,
         "experimental.transport": tr.experimental.transport,
         "algorithms": tr.algorithms,
