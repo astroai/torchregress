@@ -266,6 +266,21 @@ class ConformalScore(ABC):
     needs per-row reference quantities (draws, moments).  A
     :class:`JointRegion` prepares them once and keeps them, so its membership
     test is a fixed function of ``y``.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import ConformalScore, GaussianJoint
+        >>> class L1Score(ConformalScore):  # custom score: L1 distance to the centre
+        ...     name = "l1"
+        ...     def _evaluate(self, predictive, y, mask, state):
+        ...         center = predictive.center()
+        ...         if y.dim() == 3:
+        ...             center = center[:, None, :]
+        ...         return (y - center).abs().sum(-1)
+        ...
+        >>> dist = GaussianJoint.from_covariance(torch.zeros(2, 2), torch.eye(2).expand(2, 2, 2))
+        >>> L1Score().score(dist, torch.tensor([[1.0, -2.0], [0.5, 0.5]]))
+        tensor([3., 1.])
     """
 
     name: str = "score"
@@ -337,6 +352,14 @@ class DensityScore(ConformalScore):
     complete rows.  The threshold is shared across
     rows, so rows with a broad predictive get a low density level; for an
     adaptive level use :class:`HPDScore`.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import DensityScore, GaussianJoint
+        >>> dist = GaussianJoint.from_covariance(torch.zeros(2, 2), torch.eye(2).expand(2, 2, 2))
+        >>> y = torch.tensor([[0.0, 0.0], [1.0, 1.0]])
+        >>> torch.allclose(DensityScore().score(dist, y), -dist.log_prob(y))
+        True
     """
 
     name = "density"
@@ -389,6 +412,16 @@ class HPDScore(ConformalScore):
 
     Args:
         n_samples: Reference draws per row.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianJoint, HPDScore
+        >>> _ = torch.manual_seed(0)
+        >>> dist = GaussianJoint.from_covariance(torch.zeros(2, 2), torch.eye(2).expand(2, 2, 2))
+        >>> y = torch.tensor([[0.0, 0.0], [3.0, 3.0]])
+        >>> s = HPDScore(n_samples=4000).score(dist, y)
+        >>> s.round(decimals=1)  # HPD level: 0 at the mode, near 1 far out
+        tensor([0., 1.])
     """
 
     name = "hpd"
@@ -432,6 +465,14 @@ class LatentScore(ConformalScore):
     :math:`\hat t`; for a Gaussian predictive it is the Mahalanobis ellipsoid.
     Exact and about a hundred times cheaper than sampling scores (Dheur et al.
     2025).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianJoint, LatentScore
+        >>> cov = 4.0 * torch.eye(2).expand(2, 2, 2)
+        >>> dist = GaussianJoint.from_covariance(torch.zeros(2, 2), cov)
+        >>> LatentScore().score(dist, torch.tensor([[6.0, 8.0], [0.0, 0.0]]))  # |y| / 2
+        tensor([5., 0.])
     """
 
     name = "latent"
@@ -475,6 +516,13 @@ class MahalanobisScore(ConformalScore):
     at test time (a test row without a mask is treated as fully observed).  For
     heads whose moments are Monte Carlo the moments are drawn once per call
     (calibration) and once per region (test).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianJoint, MahalanobisScore
+        >>> dist = GaussianJoint.from_covariance(torch.zeros(2, 2), torch.eye(2).expand(2, 2, 2))
+        >>> MahalanobisScore().score(dist, torch.tensor([[3.0, 4.0], [0.0, 0.0]]))  # 5 and 0
+        tensor([5., 0.])
     """
 
     name = "mahalanobis"
@@ -563,6 +611,14 @@ class MaxResidualScore(ConformalScore):
     maximum rank) needs the corrected order statistic of Schlembach, Smirnov and
     Winands (COPA 2026): the usual score-space implementation is one order
     statistic too small.  Max-rank is not implemented here.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianJoint, MaxResidualScore
+        >>> cov = torch.diag(torch.tensor([1.0, 4.0, 9.0]))[None]  # standard deviations 1, 2, 3
+        >>> dist = GaussianJoint.from_covariance(torch.zeros(1, 3), cov)
+        >>> MaxResidualScore().score(dist, torch.tensor([[1.0, 4.0, 3.0]]))  # max(1/1, 4/2, 3/3)
+        tensor([2.])
     """
 
     name = "max_residual"
@@ -616,6 +672,16 @@ class SampleBallScore(ConformalScore):
 
     Args:
         n_samples: Draws per row, :math:`K`.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import SampleBallScore, SampleJoint
+        >>> _ = torch.manual_seed(0)
+        >>> dist = SampleJoint(torch.randn(2, 200, 2))  # draws only: no density needed
+        >>> y = torch.tensor([[0.0, 0.0], [5.0, 5.0]])
+        >>> s = SampleBallScore(n_samples=64).score(dist, y)
+        >>> bool(s[0] < s[1])  # far from every draw scores high
+        True
     """
 
     name = "sample_ball"
@@ -675,6 +741,22 @@ class JointConformal:
         group_ids_: Sorted group ids ``[G]`` (with groups; empty when every
             calibration row was dropped, and every test group is then unseen).
         n_calibration_: Rows used (rows with nothing observed are dropped).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianJoint, JointConformal, MahalanobisScore
+        >>> _ = torch.manual_seed(0)
+        >>> cov = torch.tensor([[1.0, 0.9], [0.9, 1.0]])
+        >>> def predictive(n):
+        ...     return GaussianJoint.from_covariance(torch.zeros(n, 2), cov.expand(n, 2, 2))
+        ...
+        >>> y_cal = predictive(500).sample(1)[:, 0]  # held-out targets [500, 2]
+        >>> cp = JointConformal(MahalanobisScore(), alpha=0.1)
+        >>> cp = cp.calibrate(predictive(500), y_cal)
+        >>> region = cp.region(predictive(2000))
+        >>> y_new = predictive(2000).sample(1)[:, 0]
+        >>> round(region.contains(y_new).float().mean().item(), 2)  # joint coverage, about 0.90
+        0.91
     """
 
     def __init__(self, score: ConformalScore, alpha: Union[float, Sequence[float]] = 0.1) -> None:
@@ -894,6 +976,30 @@ class JointRegion:
     A score that is ``NaN`` (a failed evaluation) counts as ``+inf``, in
     calibration and in membership alike: such a point is outside every region
     with a finite threshold and inside a region whose threshold is ``+inf``.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianJoint, JointConformal, LatentScore
+        >>> _ = torch.manual_seed(0)
+        >>> eye = torch.eye(2).expand(300, 2, 2)
+        >>> dist = GaussianJoint.from_covariance(torch.zeros(300, 2), eye)
+        >>> y_cal = dist.sample(1)[:, 0]
+        >>> cp = JointConformal(LatentScore(), alpha=[0.5, 0.1]).calibrate(dist, y_cal)
+        >>> region = cp.region(dist.select(torch.arange(3)))  # nested 50% and 90% regions, 3 rows
+        >>> region.n_levels
+        2
+        >>> region.contains(torch.zeros(3, 2))  # the mode is inside both levels
+        tensor([[True, True],
+                [True, True],
+                [True, True]])
+        >>> log_vol, _ = region.log_volume()  # closed form for a Gaussian latent ball
+        >>> log_vol.shape
+        torch.Size([3, 2])
+        >>> lower, upper = region.bounding_box()
+        >>> lower.shape  # [n, levels, d]
+        torch.Size([3, 2, 2])
+        >>> region.sample(5, level=1).shape  # draws from inside the 90% region
+        torch.Size([3, 5, 2])
     """
 
     def __init__(
@@ -1290,6 +1396,17 @@ class CrossConformalRegion(JointRegion):
 
     Attributes:
         n_calibration_: Calibration scores :math:`N` (all folds).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import CrossConformalRegion, JointRegressor
+        >>> _ = torch.manual_seed(0)
+        >>> x, y = torch.randn(150, 2), torch.randn(150, 2)
+        >>> model = JointRegressor("gaussian", hidden=(16,), max_epochs=10, cv=3, device="cpu")
+        >>> model = model.fit(x, y)
+        >>> region = model.region(x[:4], alpha=0.2)  # cross-conformal: every row calibrates
+        >>> isinstance(region, CrossConformalRegion), region.contains(y[:4]).shape
+        (True, torch.Size([4]))
     """
 
     def __init__(

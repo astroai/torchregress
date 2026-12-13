@@ -40,8 +40,8 @@ Optional dependencies are noted where a script needs one (`zuko` for flows,
 | `ensemble_tutorial.py` | tutorial | Deep ensembles with aleatoric/epistemic uncertainty decomposition. | fast |
 | `tabular_mlp_tutorial.py` | tutorial | `TabularMLP` + `fit_tabular` with MSE and `GaussianNLLLoss` (2 outputs) heads on bundled Diabetes, and `TabularPreprocessor` NaN imputation with missing indicators (`--epochs`, `--seed`). | fast (about 6 s) |
 | `evidential_regression.py` | tutorial | Evidential (NIG) regression and its uncertainty split. | slow (about 80-110 s) |
-| `gaussian_full_covariance_regression.py` | tutorial | Full-covariance Gaussian head for multi-output targets. | fast |
-| `gaussian_low_rank_regression.py` | tutorial | Low-rank-plus-diagonal Gaussian head. | fast |
+| `gaussian_full_covariance_regression.py` | tutorial | Full-covariance Gaussian head for correlated targets: learned vs true covariance, held-out log score, conformal ellipsoid ([page](../docs/examples/gaussian_full_covariance_regression.md)). | fast |
+| `gaussian_low_rank_regression.py` | tutorial | Low-rank-plus-diagonal Gaussian head for many correlated targets, with the same checks ([page](../docs/examples/gaussian_low_rank_regression.md)). | fast |
 | `heteroscedastic_beta_nll_demo.py` | tutorial | Gaussian NLL vs Beta-NLL under heteroscedastic noise (`--epochs`, `--seed`, `--lr`). | fast |
 | `heteroscedastic_laplace_demo.py` | tutorial | Laplace likelihood and its uncertainty decomposition. | fast |
 | `expectile_regression_demo.py` | tutorial | Expectile vs quantile regression under heteroscedasticity. | fast |

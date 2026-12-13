@@ -509,6 +509,18 @@ def plot_joint_diagnostics(
     Returns:
         ``(Figure, axes)`` with ``return_axes``, the ``Figure`` with
         ``return_figure``, else ``None``.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianJoint
+        >>> from torchregress.viz import plot_joint_diagnostics
+        >>> _ = torch.manual_seed(0)
+        >>> eye = torch.eye(2).expand(300, 2, 2)
+        >>> dist = GaussianJoint.from_covariance(torch.zeros(300, 2), eye)
+        >>> y = torch.randn(300, 2)  # held-out targets
+        >>> fig = plot_joint_diagnostics(dist, y, n_samples=64, return_figure=True)
+        >>> type(fig).__name__
+        'Figure'
     """
     if not isinstance(predictive, JointPredictive):
         raise TypeError("predictive must be a torchregress.joint.JointPredictive")

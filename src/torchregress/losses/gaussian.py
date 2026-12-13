@@ -192,6 +192,15 @@ class MultivariateGaussianLoss(DistributionLoss):
 
     Joint API: ``torchregress.joint.as_joint(loss, (mean, covariance))`` gives its
     :class:`~torchregress.joint.GaussianJoint`.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.losses import MultivariateGaussianLoss
+        >>> mean = torch.zeros(4, 2)  # predicted means [B, D]
+        >>> cov = torch.tensor([[1.0, 0.6], [0.6, 1.0]]).expand(4, 2, 2)  # predicted covariances
+        >>> loss_fn = MultivariateGaussianLoss()
+        >>> loss_fn(mean, torch.zeros(4, 2), covariance_matrices=cov)  # mean NLL of the batch
+        tensor(1.6147)
     """
 
     def __init__(
@@ -328,6 +337,22 @@ class LowRankGaussianLoss(DistributionLoss):
     :class:`~torchregress.joint.GaussianJoint`.
 
     Covariance is parameterized as: cov = cov_factor @ cov_factor.T + diag(cov_diag).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.losses import LowRankGaussianLoss, low_rank_output_dim
+        >>> from torchregress.losses import split_low_rank_gaussian_output
+        >>> D, rank = 10, 2
+        >>> head = torch.nn.Linear(16, low_rank_output_dim(D, rank))  # mean, factor, diagonal
+        >>> output = head(torch.randn(8, 16))
+        >>> mean, factor, raw_diag = split_low_rank_gaussian_output(output, D, rank)
+        >>> diag = torch.nn.functional.softplus(raw_diag)  # positive variances, smooth gradients
+        >>> factor.shape, diag.shape
+        (torch.Size([8, 10, 2]), torch.Size([8, 10]))
+        >>> loss_fn = LowRankGaussianLoss()
+        >>> loss = loss_fn(mean, torch.randn(8, D), cov_factor=factor, cov_diag=diag)
+        >>> loss.shape
+        torch.Size([])
     """
 
     def __init__(

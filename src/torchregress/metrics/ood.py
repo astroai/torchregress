@@ -76,6 +76,14 @@ class MahalanobisDistance(Metric):
         Relative diagonal regulariser: ``jitter * mean(diag(cov)) * I`` is added
         to the covariance before the Cholesky factorisation, so the distance is
         invariant to rescaling the features (see :func:`mahalanobis_distance`).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.metrics import MahalanobisDistance
+        >>> metric = MahalanobisDistance()
+        >>> metric.update(torch.tensor([[3.0, 4.0], [0.0, 1.0]]), torch.zeros(2), torch.eye(2))
+        >>> metric.compute()  # mean of the distances 5 and 1
+        tensor(3.0000)
     """
 
     is_differentiable = False
@@ -251,6 +259,13 @@ def mahalanobis_distance(
     -------
     Tensor
         Distances ``[N]`` or their reduction.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.metrics import mahalanobis_distance
+        >>> cov = torch.tensor([[4.0, 0.0], [0.0, 1.0]])
+        >>> mahalanobis_distance(torch.tensor([[2.0, 0.0], [0.0, 2.0]]), torch.zeros(2), cov)
+        tensor([1.0000, 2.0000])
     """
     x_t = ensure_batch_dim(convert_to_tensor(x))
     mean_t = convert_to_tensor(mean).to(x_t.device)

@@ -560,6 +560,16 @@ class SLSLoss(RegressionLoss):
     reduction : str, default="mean"
         Loss reduction: ``"mean"``, ``"sum"``, or ``"none"``.
 
+    Example:
+        >>> import torch
+        >>> from torchregress.losses import SLSLoss
+        >>> _ = torch.manual_seed(0)
+        >>> loss_fn = SLSLoss(d=2, context_dim=8, hidden_dim=16)  # learns a 90% level set (tau)
+        >>> context = torch.randn(32, 8)  # your network's output for a batch
+        >>> loss = loss_fn(context, torch.randn(32, 2))
+        >>> loss.shape, loss.requires_grad
+        (torch.Size([]), True)
+
     Notes
     -----
     The loss has two alternating forward passes per step:

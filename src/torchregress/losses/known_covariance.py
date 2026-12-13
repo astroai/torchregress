@@ -449,6 +449,17 @@ def known_covariance_gaussian_nll(
     :func:`~torchregress.losses.marginalize_linear_nuisance` with
     ``precision = 1 / (known_variance + s^2)``, ``basis = U`` and
     ``prior_precision = 1``.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.losses import known_covariance_gaussian_nll
+        >>> residual = torch.tensor([[0.2, -0.3], [0.0, 0.0]])  # y_obs - y_pred
+        >>> cov = torch.tensor([[0.04, 0.0], [0.0, 0.09]])
+        >>> result = known_covariance_gaussian_nll(residual, cov)
+        >>> result.chi2  # (0.2/0.2)**2 + (0.3/0.3)**2 = 2 for row 0
+        tensor([2.0000, 0.0000])
+        >>> result.dof
+        tensor([2., 2.])
     """
     with torch.autocast(device_type=residual.device.type, enabled=False):
         model_variance = None if model_scale is None else _square(model_scale, residual)
@@ -520,6 +531,17 @@ class KnownCovarianceGaussianNLL(DistributionLoss):
         jitter, max_jitter, compute_dtype: As in
             :func:`known_covariance_gaussian_nll`.
         reduction: ``"mean"`` | ``"sum"`` | ``"none"`` (per-row NLL ``[B]``).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.losses import KnownCovarianceGaussianNLL
+        >>> _ = torch.manual_seed(0)
+        >>> known = torch.tensor([[0.04, 0.01], [0.01, 0.09]])  # measurement covariance, given
+        >>> y_pred, y_obs = torch.zeros(16, 2), 0.2 * torch.randn(16, 2)
+        >>> loss_fn = KnownCovarianceGaussianNLL(n_features=2, scatter="constant")
+        >>> loss = loss_fn(y_pred, y_obs, known_covariance=known)
+        >>> loss.shape, sum(p.numel() for p in loss_fn.parameters())  # 2 learned scatter terms
+        (torch.Size([]), 2)
     """
 
     def __init__(

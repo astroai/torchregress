@@ -11,6 +11,27 @@ MODULES = (
     "torchregress.conformal",
     "torchregress.conformal.predictors",
     "torchregress.calibration.posthoc",
+    # Multi-target (joint) regression.
+    "torchregress.joint.adapters",
+    "torchregress.joint.calibration",
+    "torchregress.joint.dependence",
+    "torchregress.joint.diagnostics",
+    "torchregress.joint.estimator",
+    "torchregress.joint.marginals",
+    "torchregress.joint.predictive",
+    "torchregress.joint.regions",
+    "torchregress.losses.gaussian",
+    "torchregress.losses.known_covariance",
+    "torchregress.losses.mdn",
+    "torchregress.losses.noise_aware_density",
+    "torchregress.losses.sls",
+    "torchregress.utils.gaussian_output",
+    "torchregress.metrics.distribution",
+    "torchregress.metrics.multivariate",
+    "torchregress.metrics.ood",
+    "torchregress.models.copula_spline",
+    "torchregress.viz.joint",
+    "torchregress.viz.results",
 )
 
 

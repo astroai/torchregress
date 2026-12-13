@@ -33,6 +33,21 @@ class GaussianCopulaSplineHead(nn.Module):
     corresponding Gaussian subvector. Gaussian observation noise is integrated
     separately using caller-supplied standard-normal nodes; finite-node estimates
     are approximate and must be checked for convergence.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.models import GaussianCopulaSplineHead
+        >>> _ = torch.manual_seed(0)
+        >>> head = GaussianCopulaSplineHead(context_dim=8, target_dim=3, width=32)
+        >>> context = torch.randn(16, 8)  # your network's features for a batch
+        >>> y = torch.randn(16, 3)
+        >>> observed = torch.ones(16, 3, dtype=torch.bool)
+        >>> observed[0, 2] = False  # a missing target is integrated out exactly
+        >>> nll = -head.intrinsic_log_prob(context, y, observed).mean()  # train by minimising this
+        >>> nll.requires_grad
+        True
+        >>> head.sample(context, 5).shape  # [S, n, d]
+        torch.Size([5, 16, 3])
     """
 
     row: Tensor
