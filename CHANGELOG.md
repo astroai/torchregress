@@ -89,6 +89,9 @@ no compatibility aliases: update imports as below.
 ### Fixed
 
 - `metrics.__all__` listed `frozen_readout_metrics` twice.
+- API docs: `tr.latent` and `tr.semi_supervised` (now under `tr.experimental`) and `losses.conformal`
+  (now `conformal`) were still named in places; `FTTransformer`, `FeatureTokenizer`, `TransformerFlow`,
+  `TransformerAutoregressiveTransform` and `BudgetFamily` had no API entry (API page coverage is now 100%).
 
 ## [0.4.0] - 2026-12-05
 
