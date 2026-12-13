@@ -1325,7 +1325,7 @@ _METHODS: tuple[MethodMetadata, ...] = (
             "the true likelihood ratio) and Mondrian variants; missing calibration targets via "
             "the chi-square-mapped Mahalanobis score; closed-form or importance-sampled volumes. "
             "Thresholds from finite_sample_quantile and the weighted helper of "
-            "losses.conformal: same rule as the raw-tensor MultivariateScoreConformal "
+            "conformal.predictors: same rule as the raw-tensor MultivariateScoreConformal "
             "(Mahalanobis / NLL) and ConformalizedDensity (density level sets); "
             "MultiTargetConformal is per-target with no joint guarantee."
         ),

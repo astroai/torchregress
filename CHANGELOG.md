@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
 ### Added
 
 - Runnable docstring examples for every conformal predictor and post-hoc calibrator,
@@ -87,6 +89,13 @@ no compatibility aliases: update imports as below.
 ### Fixed
 
 - `metrics.__all__` listed `frozen_readout_metrics` twice.
+- API docs: `tr.latent` and `tr.semi_supervised` (now under `tr.experimental`) and `losses.conformal`
+  (now `conformal`) were still named in places; `FTTransformer`, `FeatureTokenizer`, `TransformerFlow`,
+  `TransformerAutoregressiveTransform` and `BudgetFamily` had no API entry (API page coverage is now 100%).
+- Docs snippets that no longer ran: `docs/metrics/calibration.md` imported the calibration metrics from
+  `torchregress.metrics` (they live in `torchregress.calibration`), and `docs/examples/ensemble_methods.md`
+  called a nonexistent `prediction_interval_coverage` (now `prediction_interval_coverage_probability`).
+  `examples/README.md` lists `drift_robust_conformal.py` and the two latent-label examples.
 
 ## [0.4.0] - 2026-12-05
 
@@ -97,7 +106,7 @@ no compatibility aliases: update imports as below.
   predictors that are too wide in one region and too narrow in another; `levels(probs)`
   gives the per-cell model CDF levels of a recalibrated interval. Fails closed on cells
   with fewer than `min_count` rows. `PITCalibrator.inverse(probs)` inverts a fitted map.
-- `torchregress.calibration.environment_threshold`, `EnvironmentThreshold` and
+- `torchregress.experimental.drift.environment_threshold`, `EnvironmentThreshold` and
   `ratios_from_class_probs` (research-track): a conformal threshold for a new target
   environment from labelled source environments. With probability at least `1 - delta`
   over environments the target's coverage is at least `1 - alpha`. Unweighted, the
@@ -142,7 +151,7 @@ no compatibility aliases: update imports as below.
   bootstrap for rows that share a sky patch, field or subject. Whole blocks are drawn
   with replacement; `block_bootstrap_ci` takes any scalar or vector statistic of the row
   indices, so paired model comparisons use the same draws.
-- `torchregress.calibration.DriftRobustConformal` and `DriftBudget` (research-track):
+- `torchregress.experimental.drift.DriftRobustConformal` and `DriftBudget` (research-track):
   split or weighted conformal thresholds that keep `1 - alpha` under a declared drift of
   `p(y | x)`, which no weights of `x` can see. Budgets: averaged KL, Pearson chi-square and
   TV balls (Cauchois et al. 2024; Ai & Ren 2024), an odds tilt at every `x`, and a

@@ -2249,7 +2249,7 @@
       "ood_support": "partial",
       "imbalance": "no",
       "noisy_features_eiv": "no",
-      "notes": "Split conformal regions for any JointPredictive with P(Y in R(X)) >= 1 - alpha under exchangeability (marginal over x): density, HPD, latent-ball, Mahalanobis, max-residual (joint box) and sample-ball scores; weighted (covariate shift with the true likelihood ratio) and Mondrian variants; missing calibration targets via the chi-square-mapped Mahalanobis score; closed-form or importance-sampled volumes. Thresholds from finite_sample_quantile and the weighted helper of losses.conformal: same rule as the raw-tensor MultivariateScoreConformal (Mahalanobis / NLL) and ConformalizedDensity (density level sets); MultiTargetConformal is per-target with no joint guarantee."
+      "notes": "Split conformal regions for any JointPredictive with P(Y in R(X)) >= 1 - alpha under exchangeability (marginal over x): density, HPD, latent-ball, Mahalanobis, max-residual (joint box) and sample-ball scores; weighted (covariate shift with the true likelihood ratio) and Mondrian variants; missing calibration targets via the chi-square-mapped Mahalanobis score; closed-form or importance-sampled volumes. Thresholds from finite_sample_quantile and the weighted helper of conformal.predictors: same rule as the raw-tensor MultivariateScoreConformal (Mahalanobis / NLL) and ConformalizedDensity (density level sets); MultiTargetConformal is per-target with no joint guarantee."
     },
     {
       "name": "ScaleRecalibrator",

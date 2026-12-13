@@ -82,6 +82,22 @@ builds each one. `TabularEnsembleFit.predict_members(X)` returns
 `(n_members, n, out_features)`; `predict(X)` returns their mean.
 
 
+## FTTransformer / FeatureTokenizer
+
+`FTTransformer(n_features, *, d_token=128, n_layers=3, n_heads=4, dropout=0.1, out_dim=None)`
+
+Feature-tokenizer Transformer for tabular data: every numeric feature becomes a
+token, a `[CLS]` token is prepended, and pre-norm Transformer encoder layers mix
+them. Returns the normalised `[CLS]` features `(batch, d_token)`, or
+`(batch, out_dim)` through a linear head when `out_dim` is set (for example
+`2 * D` for `GaussianNLLLoss`). `d_token` must be divisible by `n_heads`.
+Expects preprocessed numeric inputs, as from `TabularPreprocessor`.
+
+`FeatureTokenizer(n_features, d_token)`
+
+Maps `(batch, n_features)` to tokens `(batch, n_features, d_token)` with one
+learned scale and bias per feature.
+
 ## FlowMatchingMLP / cfm_loss / sample_cfm
 
 `FlowMatchingMLP(n_features, context_dim, *, hidden=(128, 128), time_embedding=16)`

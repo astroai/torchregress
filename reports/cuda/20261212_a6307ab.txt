@@ -1,0 +1,25 @@
+torchregress CUDA test report
+=============================
+date (UTC)    : 2026-12-13T00:13:45Z
+commit        : 8b5c7da9924a19c019aa58dcbe7bd8898fb62b3e
+                (canfar_ci.sh ships a git archive of the ref and re-commits it as one local
+                commit; the code tested is a6307ab15e740cc28528600fbd9f14b182d32512, head of
+                branch claude/release-0.5.0, as run.log records: torchregress@a6307ab)
+dirty tree    : no
+device tested : cuda
+host          : ci-cuda-0-5-0rc
+python        : 3.13.18 (Linux-5.14.0-741.22.1.el9_9.x86_64-x86_64-with-glibc2.41)
+torch         : 2.14.1
+torch CUDA    : 12.9
+cuDNN         : 92700
+cuda available: True
+GPU 0         : NVIDIA H100 NVL MIG 3g.47gb (capability 9.0, 46.4 GiB)
+nvidia-smi    : NVIDIA H100 NVL, 620.70.06
+
+-- pytest -m cuda -v (exit code 0) --
+==================== 755 passed, 5908 deselected in 24.20s =====================
+
+-- full suite, TORCHREGRESS_TEST_DEVICE=cuda: pytest tests (exit code 0) --
+6653 passed, 10 skipped, 17 warnings, 12 subtests passed in 1140.13s (0:19:00)
+
+RESULT: PASS
