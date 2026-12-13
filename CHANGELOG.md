@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `torchregress.experimental.multiple_testing`: Benjamini–Hochberg (with the
+  Benjamini–Yekutieli correction for arbitrary dependence) and e-BH false-discovery-rate
+  control, Donoho–Jin higher criticism (HC and HC$^+$, missing tests allowed) and rank
+  $p$-values against null draws (`empirical_p_values`), for scans that test many cells.
 - Runnable docstring examples for every conformal predictor and post-hoc calibrator,
   run by `tests/test_docstring_examples.py`; README gains a map of the stable modules.
 - `torchregress.experimental.semi_supervised.doubly_robust_pseudo_loss`: doubly robust

@@ -467,6 +467,42 @@ split-conformal special case.
 | `WaldoPosteriorCalibrator` | `WaldoPosteriorCalibrator(alpha=0.1, covariance_type="full")` | WALDO calibration from predictive samples |
 | `WaldoDensityConformal` | `WaldoDensityConformal(alpha=0.1, covariance_type="full", n_samples=256)` | Simulator-free WALDO regions from a conditional-density sampler |
 
+### Multiple testing (`experimental.multiple_testing`, research track)
+
+A scan that tests many hypotheses at once (the positions and widths of a candidate
+feature, the objects of a survey, the cells of a map) needs an error rate over the whole
+family. Benjamini–Hochberg rejects the $p$-values under the step-up line $q\,i/m$ and
+keeps the false-discovery rate at $q\,m_0/m$ for independent or positively dependent
+$p$-values (Benjamini and Hochberg 1995); dividing $q$ by $\sum_{i\le m}1/i$ holds under
+any dependence (Benjamini and Yekutieli 2001). e-BH applies the same rule to e-values,
+rejecting the $\hat k$ largest with $\hat k=\max\{k: k\,e_{(k)}/m\ge 1/q\}$, at level
+$q$ under any dependence; e-values of successive rounds of a scan can be averaged before
+it (Wang and Ramdas 2022). Higher criticism detects a signal carried by a few of many
+tests, where a sum of the statistics is diluted (Donoho and Jin 2004):
+
+$$
+\mathrm{HC}=\max_{1\le i\le\alpha_0 n}\sqrt n\,\frac{i/n-p_{(i)}}{\sqrt{p_{(i)}(1-p_{(i)})}}.
+$$
+
+Its null distribution depends on $n$ alone for independent uniform $p$-values. When the
+statistics are correlated, or a scan takes a maximum, their $p$-values come from their
+rank among null draws of the same statistic, $p_j=(1+\#\{s^0\ge s_j\})/(1+n_0)$, which
+is valid when the null statistic is exchangeable with the draws; Benjamini–Hochberg on
+such $p$-values sharing one set of draws controls the false-discovery rate (Bates et al.
+2023).
+
+| Symbol | Description |
+|:-------|:------------|
+| `benjamini_hochberg(p_values, q, *, dependence="prds")` | Bool rejections along the last dimension (one family per row); `dependence="arbitrary"` is the Benjamini–Yekutieli correction. |
+| `e_benjamini_hochberg(e_values, q)` | Bool e-BH rejections along the last dimension. |
+| `higher_criticism(p_values, *, alpha0=0.5, plus=False)` | HC over the smallest $\alpha_0 n$ $p$-values of each row; NaN marks a missing test; `plus=True` keeps only $p_{(i)}>1/n$ (HC$^+$). |
+| `empirical_p_values(statistics, null_statistics)` | $(1+\#\{s^0\ge s\})/(1+n_0)$ for each statistic: larger is more extreme. |
+
+**References:** Benjamini & Hochberg, JRSS B 57, 289 (1995); Benjamini & Yekutieli,
+Ann. Statist. 29, 1165 (2001); Wang & Ramdas, JRSS B 84, 822 (2022); Donoho & Jin,
+Ann. Statist. 32, 962 (2004); Bates, Candès, Lei, Romano & Sesia, Ann. Statist. 51, 149
+(2023).
+
 ---
 
 ## Next steps

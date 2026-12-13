@@ -17,6 +17,8 @@ Submodules (imported lazily):
   drift of ``p(y | x)``, budget audits, environment thresholds.
 - :mod:`~torchregress.experimental.joint_tta`: joint distributional test-time
   adaptation (:class:`JointDistributionalTTA`).
+- :mod:`~torchregress.experimental.multiple_testing`: Benjamini--Hochberg and e-BH
+  false-discovery-rate control, higher criticism, rank p-values against null draws.
 - :mod:`~torchregress.experimental.transport`: shift-factored predictive
   transport (SPT).
 """
@@ -30,6 +32,7 @@ _LAZY_SUBMODULES = {
     "drift",
     "joint_tta",
     "latent",
+    "multiple_testing",
     "ppi_selection",
     "semi_supervised",
     "transport",
