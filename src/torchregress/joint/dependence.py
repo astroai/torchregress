@@ -129,6 +129,21 @@ class SklarJoint(JointPredictive):
         marginals: ``n`` rows times ``d`` targets of univariate predictives.
         scores: Joint predictive of the normal scores (``n`` rows, ``d`` dims).
         eps: Clipping of the PIT values before :math:`\Phi^{-1}`.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianCopula, GaussianMarginals, SklarJoint
+        >>> _ = torch.manual_seed(0)
+        >>> std = torch.tensor([1.0, 5.0]).expand(3, 2)
+        >>> marginals = GaussianMarginals(mean=torch.zeros(3, 2), std=std)
+        >>> corr = torch.tensor([[1.0, 0.8], [0.8, 1.0]])
+        >>> z = torch.distributions.MultivariateNormal(torch.zeros(2), corr).sample((2000,))
+        >>> dist = SklarJoint(marginals, GaussianCopula().fit(z).predictive(3))
+        >>> draws = dist.sample(4000)
+        >>> draws[0].std(dim=0).round(decimals=0)  # the marginals' scales
+        tensor([1., 5.])
+        >>> round(torch.corrcoef(draws[0].T)[0, 1].item(), 1)  # the copula's dependence
+        0.8
     """
 
     def __init__(self, marginals: Marginals, scores: JointPredictive, eps: float = 1e-6) -> None:
@@ -336,6 +351,13 @@ class IndependenceDependence(Dependence):
 
     Attributes:
         loc_, scale_: The fitted :math:`m` and :math:`s` ``[d]`` (0 and 1 without ``affine``).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import IndependenceDependence
+        >>> dep = IndependenceDependence().fit(torch.randn(100, 3))
+        >>> dep.predictive(4).covariance(n_samples=100)[0].shape
+        torch.Size([3, 3])
     """
 
     name = "independence"
@@ -414,6 +436,17 @@ class GaussianCopula(Dependence):
         correlation_: The fitted :math:`R` ``[d, d]``.
         shrinkage_: The intensity :math:`\lambda` used.
         loc_, scale_: The fitted :math:`m` and :math:`s` ``[d]`` (0 and 1 without ``affine``).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianCopula
+        >>> _ = torch.manual_seed(0)
+        >>> corr = torch.tensor([[1.0, 0.8], [0.8, 1.0]])
+        >>> z = torch.distributions.MultivariateNormal(torch.zeros(2), corr).sample((2000,))
+        >>> copula = GaussianCopula().fit(z)  # z: normal scores of the training targets
+        >>> copula.predictive(3).covariance(n_samples=20000)[0].round(decimals=1)
+        tensor([[1.0000, 0.8000],
+                [0.8000, 1.0000]])
     """
 
     name = "gaussian_copula"
@@ -594,6 +627,18 @@ class ConditionalGaussianCopula(Dependence):
         max_epochs, patience, lr, batch_size, val_fraction: Adam training and
             early stopping (``max_epochs=0`` returns the initial model).
         seed: Initialisation and shuffling seed.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import ConditionalGaussianCopula
+        >>> _ = torch.manual_seed(0)
+        >>> x = torch.rand(400, 1) * 2 - 1
+        >>> e = torch.randn(400, 2)
+        >>> z = torch.stack([e[:, 0], x[:, 0] * e[:, 0] + (1 - x[:, 0] ** 2).sqrt() * e[:, 1]], -1)
+        >>> dep = ConditionalGaussianCopula(hidden=(16,), max_epochs=50).fit(z, x)  # corr = x
+        >>> cov = dep.predictive(2, x=torch.tensor([[-0.9], [0.9]])).covariance(n_samples=4000)
+        >>> bool(cov[0, 0, 1] < 0 < cov[1, 0, 1])  # the dependence changes sign with x
+        True
     """
 
     name = "conditional_gaussian_copula"
@@ -702,6 +747,16 @@ class MixtureDependence(Dependence):
         max_epochs, patience, lr, batch_size, val_fraction: Adam training and
             early stopping (``max_epochs=0`` returns the initial model).
         seed: Initialisation and shuffling seed.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import MixtureDependence
+        >>> _ = torch.manual_seed(0)
+        >>> x = torch.randn(300, 1)
+        >>> z = torch.randn(300, 2)
+        >>> dep = MixtureDependence(n_components=2, hidden=(16,), max_epochs=5).fit(z, x)
+        >>> dep.predictive(4, x=torch.randn(4, 1)).sample(10).shape
+        torch.Size([4, 10, 2])
     """
 
     name = "conditional_mixture"
@@ -868,6 +923,15 @@ class FlowDependence(Dependence):
         bound: Spline half-width :math:`B`.
         bins: Spline bins.
         seed: Initialisation and shuffling seed.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import FlowDependence
+        >>> _ = torch.manual_seed(0)
+        >>> z = torch.randn(300, 2)
+        >>> dep = FlowDependence(n_transforms=1, hidden=(16,), max_epochs=3).fit(z)
+        >>> dep.predictive(4).log_prob(torch.zeros(4, 2)).shape
+        torch.Size([4])
     """
 
     name = "flow"
@@ -983,6 +1047,14 @@ class TemplateJoint(JointPredictive):
         template: ``[N, d]``.
         n: Number of rows.
         index: Optional long ``[n, k]`` of template rows per predictive row.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import TemplateJoint
+        >>> template = torch.tensor([[0.0, 1.0], [2.0, 3.0], [4.0, 5.0]])  # [N, d] rows to resample
+        >>> dist = TemplateJoint(template, n=2)
+        >>> dist.sample(4).shape
+        torch.Size([2, 4, 2])
     """
 
     def __init__(self, template: Tensor, n: int, index: Optional[Tensor] = None) -> None:
@@ -1072,6 +1144,17 @@ class SchaakeShuffle(Dependence):
 
     Args:
         n_neighbors: Template size per row (``None``: all training rows).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import SchaakeShuffle
+        >>> _ = torch.manual_seed(0)
+        >>> z = torch.randn(500, 2)
+        >>> z[:, 1] = 0.9 * z[:, 0] + 0.44 * z[:, 1]
+        >>> shuffle = SchaakeShuffle().fit(z)  # resamples whole training score vectors
+        >>> draws = shuffle.predictive(2).sample(1000)
+        >>> round(torch.corrcoef(draws[0].T)[0, 1].item(), 1)
+        0.9
     """
 
     name = "schaake"
@@ -1167,6 +1250,18 @@ def select_dependence(
     Returns:
         The chosen model and the table ``{name: mean held-out log q}``
         (duplicate names get a ``#k`` suffix).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianCopula, IndependenceDependence, select_dependence
+        >>> _ = torch.manual_seed(0)
+        >>> corr = torch.tensor([[1.0, 0.7], [0.7, 1.0]])
+        >>> mvn = torch.distributions.MultivariateNormal(torch.zeros(2), corr)
+        >>> z_train, z_val = mvn.sample((1000,)), mvn.sample((500,))
+        >>> candidates = [IndependenceDependence().fit(z_train), GaussianCopula().fit(z_train)]
+        >>> chosen, scores = select_dependence(candidates, z_val)
+        >>> type(chosen).__name__
+        'GaussianCopula'
     """
     if n_se < 0:
         raise ValueError("n_se must be non-negative")

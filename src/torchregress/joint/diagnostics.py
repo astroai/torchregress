@@ -232,6 +232,18 @@ def prerank_histograms(
             deviation of the row.
         n_bins: Histogram bins (at most ``S + 1``).
         seed: Seed of the random tie-breaking.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import prerank_histograms
+        >>> _ = torch.manual_seed(0)
+        >>> draws = torch.randn(300, 99, 3)  # predictive draws [n, S, d]
+        >>> y = torch.randn(300, 3)  # targets from the same distribution
+        >>> result = prerank_histograms(draws, y)
+        >>> result.names
+        ('location', 'scale', 'dependence', 'energy', 'average_rank', 'band_depth')
+        >>> bool((result.p_values_holm > 0.01).all())  # no pre-rank rejects calibration
+        True
     """
     samples, y = _tensor(samples), _tensor(y)
     _check_samples(samples, y)
@@ -331,6 +343,17 @@ def nees_consistency(
         y: ``[n, d]``.
         confidence: :math:`1 - a`.
         mask: Boolean ``[n, d]`` (``True`` = observed).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import nees_consistency
+        >>> _ = torch.manual_seed(0)
+        >>> cov = torch.tensor([[1.0, 0.5], [0.5, 1.0]]).expand(500, 2, 2)
+        >>> y = torch.distributions.MultivariateNormal(torch.zeros(2), cov[0]).sample((500,))
+        >>> nees_consistency(torch.zeros(500, 2), cov, y).verdict
+        'consistent'
+        >>> nees_consistency(torch.zeros(500, 2), 0.25 * cov, y).verdict  # covariance too small
+        'over-confident'
     """
     mean, covariance, y = _tensor(mean), _tensor(covariance), _tensor(y)
     mask = None if mask is None else _tensor(mask)
@@ -418,6 +441,17 @@ def hpd_calibration(levels: Tensor, n_bins: int = 20, confidence: float = 0.95) 
         levels: HPD levels ``[n]`` in ``[0, 1]`` (``JointPredictive.hpd_level``).
         n_bins: Grid resolution of the returned curve.
         confidence: :math:`1-\alpha` of the band.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianJoint, hpd_calibration
+        >>> _ = torch.manual_seed(0)
+        >>> eye = torch.eye(2).expand(1000, 2, 2)
+        >>> pred = GaussianJoint.from_covariance(torch.zeros(1000, 2), eye)
+        >>> levels = pred.hpd_level(torch.randn(1000, 2))  # uniform when calibrated
+        >>> result = hpd_calibration(levels)
+        >>> bool(result.within_band.all()), bool(result.p_value > 0.05)
+        (True, True)
     """
     levels = _tensor(levels)
     if levels.dim() != 1 or levels.numel() == 0:
@@ -473,6 +507,18 @@ def coverage_by_mask(covered: Tensor, mask: Tensor) -> CoverageByMask:
     Args:
         covered: ``[n]`` boolean (or 0/1) coverage indicators.
         mask: ``[n, d]`` boolean, ``True`` = observed.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import coverage_by_mask
+        >>> covered = torch.tensor([True, True, False, True, True, True])
+        >>> mask = torch.tensor([[1, 1], [1, 1], [1, 0], [1, 0], [1, 1], [1, 0]]).bool()
+        >>> result = coverage_by_mask(covered, mask)
+        >>> result.patterns
+        tensor([[ True, False],
+                [ True,  True]])
+        >>> result.counts, result.coverage
+        (tensor([3, 3]), tensor([0.6667, 1.0000], dtype=torch.float64))
     """
     covered, mask = _tensor(covered), _tensor(mask)
     if covered.dim() != 1 or mask.dim() != 2 or mask.shape[0] != covered.shape[0]:
@@ -543,6 +589,16 @@ def worst_slab_coverage(
         n_directions: Random directions.
         seed: Seed for the split and the directions.
         n_grid: Quantile grid for the slab ends.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import worst_slab_coverage
+        >>> _ = torch.manual_seed(0)
+        >>> x = torch.randn(2000, 2)
+        >>> covered = torch.rand(2000) < 0.9  # coverage 0.9 everywhere
+        >>> result = worst_slab_coverage(x, covered, delta=0.2, n_directions=200)
+        >>> round(result.marginal_coverage.item(), 2), bool(result.coverage > 0.8)
+        (0.9, True)
     """
     x, covered = _tensor(x), _tensor(covered)
     if x.dim() != 2 or covered.shape != (x.shape[0],):
@@ -682,6 +738,17 @@ def conditional_coverage_gap(
         seed: Seed of the folds and the random features.
         n_fourier: Random Fourier features (0 for a linear classifier).
         ridge: Ridge penalty on the weights.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import conditional_coverage_gap
+        >>> _ = torch.manual_seed(0)
+        >>> x = torch.randn(1000, 2)
+        >>> rate = torch.where(x[:, 0] > 0, 0.99, 0.81)  # 0.9 only on average
+        >>> covered = torch.rand(1000) < rate
+        >>> gap = conditional_coverage_gap(x, covered, alpha=0.1)
+        >>> bool(gap.p_value < 0.05)  # the gap is detected
+        True
     """
     x, covered = _tensor(x), _tensor(covered)
     if x.dim() != 2 or covered.shape != (x.shape[0],):
@@ -761,6 +828,17 @@ def dependence_error(samples: Tensor, y: Tensor) -> DependenceError:
     Args:
         samples: Draws ``[n, S, d]``.
         y: Observations ``[n, d]``.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import dependence_error
+        >>> _ = torch.manual_seed(0)
+        >>> z = torch.randn(400, 2)
+        >>> y = torch.stack([z[:, 0], 0.9 * z[:, 0] + 0.44 * z[:, 1]], dim=-1)  # correlation 0.9
+        >>> independent_draws = torch.randn(400, 200, 2)  # a predictive that ignores it
+        >>> result = dependence_error(independent_draws, y)
+        >>> result.frobenius.round(decimals=1)  # the missed correlation, about 0.9 * sqrt(2)
+        tensor(1.2000, dtype=torch.float64)
     """
     samples, y = _tensor(samples), _tensor(y)
     _check_samples(samples, y)

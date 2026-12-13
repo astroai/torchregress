@@ -21,6 +21,15 @@ class MultivariateRMSE(Metric):
     The squared error is summed over the D output dimensions, not averaged:
     the result is :math:`\sqrt{D}` times the per-element RMSE when all
     dimensions have the same error scale.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.metrics import MultivariateRMSE
+        >>> metric = MultivariateRMSE()
+        >>> y_pred = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
+        >>> metric.update(y_pred, torch.tensor([[1.0, 0.0], [3.0, 4.0]]))  # error norms 2 and 0
+        >>> metric.compute()  # sqrt of the mean squared error norm
+        tensor(1.4142)
     """
 
     is_differentiable = False
@@ -59,6 +68,15 @@ class MultivariateMAE(Metric):
 
     The absolute error is summed over the D output dimensions, not averaged:
     the result is D times the per-element MAE.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.metrics import MultivariateMAE
+        >>> metric = MultivariateMAE()
+        >>> y_pred = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
+        >>> metric.update(y_pred, torch.tensor([[1.0, 0.0], [3.0, 4.0]]))  # error norms 2 and 0
+        >>> metric.compute()  # mean Euclidean error norm
+        tensor(1.)
     """
 
     is_differentiable = False

@@ -165,6 +165,17 @@ class GaussianMarginals(Marginals):
     Args:
         mean: ``[n, d]``.
         std: Positive ``[n, d]``.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianMarginals
+        >>> m = GaussianMarginals(mean=torch.tensor([[0.0, 10.0]]), std=torch.tensor([[1.0, 2.0]]))
+        >>> m.cdf(torch.tensor([[0.0, 12.0]]))  # [n, d] probabilities
+        tensor([[0.5000, 0.8413]])
+        >>> m.icdf(torch.tensor([[0.5, 0.5]]))
+        tensor([[ 0., 10.]])
+        >>> m.median()
+        tensor([[ 0., 10.]])
     """
 
     def __init__(self, mean: Tensor, std: Tensor) -> None:
@@ -456,6 +467,17 @@ class QuantileMarginals(_PiecewiseMarginals):
             999-level grid, as in TabICL.
         tail_floor: Floor :math:`\rho` of the tail scales, as a share of the
             Gaussian-matched tail scale (default 0.5; 0 for none).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import QuantileMarginals
+        >>> levels = torch.tensor([0.1, 0.5, 0.9])
+        >>> quantiles = torch.tensor([[[-1.0, 0.0, 1.0], [9.0, 10.0, 11.0]]])  # [n, d, Q]
+        >>> m = QuantileMarginals(levels, quantiles)
+        >>> m.median()
+        tensor([[ 0., 10.]])
+        >>> m.cdf(torch.tensor([[0.0, 11.0]]))
+        tensor([[0.5000, 0.9000]])
     """
 
     def __init__(
@@ -525,6 +547,16 @@ class SampleMarginals(QuantileMarginals):
         tail_floor: As in :class:`QuantileMarginals`.
         n_knots: Number of order statistics kept as knots, ``"auto"``
             (default, :math:`\mathrm{round}(2\sqrt S)`) or ``"all"``.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import SampleMarginals
+        >>> _ = torch.manual_seed(0)
+        >>> m = SampleMarginals(torch.randn(2, 1000, 3))  # draws [n, S, d]
+        >>> m.batch_size, m.event_dim
+        (2, 3)
+        >>> bool(m.median().abs().max() < 0.2)
+        True
     """
 
     def __init__(
@@ -607,6 +639,15 @@ class MixtureMarginals(Marginals):
     Attributes:
         log_weights, loc, scale: Normalised log weights, means and standard
             deviations ``[n, d, K]``.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import MixtureMarginals
+        >>> weights = torch.tensor([[[0.5, 0.5]]])  # [n, d, K]: one row, one target, two components
+        >>> means = torch.tensor([[[-2.0, 2.0]]])
+        >>> m = MixtureMarginals(weights, means=means, stds=torch.ones(1, 1, 2))
+        >>> m.cdf(torch.zeros(1, 1))  # symmetric mixture: half the mass below 0
+        tensor([[0.5000]])
     """
 
     def __init__(
@@ -760,6 +801,15 @@ class BinnedMarginals(_PiecewiseMarginals):
         min_prob: Probability floor per bin (as a share of a uniform bin).
         tail_floor: Floor of the tail scales, as a share of the Gaussian-matched
             tail scale (default 0.5; 0 for none).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import BinnedMarginals
+        >>> edges = torch.tensor([0.0, 1.0, 2.0, 3.0])  # shared bin edges
+        >>> probs = torch.tensor([[[0.2, 0.5, 0.3]]])  # [n, d, bins]
+        >>> m = BinnedMarginals(edges, probs)
+        >>> m.cdf(torch.tensor([[1.0]])).round(decimals=2)
+        tensor([[0.2000]])
     """
 
     def __init__(

@@ -117,7 +117,30 @@ def _first_floating_parameter(obj: Any) -> Optional[Tensor]:
 
 
 class JointPredictive(ABC):
-    """A batch of ``n`` joint predictive distributions over ``d`` targets."""
+    """A batch of ``n`` joint predictive distributions over ``d`` targets.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import JointPredictive
+        >>> class ShiftedNoise(JointPredictive):  # draws only: three members are all it needs
+        ...     def __init__(self, loc):
+        ...         self.loc = loc  # [n, d]
+        ...     @property
+        ...     def batch_size(self):
+        ...         return self.loc.shape[0]
+        ...     @property
+        ...     def event_dim(self):
+        ...         return self.loc.shape[1]
+        ...     def sample(self, n_samples):
+        ...         noise = torch.randn(self.batch_size, n_samples, self.event_dim)
+        ...         return self.loc[:, None, :] + noise
+        ...
+        >>> dist = ShiftedNoise(torch.zeros(3, 2))
+        >>> dist.sample(100).shape, dist.has_density
+        (torch.Size([3, 100, 2]), False)
+        >>> bool(dist.mean(n_samples=4000).abs().max() < 0.1)
+        True
+    """
 
     #: ``log_prob`` is available.
     has_density: bool = False
@@ -372,6 +395,25 @@ class GaussianJoint(JointPredictive):
         mean: ``[n, d]``.
         scale_tril: Lower-triangular Cholesky factor ``[n, d, d]`` (or ``[d, d]``,
             shared by all rows) with a positive diagonal.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianJoint
+        >>> _ = torch.manual_seed(0)
+        >>> cov = torch.tensor([[1.0, 0.8], [0.8, 1.0]])
+        >>> dist = GaussianJoint.from_covariance(torch.zeros(3, 2), cov.expand(3, 2, 2))
+        >>> dist.batch_size, dist.event_dim
+        (3, 2)
+        >>> dist.sample(1000).shape  # [n, S, d]
+        torch.Size([3, 1000, 2])
+        >>> dist.log_prob(torch.zeros(3, 2))
+        tensor([-1.3271, -1.3271, -1.3271])
+        >>> dist.marginal([1]).event_dim  # exact marginal of target 1
+        1
+        >>> dist.condition([0], torch.ones(3, 1)).center()  # E[y2 | y1 = 1] = 0.8
+        tensor([[0.8000],
+                [0.8000],
+                [0.8000]])
     """
 
     has_density = True
@@ -554,6 +596,17 @@ class DistributionJoint(JointPredictive):
 
     Args:
         distribution: The predictive distribution.
+
+    Example:
+        >>> import torch
+        >>> from torch.distributions import MultivariateNormal
+        >>> from torchregress.joint import DistributionJoint
+        >>> mvn = MultivariateNormal(torch.zeros(4, 3), torch.eye(3))
+        >>> dist = DistributionJoint(mvn)
+        >>> dist.sample(10).shape
+        torch.Size([4, 10, 3])
+        >>> dist.log_prob(torch.zeros(4, 3)).shape
+        torch.Size([4])
     """
 
     def __init__(self, distribution: Any) -> None:
@@ -656,6 +709,19 @@ class FlowJoint(DistributionJoint):
     Args:
         flow_loss: The flow head.
         context: Network output for the rows, ``[n, context_dim]``.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import FlowJoint
+        >>> from torchregress.losses import NormalizingFlowLoss, create_flow_model
+        >>> _ = torch.manual_seed(0)
+        >>> flow = create_flow_model(n_features=2, context_dim=4, n_transforms=2)
+        >>> context = torch.randn(3, 4)  # network outputs for 3 rows
+        >>> dist = FlowJoint(NormalizingFlowLoss(flow=flow), context)
+        >>> dist.sample(20).shape
+        torch.Size([3, 20, 2])
+        >>> dist.log_prob(torch.zeros(3, 2)).shape, dist.has_latent
+        (torch.Size([3]), True)
     """
 
     def __init__(self, flow_loss: Any, context: Tensor) -> None:
@@ -710,6 +776,19 @@ class ConditionalModelJoint(JointPredictive):
         model: The conditional model.
         context: Model input for the rows, ``[n, ...]``.
         event_dim: Number of targets ``d``; inferred from one draw when omitted.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import ConditionalModelJoint
+        >>> class Generator:  # anything with sample(context, n_samples) -> [n, S, d]
+        ...     def sample(self, context, n_samples):
+        ...         noise = torch.randn(context.shape[0], n_samples, 2)
+        ...         return context[:, None, :2] + 0.1 * noise
+        ...
+        >>> context = torch.randn(5, 4)
+        >>> dist = ConditionalModelJoint(Generator(), context, event_dim=2)
+        >>> dist.has_density, dist.sample(8).shape
+        (False, torch.Size([5, 8, 2]))
     """
 
     def __init__(self, model: Any, context: Tensor, event_dim: Optional[int] = None) -> None:
@@ -786,6 +865,19 @@ class SampleJoint(JointPredictive):
     ``sample(S)`` returns all stored draws when ``S == S0``, a random subset
     without replacement (independently per row) when ``S < S0``, and resamples
     with replacement when ``S > S0``.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import SampleJoint
+        >>> _ = torch.manual_seed(0)
+        >>> draws = torch.randn(4, 500, 3)  # 500 stored draws of 3 targets for each of 4 rows
+        >>> dist = SampleJoint(draws)
+        >>> dist.sample(100).shape
+        torch.Size([4, 100, 3])
+        >>> dist.has_density
+        False
+        >>> dist.mean().shape
+        torch.Size([4, 3])
     """
 
     def __init__(self, samples: Tensor) -> None:
@@ -837,7 +929,17 @@ class SampleJoint(JointPredictive):
 
 
 class ProjectedJoint(JointPredictive):
-    """Draws-only marginal of another predictive (its targets ``dims``)."""
+    """Draws-only marginal of another predictive (its targets ``dims``).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import ProjectedJoint, SampleJoint
+        >>> _ = torch.manual_seed(0)
+        >>> dist = SampleJoint(torch.randn(4, 200, 3))
+        >>> pair = ProjectedJoint(dist, dims=[0, 2])  # targets 0 and 2 only
+        >>> pair.event_dim, pair.sample(50).shape
+        (2, torch.Size([4, 50, 2]))
+    """
 
     def __init__(self, base: JointPredictive, dims: Sequence[int]) -> None:
         self.base = base
@@ -879,6 +981,18 @@ class MaskedMarginalJoint(JointPredictive):
 
     The density of the kept targets is the base density with every other target
     masked; draws are the base draws restricted to the kept targets.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianJoint, MaskedMarginalJoint, MixtureJoint
+        >>> eye = torch.eye(3).expand(2, 3, 3)
+        >>> mix = MixtureJoint([GaussianJoint.from_covariance(torch.zeros(2, 3), eye),
+        ...                     GaussianJoint.from_covariance(torch.ones(2, 3), eye)])
+        >>> first_two = MaskedMarginalJoint(mix, dims=[0, 1])
+        >>> first_two.event_dim, first_two.has_density
+        (2, True)
+        >>> first_two.log_prob(torch.zeros(2, 2)).shape
+        torch.Size([2])
     """
 
     has_density = True
@@ -957,6 +1071,18 @@ class AffineJoint(JointPredictive):
         base: Predictive of the standardised targets ``u``.
         loc: ``[d]`` (or ``[n, d]``).
         scale: Positive ``[d]`` (or ``[n, d]``).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import AffineJoint, GaussianJoint
+        >>> std = GaussianJoint.from_covariance(torch.zeros(2, 2), torch.eye(2).expand(2, 2, 2))
+        >>> dist = AffineJoint(std, loc=torch.tensor([10.0, 0.0]), scale=torch.tensor([2.0, 0.5]))
+        >>> dist.center()
+        tensor([[10.,  0.],
+                [10.,  0.]])
+        >>> var = dist.covariance(n_samples=20000).diagonal(dim1=-2, dim2=-1)
+        >>> torch.allclose(var, torch.tensor([4.0, 0.25]), rtol=0.1)  # scale**2
+        True
     """
 
     def __init__(self, base: JointPredictive, loc: Tensor, scale: Tensor) -> None:
@@ -1052,6 +1178,20 @@ class MixtureJoint(JointPredictive):
     ``n_samples`` times its weight draws, not ``n_samples``: the estimate is at
     least as precise as one from ``n_samples`` draws of the mixture and costs about
     as many draws (see ``_member_draws``).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianJoint, MixtureJoint
+        >>> eye = torch.eye(2).expand(5, 2, 2)
+        >>> left = GaussianJoint.from_covariance(torch.full((5, 2), -2.0), eye)
+        >>> right = GaussianJoint.from_covariance(torch.full((5, 2), 2.0), eye)
+        >>> mix = MixtureJoint([left, right], weights=torch.tensor([0.3, 0.7]))
+        >>> mix.batch_size, mix.event_dim
+        (5, 2)
+        >>> mix.log_prob(torch.zeros(5, 2)).shape
+        torch.Size([5])
+        >>> mix.marginal([0]).event_dim
+        1
     """
 
     def __init__(

@@ -5,7 +5,7 @@ Reference for `torchregress.experimental.latent`: a latent true label seen throu
 ```python
 import torchregress as tr
 
-latent = tr.latent  # lazy submodule
+latent = tr.experimental.latent  # lazy submodule
 from torchregress.experimental.latent import LatentLabelNLL, GaussianMeasurement, LogisticSelection
 ```
 

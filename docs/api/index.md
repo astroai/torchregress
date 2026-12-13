@@ -145,13 +145,12 @@ constraints = tr.constraints
 causal = tr.causal
 inference = tr.inference
 joint = tr.joint              # tr.joint.JointRegressor().fit(X, Y)
-latent = tr.latent            # tr.latent.LatentLabelNLL({...})
 algorithms = tr.algorithms
 test_time = tr.test_time
 utils = tr.utils
 comparison = tr.comparison
 prediction = tr.prediction
-semi_supervised = tr.semi_supervised
+experimental = tr.experimental  # research track: tr.experimental.latent, .semi_supervised, .drift, ...
 ```
 
 ## Versioning & stability

@@ -454,7 +454,7 @@ class WeightedConformalRegressionAdapter:
         # reaches (1 - alpha) (s_w + w_test).  If even the full calibration mass falls short
         # the level lies on the test-point atom and the threshold is +inf (whole real line).
         # Same semantics (float64 cumulative mass, relative tolerance) as
-        # ``losses.conformal._weighted_conformal_thresholds``.
+        # ``conformal.predictors._weighted_conformal_thresholds``.
         c_cum64 = c_cum.to(torch.float64)
         need = (1.0 - self.alpha) * (c_cum64[-1] + w_test.to(torch.float64))
         need = need - _LEVEL_RTOL * need.abs()

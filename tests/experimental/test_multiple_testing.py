@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import doctest
 import math
 
 import numpy as np
@@ -9,6 +10,7 @@ import pytest
 import torch
 from scipy import stats
 
+from torchregress.experimental import multiple_testing
 from torchregress.experimental.multiple_testing import (
     benjamini_hochberg,
     e_benjamini_hochberg,
@@ -170,3 +172,9 @@ def test_empirical_p_values_are_valid_under_exchangeability() -> None:
 def test_invalid_inputs_are_refused(call) -> None:
     with pytest.raises(ValueError):
         call()
+
+
+def test_docstring_examples_run() -> None:
+    result = doctest.testmod(multiple_testing, optionflags=doctest.ELLIPSIS, verbose=False)
+    assert result.attempted > 0
+    assert result.failed == 0

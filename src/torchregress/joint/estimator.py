@@ -423,6 +423,30 @@ class MarginalEngine:
     Wrap a tabular foundation model, boosted quantiles or any other per-target
     predictor by implementing two methods; :class:`JointRegressor` supplies the
     dependence between targets.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianMarginals, JointRegressor, MarginalEngine
+        >>> class LinearGaussian(MarginalEngine):  # least squares, one noise level per target
+        ...     def fit(self, x, y, mask=None):
+        ...         design = torch.cat([x, torch.ones(len(x), 1)], dim=1)
+        ...         self.coef = torch.linalg.lstsq(design, y).solution
+        ...         self.std = (design @ self.coef - y).std(dim=0)
+        ...         return self
+        ...     def predict(self, x):
+        ...         mean = torch.cat([x, torch.ones(len(x), 1)], dim=1) @ self.coef
+        ...         return GaussianMarginals(mean, self.std.expand_as(mean))
+        ...
+        >>> _ = torch.manual_seed(0)
+        >>> x = torch.randn(300, 2)
+        >>> y = x @ torch.tensor([[1.0, 0.5], [0.0, 1.0]]) + 0.3 * torch.randn(300, 2)
+        >>> engine = LinearGaussian().fit(x, y)
+        >>> engine.predict(x[:2]).median().shape
+        torch.Size([2, 2])
+        >>> model = JointRegressor("sklar", marginals=LinearGaussian(), max_epochs=20, device="cpu")
+        >>> model = model.fit(x, y)
+        >>> model.marginal_engine_
+        'LinearGaussian'
     """
 
     def fit(self, x: Tensor, y: Tensor, mask: Optional[Tensor] = None) -> "MarginalEngine":
@@ -559,6 +583,16 @@ class QuantileNetworkEngine(_NetworkEngine):
         max_epochs, patience, batch_size, lr, weight_decay: Training budget.
         val_fraction: Rows held out for early stopping.
         seed: Seed of the initialisation, the split and the shuffling.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import QuantileNetworkEngine
+        >>> _ = torch.manual_seed(0)
+        >>> x, y = torch.randn(300, 2), torch.randn(300, 3)
+        >>> engine = QuantileNetworkEngine(n_quantiles=9, hidden=(16,), max_epochs=5).fit(x, y)
+        >>> marginals = engine.predict(x[:4])  # QuantileMarginals, one per row and target
+        >>> marginals.batch_size, marginals.event_dim
+        (4, 3)
     """
 
     _name = "quantile engine"
@@ -667,6 +701,16 @@ class MixtureNetworkEngine(_NetworkEngine):
         max_epochs, patience, batch_size, lr, weight_decay: Training budget.
         val_fraction: Rows held out for early stopping.
         seed: Seed of the initialisation, the split and the shuffling.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import MixtureNetworkEngine
+        >>> _ = torch.manual_seed(0)
+        >>> x, y = torch.randn(300, 2), torch.randn(300, 3)
+        >>> engine = MixtureNetworkEngine(n_components=2, hidden=(16,), max_epochs=5).fit(x, y)
+        >>> marginals = engine.predict(x[:4])  # MixtureMarginals
+        >>> marginals.n_components, marginals.cdf(torch.zeros(4, 3)).shape
+        (2, torch.Size([4, 3]))
     """
 
     _name = "mixture engine"
@@ -994,6 +1038,23 @@ class JointRegressor:
             complete validation rows.
         marginal_engine_: Name of the marginal engine the Sklar route uses.
         scale_: Per-target recalibration factors (``None`` when not fitted).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import JointRegressor
+        >>> _ = torch.manual_seed(0)
+        >>> x = torch.rand(400, 2)
+        >>> e = torch.randn(400, 2)
+        >>> noise = 0.3 * torch.stack([e[:, 0], 0.8 * e[:, 0] + 0.6 * e[:, 1]], -1)  # correlated
+        >>> y = x + noise
+        >>> model = JointRegressor("gaussian", hidden=(32,), max_epochs=20, device="cpu")
+        >>> model = model.fit(x, y)
+        >>> dist = model.predict(x[:5])  # a joint predictive per row
+        >>> dist.sample(100).shape
+        torch.Size([5, 100, 2])
+        >>> region = model.region(x[:5], alpha=0.1)  # a 90% region per row
+        >>> region.contains(y[:5]).shape
+        torch.Size([5])
     """
 
     def __init__(

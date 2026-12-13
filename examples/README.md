@@ -40,8 +40,8 @@ Optional dependencies are noted where a script needs one (`zuko` for flows,
 | `ensemble_tutorial.py` | tutorial | Deep ensembles with aleatoric/epistemic uncertainty decomposition. | fast |
 | `tabular_mlp_tutorial.py` | tutorial | `TabularMLP` + `fit_tabular` with MSE and `GaussianNLLLoss` (2 outputs) heads on bundled Diabetes, and `TabularPreprocessor` NaN imputation with missing indicators (`--epochs`, `--seed`). | fast (about 6 s) |
 | `evidential_regression.py` | tutorial | Evidential (NIG) regression and its uncertainty split. | slow (about 80-110 s) |
-| `gaussian_full_covariance_regression.py` | tutorial | Full-covariance Gaussian head for multi-output targets. | fast |
-| `gaussian_low_rank_regression.py` | tutorial | Low-rank-plus-diagonal Gaussian head. | fast |
+| `gaussian_full_covariance_regression.py` | tutorial | Full-covariance Gaussian head for correlated targets: learned vs true covariance, held-out log score, conformal ellipsoid ([page](../docs/examples/gaussian_full_covariance_regression.md)). | fast |
+| `gaussian_low_rank_regression.py` | tutorial | Low-rank-plus-diagonal Gaussian head for many correlated targets, with the same checks ([page](../docs/examples/gaussian_low_rank_regression.md)). | fast |
 | `heteroscedastic_beta_nll_demo.py` | tutorial | Gaussian NLL vs Beta-NLL under heteroscedastic noise (`--epochs`, `--seed`, `--lr`). | fast |
 | `heteroscedastic_laplace_demo.py` | tutorial | Laplace likelihood and its uncertainty decomposition. | fast |
 | `expectile_regression_demo.py` | tutorial | Expectile vs quantile regression under heteroscedasticity. | fast |
@@ -58,6 +58,9 @@ Optional dependencies are noted where a script needs one (`zuko` for flows,
 | `test_time_bayesian_linear_head_demo.py` | tutorial | `--mode exactness`: exact conjugate `BayesianLinearHead` vs `RecursiveBayesianHead` on fixed features; `--mode adapter`: `SupportsPredictiveBatch` adapter around `BayesianLinearHead` (default `all`). | fast |
 | `test_time_adaptation_suite.py` | tutorial | Covariate-shift alignment, label-shift correction, sample selection. | fast |
 | `ppi_calibrated_mean.py` | tutorial | Standard vs affine-calibrated prediction-powered inference for a mean. | fast |
+| `drift_robust_conformal.py` | tutorial + comparison | Plain, weighted and drift-budgeted split conformal (`torchregress.experimental.drift`, research track) under a drift of p(y \| x), the width cost, and checking a budget with a few target labels (`--dataset synthetic\|diabetes`). | fast |
+| `latent_label_selection.py` | tutorial + comparison | `torchregress.experimental.latent` (research track): one latent label behind a selected (missing-not-at-random) anchor source and a biased survey source, against naive fits; recovered nuisances and leave-one-source-out. | slow (about 65 s) |
+| `latent_label_distributional.py` | tutorial + comparison | Latent-label regression with point, PDF and posterior-sample labels, dividing out an interim prior; distance of the predictive to the true conditional. | slow (about 4 min on 4 CPU threads) |
 | `ppi_mean_plus_split_conformal.py` | tutorial | Combining PPI mean inference with split-conformal intervals. | fast |
 | `orthogonal_inference_rff_demo.py` | tutorial | `orthogonal_partially_linear` with a `random_fourier_features` basis (`median_heuristic_bandwidth`, `polynomial_degree=3`, `ridge="gcv"`) vs the default call and naive OLS: bias and 95% CI coverage over replications (`--replications`, `--n`, `--seed`). | fast (about 9 s) |
 | `metrics_suite_showcase.py` | tutorial | Tour of the point, distribution, interval, OOD, decision, ensemble and weak-GT metrics. | fast |

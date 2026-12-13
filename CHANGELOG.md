@@ -13,8 +13,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Benjamini–Yekutieli correction for arbitrary dependence) and e-BH false-discovery-rate
   control, Donoho–Jin higher criticism (HC and HC$^+$, missing tests allowed) and rank
   $p$-values against null draws (`empirical_p_values`), for scans that test many cells.
+
+## [0.5.0] - 2026-12-12
+
+### Added
+
 - Runnable docstring examples for every conformal predictor and post-hoc calibrator,
   run by `tests/test_docstring_examples.py`; README gains a map of the stable modules.
+- Multi-target documentation: runnable docstring examples for every public class and
+  function of `torchregress.joint` and for the multi-target losses (`MultivariateGaussianLoss`,
+  `LowRankGaussianLoss`, `KnownCovarianceGaussianNLL`, `MixtureDensityLoss`, `SLSLoss`,
+  `JointBinnedDensityLoss`), metrics (`energy_score`, `variogram_score`, the sample HPD
+  metrics, `MultivariateRMSE`/`MAE`, `mahalanobis_distance`), `SLSConformal`,
+  `GaussianCopulaSplineHead` and the joint plots, all run by `tests/test_docstring_examples.py`.
+  The [multi-target guide](docs/guide/multi-target-regression.md) now has code that runs in
+  every section (each head, the three conformal routes, ensembles) and a new section on
+  evaluating joint predictions. `tests/test_docs_pages_run.py` runs the multi-target and joint
+  guides, `api/joint.md` and `metrics/multivariate.md` as written. The full-covariance and
+  low-rank Gaussian examples check the learned covariance against the true noise model,
+  calibrate a joint ellipsoid, and have docs pages.
 - `torchregress.experimental.semi_supervised.doubly_robust_pseudo_loss`: doubly robust
   self-training (Zhu et al. 2023) from per-row student losses on labelled rows
   (true and pseudo-labels) and unlabelled rows (pseudo-labels), with a correction
@@ -91,8 +108,22 @@ no compatibility aliases: update imports as below.
 ### Fixed
 
 - `metrics.__all__` listed `frozen_readout_metrics` twice.
+- API docs: `tr.latent` and `tr.semi_supervised` (now under `tr.experimental`) and `losses.conformal`
+  (now `conformal`) were still named in places; `FTTransformer`, `FeatureTokenizer`, `TransformerFlow`,
+  `TransformerAutoregressiveTransform` and `BudgetFamily` had no API entry (API page coverage is now 100%).
+- Docs snippets that no longer ran: `docs/metrics/calibration.md` imported the calibration metrics from
+  `torchregress.metrics` (they live in `torchregress.calibration`), and `docs/examples/ensemble_methods.md`
+  called a nonexistent `prediction_interval_coverage` (now `prediction_interval_coverage_probability`).
+  `examples/README.md` lists `drift_robust_conformal.py` and the two latent-label examples.
+- The `MixtureDensityLoss.predict_interval` docstring example passed a wrongly sized output; the
+  low-rank Gaussian example passed raw (possibly negative) variances to `LowRankGaussianLoss`,
+  which clamps them without a gradient (it now applies a softplus, as the guide recommends).
 
 ## [0.4.0] - 2026-12-05
+
+Import paths below are those of 0.4.0. The research-track names (drift, environment
+threshold, latent labels, semi-supervised) moved to `torchregress.experimental` in 0.5.0;
+see the 0.5.0 import-path table.
 
 ### Added
 
