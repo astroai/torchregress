@@ -526,6 +526,15 @@ class JointBinnedDensityLoss(BaseLoss):
         Uniform categorical smoothing in ``[0, 1)``.
     reduction:
         ``"mean"``, ``"sum"`` or ``"none"``.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.losses import JointBinnedDensityLoss
+        >>> edges = torch.linspace(-3.0, 3.0, 9)  # 8 bins per target, shared
+        >>> loss_fn = JointBinnedDensityLoss(edges, n_targets=2)  # 8 x 8 = 64 joint cells
+        >>> logits = torch.zeros(5, 64)  # one logit per joint cell, from your network
+        >>> loss_fn(logits, torch.zeros(5, 2)).shape
+        torch.Size([])
     """
 
     bin_edges: list[Tensor]

@@ -1401,6 +1401,17 @@ def plot_corner_plot(
     Returns:
         ``(Figure, axes)`` with ``return_axes``, the ``Figure`` with
         ``return_figure``, else ``None``.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianJoint
+        >>> from torchregress.viz import plot_corner_plot
+        >>> cov = torch.tensor([[1.0, 0.8, 0.0], [0.8, 1.0, 0.0], [0.0, 0.0, 0.5]])
+        >>> dist = GaussianJoint.from_covariance(torch.zeros(4, 3), cov.expand(4, 3, 3))
+        >>> truth = torch.zeros(3)
+        >>> fig = plot_corner_plot(dist, row=0, n_samples=2000, true_vals=truth, return_figure=True)
+        >>> len(fig.axes) >= 6  # 3 marginals and 3 pairs
+        True
     """
     masses, contour_caption = contour_masses(levels, level_convention)
     if marginal not in ("kde", "hist"):

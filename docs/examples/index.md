@@ -44,6 +44,7 @@ Use the comparison examples first when making implementation decisions:
 - `examples/uncertain_gt_density_conformal_comparison.py`: uncertain-label losses + density/prevalence/MC conformal comparison (`--dataset synthetic|diabetes`)
 - `examples/causal_dr_uplift_comparison.py`: doubly-robust ATE/CATE comparison with overlap diagnostics; `--dataset diabetes` uses real Diabetes covariates
 - [External comparison guide](external-comparison-vs-mapie-botorch-sklego.md): MAPIE, crepes, torchcp, BoTorch and scikit-learn comparisons, run in torchregress-harness.
+- `examples/gaussian_full_covariance_regression.py` and `examples/gaussian_low_rank_regression.py`: correlated multi-target Gaussian heads (full and low-rank covariance), checked against the true noise model, with a conformal ellipsoid for all targets together
 - `examples/normalizing_flows_multitarget.py`: multi-target multimodal modeling (single-method deep dive)
 - `examples/contrastive_flow_parameter_estimation.py --mode demo`: nuisance-aware parameter scans with `ContrastiveFlowLoss`
 
@@ -262,6 +263,16 @@ epistemic, aleatoric = ensemble_variance_decomposition(means, log_vars)
 
 - Using normalizing flows for multi-target regression.
 - Multi-target/multimodal demo; compare with Gaussian and MDN baselines separately for decision-grade selection.
+
+### [Full-Covariance Gaussian Regression](gaussian_full_covariance_regression.md)
+
+- A full covariance per row through a Cholesky head (`MultivariateGaussianLoss`).
+- `as_joint` gives the joint predictive: learned versus true covariance, held-out log score, and a 90% conformal ellipsoid for both targets.
+
+### [Low-Rank Gaussian Regression](gaussian_low_rank_regression.md)
+
+- A low-rank-plus-diagonal covariance (`LowRankGaussianLoss`) whose output size grows linearly with the number of targets.
+- Same checks as the full-covariance example, for three targets with a rank-2 factor.
 
 ### [Joint Regression Comparison](joint_regression_comparison.md)
 

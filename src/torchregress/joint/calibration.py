@@ -141,6 +141,19 @@ class ScaleRecalibrator:
 
     Attributes:
         scale_: Fitted factors ``[d]``.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianJoint, ScaleRecalibrator
+        >>> _ = torch.manual_seed(0)
+        >>> y = 2.0 * torch.randn(400, 2)  # true spread 2
+        >>> eye = torch.eye(2).expand(400, 2, 2)
+        >>> too_narrow = GaussianJoint.from_covariance(torch.zeros(400, 2), eye)
+        >>> recal = ScaleRecalibrator().fit(too_narrow, y)
+        >>> recal.scale_.round(decimals=1)  # about 2 per target
+        tensor([1.9000, 2.2000])
+        >>> recal.transform(too_narrow).center().shape
+        torch.Size([400, 2])
     """
 
     def __init__(
@@ -412,6 +425,17 @@ def latent_calibration_error(predictive: JointPredictive, y: Tensor) -> Tensor:
 
     Returns:
         Scalar float64 tensor on the device of ``y``.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianJoint, latent_calibration_error
+        >>> _ = torch.manual_seed(0)
+        >>> eye = torch.eye(2).expand(2000, 2, 2)
+        >>> pred = GaussianJoint.from_covariance(torch.zeros(2000, 2), eye)
+        >>> calibrated = latent_calibration_error(pred, torch.randn(2000, 2))
+        >>> too_wide = latent_calibration_error(pred, 0.5 * torch.randn(2000, 2))
+        >>> round(calibrated.item(), 2), round(too_wide.item(), 2)
+        (0.01, 0.29)
     """
     if not predictive.has_latent:
         raise ValueError(f"{type(predictive).__name__} has no latent map")
@@ -458,6 +482,16 @@ class LatentRecalibratedJoint(JointPredictive):
     Capabilities: ``has_latent`` is true, ``has_density`` is that of the base,
     ``exact_marginals`` is false (a radial map in latent space does not act on
     target subsets; ``marginal`` integrates by sampling).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianJoint, LatentRecalibrator
+        >>> _ = torch.manual_seed(0)
+        >>> eye = torch.eye(2).expand(300, 2, 2)
+        >>> pred = GaussianJoint.from_covariance(torch.zeros(300, 2), eye)
+        >>> fixed = LatentRecalibrator().fit(pred, 1.5 * torch.randn(300, 2)).transform(pred)
+        >>> type(fixed).__name__, fixed.log_prob(torch.zeros(300, 2)).shape
+        ('LatentRecalibratedJoint', torch.Size([300]))
     """
 
     has_latent = True
@@ -566,6 +600,20 @@ class LatentRecalibrator:
             noise of the fitted slope :math:`r'` grows like :math:`\sqrt{K/n}`, and
             it enters the density directly, so few knots are preferred; more knots
             follow non-power-law norm distributions more closely.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianJoint, LatentRecalibrator
+        >>> from torchregress.joint import latent_calibration_error
+        >>> _ = torch.manual_seed(0)
+        >>> y = 1.5 * torch.randn(400, 2)
+        >>> eye = torch.eye(2).expand(400, 2, 2)
+        >>> pred = GaussianJoint.from_covariance(torch.zeros(400, 2), eye)
+        >>> recal = LatentRecalibrator().fit(pred, y)
+        >>> before = latent_calibration_error(pred, y)
+        >>> after = latent_calibration_error(recal.transform(pred), y)
+        >>> bool(after < before)
+        True
     """
 
     def __init__(self, n_knots: Optional[int] = None) -> None:
@@ -670,6 +718,16 @@ class MarginalRecalibratedJoint(JointPredictive):
     masked densities are exact: all three capability flags are kept.  Working
     with normal scores rather than PITs avoids the loss of precision of
     :math:`\Phi(w)` near one.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianJoint, MarginalRecalibrator
+        >>> _ = torch.manual_seed(0)
+        >>> eye = torch.eye(2).expand(300, 2, 2)
+        >>> pred = GaussianJoint.from_covariance(torch.zeros(300, 2), eye)
+        >>> fixed = MarginalRecalibrator().fit(pred, 2.0 * torch.randn(300, 2)).transform(pred)
+        >>> type(fixed).__name__, fixed.marginal_cdf(torch.zeros(300, 2)).shape
+        ('MarginalRecalibratedJoint', torch.Size([300, 2]))
     """
 
     has_density = True
@@ -838,6 +896,18 @@ class MarginalRecalibrator:
 
     Attributes:
         calibrators_: One fitted :math:`\tilde G_j` per target.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import GaussianJoint, MarginalRecalibrator
+        >>> _ = torch.manual_seed(0)
+        >>> y = torch.randn(400, 2) + torch.tensor([1.0, 0.0])  # target 0 is biased by +1
+        >>> eye = torch.eye(2).expand(400, 2, 2)
+        >>> pred = GaussianJoint.from_covariance(torch.zeros(400, 2), eye)
+        >>> recal = MarginalRecalibrator().fit(pred, y)
+        >>> fixed = recal.transform(pred)
+        >>> fixed.sample(2000).mean(dim=(0, 1)).round(decimals=1)  # the bias is learned
+        tensor([1.1000, 0.1000])
     """
 
     def __init__(

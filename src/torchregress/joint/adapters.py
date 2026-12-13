@@ -85,6 +85,18 @@ class CopulaSplineJoint(JointPredictive):
     Args:
         head: The trained head.
         context: Head input for the rows, ``[n, context_dim]``.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import as_joint
+        >>> from torchregress.models import GaussianCopulaSplineHead
+        >>> _ = torch.manual_seed(0)
+        >>> head = GaussianCopulaSplineHead(context_dim=8, target_dim=3, width=32)
+        >>> dist = as_joint(head, torch.randn(5, 8))  # a CopulaSplineJoint
+        >>> dist.sample(10).shape, dist.has_latent
+        (torch.Size([5, 10, 3]), True)
+        >>> dist.marginal([0, 2]).log_prob(torch.zeros(5, 2)).shape  # exact marginal
+        torch.Size([5])
     """
 
     has_density = True
@@ -238,6 +250,21 @@ class SLSRegion(JointRegion):
         x: Test features ``[n, context_dim]``.
         groups: Mondrian group ids (required when calibrated with groups).
         test_weights: Optional ``[n]`` test-point weights (weighted calibration).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.conformal import SLSConformal
+        >>> from torchregress.joint import as_joint
+        >>> from torchregress.losses import SLSLoss
+        >>> _ = torch.manual_seed(0)
+        >>> sls = SLSLoss(d=2, context_dim=8, hidden_dim=16)
+        >>> cp = SLSConformal(sls, alpha=0.1)
+        >>> cp.calibrate(torch.randn(200, 8), torch.randn(200, 2))
+        >>> region = as_joint(cp, torch.randn(3, 8))  # an SLSRegion: the calibrated sets of 3 rows
+        >>> region.contains(torch.zeros(3, 2)).shape
+        torch.Size([3])
+        >>> region.sample(4).shape  # uniform draws from inside each set
+        torch.Size([3, 4, 2])
     """
 
     def __init__(
@@ -556,6 +583,20 @@ def as_joint(obj: Any, inputs: Any = None, /, **kwargs: Any) -> Union[JointPredi
 
     Raises:
         TypeError: For an unsupported object (the message names the supported types).
+
+    Example:
+        >>> import torch
+        >>> from torchregress.joint import as_joint
+        >>> from torchregress.losses import MixtureDensityLoss, MultivariateGaussianLoss
+        >>> _ = torch.manual_seed(0)
+        >>> mean, cov = torch.zeros(4, 2), torch.eye(2).expand(4, 2, 2)  # a Gaussian head's outputs
+        >>> as_joint(MultivariateGaussianLoss(), (mean, cov)).log_prob(torch.zeros(4, 2)).shape
+        torch.Size([4])
+        >>> mdn = MixtureDensityLoss(n_components=3, n_features=2)
+        >>> output = torch.randn(4, mdn.expected_output_size)  # raw output of a mixture head
+        >>> dist = as_joint(mdn, output)
+        >>> type(dist).__name__, dist.sample(16).shape
+        ('DistributionJoint', torch.Size([4, 16, 2]))
     """
     # inference.marginal_ratio builds on joint.predictive, so it is imported here
     # rather than at module level (a module-level import would be circular).

@@ -2574,6 +2574,18 @@ class SLSConformal(LevelSetConformalPredictor):
         alpha: Miscoverage rate.
         grid_size: Number of grid points for constructing level-set intervals at prediction time.
 
+    Example:
+        >>> import torch
+        >>> from torchregress.conformal import SLSConformal
+        >>> from torchregress.losses import SLSLoss
+        >>> _ = torch.manual_seed(0)
+        >>> sls = SLSLoss(d=2, context_dim=8, hidden_dim=16)  # train it with your network first
+        >>> context_cal, y_cal = torch.randn(200, 8), torch.randn(200, 2)
+        >>> cp = SLSConformal(sls, alpha=0.1)
+        >>> cp.calibrate(context_cal, y_cal)  # context vectors of held-out rows, then targets
+        >>> cp.contains(torch.randn(5, 8), torch.randn(5, 2)).shape  # is each y in its set?
+        torch.Size([5])
+
     References
     .. [1] Braun, Jordan, Bach (2026). Super-Level-Set Conformal Prediction.
        arXiv:2605.06210

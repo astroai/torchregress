@@ -59,7 +59,13 @@ def split_mean_log_variance(
 
 
 def low_rank_output_dim(n_features: int, rank: int) -> int:
-    """Compute output dimension for low-rank Gaussian heads."""
+    """Compute output dimension for low-rank Gaussian heads.
+
+    Example:
+        >>> from torchregress.losses import low_rank_output_dim
+        >>> low_rank_output_dim(n_features=10, rank=2)  # 10 means + 10 x 2 factor + 10 variances
+        40
+    """
     if n_features <= 0 or rank <= 0:
         raise ValueError("n_features and rank must be positive integers")
     return n_features + n_features * rank + n_features
@@ -70,7 +76,16 @@ def split_low_rank_gaussian_output(
     n_features: int,
     rank: int,
 ) -> Tuple[Tensor, Tensor, Tensor]:
-    """Split concatenated output into mean, low-rank factor, and diagonal."""
+    """Split concatenated output into mean, low-rank factor, and diagonal.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.losses import split_low_rank_gaussian_output
+        >>> output = torch.randn(8, 40)  # a head's output for D=10 targets, rank 2
+        >>> mean, factor, diag = split_low_rank_gaussian_output(output, n_features=10, rank=2)
+        >>> mean.shape, factor.shape, diag.shape  # diag is raw: map it with softplus
+        (torch.Size([8, 10]), torch.Size([8, 10, 2]), torch.Size([8, 10]))
+    """
     expected = low_rank_output_dim(n_features, rank)
     if y_pred.shape[-1] != expected:
         raise ValueError(

@@ -107,6 +107,8 @@ class MixtureDensityLoss(DistributionLoss):
         >>> y_pred = torch.randn(10, 2 + 2*2*3)  # Batch of 10, 2 components, 3 features
         >>> target = torch.randn(10, 3)  # Ground truth values
         >>> loss = loss_fn(y_pred, target)
+        >>> loss.shape  # mean negative log-likelihood over the batch
+        torch.Size([])
     """
 
     def __init__(
@@ -518,11 +520,12 @@ class MixtureDensityLoss(DistributionLoss):
             tuple: (lower, upper) each of shape [batch, n_features]
 
         Example:
-            >>> loss_fn = MixtureDensityLoss(n_components=3, n_features=1)
-            >>> y_pred = model(x_test)
+            >>> import torch
+            >>> loss_fn = MixtureDensityLoss(n_components=3, n_features=2)
+            >>> y_pred = torch.randn(8, loss_fn.expected_output_size)  # network outputs
             >>> lower, upper = loss_fn.predict_interval(y_pred, confidence=0.95)
-            >>> in_interval = (y_test >= lower) & (y_test <= upper)
-            >>> coverage = in_interval.float().mean()  # Should be ~0.95
+            >>> lower.shape, bool((lower < upper).all())
+            (torch.Size([8, 2]), True)
         """
         if not 0.0 < confidence < 1.0:
             raise ValueError(f"confidence must be in (0, 1), got {confidence}")

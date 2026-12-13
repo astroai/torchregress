@@ -863,3 +863,24 @@ def test_dataset_flag_selects_dataset_config(
     assert type(mod.default_config("diabetes")) is getattr(mod, diabetes_cls)
     with pytest.raises(ValueError, match="Unknown dataset"):
         mod.default_config("not-a-dataset")
+
+
+@pytest.mark.parametrize(
+    "stem", ["gaussian_full_covariance_regression", "gaussian_low_rank_regression"]
+)
+def test_multitarget_gaussian_examples_smoke(stem: str) -> None:
+    mod = _load_example_module(stem)
+    result = mod.train(epochs=2)
+    assert set(result) == {"log_score", "oracle_log_score", "joint_coverage"}
+    assert np.isfinite(result["log_score"]) and np.isfinite(result["oracle_log_score"])
+    assert 0.0 <= result["joint_coverage"] <= 1.0
+
+
+@pytest.mark.parametrize(
+    "stem", ["gaussian_full_covariance_regression", "gaussian_low_rank_regression"]
+)
+def test_multitarget_gaussian_example_pages_show_the_script(stem: str) -> None:
+    # The docs page inlines the whole script; keep the two identical.
+    page = (REPO_ROOT / "docs" / "examples" / f"{stem}.md").read_text()
+    script = (EXAMPLES_DIR / f"{stem}.py").read_text().strip()
+    assert f"```python\n{script}\n```" in page

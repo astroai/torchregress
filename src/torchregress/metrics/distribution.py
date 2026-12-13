@@ -97,6 +97,15 @@ class ContinuousRankedProbabilityScore(Metric):
 class EnergyScore(Metric):
     """
     Calculate Energy Score for multivariate probabilistic forecasts.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.metrics import EnergyScore
+        >>> _ = torch.manual_seed(0)
+        >>> metric = EnergyScore()
+        >>> metric.update(torch.randn(200, 50, 3), torch.zeros(50, 3))  # draws [S, n, d], y [n, d]
+        >>> metric.compute().shape
+        torch.Size([])
     """
 
     is_differentiable = False
@@ -378,6 +387,17 @@ def sample_hpd_level(
     -------
     Tensor
         Levels in ``[0, 1]``, shape ``[N]``.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.metrics import sample_hpd_level
+        >>> _ = torch.manual_seed(0)
+        >>> dist = torch.distributions.MultivariateNormal(torch.zeros(2), torch.eye(2))
+        >>> draws = dist.sample((1000, 4))  # [S, n, d]
+        >>> y = torch.tensor([[0.0, 0.0], [1.0, 1.0], [2.0, 2.0], [3.0, 3.0]])
+        >>> log_p_draws = dist.log_prob(draws).T  # [n, S]
+        >>> sample_hpd_level(dist.log_prob(y), log_p_draws).round(decimals=1)  # 1 - exp(-|y|^2 / 2)
+        tensor([0.0000, 0.6000, 1.0000, 1.0000])
     """
     target_t = convert_to_tensor(log_prob_target)
     samples_t = convert_to_tensor(log_prob_samples).to(target_t.device)
@@ -422,6 +442,18 @@ def sample_hpd_coverage(
     -------
     Tensor
         Coverage per credibility level, shape ``[L]``.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.metrics import sample_hpd_coverage
+        >>> _ = torch.manual_seed(0)
+        >>> dist = torch.distributions.MultivariateNormal(torch.zeros(2), torch.eye(2))
+        >>> y = dist.sample((500,))  # targets drawn from the predictive: calibrated
+        >>> draws = dist.sample((400, 500))  # [S, n, d]
+        >>> log_p_draws = dist.log_prob(draws).T  # [n, S]
+        >>> coverage = sample_hpd_coverage(dist.log_prob(y), log_p_draws, credibility=(0.5, 0.9))
+        >>> coverage.round(decimals=1)  # empirical coverage of the 50% and 90% HPD sets
+        tensor([0.5000, 0.9000])
     """
     levels = sample_hpd_level(log_prob_target, log_prob_samples)
     nominal = torch.as_tensor(credibility, dtype=levels.dtype, device=levels.device).reshape(-1)
@@ -905,6 +937,16 @@ def energy_score(
     :class:`~torchregress.joint.JointPredictive` (``sample(S)`` returns
     ``[N, S, D]``) must be passed as ``samples.movedim(1, 0)``; with ``S == N``
     the wrong layout passes the shape checks and gives a wrong score.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.metrics import energy_score
+        >>> _ = torch.manual_seed(0)
+        >>> y = torch.zeros(100, 2)
+        >>> good = torch.randn(500, 100, 2)  # draws, sample first: [S, n, d]
+        >>> biased = good + 1.0
+        >>> bool(energy_score(good, y) < energy_score(biased, y))  # lower is better
+        True
     """
     y_true_t = convert_to_tensor(y_true)
     y_samples_t = convert_to_tensor(y_samples)
@@ -979,6 +1021,18 @@ def variogram_score(
         p: Variogram order (default 0.5).
         reduction: 'mean' | 'sum' | 'none' over the batch.
 
+    Example:
+        >>> import torch
+        >>> from torchregress.metrics import variogram_score
+        >>> _ = torch.manual_seed(0)
+        >>> z = torch.randn(300, 2)
+        >>> y = torch.stack([z[:, 0], 0.9 * z[:, 0] + 0.44 * z[:, 1]], -1)  # correlated targets
+        >>> e = torch.randn(500, 300, 2)
+        >>> right = torch.stack([e[..., 0], 0.9 * e[..., 0] + 0.44 * e[..., 1]], -1)
+        >>> independent = torch.randn(500, 300, 2)  # right marginals, no dependence
+        >>> bool(variogram_score(right, y) < variogram_score(independent, y))  # sees dependence
+        True
+
     References
     ----------
     .. [1] Scheuerer, M., & Hamill, T. M. (2015). Variogram-based proper
@@ -1013,6 +1067,15 @@ class VariogramScore(Metric):
 
     Not to be confused with :class:`VarioScore` (Zamo & Naveau), which is a
     univariate CRPS-family generalization over samples, not dimensions.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.metrics import VariogramScore
+        >>> _ = torch.manual_seed(0)
+        >>> metric = VariogramScore(p=0.5)
+        >>> metric.update(torch.randn(200, 50, 3), torch.zeros(50, 3))
+        >>> metric.compute().shape
+        torch.Size([])
     """
 
     is_differentiable = False
