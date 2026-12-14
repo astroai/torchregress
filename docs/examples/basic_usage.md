@@ -1,6 +1,6 @@
 # Basic Usage Examples
 
-This page is a **cookbook** of common regression patterns. The companion script [`examples/basic_usage.py`](../../examples/basic_usage.py) trains MSE, Huber, Quantile, and Gaussian NLL on a single heteroscedastic dataset (`y = x² + sin(3x) + noise`).
+This page is a **cookbook** of common regression patterns. The companion script [`examples/basic_usage.py`](https://github.com/astroai/torchregress/blob/main/examples/basic_usage.py) trains MSE, Huber, Quantile, and Gaussian NLL on a single heteroscedastic dataset (`y = x² + sin(3x) + noise`).
 
 **Run the script:**
 

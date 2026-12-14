@@ -2,14 +2,14 @@
 
 > ← [PPI Inference](inference.md) | [Methods Overview](index.md) →
 
-→ API: [Visualization API](../api/viz.md). Gallery: [`examples/viz_diagnostic_gallery.py`](../../examples/viz_diagnostic_gallery.py).
+→ API: [Visualization API](../api/viz.md). Gallery: [`examples/viz_diagnostic_gallery.py`](https://github.com/astroai/torchregress/blob/main/examples/viz_diagnostic_gallery.py).
 
 torchregress provides **35 exported visualization helpers** (27 plot functions + 8 styling/layout utilities) across five submodules to help you
 diagnose models, monitor training, compare results, and style your output.  All functions
 work with standard `matplotlib` axes and support the same styling pipeline.
 
 !!! tip "Run the gallery"
-    [`examples/viz_diagnostic_gallery.py`](../../examples/viz_diagnostic_gallery.py) demonstrates
+    [`examples/viz_diagnostic_gallery.py`](https://github.com/astroai/torchregress/blob/main/examples/viz_diagnostic_gallery.py) demonstrates
     every function on synthetic data and saves the output to `examples/outputs/`.
 
 ---
@@ -439,7 +439,7 @@ Outputs are saved to `examples/outputs/` and include:
 
 - **Standard diagnostic suite**: For every regression model, generate: residuals plot, Q-Q plot, PIT histogram, and uncertainty-vs-error plot. These four catch most common failure modes.
 - **Set style first**: Call `set_style()` at the top of every script for consistent, clean output.
-- **Run the gallery**: [`examples/viz_diagnostic_gallery.py`](../../examples/viz_diagnostic_gallery.py) demonstrates every function and saves output images for reference.
+- **Run the gallery**: [`examples/viz_diagnostic_gallery.py`](https://github.com/astroai/torchregress/blob/main/examples/viz_diagnostic_gallery.py) demonstrates every function and saves output images for reference.
 
 ## Next Steps
 

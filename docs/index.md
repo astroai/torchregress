@@ -240,7 +240,7 @@ If you use torchregress in your research, please cite:
   title = {{torchregress: A PyTorch Library for Regression and Uncertainty Estimation}},
   author = {Fabbro, S{\'e}bastien},
   url = {https://github.com/astroai/torchregress},
-  version = {0.1.0},
-  year = {2024},
+  version = {0.5.0},
+  year = {2026},
 }
 ```
