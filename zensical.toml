@@ -288,6 +288,8 @@ link = "https://pypi.org/project/torchregress/"
 [project.theme]
 variant = "modern"
 language = "en"
+# overrides/main.html shows the edge banner on /edge/ (see scripts/build_docs_pages.sh)
+custom_dir = "overrides"
 features = [
   "announce.dismiss",
   "content.action.edit",
@@ -314,10 +316,6 @@ features = [
   "search.share",
   "toc.follow",
 ]
-
-# ─── Announcement bar (dismissible) ────────────────────────────────────────
-[project.theme.announce]
-content = "<strong>torchregress 0.5.0</strong> is out. If you spot anything off, please <a href='https://github.com/astroai/torchregress/issues'>open an issue</a>."
 
 # ─── Logo icon (fallback when logo image is not set) ───────────────────────
 [project.theme.icon]

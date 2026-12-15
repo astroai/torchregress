@@ -97,6 +97,15 @@ before pushing:
 pixi run zensical build --strict
 ```
 
+The published site has two channels, built by `scripts/build_docs_pages.sh` on every
+push to main: stable at <https://astroai.github.io/torchregress/> (newest final `v*`
+tag) and edge at <https://astroai.github.io/torchregress/edge/> (tip of main, with an
+"Edge docs" banner from `overrides/main.html`). To preview both locally:
+
+```bash
+pixi run bash scripts/build_docs_pages.sh   # writes site_pages/ and site_pages/edge/
+```
+
 ### Inline Citation Markers
 
 Zensical is stricter than MkDocs about bracket notation: `[1]` in body text is
