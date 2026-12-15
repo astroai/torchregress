@@ -19,13 +19,20 @@ $$\mu \sim \mathcal{N}(\gamma, \sigma^2 / \nu), \quad \sigma^2 \sim \text{Inv-Ga
 From the NIG parameters, torchregress derives:
 
 - **Predicted mean**:
+
     $$\hat{y} = \gamma$$
+
 - **Aleatoric uncertainty** (expected data noise):
+
     $$\text{Var}_{\text{aleatoric}} = \frac{\beta}{\alpha - 1}$$
+
 - **Epistemic uncertainty** (model parameter uncertainty):
+
     $$\text{Var}_{\text{epistemic}} = \frac{\beta}{\nu(\alpha - 1)}$$
+
 - **Loss function**:
     The loss function combines a Maximum Likelihood estimation of the NIG parameters with a regularization term scaled by `coeff_nig` to penalize overconfident predictions in regions with low evidence (low $\nu$):
+
     $$L = L_{\text{NLL}} + \lambda L_{\text{reg}}$$
 
 ---

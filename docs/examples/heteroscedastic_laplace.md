@@ -16,7 +16,9 @@ This guide explains how to perform Bayesian last-layer Laplace posterior approxi
 ### Natural Parameterization Head
 
 Instead of predicting the standard parameters (mean $\mu$, log-variance $\log\sigma^2$) directly, the `NaturalHeteroscedasticHead` outputs the natural parameters $\eta = (\eta_1, \eta_2)$ of the Gaussian distribution:
+
 $$\eta_1 = \frac{\mu}{\sigma^2}, \quad \eta_2 = -\frac{1}{2 \sigma^2}$$
+
 To map back to standard parameters (ensuring positivity of the variance):
 
 - **exp link**: $\sigma^2 = \exp(-f_2)$ and $\mu = f_1 \sigma^2$.
@@ -25,17 +27,24 @@ To map back to standard parameters (ensuring positivity of the variance):
 ### Diagonal Laplace Approximation
 
 Let $\theta$ be the last-layer linear parameters of the head. We fit the Maximum A Posteriori (MAP) weights by minimizing:
+
 $$\mathcal{L}(\theta) = \sum_{i=1}^N \text{NLL}(y_i; x_i, \theta) + \frac{1}{2} \gamma \|\theta\|_2^2$$
+
 where $\gamma$ is the prior precision.
 The diagonal empirical Fisher matrix is computed as:
+
 $$F = \sum_{i=1}^N \left(\nabla_{\theta} \text{NLL}(y_i; x_i, \theta_{\text{MAP}})\right)^2$$
+
 The diagonal posterior variance over weights is:
+
 $$\text{Var}(\theta) = (F + \gamma I)^{-1}$$
 
 ### Law of Total Variance (Uncertainty Decomposition)
 
 By sampling weights $\theta^{(s)} \sim \mathcal{N}(\theta_{\text{MAP}}, \text{Var}(\theta))$, we obtain the predictive mean $\mu(x; \theta^{(s)})$ and variance $\sigma^2(x; \theta^{(s)})$. The total variance decomposes into:
+
 $$\text{Var}(Y \mid x) = \underbrace{E_{\theta}[\sigma^2(x; \theta)]}_{\text{Aleatoric Uncertainty}} + \underbrace{\text{Var}_{\theta}[\mu(x; \theta)]}_{\text{Epistemic Uncertainty}}$$
+
 The two components are:
 
 - **Aleatoric variance** represents the data-dependent observation noise.

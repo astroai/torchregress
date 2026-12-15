@@ -18,8 +18,11 @@ Causal inference aims to estimate the causal effect of a binary treatment $T_i \
 ### Propensity and Outcome Models
 We define:
 1.  **Propensity Score** $e(X_i)$: The probability of treatment assignment:
+
     $$e(X_i) = P(T_i = 1 \mid X_i)$$
+
 2.  **Outcome Models** $\mu_1(X_i), \mu_0(X_i)$: The expected potential outcomes:
+
     $$\mu_1(X_i) = \mathbb{E}[Y_i \mid X_i, T_i = 1], \quad \mu_0(X_i) = \mathbb{E}[Y_i \mid X_i, T_i = 0]$$
 
 ### Doubly Robust ATE Estimator
@@ -46,7 +49,9 @@ Propensity score division by $e(X_i)$ or $1 - e(X_i)$ can lead to high variance 
 1.  **Overlap Rate**: The fraction of samples whose propensity scores lie within a trimmed region (e.g. $[0.05, 0.95]$).
 2.  **Effective Sample Size (ESS)**:
     Measures the numerical stability of the propensity weights $w_i$:
+
     $$\text{ESS} = \frac{\left( \sum_i w_i \right)^2}{\sum_i w_i^2}$$
+
     A small ESS relative to $N$ indicates high variance due to extreme weights.
 
 ---

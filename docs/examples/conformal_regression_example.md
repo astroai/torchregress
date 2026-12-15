@@ -398,24 +398,32 @@ This guide explains how to perform Mondrian (group-conditional) conformal predic
 ### Mathematical Formulations
 
 Standard conformal prediction guarantees marginal coverage:
+
 $$P(Y \in \hat{C}(X)) \ge 1 - \alpha$$
+
 However, this overall average does not guarantee coverage conditional on group features $G$ (e.g., demographics, noise regimes). Mondrian conformal prediction guarantees:
+
 $$P(Y \in \hat{C}(X) \mid G = g) \ge 1 - \alpha \quad \forall g$$
 
 #### Mondrian Calibration
 
 Let the calibration set $C_{\text{cal}}$ be partitioned into group-wise calibration sets:
+
 $$C_g = \{i \in C_{\text{cal}} \mid G_i = g\}$$
 
 For each group $g$:
 1.  Compute nonconformity scores for $i \in C_g$:
+
     $$S_i = |y_i - \hat{y}_i|$$
+
 2.  Compute the conformal threshold as the $(1-\alpha)\left(1 + \frac{1}{|C_g|}\right)$ quantile of $\{S_i\}_{i \in C_g}$:
+
     $$\hat{q}_g = \text{Quantile}\left(\{S_i\}_{i \in C_g}, (1-\alpha)\left(1 + \frac{1}{|C_g|}\right)\right)$$
 
 #### Mondrian Prediction
 
 For a new test point with prediction $\hat{y}$ and group label $G_{\text{test}} = g$, the prediction interval is:
+
 $$[\hat{y} - \hat{q}_g, \hat{y} + \hat{q}_g]$$
 
 ---

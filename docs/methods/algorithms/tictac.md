@@ -17,9 +17,13 @@ $$\Sigma(x) = k_1(x) J(x) J(x)^T + k_2(x) H(x) + \text{diag}(k_3(x)) + \epsilon 
 In this Taylor expansion, the derivative-based terms are defined as follows:
 
 - $J(x) \in \mathbb{R}^{D \times P}$ is the Jacobian of the mean prediction $f(x)$ w.r.t input features $x \in \mathbb{R}^P$:
-  $$J(x)_{i, j} = \frac{\partial f_i(x)}{\partial x_j}$$
+
+    $$J(x)_{i, j} = \frac{\partial f_i(x)}{\partial x_j}$$
+
 - $H(x) \in \mathbb{R}^{D \times D}$ is the curvature matrix, computed as the inner product of the target-dimension Hessians:
-  $$H(x)_{i, j} = \text{Tr}\left(\frac{\partial^2 f_i(x)}{\partial x^2} \frac{\partial^2 f_j(x)}{\partial x^2}\right)$$
+
+    $$H(x)_{i, j} = \text{Tr}\left(\frac{\partial^2 f_i(x)}{\partial x^2} \frac{\partial^2 f_j(x)}{\partial x^2}\right)$$
+
 - $k_1(x), k_2(x)$ are positive scaling coefficients (either global scalar parameters or input-dependent MLP heads).
 - $k_3(x) \in \mathbb{R}^D$ is a residual diagonal variance parameter (allowing individual target dimensions to have unique noise floors).
 - $\epsilon I$ is a stabilizer jitter (default: $10^{-6}$) to ensure positive-definiteness.

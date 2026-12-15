@@ -23,12 +23,19 @@ pixi run python examples/basic_usage.py
 The losses demonstrated below are defined as follows:
 
 - **Mean Squared Error (MSE)**:
+
     $$L_{\text{MSE}}(y, \hat{y}) = (y - \hat{y})^2$$
+
 - **Huber Loss (Robust)**:
+
     $$L_{\text{Huber}}(y, \hat{y}) = \begin{cases} \frac{1}{2}(y - \hat{y})^2 & \text{for } |y - \hat{y}| \le \delta \\ \delta(|y - \hat{y}| - \frac{1}{2}\delta) & \text{otherwise} \end{cases}$$
+
 - **Pinball / Quantile Loss**:
+
     $$L_q(y, \hat{y}) = \max(q(y - \hat{y}), (q-1)(y - \hat{y}))$$
+
 - **Gaussian Negative Log-Likelihood (NLL)**:
+
     $$L_{\text{NLL}}(y, \hat{y}, \sigma^2) = \frac{1}{2}\log\sigma^2 + \frac{(y - \hat{y})^2}{2\sigma^2} + \frac{1}{2}\log(2\pi)$$
 
 ---

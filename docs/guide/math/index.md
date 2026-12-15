@@ -130,10 +130,13 @@ For $F = \mathcal{N}(\mu, \sigma^2)$, let $Z = \frac{X - \mu}{\sigma} \sim \math
 $$CRPS(\mu, \sigma, y) = \sigma \mathbb{E}[|Z - z|] - \frac{1}{2}\sigma \mathbb{E}[|Z - Z'|]$$
 
 1. **First Term**: Evaluating the expectation $\mathbb{E}[|Z - z|]$ yields:
-   $$\mathbb{E}[|Z - z|] = z \bigl(2\Phi(z) - 1\bigr) + 2\phi(z)$$
+
+    $$\mathbb{E}[|Z - z|] = z \bigl(2\Phi(z) - 1\bigr) + 2\phi(z)$$
+
 2. **Second Term**: The expected absolute difference between two standard Gaussians $\mathbb{E}[|Z - Z'|]$ evaluates to $\frac{2}{\sqrt{\pi}}$ since $Z - Z' \sim \mathcal{N}(0, 2)$.
 3. Combining terms leads to the closed-form implemented in [crps_gaussian](../../api/metrics.md):
-   $$CRPS(\mu, \sigma, y) = \sigma \left[ z \bigl(2\Phi(z) - 1\bigr) + 2\phi(z) - \frac{1}{\sqrt{\pi}} \right]$$
+
+    $$CRPS(\mu, \sigma, y) = \sigma \left[ z \bigl(2\Phi(z) - 1\bigr) + 2\phi(z) - \frac{1}{\sqrt{\pi}} \right]$$
 
 ### Interval Score
 For evaluating prediction intervals $[L(x), U(x)]$ at nominal level $(1 - \alpha)$, we use the strictly proper **Interval Score**:
@@ -171,14 +174,20 @@ When continuous targets $y$ are highly imbalanced, empirical estimators in spars
 
 **Label Distribution Smoothing (LDS):**
 LDS estimates the empirical label density $p(y)$ and smooths it using a symmetric kernel $k$:
+
 $$\tilde{p}(y) = \int p(z) k(y, z) dz$$
+
 Samples are then reweighted by $w_i \propto 1 / \tilde{p}(y_i)$ to balance the objective function. See [LDSLoss](../../api/losses.md).
 
 **Feature Distribution Smoothing (FDS):**
 FDS smooths the running mean $\mu_b$ and covariance $\Sigma_b$ of model features across adjacent target bins $b$:
+
 $$\tilde{\mu}_b = \sum_{b'} \omega(b, b') \mu_{b'} \qquad \tilde{\Sigma}_b = \sum_{b'} \omega(b, b') \Sigma_{b'}$$
+
 Features $\mathbf{z}$ are then calibrated during training via whitening and recoloring:
+
 $$\tilde{\mathbf{z}} = \tilde{\Sigma}_b^{1/2} \Sigma_b^{-1/2} (\mathbf{z} - \mu_b) + \tilde{\mu}_b$$
+
 See [FeatureDistributionSmoother](../../api/losses.md).
 
 ### Measurement Error (Errors-in-Variables)

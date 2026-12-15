@@ -13,6 +13,7 @@ Modern neural networks are notoriously **overconfident** \[1\]. A model might pr
 !!! success "The Goal"
 
     A model is **perfectly calibrated** if its predicted probability $\tau$ always corresponds to the actual observed frequency:
+
     $$P\bigl(Y \leq F^{-1}(\tau \mid X)\bigr) = \tau \quad \forall\,\tau \in [0, 1]$$
 
 ---
@@ -181,7 +182,7 @@ its predictions are generically **under-dispersed**: the conditional-mean map co
 
 * **`method="affine"`** — moment matching. With prior mean $\mu_0$ (default $\overline{y}$) and
 
-  $$s = \sqrt{\frac{\operatorname{Var}(y)}{\operatorname{Var}(\hat\mu)}}, \qquad T(z) = \mu_0 + s\,(z - \mu_0).$$
+    $$s = \sqrt{\frac{\operatorname{Var}(y)}{\operatorname{Var}(\hat\mu)}}, \qquad T(z) = \mu_0 + s\,(z - \mu_0).$$
 
 * **`method="quantile"`** — 1-D optimal transport. Sorting the calibration predictions and targets and interpolating between the ordered pairs gives the monotone map that minimises the Wasserstein-2 distance between the empirical marginals, i.e. it reproduces the calibration target marginal exactly (up to interpolation); outside the calibration range it clips (`out_of_bounds="clip"`, default) or extrapolates linearly (`"linear"`).
 

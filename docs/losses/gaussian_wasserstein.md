@@ -2,7 +2,7 @@
 
 > ← [Faithful Gaussian](faithful_gaussian.md) | [Robust Losses](robust.md) →
 
-This loss supervises a **predicted Gaussian** $ \mathcal{N}(\hat\mu, \hat\Sigma) $ against a **target mean** $ \mu $ and **target covariance** $ \Sigma $ (or a pseudo-covariance) using a standard **Frobenius surrogate** built from principal matrix square roots. It is useful for joint mean–covariance learning; it is **not** a drop-in replacement for [`GaussianNLLLoss`](gaussian.md) on raw targets.
+This loss supervises a **predicted Gaussian** $\mathcal{N}(\hat\mu, \hat\Sigma)$ against a **target mean** $\mu$ and **target covariance** $\Sigma$ (or a pseudo-covariance) using a standard **Frobenius surrogate** built from principal matrix square roots. It is useful for joint mean–covariance learning; it is **not** a drop-in replacement for [`GaussianNLLLoss`](gaussian.md) on raw targets.
 
 ---
 
@@ -18,7 +18,7 @@ This loss supervises a **predicted Gaussian** $ \mathcal{N}(\hat\mu, \hat\Sigma)
 
 ## Mathematical definition
 
-Let $ \hat S $ and $ S $ denote symmetric **principal square roots** of $ \hat\Sigma $ and $ \Sigma $ (implemented via eigen-decomposition with a small eigenvalue floor). The per-sample objective is
+Let $\hat S$ and $S$ denote symmetric **principal square roots** of $\hat\Sigma$ and $\Sigma$ (implemented via eigen-decomposition with a small eigenvalue floor). The per-sample objective is
 
 $$
 \boxed{\;
@@ -31,7 +31,7 @@ $$
 $$
 
 In **diagonal** mode, the covariance term is
-$ \sum_i \bigl(\sqrt{\hat v_i} - \sqrt{v_i}\bigr)^2 $ for positive variances $ \hat v_i, v_i $.
+$\sum_i \bigl(\sqrt{\hat v_i} - \sqrt{v_i}\bigr)^2$ for positive variances $\hat v_i, v_i$.
 
 !!! warning "Surrogate, not exact 2-W"
     This objective is a common **upper-bound style surrogate** related to Gaussian 2-Wasserstein ideas; it should be documented and used as a training signal, not interpreted as the exact Wasserstein-2 distance in all non-commutative cases.

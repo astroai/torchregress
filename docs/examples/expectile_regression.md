@@ -16,17 +16,21 @@ This guide demonstrates expectile regression and compares it with quantile regre
 ### Quantile Regression (Pinball Loss)
 
 Quantile regression estimates the conditional quantiles of a response variable. The pinball loss (quantile loss) for a level $q \in (0, 1)$ is defined as:
+
 $$L_{q}(y, \hat{y}) = \begin{cases} q(y - \hat{y}) & \text{if } y > \hat{y} \\ (1-q)(\hat{y} - y) & \text{if } y \le \hat{y} \end{cases}$$
 
 ### Expectile Regression (Asymmetric Least Squares)
 
 Expectile regression generalizes mean regression using asymmetric least squares. For an expectile level $\tau \in (0, 1)$, the loss is:
+
 $$L_{\tau}(y, \hat{y}) = \begin{cases} 2 \tau (y - \hat{y})^2 & \text{if } y > \hat{y} \\ 2 (1-\tau)(y - \hat{y})^2 & \text{if } y \le \hat{y} \end{cases}$$
 
 ### Crossover Penalties
 
 When predicting multiple curves simultaneously, crossing curves violate the property that lower levels must be strictly smaller than higher levels. The crossover loss penalizes violations:
+
 $$L_{\text{crossover}}(Y, \{\hat{y}_i\}) = L_{\text{base}}(Y, \{\hat{y}_i\}) + \gamma \sum_{i} \max(\hat{y}_i - \hat{y}_{i+1}, 0)$$
+
 where $\gamma > 0$ is the penalty weight.
 
 ---

@@ -14,13 +14,17 @@ This guide explains how to use input error correction algorithms, namely **Regre
 ## Mathematical Formulations
 
 Let $X$ be the unobserved true inputs and $W$ be the observed noisy inputs:
+
 $$W = X + U$$
+
 where $U \sim \mathcal{N}(0, \Sigma_u)$ is measurement noise with known covariance.
 
 ### Regression Calibration (RC)
 
 Assuming both the true signal $X$ and noise $U$ are Gaussian, the conditional expectation of $X$ given the observed data $W$ is:
+
 $$E[X \mid W] = \mu_w + \Sigma_x (\Sigma_x + \Sigma_u)^{-1} (W - \mu_w)$$
+
 where:
 *   $\mu_w$ is the mean of $W$
 *   $\Sigma_w$ is the covariance of $W$
@@ -33,14 +37,18 @@ We replace the noisy inputs $W$ with their calibrated estimates $\hat{X} = E[X \
 SIMEX corrects measurement error by adding simulated noise of varying levels $\lambda > 0$, measuring the trend of performance degradation, and extrapolating back to the noise-free case ($\lambda = -1$):
 
 1.  **Simulation**: For each $\lambda \in \{\lambda_1, \dots, \lambda_M\}$ and replicate $b = 1, \dots, B$, generate:
+
     $$W_{b}(\lambda) = W + \sqrt{\lambda} U_b, \quad U_b \sim \mathcal{N}(0, \Sigma_u)$$
+
 2.  **Estimation**: Train models on each simulated dataset to predict $\hat{y}_b(\lambda)$.
 3.  **Extrapolation**: Fit a polynomial model of order $d \in \{1, 2\}$ to the mean predictions $\bar{y}(\lambda) = \frac{1}{B} \sum_{b=1}^B \hat{y}_b(\lambda)$ and extrapolate to $\lambda = -1$.
 
 ### Latent-Input Neural Networks (LatentNN)
 
 LatentNN treats clean inputs $X$ as learnable latent parameters $X_{\text{latent}}$. During training, it jointly optimizes model parameters $\theta$ and latent clean inputs $X_{\text{latent}}$ by minimizing a composite loss function:
+
 $$\mathcal{L}(\theta, X_{\text{latent}}) = L_{\text{model}}(f_{\theta}(X_{\text{latent}}), Y) + \lambda_x \left\| \frac{X_{\text{latent}} - W}{\sigma_x} \right\|_2^2$$
+
 where the second term acts as a Gaussian quadratic penalty to keep the latent inputs close to the observed values $W$.
 
 ---

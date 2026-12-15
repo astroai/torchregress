@@ -97,7 +97,7 @@ flow = create_flow_model(
 | `n_transforms` | `int` | `5` | Number of invertible blocks |
 | `hidden_features` | `list[int]` or `None` | `None` | Hidden layer sizes (default: `[64, 64]`). For `tarflow`: Transformer width (largest entry) and, unless `n_layers=` is given, layers per block (number of entries). |
 | `bound` | `float` or `None` | `None` | NSF: half-width `B` of the spline domain `[-B, B]` (zuko's fixed `5` when `None`); see [Training recipe](#training-recipe-for-nll-and-calibration). Spline `tarflow`: the same spline half-width. MAF / RealNVP / cINN and affine `tarflow`: conditioner soft-clip half-width (`10` when `None`); see [stable affine layers](#stable-affine-layers-maf-realnvp-cinn). Not accepted for BPF. |
-| `slope` | `float` | NSF `1e-3`, affine `e^{-3}` | Minimum slope of each layer (forwarded to zuko's spline / affine transform). For the affine flows it bounds the log-scale: $|\log s| < -\log(\text{slope})$. |
+| `slope` | `float` | NSF `1e-3`, affine `e^{-3}` | Minimum slope of each layer (forwarded to zuko's spline / affine transform). For the affine flows it bounds the log-scale: $\lvert\log s\rvert < -\log(\text{slope})$. |
 | `bins` | `int` | `8` | NSF and spline `tarflow`: spline knots per transform. |
 | `univariate`, `n_layers`, `n_heads`, `dropout` | | `"spline"`, from `hidden_features`, `4`, `0.0` | `tarflow` only: element-wise map (`"spline"` or `"affine"`), Transformer layers per block (an int, or one per block such as `(4, 1, 1)`), attention heads, dropout. |
 

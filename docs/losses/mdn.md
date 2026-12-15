@@ -197,7 +197,9 @@ While MDNs are highly expressive, they present several training and optimization
 
 1. **Numerical Instability & Log-Sum-Exp**:
    Computing the NLL directly via $p(y \mid x) = \sum_k \pi_k \mathcal{N}(y \mid \mu_k, \sigma_k^2)$ involves exponentials that can easily underflow or overflow. **torchregress** internally utilizes the `log-sum-exp` trick:
-   $$\log p(y \mid x) = \text{log-sum-exp}\left(\log \pi_k + \log \mathcal{N}(y \mid \mu_k, \sigma_k^2)\right)$$
+
+    $$\log p(y \mid x) = \text{log-sum-exp}\left(\log \pi_k + \log \mathcal{N}(y \mid \mu_k, \sigma_k^2)\right)$$
+
    Always use a non-zero `min_std` (e.g., $10^{-3}$) to prevent variance collapse ($\sigma_k^2 \rightarrow 0$), which causes division by zero.
    The opposite failure is quieter: a component of small weight $\pi_k$ can take an enormous spread at almost no cost in likelihood, and then a few draws per thousand are absurd (sample-based scores, moments and region volumes all suffer). Set `max_std` to about the range of the standardised targets to rule it out: components within the bound are unchanged; a full-covariance component whose average variance $\operatorname{tr}\Sigma_k / d$ exceeds `max_std`$^2$ is shrunk as a whole to that total, so no direction exceeds `max_std`$\sqrt d$. `JointRegressor` sets it from the training targets.
 
@@ -206,7 +208,9 @@ While MDNs are highly expressive, they present several training and optimization
 
 3. **Mode Collapse**:
    The network may collapse into using only a single mixture component, effectively ignoring the others ($\pi_k \approx 0$ for $k > 1$). To monitor this, check active components during validation:
-   $$\text{active\_fraction} = \frac{1}{B} \sum_{i=1}^B \sum_{k=1}^K \mathbf{1}_{\pi_k^{(i)} > 0.05}$$
+
+    $$\text{active\_fraction} = \frac{1}{B} \sum_{i=1}^B \sum_{k=1}^K \mathbf{1}_{\pi_k^{(i)} > 0.05}$$
+
    Mode collapse is especially common with large $K$ (> 10) or strong regularization.
 
 4. **Initialization Sensitivity**:

@@ -47,13 +47,20 @@ Decomposes total predictive uncertainty into **epistemic** (model disagreement) 
 For ensemble members predicting means $\mu_m(x)$ and aleatoric variances $\sigma_m^2(x)$, the decomposition is:
 
 - **Ensemble mean**:
-  $$\bar{\mu}(x) = \frac{1}{M} \sum_{m=1}^M \mu_m(x)$$
+
+    $$\bar{\mu}(x) = \frac{1}{M} \sum_{m=1}^M \mu_m(x)$$
+
 - **Epistemic uncertainty** (variance of predicted means):
-  $$\sigma^2_{\text{epistemic}}(x) = \frac{1}{M} \sum_{m=1}^M (\mu_m(x) - \bar{\mu}(x))^2$$
+
+    $$\sigma^2_{\text{epistemic}}(x) = \frac{1}{M} \sum_{m=1}^M (\mu_m(x) - \bar{\mu}(x))^2$$
+
 - **Aleatoric uncertainty** (mean of predicted variances):
-  $$\sigma^2_{\text{aleatoric}}(x) = \frac{1}{M} \sum_{m=1}^M \sigma_m^2(x)$$
+
+    $$\sigma^2_{\text{aleatoric}}(x) = \frac{1}{M} \sum_{m=1}^M \sigma_m^2(x)$$
+
 - **Total uncertainty**:
-  $$\sigma^2_{\text{total}}(x) = \sigma^2_{\text{epistemic}}(x) + \sigma^2_{\text{aleatoric}}(x)$$
+
+    $$\sigma^2_{\text{total}}(x) = \sigma^2_{\text{epistemic}}(x) + \sigma^2_{\text{aleatoric}}(x)$$
 
 ```python
 from torchregress.metrics.ensemble import uncertainty_decomposition
