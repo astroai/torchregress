@@ -189,7 +189,7 @@ TabICL, TabPFN, KumoTabular and TabFM as base models, and torchregress conformal
 
 ## Foundation models under data scenarios
 
-`fm_uq_scenarios`: 6 datasets, 289 methods.
+`fm_uq_scenarios`: 6 datasets, 44 methods.
 
 === "california_housing"
 
