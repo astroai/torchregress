@@ -9,7 +9,8 @@
 <a href="https://opensource.org/licenses/MIT" aria-label="License"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
 <a href="https://github.com/astroai/torchregress/actions/workflows/ci.yml" aria-label="CI status"><img src="https://img.shields.io/github/actions/workflow/status/astroai/torchregress/ci.yml?branch=main&label=CI" alt="CI"></a>
 <a href="https://pypi.org/project/torchregress/" aria-label="Python versions"><img src="https://img.shields.io/pypi/pyversions/torchregress.svg" alt="Python versions"></a>
-<a href="https://astroai.github.io/torchregress/" aria-label="Documentation"><img src="https://img.shields.io/badge/docs-astroai.github.io-blue.svg" alt="Documentation"></a>
+<a href="https://astroai.github.io/torchregress/" aria-label="Documentation, stable"><img src="https://img.shields.io/badge/docs-stable-brightgreen" alt="Docs: stable"></a>
+<a href="https://astroai.github.io/torchregress/edge/" aria-label="Documentation, edge"><img src="https://img.shields.io/badge/docs-edge-orange" alt="Docs: edge"></a>
 </p>
 
 **torchregress** is a PyTorch library of regression losses, metrics, and calibration tools for problems where you need more than a single point prediction — uncertainty, robustness, and messy real-world data included.

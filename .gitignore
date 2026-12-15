@@ -118,3 +118,4 @@ torchz_metrics.json
 
 # Claude Code agent worktrees
 .claude/worktrees/
+site_pages/

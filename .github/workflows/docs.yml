@@ -1,8 +1,13 @@
 name: Docs
 
 # Builds the zensical site on every push to main and publishes it to GitHub
-# Pages (https://astroai.github.io/torchregress/). One-time setup in the
-# repository: Settings -> Pages -> Source: "GitHub Actions".
+# Pages with two channels (scripts/build_docs_pages.sh):
+#   https://astroai.github.io/torchregress/       stable: newest final v* tag
+#   https://astroai.github.io/torchregress/edge/  edge: tip of main
+# One-time setup in the repository: Settings -> Pages -> Source: "GitHub Actions".
+# Tags do not trigger this workflow: the release push to main rebuilds stable,
+# and scripts/docs_pages.py publishes the release commit itself when its tag is
+# not visible yet.
 
 on:
   push:
@@ -21,14 +26,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
       - uses: prefix-dev/setup-pixi@v0.8.3
         with:
           pixi-version: v0.83.0
-      - name: Build docs
-        run: pixi run docs
+      - name: Build docs (stable at /, edge at /edge/)
+        run: |
+          git fetch origin --tags --force || echo "::warning::could not refresh tags; stable uses the tags from checkout"
+          pixi run bash scripts/build_docs_pages.sh
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: site_pages
 
   deploy:
     # Forks build the site but do not publish it.
