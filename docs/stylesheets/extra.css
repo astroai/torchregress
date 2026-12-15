@@ -187,3 +187,17 @@ mjx-container[display="true"] {
   font-weight: 600;
   padding: 0 0.1em;
 }
+
+/* ---------------------------------------------------------------------------
+   Compact tables (pages with `compact_tables: true`, e.g. benchmarks):
+   wide result tables scroll sideways instead of wrapping every cell
+   --------------------------------------------------------------------------- */
+.tr-compact-tables table:not([class]) {
+  font-size: 0.68rem;
+}
+
+.tr-compact-tables table:not([class]) th,
+.tr-compact-tables table:not([class]) td {
+  white-space: nowrap;
+  padding: 0.45em 0.7em;
+}

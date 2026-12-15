@@ -12,6 +12,7 @@ docs are built from HEAD. Adapted from torchfits ``scripts/docs_pages.py``.
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -92,6 +93,70 @@ def stable_ref(cwd: Path) -> str:
     return choose_stable_ref(
         head_version=version, changelog=text, merged_tags=list_merged_tags(cwd)
     )
+
+
+NavNode = str | dict[str, "NavNode"] | list["NavNode"]
+
+
+def prune_nav(nav: list[NavNode], docs: Path) -> tuple[list[NavNode], list[str]]:
+    """Drop nav pages missing from *docs*, then sections left empty.
+
+    Returns the pruned nav and the dropped page paths. A tag build uses the
+    tip-of-main nav pruned this way, so pages added after the release stay out of
+    the stable site instead of breaking its nav.
+    """
+    dropped: list[str] = []
+
+    def walk(node: NavNode) -> NavNode | None:
+        if isinstance(node, str):
+            if (docs / node).is_file():
+                return node
+            dropped.append(node)
+            return None
+        if isinstance(node, list):
+            kept = [k for k in (walk(item) for item in node) if k is not None]
+            return kept or None
+        out = {title: k for title, value in node.items() if (k := walk(value)) is not None}
+        return out or None
+
+    pruned = [k for k in (walk(item) for item in nav) if k is not None]
+    return pruned, dropped
+
+
+def nav_toml(nav: list[NavNode]) -> str:
+    """Write *nav* as the ``nav = [...]`` block of ``zensical.toml``."""
+
+    def q(text: str) -> str:
+        return json.dumps(text, ensure_ascii=False)
+
+    def item(node: NavNode, indent: str) -> list[str]:
+        if isinstance(node, str):
+            return [f"{indent}{q(node)},"]
+        if isinstance(node, list):
+            raise ValueError("a nav list must sit under a title")
+        lines: list[str] = []
+        for title, value in node.items():
+            if isinstance(value, str):
+                lines.append(f"{indent}{{ {q(title)} = {q(value)} }},")
+            else:
+                lines.append(f"{indent}{{ {q(title)} = [")
+                for child in value if isinstance(value, list) else [value]:
+                    lines += item(child, indent + "  ")
+                lines.append(f"{indent}] }},")
+        return lines
+
+    body: list[str] = []
+    for node in nav:
+        body += item(node, "  ")
+    return "\n".join(["nav = [", *body, "]"])
+
+
+def replace_nav(config_text: str, nav: list[NavNode]) -> str:
+    """Replace the top-level ``nav = [ ... ]`` block (closed by a ``]`` line) in *config_text*."""
+    pattern = re.compile(r"^nav = \[\n.*?^\]$", flags=re.MULTILINE | re.DOTALL)
+    if len(pattern.findall(config_text)) != 1:
+        raise ValueError("expected exactly one multi-line `nav = [` block")
+    return pattern.sub(lambda _m: nav_toml(nav), config_text, count=1)
 
 
 def main(argv: list[str] | None = None) -> int:

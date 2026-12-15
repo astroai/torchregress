@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Docs: a **Benchmarks** tab with the external-library comparisons (MAPIE, crepes, TorchCP,
+  torch-uncertainty, Lightning-UQ-Box, sbi, TabICL, scikit-learn, statsmodels and others) on
+  tabular, image and simulation-based tasks. The pages are generated from the benchmark
+  harness parity report, and each one states the run's dates, torchregress version and seeds.
+
+### Fixed
+
+- Docs: display equations on 31 pages rendered as raw `$$` text, and a `|` inside table math
+  split table cells. `tests/test_docs_math_delimiters.py` guards the patterns.
+- Docs: links to private repositories (benchmark harness, research) are gone;
+  `tests/test_docs_public_links.py` keeps them out.
+- Stable docs builds keep the tip-of-main nav when a release lacks newer pages: missing pages
+  drop out of the nav instead of the build falling back to the release's own config.
+
 ## [0.5.0] - 2026-12-13
 
 ### Added

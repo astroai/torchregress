@@ -6,7 +6,7 @@ The semi-supervised module provides modular workflows for training regression mo
 
 !!! warning "Research track (SAGE-Reg)"
     The **SAGE-Reg** paper track (benchmarks, manuscript claims, and committed result tables) lives in
-    [`torchregress-research`](https://github.com/sfabbro/torchregress-research). The API here is
+    a separate research repository that is not public yet. The API here is
     stable enough for experimentation and demos, but it is **not** held to the same battle-tested
     bar as core point losses, conformal wrappers, and ensemble utilities in the main library.
 
@@ -320,6 +320,6 @@ print(f"Mean trust weight: {history['mean_weight'][-1]:.4f}")
 
 | # | Reference |
 |:-:|:----------|
-| 1 | SAGE-Reg manuscript and reproduction: [`torchregress-research`](https://github.com/sfabbro/torchregress-research). |
+| 1 | SAGE-Reg manuscript and reproduction, in preparation (research repository, not public yet). |
 | 2 | D.-H. Lee. ["Pseudo-Label: The Simple and Efficient Semi-Supervised Learning Method for Deep Neural Networks."](https://www.semanticscholar.org/paper/Pseudo-Label-:-The-Simple-and-Efficient-Method-for-Lee/8d1d828a2524c7fbd52a0a2df335029d29e7943d) *ICML Workshop*, **2013**. |
 | 3 | A. Tarvainen, H. Valpola. ["Mean Teachers are Better Role Models."](https://arxiv.org/abs/1703.01780) *NeurIPS*, **2017**. |

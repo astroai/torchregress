@@ -12,7 +12,7 @@ Generated evidence artifacts that back the method-selection guide and comparativ
 | [Docs Quality Audit](docs_quality_audit.md) | Per-file LaTeX/structure review status (generated) |
 | [0.3.0 Release Audit](audit_0.3.0.md) | 99 defects fixed, plus 6 in batch C2, each with a regression test |
 | [0.3.0 API Review](api_review_0.3.0.md) | Retired. The alias deletions it recommended landed in 0.3.0b1 |
-| [Benchmark Results](results.md) | Curated pointers to the 0.3.0 parity report, seed-spread report and post-release research benchmarks |
+| [Benchmark Results](results.md) | Pointer to the [Benchmarks](../benchmarks/index.md) tab, plus research benchmarks not in its parity run |
 
 ## Machine-readable artifacts
 

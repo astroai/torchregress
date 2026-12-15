@@ -1,13 +1,11 @@
 # External Comparison: torchregress vs MAPIE / crepes / torchcp / BoTorch / scikit-learn
 
 These comparisons pit `torchregress` against widely used third-party libraries on
-canonical regression tasks. They live in the external-software parity harness,
-[torchregress-harness](https://github.com/astroai/torchregress-harness), which pins
-the comparator versions, runs them on shared splits and several datasets, and
-publishes the results in its
-[`PARITY_REPORT.md`](https://github.com/astroai/torchregress-harness/blob/main/PARITY_REPORT.md).
-Until 0.3.0 they were scripts in `examples/`; keeping them in the harness keeps
-comparator dependencies out of this repository.
+canonical regression tasks. They run in a separate benchmark harness, which pins the
+comparator versions and runs them on shared splits and several datasets. The results
+are on the [Benchmarks](../benchmarks/index.md) pages. Until 0.3.0 they were scripts
+in `examples/`; keeping them in the harness keeps comparator dependencies out of this
+repository.
 
 → API: [`SplitConformal`](../api/losses.md), [`CQR`](../api/losses.md), [`BayesianLinearHead`](../api/test_time.md).
 
@@ -17,18 +15,7 @@ comparator dependencies out of this repository.
 | Low-shot Bayesian linear regression | [BoTorch](https://botorch.org/) | RMSE / NLL / 95% coverage | `bayesian_linear` |
 | Tweedie / compound-Poisson regression | [scikit-learn `TweedieRegressor`](https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.TweedieRegressor.html), statsmodels GLM | MAE / Tweedie deviance | `tweedie` |
 
-## Run the comparisons
-
-From a checkout of torchregress-harness next to torchregress (see its README for the
-pixi environment and the `conformal`, `bayesian` and `tweedie` extras):
-
-```bash
-pixi run python tools/run_all.py --suites conformal,bayesian_linear,tweedie \
-    --datasets diabetes,synthetic_hetero,synthetic_sinusoidal,synthetic_tweedie \
-    --output results/latest/external_comparisons.json
-```
-
-Each row records the comparator library and version. A comparator that is not
+Each result row records the comparator library and version. A comparator that is not
 installed is reported as skipped, never as a torchregress result.
 
 ## Task 1 — Conformal prediction intervals (vs MAPIE / crepes / torchcp)
@@ -56,13 +43,12 @@ itself is compared apples-to-apples against MAPIE/crepes/torchcp on the
 same linear backbone.
 
 
-**Harness suite:** [`suites/tabular/conformal.py`](https://github.com/astroai/torchregress-harness/blob/main/suites/tabular/conformal.py)
+**Results:** [Conformal intervals](../benchmarks/conformal.md#conformal-intervals) (suite `conformal`).
 
 **Note on `torch-uncertainty`:** the `torch-uncertainty` library (ENSTA-U2IS-AI)
-focuses on classification UQ and does **not** ship an end-to-end regression
-conformal prediction API as of mid-2026, so it is not in the comparison. Its
-distribution-estimation heads can be wrapped externally if a regression CP
-wrapper is added in a future release.
+does **not** ship an end-to-end regression conformal prediction API as of mid-2026,
+so it is not in this comparison. Its distributional regression routine is compared on
+[image regression](../benchmarks/images.md#age-and-steering-regression) instead.
 
 ## Task 2 — Low-shot Bayesian linear regression (vs BoTorch)
 
@@ -80,7 +66,7 @@ comparable), and runtime. Capacity is **not** matched: torchregress is an
 exact-conjugate linear posterior; BoTorch fits a flexible GP with
 hyperparameter marginal-likelihood optimization.
 
-**Harness suite:** [`suites/tabular/bayesian_linear.py`](https://github.com/astroai/torchregress-harness/blob/main/suites/tabular/bayesian_linear.py)
+**Results:** [Bayesian linear regression](../benchmarks/distributional.md#bayesian-linear-regression) (suite `bayesian_linear`).
 
 ## Task 3 — Tweedie / compound-Poisson regression (vs a log-link GLM)
 
@@ -100,7 +86,7 @@ for Tweedie responses and is the closest thing to a likelihood-grounded
 comparison across library boundaries.
 
 
-**Harness suite:** [`suites/tabular/tweedie.py`](https://github.com/astroai/torchregress-harness/blob/main/suites/tabular/tweedie.py) (also runs a statsmodels Tweedie GLM as ground truth)
+**Results:** [Zero-inflated targets](../benchmarks/data-quality.md#zero-inflated-targets-tweedie) (suite `tweedie`, which also runs a statsmodels Tweedie GLM as ground truth).
 
 ## Decision Criteria
 
@@ -115,7 +101,7 @@ comparison across library boundaries.
 - Capacity is intentionally not matched between libraries. The numbers are
   meant to anchor an operational default, not a horse race.
 - The harness also runs these suites on real datasets (California housing, Diabetes,
-  insurance claims and others); see its parity report.
+  insurance claims and others); see the [Benchmarks](../benchmarks/index.md) pages.
 - BoTorch adds a significant dependency footprint (gpytorch, botorch, pyro).
   Treat it as an opt-in, not a default.
 - The comparator packages are not part of any torchregress extra, so default

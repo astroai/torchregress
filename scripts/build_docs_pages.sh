@@ -6,8 +6,10 @@
 #   site_pages/edge/   edge: tip of origin/main (or HEAD), with an "Edge docs" banner
 #
 # A tag build uses the tip-of-main zensical.toml, overrides/, stylesheets and
-# javascripts when every page the tip nav lists exists in the tagged docs/, so a
-# docs-structure fix reaches stable without a release; otherwise the tag's own config.
+# javascripts, so a docs-structure fix reaches stable without a release. It also
+# takes the tip's docs/benchmarks/: those pages report a dated benchmark run, not
+# the release's API. Other nav pages missing from the tagged docs/ (pages added
+# since the release) are dropped from that nav, and so are sections left empty.
 #
 # Usage:
 #   pixi run bash scripts/build_docs_pages.sh
@@ -38,46 +40,30 @@ else
 fi
 PYTHON="$(command -v python || command -v python3)"
 
-# write_config SRC DEST SITE_URL SITE_NAME CHANNEL
+# write_config SRC DEST SITE_URL SITE_NAME CHANNEL DOCS_DIR
+# Rewrites site_url / site_name, adds extra.docs_channel and drops nav pages missing
+# from DOCS_DIR (scripts/docs_pages.py prune_nav).
 write_config() {
-  "$PYTHON" - "$@" <<'PY'
+  "$PYTHON" - "$ROOT/scripts" "$@" <<'PY'
 import re, sys, tomllib
 from pathlib import Path
 
-src, dst, site_url, site_name, channel = sys.argv[1:6]
+sys.path.insert(0, sys.argv[1])
+from docs_pages import prune_nav, replace_nav
+
+src, dst, site_url, site_name, channel, docs = sys.argv[2:8]
 text = Path(src).read_text(encoding="utf-8")
+nav, dropped = prune_nav(tomllib.loads(text)["project"].get("nav", []), Path(docs))
+if dropped:
+    print(f"    nav: {len(dropped)} page(s) not in this tree left out, e.g. {dropped[0]}")
+    text = replace_nav(text, nav)
 text = re.sub(r'^site_url = .*$', f'site_url = "{site_url}"', text, count=1, flags=re.M)
 text = re.sub(r'^site_name = .*$', f'site_name = "{site_name}"', text, count=1, flags=re.M)
 text = text.rstrip() + f'\n\n[project.extra]\ndocs_channel = "{channel}"\n'
 cfg = tomllib.loads(text)["project"]
 assert cfg["site_url"] == site_url and cfg["extra"]["docs_channel"] == channel, "config rewrite failed"
+assert cfg.get("nav", []) == nav, "nav rewrite failed"
 Path(dst).write_text(text, encoding="utf-8")
-PY
-}
-
-# tip_config_fits WORKDIR: exit 0 when every nav page of the tip config exists in WORKDIR/docs
-tip_config_fits() {
-  "$PYTHON" - "$ROOT/zensical.toml" "$1/docs" <<'PY'
-import sys, tomllib
-from pathlib import Path
-
-cfg = tomllib.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))["project"]
-docs = Path(sys.argv[2])
-
-def pages(node):
-    if isinstance(node, str):
-        yield node
-    elif isinstance(node, list):
-        for item in node:
-            yield from pages(item)
-    elif isinstance(node, dict):
-        for value in node.values():
-            yield from pages(value)
-
-missing = [p for p in pages(cfg.get("nav", [])) if not (docs / p).is_file()]
-if missing:
-    print(f"    tip nav lists {len(missing)} page(s) missing from this tree, e.g. {missing[0]}; using its own config")
-sys.exit(1 if missing else 0)
 PY
 }
 
@@ -85,17 +71,18 @@ PY
 build_tree() {
   local workdir=$1 site_url=$2 site_name=$3 channel=$4 dest=$5
   local src_cfg="$workdir/zensical.toml"
-  if [[ "$workdir" != "$ROOT" ]] && tip_config_fits "$workdir"; then
+  if [[ "$workdir" != "$ROOT" ]]; then
     echo "    using tip-of-main config, overrides and assets"
     src_cfg="$ROOT/zensical.toml"
     rm -rf "$workdir/overrides"
     cp -a "$ROOT/overrides" "$workdir/overrides"
-    for d in stylesheets javascripts; do
+    for d in stylesheets javascripts benchmarks; do
+      [[ -d "$ROOT/docs/$d" ]] || continue
       rm -rf "$workdir/docs/$d"
       cp -a "$ROOT/docs/$d" "$workdir/docs/$d"
     done
   fi
-  write_config "$src_cfg" "$workdir/zensical.pages.toml" "$site_url" "$site_name" "$channel"
+  write_config "$src_cfg" "$workdir/zensical.pages.toml" "$site_url" "$site_name" "$channel" "$workdir/docs"
   (
     cd "$workdir"
     rm -rf site

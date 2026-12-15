@@ -233,6 +233,18 @@ nav = [
       { "vs MAPIE, crepes, torchcp, BoTorch, scikit-learn" = "examples/external-comparison-vs-mapie-botorch-sklego.md" },
     ] },
   ] },
+  { "Benchmarks" = [
+    "benchmarks/index.md",
+    { "Library Parity" = "benchmarks/parity.md" },
+    { "Conformal & Calibration" = "benchmarks/conformal.md" },
+    { "Distributional Regression" = "benchmarks/distributional.md" },
+    { "Robust & Data Quality" = "benchmarks/data-quality.md" },
+    { "Image Regression" = "benchmarks/images.md" },
+    { "Shift & Inference" = "benchmarks/shift-inference.md" },
+    { "Simulation-Based Inference" = "benchmarks/sbi.md" },
+    { "Tabular Foundation Models" = "benchmarks/foundation-models.md" },
+    { "Point-Prediction Baselines" = "benchmarks/baselines.md" },
+  ] },
   { "API Reference" = [
     "api/index.md",
     { "Losses" = "api/losses.md" },
