@@ -210,7 +210,7 @@ graph TD
 
 - **Default choice**: `DensityWeightedLoss` is a reasonable tail-focused starting point; it handles out-of-range values via KDE, but it changes the target density.  For population density estimation use the unweighted likelihood plus an explicit sampling-selection model.
 - **For large datasets**: Use `BalancedMSELoss` or `BinReweightedMSELoss` with pre-computed bin edges to avoid $\mathcal{O}(N^2)$ density estimation.
-- **For extreme imbalance**: `LDSLoss` with post-hoc calibration (temperature scaling) is the most aggressive option. See the [imbalanced regression demo](../../examples/imbalanced_regression.py).
+- **For extreme imbalance**: `LDSLoss` with post-hoc calibration (temperature scaling) is the most aggressive option. See the [imbalanced regression demo](https://github.com/astroai/torchregress/blob/main/examples/imbalanced_regression.py).
 - **No pre-fitting needed**: `FocalRLoss` requires no separate `fit()` step — use when you want a quick, adaptive reweighting during training.
 
 ## Next steps

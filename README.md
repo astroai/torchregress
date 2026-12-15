@@ -114,7 +114,7 @@ model.eval()
 with torch.no_grad():
     out = model(x_val)
 mu, std = out[:, :1], torch.exp(0.5 * out[:, 1:])
-print(f"Validation CRPS: {float(crps_gaussian(mu, std, y_val)):.4f}")
+print(f"Validation CRPS: {float(crps_gaussian(mu, y_val, std)):.4f}")
 ```
 
 ### 2. Non-Parametric Quantile Regression
