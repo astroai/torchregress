@@ -124,6 +124,7 @@ For `[..., N]` sequences (spectra, light curves, profiles), batched over the lea
 | `QuantileLoss` | `QuantileLoss(quantile=0.5, reduction="mean")` | Pinball loss |
 | `MultiQuantileLoss` | `MultiQuantileLoss(quantiles=[0.1,0.5,0.9])` | Joint pinball |
 | `QuantileCrossoverLoss` | `QuantileCrossoverLoss(quantiles=[...])` | + non-crossing penalty |
+| `AdaptiveQuantileLoss` | `AdaptiveQuantileLoss(quantiles=99, scale_penalty=0.4, scale_offset=0.5, min_scale=1e-5)` | AdaQR: pinball with learned per-input target smoothing; head `Q + 1`; `point_prediction`, `smoothing_scale` |
 | `ExpectileLoss` | `ExpectileLoss(expectile=0.5, reduction="mean")` | Asymmetric L2 |
 | `MultiExpectileLoss` | `MultiExpectileLoss(expectiles=[...])` | Joint expectile |
 | `ExpectileCrossoverLoss` | `ExpectileCrossoverLoss(expectiles=[...])` | + non-crossing penalty (levels must be strictly ascending) |
@@ -133,7 +134,7 @@ For `[..., N]` sequences (spectra, light curves, profiles), batched over the lea
 | `StudentTMixture` | `StudentTMixture(logits, loc, *, scale_tril=None, precision_tril=None, scale_diag=None, df=math.inf)` | Batched mixture of multivariate Student-t: `log_prob`/`component_log_prob(value, mask=None)`, `component_observation_log_prob(value, design, noise_var, *, offset=None, valid=None)`, `component_censored_log_prob(limit, design, noise_var, *, offset=None, upper=True, valid=None)`, `mixture_log_prob`, `condition(index, value, noise_var)`, `marginal_cdf`, `marginal_quantile`, `sample`, moments |
 | `NormalizingFlowLoss` | `NormalizingFlowLoss(flow=..., reduction="mean")` | Conditional flow NLL (requires `zuko`) |
 | `NoiseAwareDensityLoss` | `NoiseAwareDensityLoss(base_loss, sigma=None, mode="auto", ...)` | Marginal likelihood with Gaussian label noise; GH for scalar flows, analytic for diagonal MDNs |
-| `BinnedDensityLoss` | `BinnedDensityLoss(bin_edges, label_smoothing=0.0)` | Smoothed histogram / ordinal-CDF scalar density head |
+| `BinnedDensityLoss` | `BinnedDensityLoss(bin_edges, sigma=None, label_smoothing=0.0)` | Smoothed histogram / ordinal-CDF scalar density head; HL-Gauss with `sigma ≈ 0.75 × bin width`; `mean(logits)` is the point prediction |
 | `JointBinnedDensityLoss` | `JointBinnedDensityLoss(bin_edges, n_targets=None, max_joint_bins=4096, ...)` | Joint low-dimensional multi-target binned density/CDF head |
 | `CumulativeCDFLoss` | `CumulativeCDFLoss(bin_centers, reduction="mean")` | Binned CDF squared-error loss |
 | `cumulative_cdf_loss` | `cumulative_cdf_loss(logits, target, bin_centers)` | Functional binned CDF loss |

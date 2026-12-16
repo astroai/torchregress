@@ -137,6 +137,7 @@ def test_reduction_behavior():
         "EvidentialRegressionLoss",
         "MultiExpectileLoss",
         "MultiQuantileLoss",
+        "AdaptiveQuantileLoss",  # Needs Q quantiles + 1 scale column
         "QuantileLoss",
         "ExpectileLoss",
         "ExpectileCrossoverLoss",

@@ -340,18 +340,39 @@ class NoiseAwareDensityLoss(BaseLoss):
 
 
 class BinnedDensityLoss(BaseLoss):
-    """Smoothed histogram / ordinal CDF head for scalar targets.
+    r"""Smoothed histogram / ordinal CDF head for scalar targets.
 
     The model outputs one logit per target bin.  Hard labels are one-hot
     categorical targets; with ``sigma`` the target is replaced by its Gaussian
     measurement distribution integrated over each bin, yielding a soft-target
-    cross-entropy score. This is not a deconvolved measurement likelihood.
+    cross-entropy. This is not a deconvolved measurement likelihood.
     Sampling and the CDF use uniform density within each finite bin.
+
+    With a fixed ``sigma`` of about 0.75 bin widths this is the HL-Gauss loss
+    (histogram loss with a Gaussian target, Imani & White 2018), a strong
+    replacement for MSE as a point-regression objective (Farebrother et al. 2024;
+    Rudenko et al. 2026, arXiv:2610.13909). The point prediction is the expected
+    bin centre, :meth:`mean`:
+
+    .. math::
+
+        p_k(y) = \Phi\Big(\frac{e_{k+1} - y}{\sigma}\Big)
+               - \Phi\Big(\frac{e_k - y}{\sigma}\Big),
+        \qquad
+        L = -\sum_k p_k(y) \log \operatorname{softmax}(z)_k,
+        \qquad
+        \hat y = \sum_k \operatorname{softmax}(z)_k \, \frac{e_k + e_{k+1}}{2},
+
+    with :math:`p_k` renormalised over the finite bin range.
 
     Parameters
     ----------
     bin_edges:
         Strictly increasing bin boundaries, length ``K + 1`` for ``K`` logits.
+    sigma:
+        Default Gaussian target width, used when :meth:`forward` gets no
+        ``sigma``. ``None`` (default) gives one-hot targets. For HL-Gauss use
+        ``0.75 * bin_width``.
     label_smoothing:
         Uniform categorical smoothing in ``[0, 1)``.
     reduction:
@@ -364,10 +385,14 @@ class BinnedDensityLoss(BaseLoss):
         self,
         bin_edges: Tensor | list[float] | tuple[float, ...],
         *,
+        sigma: Optional[float] = None,
         label_smoothing: float = 0.0,
         reduction: str = "mean",
     ) -> None:
         super().__init__(reduction=reduction)
+        if sigma is not None and (not math.isfinite(float(sigma)) or float(sigma) < 0):
+            raise ValueError("sigma must be a finite nonnegative number")
+        self.sigma = None if sigma is None else float(sigma)
         edge_dtype = (
             bin_edges.dtype
             if isinstance(bin_edges, Tensor) and bin_edges.is_floating_point()
@@ -444,6 +469,8 @@ class BinnedDensityLoss(BaseLoss):
         if target.numel() != y_pred.shape[0]:
             raise ValueError("BinnedDensityLoss supports one scalar target per row")
         target = target.reshape(-1)
+        if sigma is None:
+            sigma = self.sigma
         if mask is not None:
             if mask.numel() != len(target):
                 raise ValueError("mask must contain one entry per scalar target")
@@ -459,6 +486,21 @@ class BinnedDensityLoss(BaseLoss):
         log_probs = torch.log_softmax(y_pred, dim=-1)
         nll = -(probs * log_probs).sum(dim=-1)
         return self._reduce(nll, mask, weights)
+
+    def mean(self, y_pred: Tensor) -> Tensor:
+        """Point prediction: the expected bin centre under the predicted bin probabilities.
+
+        Example
+        -------
+        >>> loss_fn = BinnedDensityLoss(torch.linspace(-3, 3, 61), sigma=0.075)
+        >>> loss_fn.mean(torch.zeros(2, 60)).abs().max() < 1e-6  # uniform: mid-range
+        tensor(True)
+        """
+        if y_pred.dim() != 2 or y_pred.shape[-1] != self.n_bins:
+            raise ValueError(f"y_pred must be [B, {self.n_bins}] bin logits")
+        edges = self.bin_edges.to(y_pred)
+        centres = 0.5 * (edges[1:] + edges[:-1])
+        return torch.softmax(y_pred, dim=-1) @ centres
 
     def log_prob(self, y_pred: Tensor, target: Tensor) -> Tensor:
         """Per-sample log density of the uniform-within-bin distribution."""
