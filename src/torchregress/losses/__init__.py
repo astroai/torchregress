@@ -159,6 +159,7 @@ from .prime import ConR, PrimeLoss, UncertaintyAwareConR, conr_loss, uniform_pro
 
 # Quantile losses
 from .quantile import (
+    AdaptiveQuantileLoss,
     MultiQuantileLoss,
     QuantileCrossoverLoss,
     QuantileLoss,
@@ -224,6 +225,7 @@ from .uncertain_gt import (
 from .wasserstein1d import DiscreteWasserstein1Loss, discrete_wasserstein1
 
 __all__ = [
+    "AdaptiveQuantileLoss",
     "AFTLoss",
     "AdaptiveRobustLoss",
     "AsymmetricLaplaceNLLLoss",

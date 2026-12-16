@@ -2,13 +2,13 @@
 
 _Generated provenance_: `tools/render_method_catalog.py:render_markdown`
 _Source artifacts_: `reports/method_catalog_latest.json`
-_Generated date_: `2026-12-12`
+_Generated date_: `2026-12-16`
 
 It is a code-backed snapshot used to reduce docs drift in the task-first matrix.
 
 ## Summary
 
-- Total methods: `178`
+- Total methods: `179`
 - Peer methods present: `SWAG`, `BayesianNeuralNetwork`, `MixtureDensityLoss`
 
 ### By Family
@@ -44,7 +44,7 @@ It is a code-backed snapshot used to reduce docs drift in the task-first matrix.
 | `poisson` | 4 |
 | `poisson_gaussian` | 4 |
 | `probabilistic_loss` | 13 |
-| `quantile` | 2 |
+| `quantile` | 3 |
 | `representation_regularizer` | 1 |
 | `robust_algorithm` | 2 |
 | `robust_loss` | 9 |
@@ -63,7 +63,7 @@ It is a code-backed snapshot used to reduce docs drift in the task-first matrix.
 |---|---:|
 | `Core` | 7 |
 | `Strong` | 20 |
-| `Available` | 151 |
+| `Available` | 152 |
 
 ## Method Rows
 
@@ -212,6 +212,7 @@ Legend: `*` suffix means partial support. This snapshot is for discovery and com
 | `MultivariateGaussianLoss` | `probabilistic_loss` | `Strong` | `multi_target`, `correlated_targets` | `aleatoric`, `calibration*`, `ood*` | `torchregress.losses.MultivariateGaussianLoss` |
 | `NeighborhoodCovariancePseudoLabeler` | `probabilistic_loss` | `Available` | `pseudo_labels`, `heteroscedastic_noise`, `self_supervision` | `aleatoric*`, `calibration*`, `ood*` | `torchregress.algorithms.NeighborhoodCovariancePseudoLabeler` |
 | `RobustMultiSourceGaussianNLLLoss` | `probabilistic_loss` | `Available` | `multi_target`, `correlated_targets`, `missing_labels`, `robust` | `aleatoric`, `calibration*`, `ood*` | `torchregress.losses.RobustMultiSourceGaussianNLLLoss` |
+| `AdaptiveQuantileLoss` | `quantile` | `Available` | `point_prediction`, `non_gaussian`, `multi_quantile`, `heteroscedastic` | `aleatoric`, `calibration*`, `ood*` | `torchregress.losses.AdaptiveQuantileLoss` |
 | `MultiQuantileLoss` | `quantile` | `Strong` | `prediction_intervals`, `non_gaussian`, `multi_quantile` | `calibration`, `ood*` | `torchregress.losses.MultiQuantileLoss` |
 | `QuantileLoss` | `quantile` | `Core` | `prediction_intervals`, `non_gaussian` | `calibration`, `ood*` | `torchregress.losses.QuantileLoss` |
 | `UncertaintyAwareConR` | `representation_regularizer` | `Available` | `imbalanced_regression`, `noisy_labels`, `scalar_targets` | `ood*` | `torchregress.losses.UncertaintyAwareConR` |

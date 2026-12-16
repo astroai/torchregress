@@ -153,6 +153,7 @@ Distribution-free models for **specific aspects** of the conditional distributio
 | `ExpectileLoss` | $\hat{e}_\tau$: conditional expectile | $\lvert\tau - \mathbf{1}_{y < \hat{e}_\tau}\rvert(y - \hat{e}_\tau)^2$ |
 | `MultiExpectileLoss` | Multiple expectiles | — |
 | `QuantileCrossoverLoss` | — | Penalises $\hat{q}_{\tau_1} > \hat{q}_{\tau_2}$ when $\tau_1 < \tau_2$ |
+| `AdaptiveQuantileLoss` | Quantile grid; mean is the point prediction (AdaQR) | Pinball with a learned per-input Gaussian smoothing of $y$ |
 
 Read the full [Quantile & Expectile guide](quantile_expectile.md) — crossover penalties, multi-level prediction intervals, expectile-to-quantile conversion. For minimum-volume prediction sets with a learned level-set boundary, see [Super-Level-Set (SLS) regression](sls.md).
 
@@ -309,7 +310,7 @@ Read the full [Imbalanced regression guide](imbalanced.md) — density weighting
 |:-----|:---------|
 | `NoisyTargetGaussianNLL` | Adds known target-noise $\sigma_y^2$ to predicted variance |
 | `NoiseAwareDensityLoss` | Marginal likelihood for flow/MDN density under label noise |
-| `BinnedDensityLoss` | Smoothed histogram / ordinal-CDF scalar density |
+| `BinnedDensityLoss` | Smoothed histogram / ordinal-CDF scalar density; HL-Gauss point regression with a fixed `sigma` |
 | `JointBinnedDensityLoss` | Joint low-dimensional multi-target binned density/CDF (capped histogram) |
 | `ConsistencyRegLoss` | Teacher-student consistency |
 | `PseudoLabelNLL` | Blends observed + pseudo labels |

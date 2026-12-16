@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `losses.AdaptiveQuantileLoss` (AdaQR, Rudenko et al. 2026, arXiv:2610.13909): pinball
+  loss with a learned per-input Gaussian smoothing of the target (half the squared energy
+  distance plus a scale penalty). Head width `Q + 1`; `point_prediction` and
+  `smoothing_scale` helpers; `fit_tabular` maps it with the new `"location_scale"` layout.
+- `fit_tabular(optimizer="muon", muon_lr=...)`: `torch.optim.Muon` on the hidden
+  `nn.Linear` weight matrices and AdamW on the head, biases and embeddings.
+- `BinnedDensityLoss(sigma=...)` default target width and `BinnedDensityLoss.mean`
+  (expected bin centre): with `sigma ≈ 0.75 × bin width` this is the HL-Gauss loss.
+  `fit_tabular` now returns its bin logits unmapped (`"none"` layout) instead of
+  rescaling them as locations.
+
 ## [0.5.0] - 2026-12-13
 
 ### Added

@@ -149,3 +149,20 @@ def test_binned_density_preserves_close_float64_edges():
     torch.testing.assert_close(loss.bin_edges, edges, rtol=0, atol=0)
     probabilities = loss.bin_probabilities(torch.tensor([1.0 + 5e-9], dtype=torch.float64))
     torch.testing.assert_close(probabilities, torch.tensor([[0.0, 1.0, 0.0]], dtype=torch.float64))
+
+
+def test_binned_density_default_sigma_is_hl_gauss():
+    """A constructor sigma is the HL-Gauss target width; a forward sigma overrides it."""
+    import torch
+
+    from torchregress.losses import BinnedDensityLoss
+
+    edges = torch.linspace(-2.0, 2.0, 21)
+    logits, y = torch.randn(5, 20), torch.randn(5)
+    hl = BinnedDensityLoss(edges, sigma=0.15)
+    assert torch.allclose(hl(logits, y), BinnedDensityLoss(edges)(logits, y, sigma=0.15))
+    assert torch.allclose(hl(logits, y, sigma=0.0), BinnedDensityLoss(edges)(logits, y))
+    centres = 0.5 * (edges[1:] + edges[:-1])
+    peaked = torch.full((1, 20), -50.0)
+    peaked[0, 7] = 50.0
+    assert torch.allclose(hl.mean(peaked), centres[7:8])
