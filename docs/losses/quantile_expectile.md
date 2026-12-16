@@ -120,6 +120,42 @@ loss_fn = QuantileCrossoverLoss(
 !!! tip "When to use"
     Always prefer `QuantileCrossoverLoss` over plain `MultiQuantileLoss` — it prevents unphysical crossing of prediction bands at essentially no extra cost.
 
+### AdaptiveQuantileLoss (AdaQR)
+
+Adaptive quantile regression [4] adds one output that sets a per-input smoothing
+scale $\sigma_\ell(x)$. The observed target $y$ is replaced by
+$\mathcal N(y, \sigma_\ell^2)$ and the loss is half the squared energy distance
+between the predicted quantiles and that Gaussian, plus a penalty $\lambda\sigma_\ell$:
+
+$$
+\mathcal L = \frac{1}{Q}\sum_{i=1}^{Q}\Big[(q_i - y)\big(2\Phi(z_i) - 1\big) + 2\sigma_\ell\,\varphi(z_i) + (2\tau_i - 1)(y - q_i)\Big] - \frac{\sigma_\ell}{\sqrt{\pi}} + \lambda\sigma_\ell,
+\qquad z_i = \frac{q_i - y}{\sigma_\ell}.
+$$
+
+As $\sigma_\ell \to 0$ this is twice `MultiQuantileLoss`. Noisy regions learn a
+larger $\sigma_\ell$ (under Gaussian noise $\sigma_\ell^2 \propto \operatorname{Var}[y\mid x]$),
+which slows overfitting there while quiet regions keep learning, so one global
+early-stopping epoch suits both. The scale is used only in training; the point
+prediction is the mean of the quantiles. On 28 tabular benchmarks [4] it improved the
+median RMSE over MSE by 0.25–0.97% across four backbones, more than plain quantile loss.
+
+```python
+import numpy as np
+import torch
+from torchregress.losses import AdaptiveQuantileLoss
+from torchregress.models import TabularMLP, fit_tabular
+
+rng = np.random.default_rng(0)
+X = rng.normal(size=(1000, 4))
+y = np.sin(X[:, 0]) + (0.1 + 0.5 * np.abs(X[:, 1])) * rng.normal(size=1000)
+
+loss_fn = AdaptiveQuantileLoss(quantiles=31, scale_penalty=0.4)  # 31 quantiles + 1 scale
+fit = fit_tabular(TabularMLP(4, 32), loss_fn, X, y, epochs=30, optimizer="muon")
+out = fit.predict(X)                  # quantiles and scale in the original units
+point = loss_fn.point_prediction(out) # [n, 1]: mean of the 31 quantiles
+print(point.shape)
+```
+
 ---
 
 ## Expectile Losses
@@ -220,3 +256,4 @@ Asymmetric least squares is `ExpectileLoss(expectile=...)`.
 | 1 | R. Koenker, G. Bassett. ["Regression Quantiles."](https://www.jstor.org/stable/1913643) *Econometrica*, 46(1):33–50, **1978**. |
 | 2 | W.K. Newey, J.L. Powell. ["Asymmetric Least Squares Estimation and Testing."](https://www.jstor.org/stable/1913610) *Econometrica*, 55(4):819–847, **1987**. |
 | 3 | V. Chernozhukov, I. Fernández-Val, A. Galichon. ["Quantile and Probability Curves without Crossing."](https://arxiv.org/abs/0704.3649) *Econometrica*, 78(3):1093–1125, **2010**. |
+| 4 | D. Rudenko, G. Bulgakov, N. Kartashev, I. Rubachev, D. Krasylnikov, A. Babenko. ["Revisiting Tabular Deep Regression: Objectives and the Limits of Global Early Stopping."](https://arxiv.org/abs/2610.13909) arXiv:2610.13909, **2026**. |

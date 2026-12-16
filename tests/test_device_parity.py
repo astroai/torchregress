@@ -301,6 +301,16 @@ def _quantile_stack(cls: Callable[..., Any], levels: list[float], **init: Any) -
     return build
 
 
+def _adaptive_quantile(r: _Rng) -> Built:
+    """AdaQR: 3 sorted quantiles plus one raw scale column, two targets."""
+    q = r.sorted_cols(N, 3, 2)
+    return (
+        L.AdaptiveQuantileLoss(3),
+        (torch.cat([q, r.normal(N, 1, 2)], dim=1), r.normal(N, 2)),
+        {"mask": r.mask(N, 2), "weights": r.uniform(N, 2, lo=0.5, hi=1.5)},
+    )
+
+
 def _mdn(cls: Callable[..., Any], cov: str) -> Builder:
     def build(r: _Rng) -> Built:
         k, f = 3, 2
@@ -710,6 +720,7 @@ LOSS_CASES: dict[str, Builder] = {
     "quantile_loss": _quantile_fn,
     "MultiQuantileLoss": _quantile_stack(L.MultiQuantileLoss, [0.1, 0.5, 0.9]),
     "QuantileCrossoverLoss": _quantile_stack(L.QuantileCrossoverLoss, [0.1, 0.5, 0.9]),
+    "AdaptiveQuantileLoss": _adaptive_quantile,
     "ExpectileLoss": _point(L.ExpectileLoss, expectile=0.3),
     "expectile_loss": _expectile_fn,
     "MultiExpectileLoss": _quantile_stack(L.MultiExpectileLoss, [0.1, 0.5, 0.9]),

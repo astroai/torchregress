@@ -57,11 +57,24 @@ concatenated with the raw value (Gorishniy et al., 2022). `out_features` is
 
 ## fit_tabular
 
-`fit_tabular(model, loss_fn, X_train, y_train, *, X_val=None, y_val=None, val_fraction=0.15, epochs=100, batch_size=256, lr=2e-3, weight_decay=1e-2, patience=20, seed=0, device=None, scheduler="onecycle", grad_clip=1.0, standardize_target=True, output_layout="auto", preprocessor=None) -> TabularFit`
+`fit_tabular(model, loss_fn, X_train, y_train, *, X_val=None, y_val=None, val_fraction=0.15, epochs=100, batch_size=256, lr=2e-3, weight_decay=1e-2, patience=20, optimizer="adamw", muon_lr=None, seed=0, device=None, scheduler="onecycle", grad_clip=1.0, standardize_target=True, output_layout="auto", preprocessor=None) -> TabularFit`
 
 Trains with AdamW and early stopping; calls `loss_fn(model(x), y)` with `y` of
 shape `(batch, D)` in standardised units. Restores the best-validation weights.
 Leaves the global torch RNG untouched.
+
+`optimizer="muon"` trains the hidden `nn.Linear` weight matrices with
+`torch.optim.Muon` (RMS matched to AdamW, peak rate `muon_lr`, default `lr`) and the
+output head, biases and embeddings with AdamW. On tabular MLPs this alone improved
+the median RMSE by about 1.5% over AdamW (Gorishniy et al. 2026, arXiv:2604.15297;
+Rudenko et al. 2026, arXiv:2610.13909).
+
+| `output_layout` | Picked for | `predict` mapping |
+|:--|:--|:--|
+| `"location"` | point and quantile heads | `mu + sigma * out` |
+| `"gaussian"` / `"variance"` | `GaussianNLLLoss` | mean as location; log-variance `+ 2 log sigma` / variance `× sigma²` |
+| `"location_scale"` | `AdaptiveQuantileLoss` | quantiles as location, last (scale) block `× sigma` |
+| `"none"` | `BinnedDensityLoss`, or no target standardisation | raw outputs (bin logits; edges in standardised units) |
 
 ## TabularFit
 

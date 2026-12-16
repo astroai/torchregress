@@ -12,8 +12,13 @@ References
 ----------
 Koenker, R., & Bassett, G. (1978). Regression Quantiles. Econometrica,
 46(1), 33-50.
+
+Rudenko, D., Bulgakov, G., Kartashev, N., Rubachev, I., Krasylnikov, D., &
+Babenko, A. (2026). Revisiting Tabular Deep Regression: Objectives and the
+Limits of Global Early Stopping. arXiv:2610.13909.
 """
 
+import math
 from typing import Any, List, Optional, Union, cast
 
 import torch
@@ -373,6 +378,157 @@ class QuantileCrossoverLoss(RegressionLoss):
 
         # Apply final reduction
         return self._reduce(final_loss, mask, weights)
+
+
+@register_regression_loss("adaptive_quantile")
+class AdaptiveQuantileLoss(RegressionLoss):
+    r"""Adaptive quantile regression (AdaQR): pinball loss with learned target smoothing.
+
+    The model predicts ``Q`` quantiles :math:`q_1 \le \dots \le q_Q` at levels
+    :math:`\tau_i` plus one extra output that sets a per-input smoothing scale
+    :math:`\sigma_\ell(x)`. The observed target is replaced by the Gaussian
+    :math:`\mathcal N(y, \sigma_\ell^2)` and the loss is half the squared energy
+    distance between the predicted quantile distribution :math:`F` and that Gaussian,
+    plus a penalty on the scale (Rudenko et al. 2026, eq. 1):
+
+    .. math::
+
+        L = \frac{1}{Q}\sum_{i=1}^{Q}\Big[(q_i - y)\big(2\Phi(z_i) - 1\big)
+            + 2\sigma_\ell\,\varphi(z_i) + (2\tau_i - 1)(y - q_i)\Big]
+            - \frac{\sigma_\ell}{\sqrt{\pi}} + \lambda\,\sigma_\ell,
+        \qquad z_i = \frac{q_i - y}{\sigma_\ell}.
+
+    The :math:`(2\tau_i - 1)\,y` term does not depend on the model; it is kept so
+    that as :math:`\sigma_\ell \to 0` the loss is exactly twice
+    :class:`MultiQuantileLoss` (the pinball / quantile-CRPS loss). Larger
+    :math:`\sigma_\ell` makes the quantile updates less sensitive to single labels,
+    and under Gaussian noise the optimal :math:`\sigma_\ell^2` is proportional to
+    :math:`\operatorname{Var}[y \mid x]` (the paper's Proposition 1). The aim is to
+    slow overfitting in noisy regions while quiet regions keep learning, so that one
+    global early-stopping epoch suits both.
+
+    The scale is only used in training. The point prediction is the mean of the
+    predicted quantiles (:meth:`point_prediction`), as for quantile regression.
+
+    Args:
+        quantiles: Ascending quantile levels, or an integer ``Q`` for the ``Q``
+            equally spaced levels ``(i - 1/2) / Q``. The paper uses 999 levels from
+            0.001 to 0.999.
+        scale_penalty: :math:`\lambda \ge 0`. The authors' code tunes
+            ``regularizer = 1 - lambda * sqrt(pi)`` instead; their tuned values span
+            about 0.01 to 0.7, i.e. :math:`\lambda` from about 0.17 to 0.56.
+        scale_offset: Added to the raw scale output before
+            :math:`\sigma_\ell = |a(x) + b_0| + \epsilon`, so that a head
+            initialised near zero starts at :math:`\sigma_\ell \approx b_0` (the
+            paper starts at 0.5, in standardised target units).
+        min_scale: :math:`\epsilon`, the floor of :math:`\sigma_\ell`.
+        reduction: ``'mean'``, ``'sum'`` or ``'none'`` (per sample and target, ``[B, D]``).
+
+    Shapes:
+        ``y_pred`` is ``[B, Q + 1]`` for one target or ``[B, Q + 1, D]``: the first
+        ``Q`` entries along dim 1 are the quantiles, the last one is the raw scale.
+        ``target`` is ``[B]`` or ``[B, D]``. With
+        :func:`~torchregress.models.fit_tabular` give the model ``Q + 1`` outputs per
+        target; the ``"location_scale"`` output layout is picked automatically.
+
+    Example:
+        >>> loss_fn = AdaptiveQuantileLoss(quantiles=3, scale_penalty=0.4)
+        >>> y_pred = torch.tensor([[-1.0, 0.0, 1.0, 0.0]])  # 3 quantiles + raw scale
+        >>> loss_fn(y_pred, torch.tensor([0.2]))
+        tensor(0.2923)
+        >>> loss_fn.point_prediction(y_pred)
+        tensor([[0.]])
+
+    Reference:
+        Rudenko et al. (2026), arXiv:2610.13909.
+    """
+
+    def __init__(
+        self,
+        quantiles: Union[int, List[float], torch.Tensor] = 99,
+        scale_penalty: float = 0.4,
+        scale_offset: float = 0.5,
+        min_scale: float = 1e-5,
+        reduction: str = "mean",
+    ) -> None:
+        super().__init__(reduction=reduction)
+        if isinstance(quantiles, int):
+            if quantiles < 1:
+                raise ValueError("quantiles must be a positive integer or a list of levels")
+            levels = (torch.arange(quantiles, dtype=torch.float32) + 0.5) / quantiles
+        else:
+            levels = torch.as_tensor(quantiles, dtype=torch.float32).reshape(-1)
+        if levels.numel() > 1 and not bool(torch.all(levels[1:] > levels[:-1])):
+            raise ValueError(f"quantiles must be ascending, got {levels.tolist()}")
+        self.register_buffer("quantiles", validate_quantile(levels))
+        self.num_quantiles = int(levels.numel())
+        if not math.isfinite(scale_penalty) or scale_penalty < 0:
+            raise ValueError("scale_penalty must be a finite nonnegative number")
+        if not math.isfinite(min_scale) or min_scale <= 0:
+            raise ValueError("min_scale must be positive")
+        self.scale_penalty = float(scale_penalty)
+        self.scale_offset = float(scale_offset)
+        self.min_scale = float(min_scale)
+
+    def _split3(self, y_pred: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        k = self.num_quantiles + 1
+        if y_pred.dim() == 2:
+            y_pred = y_pred.unsqueeze(-1)
+        if y_pred.dim() != 3 or y_pred.shape[1] != k:
+            raise ValueError(
+                f"y_pred must be [batch, {k}] or [batch, {k}, targets] "
+                f"({self.num_quantiles} quantiles + 1 scale), got {list(y_pred.shape)}"
+            )
+        return y_pred[:, :-1], y_pred[:, -1]
+
+    def smoothing_scale(self, y_pred: torch.Tensor) -> torch.Tensor:
+        r"""Smoothing scale :math:`\sigma_\ell`, shape ``[B, D]``."""
+        _, raw = self._split3(y_pred)
+        return (raw + self.scale_offset).abs() + self.min_scale
+
+    def point_prediction(self, y_pred: torch.Tensor) -> torch.Tensor:
+        """Mean of the predicted quantiles, shape ``[B, D]``."""
+        q, _ = self._split3(y_pred)
+        return q.mean(dim=1)
+
+    def forward(
+        self,
+        y_pred: torch.Tensor,
+        target: torch.Tensor,
+        mask: Optional[torch.Tensor] = None,
+        weights: Optional[torch.Tensor] = None,
+        **kwargs: Any,
+    ) -> torch.Tensor:
+        """Per-sample AdaQR loss; see the class docstring."""
+        q, raw = self._split3(y_pred)
+        if target.dim() == 1:
+            target = target.unsqueeze(1)
+        if target.dim() != 2 or target.shape[0] != q.shape[0] or target.shape[1] != q.shape[2]:
+            raise ValueError(
+                f"target shape {list(target.shape)} does not match {q.shape[2]} targets "
+                f"for batch {q.shape[0]}"
+            )
+        if mask is not None and mask.dim() == 1:
+            mask = mask.unsqueeze(1)
+        if weights is not None and weights.dim() == 1:
+            weights = weights.unsqueeze(1)
+        target = target.to(q.dtype)
+        if mask is not None:
+            # Masked labels may be NaN; replace them so no NaN reaches the gradient.
+            target = torch.where(mask.to(torch.bool).expand_as(target), target, q.detach()[:, 0])
+        sigma = ((raw + self.scale_offset).abs() + self.min_scale).unsqueeze(1)  # [B, 1, D]
+        y = target.unsqueeze(1)
+        tau = cast(torch.Tensor, self.quantiles).to(q).reshape(1, -1, 1)
+        err = q - y
+        z = err / sigma
+        smoothed_abs = err * torch.erf(z / math.sqrt(2.0)) + sigma * math.sqrt(
+            2.0 / math.pi
+        ) * torch.exp(-0.5 * z.square())
+        per_level = smoothed_abs - (2.0 * tau - 1.0) * err
+        loss = per_level.mean(dim=1) + (self.scale_penalty - 1.0 / math.sqrt(math.pi)) * (
+            sigma.squeeze(1)
+        )
+        return self._reduce(loss, mask, weights)
 
 
 def quantile_loss(

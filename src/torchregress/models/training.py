@@ -12,9 +12,12 @@ import torch
 from torch import nn
 
 from ..losses.gaussian import GaussianNLLLoss
+from ..losses.noise_aware_density import BinnedDensityLoss
+from ..losses.quantile import AdaptiveQuantileLoss
 from .preprocessing import ArrayLike, TabularPreprocessor
 
-OutputLayout = Literal["auto", "location", "gaussian", "variance", "none"]
+OutputLayout = Literal["auto", "location", "location_scale", "gaussian", "variance", "none"]
+OptimizerName = Literal["adamw", "muon"]
 
 
 def _as_2d_tensor(a: ArrayLike, dtype: torch.dtype, name: str) -> torch.Tensor:
@@ -73,7 +76,9 @@ class TabularFit:
         ``2 log sigma``. The result feeds the same loss function used for training.
         Flat outputs with more than one target are read as consecutive blocks of ``D``
         columns. The ``"variance"`` layout (``GaussianNLLLoss(log_variance=False)``)
-        scales the variance block by ``sigma ** 2``.
+        scales the variance block by ``sigma ** 2``. The ``"location_scale"`` layout
+        (:class:`~torchregress.losses.AdaptiveQuantileLoss`) maps every block but the
+        last as a location and multiplies the last (scale) block by ``sigma``.
 
         Parameters
         ----------
@@ -111,6 +116,8 @@ class TabularFit:
             out = torch.cat([out[:, :1] * sd + mu, out[:, 1:] + 2.0 * torch.log(sd)], dim=1)
         elif self.output_layout == "variance":
             out = torch.cat([out[:, :1] * sd + mu, out[:, 1:] * sd**2], dim=1)
+        elif self.output_layout == "location_scale":
+            out = torch.cat([out[:, :-1] * sd + mu, out[:, -1:] * sd], dim=1)
         else:
             out = out * sd + mu
         return out.reshape(n, k)
@@ -147,7 +154,59 @@ def _resolve_layout(loss_fn: Callable[..., torch.Tensor], layout: OutputLayout) 
         return layout
     if isinstance(loss_fn, GaussianNLLLoss):
         return "gaussian" if loss_fn.log_variance else "variance"
+    if isinstance(loss_fn, AdaptiveQuantileLoss):
+        return "location_scale"
+    if isinstance(loss_fn, BinnedDensityLoss):
+        return "none"  # bin logits; the bin edges live in the standardised target space
     return "location"
+
+
+def _muon_split(model: nn.Module) -> tuple[list[nn.Parameter], list[nn.Parameter]]:
+    """Hidden ``nn.Linear`` weight matrices for Muon, everything else for AdamW.
+
+    The last ``nn.Linear`` (taken as the output head) stays with AdamW, as in
+    Gorishniy et al. (2026) and Rudenko et al. (2026), and so do biases,
+    embeddings and normalisation parameters.
+    """
+    linears = [m for m in model.modules() if isinstance(m, nn.Linear)]
+    muon_ids = {id(m.weight) for m in linears[:-1] if m.weight.requires_grad}
+    muon, other = [], []
+    for p in model.parameters():
+        if not p.requires_grad:
+            continue
+        (muon if id(p) in muon_ids else other).append(p)
+    return muon, other
+
+
+def _make_optimizers(
+    model: nn.Module,
+    optimizer: str,
+    lr: float,
+    weight_decay: float,
+    muon_lr: float,
+) -> list[tuple[torch.optim.Optimizer, float]]:
+    """Optimizers paired with their peak learning rates."""
+    if optimizer == "adamw":
+        return [(torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay), lr)]
+    if optimizer != "muon":
+        raise ValueError(f"unknown optimizer {optimizer!r}; use 'adamw' or 'muon'")
+    muon_params, other = _muon_split(model)
+    opts: list[tuple[torch.optim.Optimizer, float]] = []
+    if muon_params:
+        opts.append(
+            (
+                torch.optim.Muon(
+                    muon_params,
+                    lr=muon_lr,
+                    weight_decay=weight_decay,
+                    adjust_lr_fn="match_rms_adamw",
+                ),
+                muon_lr,
+            )
+        )
+    if other:
+        opts.append((torch.optim.AdamW(other, lr=lr, weight_decay=weight_decay), lr))
+    return opts
 
 
 def fit_tabular(
@@ -164,6 +223,8 @@ def fit_tabular(
     lr: float = 2e-3,
     weight_decay: float = 1e-2,
     patience: int = 20,
+    optimizer: OptimizerName = "adamw",
+    muon_lr: Optional[float] = None,
     seed: int = 0,
     device: Union[str, torch.device, None] = None,
     scheduler: Literal["onecycle", "cosine", "none"] = "onecycle",
@@ -172,7 +233,7 @@ def fit_tabular(
     output_layout: OutputLayout = "auto",
     preprocessor: Union[TabularPreprocessor, None, bool] = None,
 ) -> TabularFit:
-    """Train ``model`` with AdamW, a one-cycle schedule and early stopping.
+    """Train ``model`` with AdamW (or Muon), a one-cycle schedule and early stopping.
 
     Recipe (after RealMLP, Holzmueller et al. 2024): inputs are robust-scaled and
     smooth-clipped by a :class:`TabularPreprocessor` fitted on the training rows;
@@ -206,10 +267,20 @@ def fit_tabular(
         Held-out share when no explicit validation set is given. ``0`` disables
         validation: the model trains for all ``epochs`` and the final weights are kept.
     epochs, batch_size, lr, weight_decay : float or int
-        AdamW budget. ``lr`` is the peak learning rate.
+        Optimizer budget. ``lr`` is the peak AdamW learning rate.
     patience : int, default 20
         Epochs without validation improvement before stopping. With a one-cycle
         schedule a stop leaves the learning rate high; the best weights are restored.
+    optimizer : {"adamw", "muon"}, default "adamw"
+        ``"muon"`` trains the hidden ``nn.Linear`` weight matrices with
+        :class:`torch.optim.Muon` (orthogonalised momentum, Jordan et al. 2024) and
+        the output head, biases and all other parameters with AdamW, the split used
+        for tabular MLPs by Gorishniy et al. (2026, arXiv:2604.15297) and Rudenko
+        et al. (2026, arXiv:2610.13909). Muon's update is rescaled to AdamW's RMS
+        (``adjust_lr_fn="match_rms_adamw"``), so a learning rate close to ``lr`` is a
+        sensible start.
+    muon_lr : float, optional
+        Peak learning rate of the Muon group; defaults to ``lr``.
     seed : int, default 0
         Seed for the split, shuffling and dropout.
     device : str or torch.device, optional
@@ -320,24 +391,26 @@ def fit_tabular(
     if not standardize_target and output_layout == "auto" and layout == "location":
         layout = "none"  # identity mapping; keep a Gaussian layout so wrappers can use it
     steps_per_epoch = math.ceil(len(Xtr) / batch_size)
-    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
-    sched: Optional[torch.optim.lr_scheduler.LRScheduler]
+    optimizers = _make_optimizers(
+        model, optimizer, lr, weight_decay, lr if muon_lr is None else muon_lr
+    )
+    scheds: list[torch.optim.lr_scheduler.LRScheduler] = []
     total_steps = epochs * steps_per_epoch
-    if scheduler == "onecycle" and total_steps < 4:
-        sched = None  # too few steps for a warm-up and an annealing phase
-    elif scheduler == "onecycle":
-        # OneCycleLR needs at least one full step in its warm-up phase
-        # (pct_start * total_steps > 1), else it divides by zero.
-        pct_start = min(0.5, max(0.1, 2.0 / total_steps))
-        sched = torch.optim.lr_scheduler.OneCycleLR(
-            opt, max_lr=lr, total_steps=total_steps, pct_start=pct_start
-        )
-    elif scheduler == "cosine":
-        sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs * steps_per_epoch)
-    elif scheduler == "none":
-        sched = None
-    else:
+    if scheduler not in ("onecycle", "cosine", "none"):
         raise ValueError(f"unknown scheduler {scheduler!r}")
+    for opt, peak_lr in optimizers:
+        if scheduler == "onecycle" and total_steps >= 4:
+            # OneCycleLR needs at least one full step in its warm-up phase
+            # (pct_start * total_steps > 1), else it divides by zero. Fewer than
+            # four steps leave no room for a warm-up and an annealing phase.
+            pct_start = min(0.5, max(0.1, 2.0 / total_steps))
+            scheds.append(
+                torch.optim.lr_scheduler.OneCycleLR(
+                    opt, max_lr=peak_lr, total_steps=total_steps, pct_start=pct_start
+                )
+            )
+        elif scheduler == "cosine":
+            scheds.append(torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=total_steps))
 
     history: dict[str, list[float]] = {"train_loss": [], "val_loss": [], "lr": []}
     best = float("inf")
@@ -355,17 +428,19 @@ def fit_tabular(
             for i in range(0, len(Xtr), batch_size):
                 idx = order[i : i + batch_size]
                 loss = loss_fn(model(Xtr[idx]), ytr[idx])
-                opt.zero_grad(set_to_none=True)
+                for opt, _ in optimizers:
+                    opt.zero_grad(set_to_none=True)
                 loss.backward()
                 if grad_clip is not None:
                     nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
-                opt.step()
-                if sched is not None:
+                for opt, _ in optimizers:
+                    opt.step()
+                for sched in scheds:
                     sched.step()
                 total += float(loss.detach()) * len(idx)
             train_loss = total / len(Xtr)
             history["train_loss"].append(train_loss)
-            history["lr"].append(opt.param_groups[0]["lr"])
+            history["lr"].append(optimizers[-1][0].param_groups[0]["lr"])
             if has_val:
                 model.eval()
                 with torch.no_grad():

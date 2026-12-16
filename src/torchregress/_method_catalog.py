@@ -430,6 +430,19 @@ _METHODS: tuple[MethodMetadata, ...] = (
         notes="Multi-quantile loss; multiple quantile predictions per target dimension.",
     ),
     MethodMetadata(
+        name="AdaptiveQuantileLoss",
+        family="quantile",
+        public_path="torchregress.losses.AdaptiveQuantileLoss",
+        task_tags=("point_prediction", "non_gaussian", "multi_quantile", "heteroscedastic"),
+        maturity="Available",
+        non_gaussian="yes",
+        aleatoric="yes",
+        notes=(
+            "AdaQR (Rudenko et al. 2026): pinball loss with a learned per-input "
+            "Gaussian smoothing of the target; scale head used only in training."
+        ),
+    ),
+    MethodMetadata(
         name="ExpectileLoss",
         family="expectile",
         public_path="torchregress.losses.ExpectileLoss",

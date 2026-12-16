@@ -2,7 +2,7 @@
   "artifact": "method_catalog",
   "version": 1,
   "summary": {
-    "total_methods": 178,
+    "total_methods": 179,
     "families": {
       "bnn": 7,
       "calibration_transform": 14,
@@ -33,7 +33,7 @@
       "poisson": 4,
       "poisson_gaussian": 4,
       "probabilistic_loss": 13,
-      "quantile": 2,
+      "quantile": 3,
       "representation_regularizer": 1,
       "robust_algorithm": 2,
       "robust_loss": 9,
@@ -49,7 +49,7 @@
     "maturity": {
       "Core": 7,
       "Strong": 20,
-      "Available": 151
+      "Available": 152
     },
     "peer_uq_methods_present": {
       "SWAG": true,
@@ -692,6 +692,29 @@
       "imbalance": "no",
       "noisy_features_eiv": "no",
       "notes": "Multi-quantile loss; multiple quantile predictions per target dimension."
+    },
+    {
+      "name": "AdaptiveQuantileLoss",
+      "family": "quantile",
+      "public_path": "torchregress.losses.AdaptiveQuantileLoss",
+      "task_tags": [
+        "point_prediction",
+        "non_gaussian",
+        "multi_quantile",
+        "heteroscedastic"
+      ],
+      "maturity": "Available",
+      "multimodal": "no",
+      "multi_target": "yes",
+      "non_gaussian": "yes",
+      "epistemic": "no",
+      "aleatoric": "yes",
+      "decomposition": "no",
+      "calibration": "partial",
+      "ood_support": "partial",
+      "imbalance": "no",
+      "noisy_features_eiv": "no",
+      "notes": "AdaQR (Rudenko et al. 2026): pinball loss with a learned per-input Gaussian smoothing of the target; scale head used only in training."
     },
     {
       "name": "ExpectileLoss",
