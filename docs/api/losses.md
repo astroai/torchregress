@@ -158,7 +158,11 @@ For `[..., N]` sequences (spectra, light curves, profiles), batched over the lea
 | `RankSimLoss` | `RankSimLoss(gamma=1.0, *, interpolation_strength=2.0, similarity="cosine", duplicate_policy="mean", reduction="mean")` | RankSim ranking-similarity regularizer for imbalanced regression (compose with a task loss) |
 | `rank_sim_regularizer` | `rank_sim_regularizer(features, target, *, interpolation_strength=2.0, similarity="cosine", duplicate_policy="mean", reduction="mean")` | Functional RankSim form |
 
-$$\mathcal{L}_{\text{quantile}} = \max(q(y-\hat{y}), (q-1)(y-\hat{y}))$$ $$\mathcal{L}_{\text{expectile}} = |e - \mathbb{I}(y<\hat{y})| \cdot (y-\hat{y})^2$$ $$\mathcal{L}_{\text{MDN}} = -\log \sum_k \pi_k \mathcal{N}(y \mid \mu_k, \sigma_k^2)$$
+$$\mathcal{L}_{\text{quantile}} = \max(q(y-\hat{y}), (q-1)(y-\hat{y}))$$
+
+$$\mathcal{L}_{\text{expectile}} = |e - \mathbb{I}(y<\hat{y})| \cdot (y-\hat{y})^2$$
+
+$$\mathcal{L}_{\text{MDN}} = -\log \sum_k \pi_k \mathcal{N}(y \mid \mu_k, \sigma_k^2)$$
 
 ---
 
@@ -308,7 +312,9 @@ Call pattern: construct with `model=...`, then `loss(x_obs, y_obs, mask=...)`.
 | `CVPlus` | `CVPlus(alpha=0.1)` | Cross-validation ensemble CP. Leave-one-out (`K = n`) is the jackknife+ case. |
 | `EnsembleBatchCP` | `EnsembleBatchCP(alpha=0.1)` | Bootstrap/OOB ensemble CP |
 
-Conformal guarantee: $$P(Y_{n+1} \in \hat{C}(X_{n+1})) \geq 1 - \alpha$$
+Conformal guarantee:
+
+$$P(Y_{n+1} \in \hat{C}(X_{n+1})) \geq 1 - \alpha$$
 
 ---
 

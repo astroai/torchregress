@@ -106,6 +106,11 @@ tag) and edge at <https://astroai.github.io/torchregress/edge/> (tip of main, wi
 pixi run bash scripts/build_docs_pages.sh   # writes site_pages/ and site_pages/edge/
 ```
 
+The pages under `docs/benchmarks/` are generated from the benchmark harness parity report
+(`tools/export_docs_benchmarks.py` in the harness); regenerate them rather than editing
+them. Stable builds take them from the tip of main, since they describe a dated run, not
+the release's API.
+
 ### Inline Citation Markers
 
 Zensical is stricter than MkDocs about bracket notation: `[1]` in body text is

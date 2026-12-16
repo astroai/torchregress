@@ -225,7 +225,7 @@ $$
 
 Both quantities are $\mathcal{O}(K R^2)$ — linear in $K$ for fixed
 $R$. This makes `LowRankGaussianLoss` the right default for
-$K \in \[10, 1000\]$.
+$K \in [10, 1000]$.
 
 **Output layout:** the head emits
 $\text{cat}(\boldsymbol\mu, \text{vec}(\mathbf{U}), \mathbf{d})$, and
@@ -672,7 +672,7 @@ covers the calibration diagnostics (`prerank_histograms`, `hpd_calibration`,
 The choice is governed by:
 
 - **$K$:** for $K \le 10$, use `MultivariateGaussianLoss`. For
-  $K \in \[10, 1000\]$, use `LowRankGaussianLoss` with $R \approx 5$–$10$.
+  $K \in [10, 1000]$, use `LowRankGaussianLoss` with $R \approx 5$–$10$.
 - **Multimodality:** for disjoint modes, use `MixtureDensityLoss`. For arbitrary
   shapes, use `NormalizingFlowLoss`.
 - **Joint coverage requirements:** `MultiTargetConformal` gives per-target

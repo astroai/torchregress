@@ -204,6 +204,7 @@ lower, upper = mtcp.predict_interval(y_pred_test)  # each shape: (n_test, D)
     However, the probability that the **entire** target vector is covered simultaneously (joint coverage) is not guaranteed to be $1 - \alpha$. In the worst case, the joint coverage can drop to $1 - D\alpha$.
 
     To guarantee a joint coverage of at least $1 - \alpha$ across all $D$ dimensions, you should apply the **Bonferroni correction** by initializing the predictor with:
+
     $$\alpha_{\text{adjusted}} = \frac{\alpha}{D}$$
 
     ```python

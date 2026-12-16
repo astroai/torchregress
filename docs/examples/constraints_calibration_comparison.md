@@ -19,15 +19,22 @@ Calibration transforms adjust the outputs of a pre-trained model on a held-out c
 
 1.  **Variance Temperature Scaling**:
     Rescales the predicted variance $\sigma^2$ using a learned temperature scalar $T > 0$:
+
     $$\sigma^2_{\text{cal}}(x) = T \cdot \sigma^2(x)$$
+
     $T$ is optimized by minimizing the negative log-likelihood (NLL) on the calibration set.
 2.  **Isotonic Mean Calibration**:
     Corrects systematic bias in predicted means $\mu$ by fitting a monotonic step-function $f_{\text{iso}}$:
+
     $$\mu_{\text{cal}}(x) = f_{\text{iso}}(\mu(x))$$
+
 3.  **Probability Integral Transform (PIT) Calibration**:
     Under perfect calibration, the cumulative probabilities (PIT values) of the true targets $y$ under the predictive distribution $F(y \mid x)$ are uniformly distributed:
+
     $$U_i = F(y_i \mid x_i) \sim \text{Uniform}(0, 1)$$
+
     The `PITCalibrator` fits a non-parametric mapping $g: [0, 1] \to [0, 1]$ using isotonic regression to map empirical PIT values to a uniform distribution:
+
     $$F_{\text{cal}}(y \mid x) = g(F(y \mid x))$$
 
 ### Output Constraints
@@ -36,12 +43,17 @@ Output constraints enforce mathematical properties or domain bounds directly on 
 
 1.  **Bounded Head**:
     Restricts a predicted scalar $y$ to the interval $[a, b]$:
+
     $$\hat{y}_{\text{bounded}} = a + (b - a) \cdot \text{sigmoid}(\hat{y})$$
+
 2.  **Non-Crossing Sort**:
     Quantile regression models can suffer from quantile crossing (e.g. predicting a 90th quantile that is smaller than the 50th quantile). `NonCrossingSort` enforces monotonicity by sorting the predictions along the quantile dimension:
+
     $$\hat{q}_1 \le \hat{q}_2 \le \dots \le \hat{q}_K$$
+
 3.  **Simplex Head**:
     Enforces that a multi-dimensional prediction vector sum to 1.0 and contain only non-negative values (e.g., probability simplex constraints):
+
     $$\hat{p}_i \ge 0, \quad \sum_i \hat{p}_i = 1$$
 
 ---

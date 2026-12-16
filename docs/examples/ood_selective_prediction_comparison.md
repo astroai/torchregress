@@ -22,8 +22,11 @@ $$\sigma^2_{\text{total}}(x) = \sigma^2_{\text{epistemic}}(x) + \sigma^2_{\text{
 The two components are:
 
 - **Epistemic variance** (model uncertainty):
+
     $$\sigma^2_{\text{epistemic}}(x) = \frac{1}{M} \sum_{m=1}^M (\mu_m(x) - \bar{\mu}(x))^2 \quad \text{where} \quad \bar{\mu}(x) = \frac{1}{M} \sum_{m=1}^M \mu_m(x)$$
+
 - **Aleatoric variance** (inherent noise):
+
     $$\sigma^2_{\text{aleatoric}}(x) = \frac{1}{M} \sum_{m=1}^M \sigma^2_m(x)$$
 
 ### Selective Prediction (Risk-Coverage)
@@ -31,7 +34,9 @@ The two components are:
 Selective prediction allows a model to abstain from predicting if its uncertainty score $U(x)$ exceeds a threshold.
 1.  **Risk-Coverage Curve (RCC)**: Plots the prediction error (risk) on the subset of samples that are kept, sorted in ascending order of uncertainty, as the coverage (fraction of samples kept) varies from 0 to 1.
 2.  **Area Under the Risk-Coverage Curve (AURC)**: Measures uncertainty quality:
+
     $$\text{AURC} = \int_{0}^1 \text{Risk}(\kappa) d\kappa$$
+
     where $\kappa$ is the coverage. A smaller AURC indicates that the uncertainty estimator successfully identifies and rejects high-error predictions.
 
 ### Out-of-Distribution (OOD) Scoring
@@ -39,7 +44,9 @@ Selective prediction allows a model to abstain from predicting if its uncertaint
 OOD metrics identify test points $x_{\text{test}}$ that lie outside the training covariate distribution.
 1.  **Mahalanobis Distance**:
     Estimates the distance of features $x$ from the training feature distribution mean $\mu_{\text{train}}$ and covariance $\Sigma_{\text{train}}$:
+
     $$d_M(x) = \sqrt{(x - \mu_{\text{train}})^\top \Sigma_{\text{train}}^{-1} (x - \mu_{\text{train}})}$$
+
 2.  **Typicality Score**:
     Measures the typicality of target $y$ under the model's predicted distribution parameters.
 3.  **Kernel Density Score**:

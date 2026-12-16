@@ -212,7 +212,7 @@ methods that deliver the full variance decomposition.
 |:---------|:-------------------|:---------------------|
 | Predictive spread | [reliability diagram](../methods/calibration.md), [PIT histogram](../metrics/distribution.md) | CRPS, energy score |
 | Coverage guarantee | empirical PICP vs. nominal level | MPIW, coverage under shift |
-| Epistemic signal | [risk-coverage curve](../metrics/decision.md), selective prediction accuracy | Spearman $\rho(\hat\sigma_{\text{epi}}, |\text{error}|)$ |
+| Epistemic signal | [risk-coverage curve](../metrics/decision.md), selective prediction accuracy | Spearman $\rho(\hat\sigma_{\text{epi}}, \lvert\text{error}\rvert)$ |
 | Full decomposition | ratio $\sigma_{\text{epi}}^2 / \sigma_{\text{aleatoric}}^2$ on held-out and OOD sets | contribution to total predictive variance |
 
 A **single** diagnostic is not enough to validate any contract.

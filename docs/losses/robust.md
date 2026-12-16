@@ -13,10 +13,10 @@ To understand robustness, we examine the **influence function** $\psi(r) = \frac
 | Loss | Function $\rho(r)$ | Influence $\psi(r)$ | API Reference |
 |:-----|:-------------------|:-------------------|:--------------|
 | **MSE** | $r^2$ | $2r$ (unbounded) | [WeightedMSELoss](../api/losses.md) |
-| **MAE** | $|r|$ | $\text{sgn}(r)$ (bounded) | [WeightedL1Loss](../api/losses.md) |
+| **MAE** | $\lvert r\rvert$ | $\text{sgn}(r)$ (bounded) | [WeightedL1Loss](../api/losses.md) |
 | **Huber** | Piecewise $L_2/L_1$ | $\text{clamp}(r, -\delta, \delta)$ | [WeightedHuberLoss](../api/losses.md) |
 | **Cauchy** | $\log(1 + r^2/c^2)$ | $\frac{2r}{c^2 + r^2} \rightarrow 0$ | [CauchyLoss](../api/losses.md) |
-| **Tukey** | Redescending | $0$ for $|r| > c$ | [TukeyBiweightLoss](../api/losses.md) |
+| **Tukey** | Redescending | $0$ for $\lvert r\rvert > c$ | [TukeyBiweightLoss](../api/losses.md) |
 | **Barron** | General robust family | Varies with $\alpha$ | [BarronLoss](../api/losses.md) |
 
 ---

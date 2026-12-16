@@ -42,17 +42,23 @@ pixi run python examples/count_regression_demo.py --family tweedie  # compound P
 The count losses compared in this example are:
 
 - **Poisson Deviance Loss**:
+
     $$L_{\text{Deviance}}(y, \lambda) = 2 \left( y \log \left( \frac{y}{\lambda} \right) - (y - \lambda) \right)$$
+
     where $\lambda > 0$ is the predicted Poisson rate parameter.
 
 - **Zero-Inflated Poisson (ZIP)**:
     A mixed model where a sample is zero with probability $p$ (zero inflation), and Poisson-distributed with mean $\lambda$ with probability $1-p$:
+
     $$P(Y = y) = \begin{cases} p + (1-p)e^{-\lambda} & \text{for } y = 0 \\ (1-p) \frac{\lambda^y e^{-\lambda}}{y!} & \text{for } y > 0 \end{cases}$$
+
     The Negative Log-Likelihood is used as the loss function.
 
 - **Negative Binomial NLL**:
     Models overdispersed count data where the variance exceeds the mean:
+
     $$\text{Var}(Y) = \mu + \alpha \mu^2$$
+
     where $\alpha > 0$ is the dispersion parameter.
 
 ### Code Example
@@ -139,16 +145,23 @@ print("Poisson and ZIP models trained successfully.")
 ### Mathematical Formulations
 
 The Tweedie distribution is a family of exponential dispersion models where the variance $V(\mu)$ is proportional to a power $p$ of the mean $\mu$:
+
 $$\text{Var}(Y) = \phi \mu^p$$
+
 where $\phi > 0$ is the dispersion parameter and $p$ is the Tweedie power parameter.
 
 For the compound Poisson-Gamma case ($1 < p < 2$), the target variable $Y$ can be represented as:
+
 $$Y = \sum_{j=1}^N X_j$$
+
 where $N \sim \text{Poisson}(\lambda)$ is the number of events, and $X_j \sim \text{Gamma}(k, \theta)$ are independent and identically distributed event sizes.
 
 The deviance loss $d(y, \mu)$ for $1 < p < 2$ is:
+
 $$d(y, \mu) = 2 \left( \frac{y^{2-p}}{(1-p)(2-p)} - \frac{y \mu^{1-p}}{1-p} + \frac{\mu^{2-p}}{2-p} \right)$$
+
 For $y = 0$, the deviance simplifies to:
+
 $$d(0, \mu) = 2 \frac{\mu^{2-p}}{2-p}$$
 
 ### Code Example

@@ -43,9 +43,13 @@ where $\mathcal{L}_n$ is the NLL loss for sample $n$. This gradient w.r.t head w
 At test time, we draw $S$ weight samples $\theta^{(s)} \sim q(\theta)$ to compute $S$ forward passes. For each test point $x$, this yields $S$ mean predictions $\mu^{(s)}(x)$ and variance predictions $\sigma^{2(s)}(x)$. We decompose the predictive uncertainty into:
 
 - **Epistemic Uncertainty** (model parameter uncertainty):
-  $$\sigma^2_{\text{epistemic}}(x) = \text{Var}\left(\{\mu^{(s)}(x)\}_{s=1}^S\right)$$
+
+    $$\sigma^2_{\text{epistemic}}(x) = \text{Var}\left(\{\mu^{(s)}(x)\}_{s=1}^S\right)$$
+
 - **Aleatoric Uncertainty** (inherent data noise):
-  $$\sigma^2_{\text{aleatoric}}(x) = \frac{1}{S} \sum_{s=1}^S \sigma^{2(s)}(x)$$
+
+    $$\sigma^2_{\text{aleatoric}}(x) = \frac{1}{S} \sum_{s=1}^S \sigma^{2(s)}(x)$$
+
 - **Total Uncertainty**: $\sigma^2_{\text{total}}(x) = \sigma^2_{\text{epistemic}}(x) + \sigma^2_{\text{aleatoric}}(x)$.
 
 ---

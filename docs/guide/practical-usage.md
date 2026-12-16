@@ -40,7 +40,7 @@ $r = y - \hat{y}$ affects the parameter estimate (Huber 1964):
 |:-----|:--------------------|:----------|:---------|:----------|
 | Huber | $\max(-c, \min(c, r))$ | Linear tail | 5–10% outliers | Huber (1964) |
 | Cauchy | $2r / (1 + r^2/c^2)$ | Redescending | 10–25% | |
-| Tukey | $r(1 - r^2/c^2)^2 \cdot \mathbf{1}_{|r| \leq c}$ | Zero after $c$ | >25% | Tukey (1977) |
+| Tukey | $r(1 - r^2/c^2)^2 \cdot \mathbf{1}_{\lvert r\rvert \leq c}$ | Zero after $c$ | >25% | Tukey (1977) |
 | Barron | $\alpha$-parametrized continuum | Tunable | Unknown regime | Barron (2019) |
 
 ```python

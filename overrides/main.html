@@ -7,3 +7,13 @@
   <a href="https://astroai.github.io/torchregress/">Stable docs (latest release)</a>
   {%- endif -%}
 {%- endblock %}
+
+{#- Pages with `compact_tables: true` in their front matter (the generated
+    benchmarks pages) get small, non-wrapping table cells. -#}
+{% block content -%}
+  {%- if page.meta and page.meta.compact_tables -%}
+  <div class="tr-compact-tables">{{ super() }}</div>
+  {%- else -%}
+  {{ super() }}
+  {%- endif -%}
+{%- endblock %}

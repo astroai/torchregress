@@ -41,10 +41,13 @@ $$\hat{S} = \hat{\Sigma}^{1/2}, \quad S = \Sigma^{1/2}$$
 ### Covariance Parameterization Modes
 
 1.  **`covariance`**: Full symmetric positive semi-definite (SPD) covariance matrices are provided. The principal square root is computed via eigen-decomposition (via `torch.linalg.eigh`):
+
     $$Q \Lambda Q^\top \implies S = Q \Lambda^{1/2} Q^\top$$
+
 2.  **`cholesky`**: The model outputs lower-triangular Cholesky factors $L$. The loss computes $\Sigma = L L^\top$ and then calculates the principal square roots.
 3.  **`sqrt`**: The inputs are treated directly as the symmetric PSD square root matrices $\hat{S}$ and $S$, bypassing eigen-decomposition.
 4.  **`diagonal`**: The covariances are diagonal (variances $\hat{v}_i, v_i$), simplifies to:
+
     $$\mathcal{L}_{\text{diagonal}} = \lambda_{\mu} \|\hat{\mu} - \mu\|_2^2 + \lambda_{\Sigma} \sum_i (\sqrt{\hat{v}_i} - \sqrt{v_i})^2$$
 
 ---

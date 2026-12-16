@@ -14,13 +14,17 @@ Beyond the loss function, a regression method is defined by which part of the pr
 
 1. **What is the forecast object?** A point $\hat{y}(x)$, an interval $[L(x), U(x)]$, a density $p_\theta(y \mid x)$, or a set of members $\{y^{(m)}(x)\}$.
 2. **Where does the uncertainty come from?** Aleatoric noise is the conditional spread of $Y$ given $x$; epistemic uncertainty is uncertainty about the model itself. Their sum is the predictive variance
-   $$
-   \operatorname{Var}(Y \mid x, \mathcal{D}) = \underbrace{\mathbb{E}_{\theta \mid \mathcal{D}}\big[\operatorname{Var}(Y \mid x, \theta)\big]}_{\text{aleatoric}} + \underbrace{\operatorname{Var}_{\theta \mid \mathcal{D}}\big[\mathbb{E}(Y \mid x, \theta)\big]}_{\text{epistemic}}.
-   $$
+
+    $$
+    \operatorname{Var}(Y \mid x, \mathcal{D}) = \underbrace{\mathbb{E}_{\theta \mid \mathcal{D}}\big[\operatorname{Var}(Y \mid x, \theta)\big]}_{\text{aleatoric}} + \underbrace{\operatorname{Var}_{\theta \mid \mathcal{D}}\big[\mathbb{E}(Y \mid x, \theta)\big]}_{\text{epistemic}}.
+    $$
+
 3. **What is the guarantee?** Some methods are purely empirical (a better-trained variance head); others carry a finite-sample statement, e.g.
-   $$
-   P\big(Y_{n+1} \in \hat{C}(X_{n+1})\big) \ge 1-\alpha
-   $$
+
+    $$
+    P\big(Y_{n+1} \in \hat{C}(X_{n+1})\big) \ge 1-\alpha
+    $$
+
    for conformal prediction under exchangeability, or asymptotic normality for the doubly-robust causal estimators.
 
 Keeping those three questions separate prevents the most common category error in practice: treating a *coverage* guarantee as an *epistemic* decomposition, or treating ensemble disagreement as a calibrated density. The [uncertainty-decomposition guide](../guide/uncertainty-decomposition.md) states exactly which contracts each family does and does not satisfy.

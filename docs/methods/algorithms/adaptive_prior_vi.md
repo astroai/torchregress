@@ -47,9 +47,13 @@ $$\theta^{(s)} \sim p(\theta | X_{\text{train}}, x_{\text{query}})$$
 We draw $S$ samples from this prior to predict $\mu^{(s)} = \theta^{(s)} \cdot [x_{\text{query}}, 1]$. The predictive variance is decomposed into:
 
 - **Epistemic Uncertainty** (context-shift variance):
-  $$\sigma^2_{\text{epistemic}} = \text{Var}\left(\{\mu^{(s)}\}_{s=1}^S\right)$$
+
+    $$\sigma^2_{\text{epistemic}} = \text{Var}\left(\{\mu^{(s)}\}_{s=1}^S\right)$$
+
 - **Aleatoric Uncertainty** (observation noise):
-  $$\sigma^2_{\text{aleatoric}} = \sigma^2_{\text{noise}}$$
+
+    $$\sigma^2_{\text{aleatoric}} = \sigma^2_{\text{noise}}$$
+
 - **Total Uncertainty**: $\sigma^2_{\text{total}} = \sigma^2_{\text{epistemic}} + \sigma^2_{\text{aleatoric}}$.
 
 ---
