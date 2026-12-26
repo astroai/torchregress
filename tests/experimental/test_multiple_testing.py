@@ -246,6 +246,52 @@ def test_combine_and_calibrate_log_e_values_restore_fdr_control() -> None:
     assert float(rejected[:, :m1].float().mean()) > 0.3
 
 
+@pytest.mark.parametrize("n_null", [1, 5, 40])
+def test_calibrated_e_values_have_a_null_mean_of_one_for_any_number_of_draws(n_null: int) -> None:
+    gen = torch.Generator().manual_seed(3)
+    # e-values of a wrong density, whose mean under the null is 5, in 40,000 repeated tests
+    log_e = (
+        math.log(5.0) - 0.5 + torch.randn(40_000, n_null + 1, generator=gen, dtype=torch.float64)
+    )
+    one, null = log_e[:, :1], log_e[:, 1:]
+    exact = torch.stack([calibrate_log_e_values(o, n) for o, n in zip(one, null)]).exp()
+    assert float(exact.mean()) == pytest.approx(1.0, abs=0.025)
+    assert float(exact.max()) <= n_null + 1
+
+
+def test_calibrated_e_values_at_zero_and_infinity() -> None:
+    inf = math.inf
+    null = torch.tensor([1.0, 3.0]).log()
+    e = calibrate_log_e_values(torch.tensor([-inf, inf]), null).exp()
+    assert e.tolist() == pytest.approx([0.0, 3.0])
+    nothing = calibrate_log_e_values(torch.tensor([-inf, 0.0]), torch.tensor([-inf, -inf])).exp()
+    assert nothing.tolist() == pytest.approx([1.0, 3.0])
+    plain = calibrate_log_e_values(torch.tensor([4.0]).log(), null, finite_sample=False).exp()
+    assert plain.tolist() == pytest.approx([2.0])
+
+
+def test_shift_of_a_law_with_bounds_is_impossible_or_certain_outside_them() -> None:
+    null = torch.distributions.Exponential(torch.ones(3))
+    log_e = shift_log_e_value(null, torch.tensor([0.5, 2.0, -1.0]), torch.tensor([1.0, 1.0, -3.0]))
+    assert log_e.tolist() == pytest.approx([-math.inf, 1.0, math.inf])
+    y = torch.distributions.Exponential(1.0).sample((200_000,))
+    e = shift_log_e_value(torch.distributions.Exponential(torch.ones(())), y, 0.7).exp()
+    assert float(e.mean()) <= 1.0 + 0.01
+
+
+def test_combined_e_values_over_any_axis_and_with_weights() -> None:
+    e = torch.tensor([[1.0, 4.0, 0.0], [2.0, 6.0, 5.0]], dtype=torch.float64)
+    assert torch.allclose(combine_log_e_values(e.log(), dim=0).exp(), e.mean(0))
+    assert torch.allclose(combine_log_e_values(e.log(), method="product").exp(), e.prod(-1))
+    w = torch.tensor([1.0, 3.0, 0.0])
+    assert torch.allclose(
+        combine_log_e_values(e.log(), weights=w).exp(), (e @ w.double()) / w.sum()
+    )
+    # an infinite e-value of weight 0 does not count
+    some = torch.tensor([0.0, math.inf])
+    assert combine_log_e_values(some, weights=torch.tensor([1.0, 0.0])).item() == 0.0
+
+
 def test_log_e_value_helpers_are_differentiable() -> None:
     mu = torch.tensor([0.2, -0.3], dtype=torch.float64, requires_grad=True)
     dist = torch.distributions.Normal(mu, torch.ones_like(mu))

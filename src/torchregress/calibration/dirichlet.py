@@ -12,7 +12,7 @@ from .._predictions import target_like
 from .._rows import mark, not_fitted, records_fit, row_keys
 from .._state import _Saved
 from ..distributions import Histogram
-from ..utils.numerics import lbfgs, to_f64
+from ..utils.numerics import lbfgs, to_f64, traced
 
 __all__ = ["DirichletCalibrator"]
 
@@ -33,7 +33,7 @@ class DirichletCalibrator(_Saved):
     prediction is corrected, which no map of the PIT values can do. With :math:`W = 0` only the
     frequencies of the bins change. A mass below 0.0001 counts as 0.0001.
 
-    The fit maximizes the likelihood less :math:`\lambda (\lVert W \rVert^2 + \lVert b
+    The fit maximizes the log-likelihood less :math:`\lambda (\lVert W \rVert^2 + \lVert b
     \rVert^2)`, so that bins with few targets keep their masses.
 
     Args:
@@ -140,7 +140,7 @@ class DirichletCalibrator(_Saved):
             raise not_fitted(self)
         edges = _edges(pred, "DirichletCalibrator")
         if edges.shape != self.edges_.shape or not (
-            torch.compiler.is_compiling() or torch.equal(edges, self.edges_.to(edges))
+            traced() or torch.equal(edges, self.edges_.to(edges))
         ):
             raise ValueError("DirichletCalibrator was fitted on histograms with other edges")
         logs = _logs(pred.probs)

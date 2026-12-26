@@ -6,14 +6,15 @@ icon: lucide/package-check
 
 Pushing a tag publishes the package. `vX.Y.Z` goes to PyPI; a candidate, `vX.Y.ZrcN`, goes to TestPyPI. GitHub
 Actions builds the package, installs the wheel on Linux and macOS with Python 3.12 to 3.15, and publishes it with
-[Trusted Publishing](https://docs.pypi.org/trusted-publishers/): there is no token to keep.
+[Trusted Publishing](https://docs.pypi.org/trusted-publishers/): there is no token to keep. On a fork, a tag only
+builds and tests the package.
 
 ## Release
 
 1. **GPU.** Run `pixi run -e cuda test-cuda` on a machine with a GPU and commit the report that it writes in
    `reports/cuda/`.
 2. **Changelog.** Move the notes under `## [X.Y.Z] - YYYY-MM-DD`, leave `## [Unreleased]` empty, and set the links at the
-   end of the file. Date the release in `ROADMAP.md` too.
+   end of the file. Add the release to `ROADMAP.md` too. The script below sets both dates.
 3. **Candidate**, for a large release:
 
     ```bash
@@ -36,12 +37,14 @@ Actions builds the package, installs the wheel on Linux and macOS with Python 3.
     git push origin main vX.Y.Z
     ```
 
-5. Look at **Actions → Release**, then at [PyPI](https://pypi.org/project/torchregress/). The push to `main` also
-   publishes the documentation of the new version.
+    Once `main` has the new version, the [release page](https://github.com/astroai/torchregress/releases/new) of GitHub
+    can make the tag too.
 
-`prepare_release.sh` sets the version in `pyproject.toml`, runs what the CI runs, builds and checks the archives,
-commits and tags. Push `main` and the tag together, so that the documentation of the push takes the new version. The
-workflow stops when the tag does not match the version of its commit.
+5. Look at **Actions → Release**, then at [PyPI](https://pypi.org/project/torchregress/). The documentation of the new
+   version follows when that workflow has ended.
+
+`prepare_release.sh` sets the version in `pyproject.toml` and the date of a release, runs what the CI runs, builds and
+checks the archives, commits and tags. The workflow stops when the tag does not match the version of its commit.
 
 ## Set up once
 

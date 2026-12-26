@@ -14,7 +14,7 @@ Submodules (imported lazily):
 - :mod:`~torchregress.experimental.drift`: conformal thresholds under a declared
   drift of ``p(y | x)``, budget audits.
 - :mod:`~torchregress.experimental.multiple_testing`: Benjamini--Hochberg and e-BH
-  false-discovery-rate control, higher criticism, rank p-values against null draws.
+  false-discovery-rate control, higher criticism, p-values and e-values against null draws.
 - :mod:`~torchregress.experimental.imbalanced`: ConR, a contrastive regularizer for rare
   target values.
 - :mod:`~torchregress.experimental.quantile`: AdaQR, a quantile loss that smooths each target by

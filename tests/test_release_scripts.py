@@ -10,6 +10,7 @@ import sys
 import tarfile
 import tomllib
 import zipfile
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -50,6 +51,12 @@ def test_prepare_release(tmp_path: Path) -> None:
     repo, ran = tmp_path / "repo", tmp_path / "ran"
     shutil.copytree(SCRIPTS, repo / "scripts" / "release")
     (repo / "pyproject.toml").write_text('version = "1.2.2"\n')
+    dated = {
+        "CHANGELOG.md": "## [1.2.3] - {}\n## [1.2.2] - 2020-01-01\n",
+        "ROADMAP.md": "| 1.2.3, {} | a |\n",
+    }
+    for name, text in dated.items():
+        (repo / name).write_text(text.format("2020-02-02"))
     (tmp_path / "pixi").write_text(f'#!/bin/sh\necho "$*" >> {ran}\n')
     (tmp_path / "pixi").chmod(0o755)
     env = os.environ | {
@@ -67,11 +74,18 @@ def test_prepare_release(tmp_path: Path) -> None:
         assert run(f"git {command}")[0] == 0
     prepare = "scripts/release/prepare_release.sh"
     assert run(f"{prepare} 1.2")[0] == 2
-    assert run(f"{prepare} 1.2.3")[0] == 0
-    assert (repo / "pyproject.toml").read_text() == 'version = "1.2.3"\n'
-    assert run("git describe") == (0, "v1.2.3\n")
-    assert run("git status --porcelain") == (0, "")
-    assert ran.read_text() == "run ci\nrun build\n"
+    start = datetime.now(UTC)
+    for version in ("1.2.3rc1", "1.2.3"):
+        ran.write_text("")
+        assert run(f"{prepare} {version}")[0] == 0
+        assert (repo / "pyproject.toml").read_text() == f'version = "{version}"\n'
+        assert run("git describe") == (0, f"v{version}\n")
+        assert run("git status --porcelain") == (0, "")
+        assert ran.read_text() == "run ci\nrun build\n"
+        # a candidate leaves the dates alone, the release gets today's
+        days = ["2020-02-02"] if "rc" in version else [t.date() for t in (start, datetime.now(UTC))]
+        for name, text in dated.items():
+            assert (repo / name).read_text() in [text.format(day) for day in days]
     assert {"ci", "build"} <= tomllib.loads((ROOT / "pixi.toml").read_text())["tasks"].keys()
     (repo / "pyproject.toml").write_text("")
     assert run(f"{prepare} 1.2.4")[0] == 1

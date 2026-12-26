@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.7.0] - 2026-12-28
+## [0.7.0] - 2026-12-26
 
 A smaller library in which every prediction is a `torch.distributions.Distribution`. A loss makes one from the output of
 a network, operators combine them, calibrators and conformal predictors take one and return one, and every metric scores
@@ -105,6 +105,9 @@ one.
   same parameters (`external`). `PPIEstimate` has the effective numbers of rows (`n_eff`) and a test that the gold and
   the unlabelled rows agree in their predicted score (`balance`, `balance_pvalue`).
 - **Shift**: `LabelShift` and `DensityRatio`, and `BayesianLinearHead(forgetting=...)` for streams that drift.
+- **Evidence against a prediction**: in `experimental.multiple_testing`, `shift_log_e_value` gives the e-value of a shift
+  of the observation, `combine_log_e_values` averages or multiplies e-values, and `calibrate_log_e_values` makes those of
+  a learned density valid with any number of draws under the null.
 - **Documentation**: a quick start, short guides, a cookbook, a gallery of examples, the full mathematical definitions,
   and an API reference made from the docstrings. The tests run the code of every page.
 

@@ -4,12 +4,15 @@ name: Docs
 # channels (scripts/build_docs_pages.sh):
 #   https://astroai.github.io/torchregress/       stable: the newest release
 #   https://astroai.github.io/torchregress/edge/  edge: the tip of main
-# A release pushes main and its tag together, so this run sees the tag. Pages
-# publishes from main only: a push of the tag alone does not start it.
+# Pages publishes from main only, so a tag does not start this, but the end of
+# its release does.
 
 on:
   push:
     branches: [main]
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
