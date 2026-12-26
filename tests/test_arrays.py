@@ -37,6 +37,7 @@ from torchregress.distributions import (
     quantile,
     tree_map,
 )
+from torchregress.estimators import ConformalRegressor
 from torchregress.experimental.multiple_testing import benjamini_hochberg
 from torchregress.joint import JointConformal, ScaleRecalibrator
 from torchregress.losses import DensityWeights
@@ -199,6 +200,15 @@ CASES: dict[str, tuple[Callable[..., Any], tuple[Tensor, ...]]] = {
     "CVPlus": (
         lambda x, y, f: interval(CVPlus(SplitConformal(0.2)).fit(x, y, folds=f)(MEMBERS, dim=0)),
         (MEMBERS[FOLD, torch.arange(N)], Y, FOLD),
+    ),
+    "ConformalRegressor": (
+        lambda x, y, g, late: (
+            ConformalRegressor(LinearRegression())
+            .fit(x, y, groups=g)
+            .update(x, late, groups=g)
+            .predict_interval(x, groups=g)
+        ),
+        (INPUTS, Y, GROUP, Y + 0.1),
     ),
     "JointConformal": (
         lambda y, g: contains(JointConformal(0.2).fit(PLANE, y, groups=g)(PLANE, groups=g), PAIR),
