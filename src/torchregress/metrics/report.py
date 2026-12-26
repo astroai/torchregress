@@ -9,12 +9,11 @@ import torch
 from torch import Tensor
 from torch.distributions import Distribution
 
-from ..distributions import tree_map
 from ..distributions.intervals import _level
-from ..distributions.masking import match_target
+from ..utils.numerics import as_float
 from ..utils.reduction import effective_weights
 from ..utils.validation import carrier
-from ._common import point_of
+from ._common import finite, point_of
 from .calibration import calibration_error, hpd_level, pit, pit_ks
 from .distribution import crps, energy_score, nll
 from .interval import coverage, interval_score, interval_width
@@ -72,18 +71,14 @@ def report(
         >>> sorted(report((y - 1.0, y + 1.0), y))
         ['alpha', 'coverage', 'interval_score', 'interval_width']
     """
-    pred, row = carrier(pred), {"mask": mask, "weights": weights}
+    pred, row, y = carrier(pred), {"mask": mask, "weights": weights}, as_float(y_true)
+    finite(torch.where(effective_weights(y, mask) > 0, y, 0.0), "y_true")
 
     def levels() -> Tensor:
         """Probability levels of the observed targets, uniform for a calibrated prediction."""
-        if not pred.event_shape:
-            level = pit(pred, y_true)
-            return level if mask is None else level[effective_weights(level, mask) > 0]
-        if mask is None:
-            return hpd_level(pred, y_true, n_samples=n_samples)
-        y = match_target(pred, y_true)
-        rows = (effective_weights(y, mask) > 0).all(-1)
-        return hpd_level(tree_map(lambda t: t[rows], pred), y[rows], n_samples=n_samples)
+        joint = bool(pred.event_shape)
+        level = hpd_level(pred, y_true, n_samples=n_samples) if joint else pit(pred, y_true)
+        return level if mask is None else level[effective_weights(level, mask) > 0]
 
     def point(middle: bool) -> Optional[Tensor]:
         """The mean or the median, if there is one: a Cauchy has no mean."""

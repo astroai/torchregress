@@ -104,7 +104,8 @@ the simulator, not that the simulator is right.
   an error near 1e-5 of the score. The scores of several targets, and distributions without a CDF, use
   `n_samples=256` draws.
 - `relative=True` divides residuals by \(1 + y\), the convention for photometric redshifts.
-- Arrays, lists and tensors all work; `[n]` and `[n, 1]` match, nothing else broadcasts.
+- Tensors, arrays, lists and frames all work, here and in every `fit`; `[n]` and `[n, 1]` match, nothing
+  else broadcasts except one prediction for all rows.
 
 Definitions: [scoring rules](../math/scores.md), [calibration and coverage](../math/checks.md).
 API: [metrics](../api/metrics.md).

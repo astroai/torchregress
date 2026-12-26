@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import scipy.stats as st
 import torch
-from torch.distributions import Independent, MultivariateNormal, Normal, StudentT
+from torch.distributions import Independent, MultivariateNormal, Normal, Poisson, StudentT
 
 import torchregress.metrics as M
 from torchregress.distributions import (
@@ -117,6 +117,15 @@ def test_hpd_level_counts_half_of_the_bin_of_the_target(dtype):
     torch.testing.assert_close(M.hpd_level(pred, y), want)
 
 
+def test_equal_densities_are_ties_whatever_their_rounding():
+    y = torch.linspace(-0.99, 1.99, 200, dtype=F64)
+    flat = Histogram(torch.linspace(-1.0, 2.0, 31, dtype=F64), torch.ones(200, 30, dtype=F64))
+    torch.testing.assert_close(M.hpd_level(flat, y), torch.full_like(y, 0.5))
+    # Counts of 3 and 4 have the same probability at a rate of 4.
+    level = M.hpd_level(Poisson(t([4.0, 4.0])), t([3.0, 4.0]), n_samples=4000)
+    torch.testing.assert_close(level, torch.full_like(level, 0.1954), atol=0.02, rtol=0)
+
+
 def test_hpd_level_of_a_histogram_and_from_draws():
     pred = Histogram(t([0.0, 1.0, 3.0, 4.0]), t([[0.5, 0.3, 0.2]] * 3))
     # densities 0.5, 0.15, 0.2: ties inside the target's own bin count half
@@ -174,7 +183,8 @@ def test_tarp_and_sbc_flag_wrong_posteriors_only(wrong):
 def test_pit_ks_matches_scipy():
     u = np.random.default_rng(0).beta(1.2, 1.0, 500)
     assert float(M.pit_ks(u)) == pytest.approx(st.kstest(u, "uniform").statistic, rel=1e-12)
-    for bad in ([], [float("nan")], [-0.1], [1.1]):
+    assert bool(M.pit_ks([]).isnan())
+    for bad in ([float("nan")], [-0.1], [1.1]):
         with pytest.raises(ValueError, match="levels"):
             M.pit_ks(bad)
 

@@ -61,7 +61,8 @@ def plot_intervals(
     name = "Interval" if alpha is None else f"{100 * (1 - alpha):.4g}% interval"
     lower, upper = pred
     covered = float(coverage((lower, upper), y_true))
-    lo, hi, y = (as_numpy(v).reshape(-1) for v in (lower, upper, y_true))
+    y = as_numpy(y_true).reshape(-1)
+    lo, hi = (np.broadcast_to(as_numpy(v).reshape(-1), y.shape) for v in (lower, upper))
     if x is None:
         order = np.argsort(lo + hi, kind="stable")
         pos = np.empty(y.size)

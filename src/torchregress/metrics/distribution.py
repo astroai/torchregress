@@ -38,12 +38,12 @@ from torchregress.distributions._draws import MARGINALS
 from torchregress.distributions._special import _lower_factor, _observed_terms
 from torchregress.distributions._support import is_a, with_moments
 from torchregress.distributions._univariate import _quantile
-from torchregress.distributions.crps import ensemble_crps, exact_crps
+from torchregress.distributions.crps import ensemble_crps, exact_crps, mean_distance
 from torchregress.distributions.masking import match_target, observed_log_prob
 from torchregress.distributions.operators import _covariance, _per_target, _root
-from torchregress.utils.numerics import as_like, row_blocks, safe_cholesky, solve_root
+from torchregress.utils.numerics import as_like, row_blocks, safe_cholesky, solve_root, to_tensor
 from torchregress.utils.numerics import pinball as pinball_loss
-from torchregress.utils.reduction import effective_weights
+from torchregress.utils.reduction import by_row, effective_weights
 from torchregress.utils.validation import as_dist
 
 from ._common import draws_of, reduce_scores
@@ -85,22 +85,11 @@ def nll(
     """
     dist = as_dist(pred, "nll")
     y = match_target(dist, y_true)
-    row_weights = weights
     if mask is not None:
-        mask = torch.as_tensor(mask, dtype=torch.bool, device=y.device)
-        y = torch.where(mask, y, torch.zeros_like(y)) if mask.shape == y.shape else y
-    log_prob, row_mask = observed_log_prob(dist, y, mask, strict=False)
-    if (
-        weights is not None
-        and mask is not None
-        and row_mask is not None
-        and len(dist.event_shape) == 1
-        and torch.as_tensor(weights).shape == mask.shape
-    ):
-        w = torch.as_tensor(weights, dtype=log_prob.dtype, device=y.device)
-        w = torch.where(mask, w, torch.zeros_like(w))
-        row_weights = w.sum(-1) / mask.sum(-1).clamp_min(1).to(w.dtype)
-    return reduce_scores(-log_prob, mask=row_mask, weights=row_weights, reduction=reduction)
+        mask = to_tensor(mask, torch.bool, y.device)
+    score = -observed_log_prob(dist, y, mask, strict=False)[0]
+    mask, weights = by_row(score, mask, weights)
+    return reduce_scores(score, mask=mask, weights=weights, reduction=reduction)
 
 
 def crps(
@@ -147,23 +136,28 @@ def crps(
         y = torch.where(effective_weights(y, mask) > 0, y, 0.0)
     score = exact_crps(dist, y)
     if score is None:
-        score = ensemble_crps(draws_of(dist, n_samples), y)
+        score = ensemble_crps(draws_of(dist, n_samples, y), y)
     return reduce_scores(score, mask=mask, weights=weights, reduction=reduction)
 
 
 def _energy(draws: Tensor, y: Tensor, beta: float) -> Tensor:
     """Fair energy score of draws ``[S, ..., D]`` at ``y [..., D]``."""
     s = draws.shape[0]
-    norms = torch.linalg.vector_norm(draws - y, dim=-1)
-    term1 = (norms if beta == 1.0 else norms.pow(beta)).mean(dim=0)
+
+    def size(gap: Tensor) -> Tensor:
+        norm = torch.linalg.vector_norm(gap, dim=-1)
+        return norm if beta == 1.0 else norm.pow(beta)
+
+    term1 = mean_distance(draws, y, size)
     if s < 2:
         return term1
-    by_row, spread = draws.reshape(s, -1, draws.shape[-1]).transpose(0, 1), []  # [N, S, D]
+    batch, spread = draws.shape[1:-1], []
+    by_row = draws.reshape(s, -1, draws.shape[-1]).transpose(0, 1)  # [N, S, D]
     for b in row_blocks(len(by_row), s**2):
         # Direct differences: the matmul path of cdist cancels in float32 for offset data.
         pair = torch.cdist(by_row[b], by_row[b], compute_mode="donot_use_mm_for_euclid_dist")
         spread.append((pair if beta == 1.0 else pair.pow(beta)).sum(dim=(1, 2)))
-    return term1 - torch.cat(spread).reshape(term1.shape) / (2.0 * s * (s - 1))
+    return term1 - torch.cat(spread).reshape(batch) / (2.0 * s * (s - 1))
 
 
 def energy_score(
@@ -206,7 +200,7 @@ def energy_score(
     if len(dist.event_shape) > 1:
         raise ValueError("energy_score needs a scalar or a vector event (event_shape [D])")
     y = match_target(dist, y_true)
-    draws = draws_of(dist, n_samples)
+    draws = draws_of(dist, n_samples, y)
     if not dist.event_shape:
         draws, y = draws.unsqueeze(-1), y.unsqueeze(-1)
     return reduce_scores(_energy(draws, y, beta), mask=mask, weights=weights, reduction=reduction)
@@ -295,7 +289,7 @@ def variogram_score(
     if expected is not None:
         expected = expected[..., i, j]
     else:
-        draws = draws_of(dist, n_samples)
+        draws = draws_of(dist, n_samples, y)
         blocks = row_blocks(len(draws), observed.numel())
         expected = sum(gaps(draws[b]).sum(0) for b in blocks) / len(draws)
     score = (observed - expected).square().sum(-1)

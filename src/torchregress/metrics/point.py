@@ -1,13 +1,14 @@
 r"""Scores of point predictions, ``metric(pred, y_true, *, mask=None, weights=None)``.
 
-``pred`` is a tensor of the shape of ``y_true`` (``[N]`` and ``[N, 1]`` match; nothing else
-broadcasts), or a distribution, which is scored at the point that does best: its mean in the
-squared scores (:func:`mse`, :func:`rmse`, :func:`r2`) and :func:`bias`, its median in
-:func:`mae`, :func:`nmad`, :func:`outlier_fraction` and :func:`concordance_index`.
+``pred`` is a tensor of the shape of ``y_true`` (``[N]`` and ``[N, 1]`` match, and a single
+prediction counts for every row; nothing else broadcasts), or a distribution, which is scored at
+the point that does best: its mean in the squared scores (:func:`mse`, :func:`rmse`, :func:`r2`)
+and :func:`bias`, its median in :func:`mae`, :func:`nmad`, :func:`outlier_fraction` and
+:func:`concordance_index`.
 
 ``mask`` (``True`` = scored) and ``weights`` align on the leading axes, so ``[N]`` weights apply
-to ``[N, D]`` targets, and ``"mean"`` divides by the total effective weight, as in the losses.
-Every function returns a tensor.
+to ``[N, D]`` targets, and ``"mean"`` divides by the total effective weight, as in the losses. It
+is NaN if nothing is scored. Every function returns a tensor.
 """
 
 from __future__ import annotations
@@ -17,9 +18,10 @@ from typing import Any
 import torch
 from torch import Tensor
 
-from torchregress.utils.numerics import MAD_TO_SIGMA, median, row_blocks
+from torchregress._predictions import rows2d
+from torchregress.utils.numerics import MAD_TO_SIGMA, as_float, median, row_blocks, to_tensor
 
-from ._common import as_float, entry_weights, point_pair, reduce_scores
+from ._common import entry_weights, point_pair, reduce_scores
 
 __all__ = [
     "bias",
@@ -105,9 +107,9 @@ def mae(
 def r2(pred: Any, y_true: Any, /, *, mask: Any = None, weights: Any = None) -> Tensor:
     r"""Coefficient of determination :math:`1 - \sum (y - \hat y)^2 / \sum (y - \bar y)^2`.
 
-    Several targets average their own R² (scikit-learn's ``uniform_average``). The
-    prediction comes first, unlike in scikit-learn. A constant target gives 1 when it is
-    predicted exactly and 0 otherwise.
+    Several targets average their own R² (scikit-learn's ``uniform_average``), of those with a row
+    that counts. The prediction comes first, unlike in scikit-learn. A constant target gives 1 when
+    it is predicted exactly and 0 otherwise.
 
     Example:
         >>> import torch
@@ -117,14 +119,14 @@ def r2(pred: Any, y_true: Any, /, *, mask: Any = None, weights: Any = None) -> T
         (tensor(1.), tensor(0.))
     """
     pred, true = point_pair(pred, y_true, mask)
-    pred, true, w = (
-        t.reshape(t.shape[0], -1) for t in (pred, true, entry_weights(true, mask, weights))
-    )
-    mean = (w * true).sum(0) / w.sum(0).clamp_min(torch.finfo(w.dtype).tiny)
-    residual = (w * (true - pred).square()).sum(0)
-    total = (w * (true - mean).square()).sum(0)
-    score = 1.0 - residual / torch.where(total > 0, total, torch.ones_like(total))
-    return torch.where(total > 0, score, (residual == 0).to(score.dtype)).mean()
+    pred, true, w = (rows2d(t) for t in (pred, true, entry_weights(true, mask, weights)))
+    count = w.sum(0)
+    mean = (w * true).sum(0) / torch.where(count > 0, count, 1.0)
+    residual, total = ((w * (true - at).square()).sum(0) for at in (pred, mean))
+    varies = total > count * (4.0 * torch.finfo(mean.dtype).eps * mean).square()  # beyond rounding
+    score = 1.0 - residual / torch.where(varies, total, 1.0)
+    score = torch.where(varies, score, (residual == 0).to(score.dtype))
+    return torch.where(count > 0, score, 0.0).sum() / (count > 0).sum()
 
 
 def nmad(pred: Any, y_true: Any, /, *, relative: bool = False, mask: Any = None) -> Tensor:
@@ -219,7 +221,7 @@ def concordance_index(pred: Any, y_true: Any, /, *, censoring: Any = None) -> Te
         tensor(1.)
     """
     pred, true = (t.reshape(-1) for t in point_pair(pred, y_true, middle=True))
-    c = torch.zeros_like(true) if censoring is None else torch.as_tensor(censoring).reshape(-1)
+    c = torch.zeros_like(true) if censoring is None else to_tensor(censoring).reshape(-1)
     c = c.to(true.device)
     if c.shape != true.shape:
         raise ValueError("censoring needs one code per row")
