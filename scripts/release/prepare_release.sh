@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Make the release commit and its tag: `./scripts/release/prepare_release.sh X.Y.Z[rcN]`.
-# Sets the version, runs what the CI runs, builds and checks the archives. Pushes nothing.
+# Sets the version, and the date of a release in CHANGELOG.md and ROADMAP.md, runs what the CI
+# runs, builds and checks the archives. Pushes nothing.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
@@ -14,7 +15,12 @@ if [[ -n "$(git status --porcelain)" ]]; then
   exit 1
 fi
 
-sed -i.bak -E "s/^version = .*/version = \"$version\"/" pyproject.toml && rm pyproject.toml.bak
+edit() { sed -i.bak -E "$2" "$1" && rm "$1.bak"; }
+edit pyproject.toml "s/^version = .*/version = \"$version\"/"
+if [[ "$version" != *rc* ]]; then
+  edit CHANGELOG.md "s/^(## \[$version\] - ).*/\1$(date -u +%F)/"
+  edit ROADMAP.md "s/^(\| $version, )[0-9-]+/\1$(date -u +%F)/"
+fi
 pixi run ci
 pixi run build
 git diff --quiet || git commit --all --message "Release v$version"
