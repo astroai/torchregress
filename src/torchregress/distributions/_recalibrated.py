@@ -53,6 +53,7 @@ from .masking import _observed, exact_marginals
 from .operators import _log_interval_mass, _register_marginal, marginal
 from .pytree import _expanded, _lean, _map_params, _reference_tensor, _register
 
+_HALF_LOG_2PI = 0.5 * math.log(2.0 * math.pi)
 _END = 8.2  # where the density at an end of the support is taken: the last level that is not 1
 _ROUNDS = 30  # of EM for targets of which only a range of scores is known
 _MORE = 0.003  # share of further targets in that EM, spread as the random scores are
@@ -430,6 +431,27 @@ class Reweighted(Recalibrated):
         return out.movedim(-1, 0).reshape(shape), log_slope.movedim(-1, 0).reshape(shape)
 
 
+class Rescored(Recalibrated):
+    r"""The law of :math:`F^{-1}(\Phi(Z))` for the CDF :math:`F` of ``base`` and :math:`Z \sim`
+    ``scores``: it is ``base`` if :math:`Z` is standard normal."""
+
+    def __init__(
+        self, base: Distribution, scores: Distribution, validate_args: Optional[bool] = None
+    ) -> None:
+        super().__init__(base, ())
+        self.scores = scores
+
+    def expand(self, batch_shape: _size, _instance: Any = None) -> Rescored:
+        batch_shape = torch.Size(batch_shape)
+        return Rescored(_expanded(self.base, batch_shape), _expanded(self.scores, batch_shape))
+
+    def _map(self, w: Tensor, inverse: bool = False) -> tuple[Tensor, Tensor]:
+        out = (_from_normal_scores if inverse else _normal_scores)(self.scores, w)
+        z, new = (out, w) if inverse else (w, out)
+        log_slope = density(self.scores, z)[0] + 0.5 * new.square() + _HALF_LOG_2PI
+        return out, log_slope
+
+
 class RecalibratedJoint(Integrated):
     r"""A joint distribution with ``marginals`` for those of ``base``, and the copula of ``base``.
 
@@ -513,6 +535,11 @@ _register(
     Reweighted,
     lambda d: (("base", "old", "new", "log_factor"), [d.base, d.old, d.new, d.log_factor], None),
     lambda c, _: Reweighted(*c),
+)
+_register(
+    Rescored,
+    lambda d: (("base", "scores"), [d.base, d.scores], None),
+    lambda c, _: Rescored(*c),
 )
 _register(
     RecalibratedJoint,

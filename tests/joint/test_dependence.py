@@ -17,7 +17,13 @@ from torch.distributions import (
     StudentT,
 )
 
-from torchregress.distributions import Empirical, QuantileDistribution, mixture
+from torchregress.distributions import (
+    Empirical,
+    QuantileDistribution,
+    marginal,
+    mixture,
+    tree_map,
+)
 from torchregress.joint import (
     ConditionalGaussianCopula,
     Dependence,
@@ -112,6 +118,43 @@ def _skewed(n: int, d: int) -> QuantileDistribution:
     loc = torch.randn(n, d, 1, generator=gen, dtype=F64)
     scale = torch.rand(n, d, 1, generator=gen, dtype=F64) + 0.5
     return QuantileDistribution(levels, loc + scale * (base + 0.3 * base.square()))
+
+
+_DRIFTED = {
+    "affine": lambda z: IndependenceDependence(affine=True).fit(0.2 + 0.9 * z).predictive(4),
+    "gaussian": lambda z: GaussianCopula(affine=True).fit(0.2 + 0.9 * z).predictive(4),
+    "mixture": lambda z: mixture(
+        [
+            IndependenceDependence(affine=True).fit(shift + 0.7 * z).predictive(4)
+            for shift in (-0.6, 0.9)
+        ]
+    ),
+}
+
+
+@pytest.mark.parametrize("d", [1, 3])
+@pytest.mark.parametrize("name", list(_DRIFTED))
+def test_marginals_have_a_density_when_the_scores_drift(name: str, d: int) -> None:
+    """A fitted law of the scores is not exactly standard normal, and the marginals follow it."""
+    scores = _DRIFTED[name](torch.randn(300, d, generator=_generator(12), dtype=F64))
+    joint = SklarJoint(_skewed(4, d), scores)
+    torch.manual_seed(7)
+    y = joint.sample((4000,))
+    for j in range(d):
+        law = marginal(joint, j)
+        torch.testing.assert_close(
+            law.log_prob(y[..., j]), joint.marginal([j]).log_prob(y[..., [j]])
+        )
+        level = law.cdf(y[..., j])
+        assert max(kstest(level[:, i], "uniform").statistic for i in range(4)) < 0.03
+        torch.testing.assert_close(law.icdf(level[:9]), y[:9, :, j])
+        rows = tree_map(lambda t: t[1:3], law)
+        torch.testing.assert_close(rows.cdf(y[:, 1:3, j]), level[:, 1:3])
+    normal = marginal(SklarJoint(Normal(torch.zeros(4, d, dtype=F64), 2.0), scores), 0)
+    if name != "mixture":  # it stays a normal distribution
+        assert type(normal) is Normal
+        torch.testing.assert_close(normal.stddev, 2.0 * scores.stddev[:, 0])
+        torch.testing.assert_close(normal.mean, 2.0 * scores.mean[:, 0])
 
 
 def test_the_density_of_other_marginals_and_scores():

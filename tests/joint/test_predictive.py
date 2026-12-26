@@ -118,14 +118,22 @@ def _binned() -> Distribution:
     return MixtureSameFamily(Categorical(logits=_randn(N, low.shape[1])), cells)
 
 
-def _sklar() -> Distribution:
+def _copula() -> Distribution:
     scores = _randn(400, D, seed=5) @ torch.tensor(
         [[1.0, 0.5, 0.3], [0.0, 0.8, 0.0], [0.0, 0.0, 0.6]], dtype=F64
     )
+    return GaussianCopula().fit(scores).predictive(N)
+
+
+def _sklar(scores: Callable[[], Distribution] = _copula) -> Distribution:
     levels = torch.linspace(0.02, 0.98, 25, dtype=F64)
     quantiles = _randn(N, D, 1) + 1.3 * Normal(0.0, 1.0).icdf(levels)
-    marginals = QuantileDistribution(levels, quantiles)
-    return SklarJoint(marginals, GaussianCopula().fit(scores).predictive(N))
+    return SklarJoint(QuantileDistribution(levels, quantiles), scores())
+
+
+def _drifted(seed: int = 0) -> Distribution:
+    """Scores that are not standard normal, as those of a fitted model can be."""
+    return MultivariateNormal(0.3 * _randn(N, D, seed=seed), scale_tril=0.8 * _factor(N))
 
 
 def _recalibrated(calibrator: type) -> Distribution:
@@ -188,6 +196,10 @@ FAMILIES = {
         lambda: mixture([as_joint(_mvn()), as_joint(_mixture_density(8.0))])
     ),
     "sklar": Family(_sklar, latent=True, closed=False),
+    "sklar_drifted": Family(lambda: _sklar(_drifted), latent=True, closed=False),
+    "sklar_drifted_mixture": Family(
+        lambda: _sklar(lambda: mixture([_drifted(), _drifted(6)])), closed=False
+    ),
     "copula_spline": Family(_copula_spline, latent=True, closed=False),
     "flow": Family(_flow, latent=True, marginals=False, closed=False),
     "binned": Family(_binned),
@@ -270,6 +282,9 @@ def test_density_masks_and_marginals(case: Case) -> None:
     torch.testing.assert_close(masked[:, 2:], sub.log_prob(y[..., [0, 2]])[:, 2:])
     torch.testing.assert_close(  # the same marginal with its targets in another order
         joint.marginal([2, 0]).log_prob(y[..., [2, 0]]), sub.log_prob(y[..., [0, 2]])
+    )
+    torch.testing.assert_close(  # and that of one target as a univariate distribution
+        marginal(joint, 1).log_prob(y[..., 1]), joint.marginal([1]).log_prob(y[..., [1]])
     )
     loss = nll(joint, torch.where(seen, y[0], math.nan), mask=seen, reduction="none")
     torch.testing.assert_close(loss.squeeze(-1), -masked[0])  # the metrics take the mask as well

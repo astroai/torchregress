@@ -26,6 +26,7 @@ from torchregress.distributions._affine import scale_about
 from torchregress.distributions._recalibrated import (
     Recalibrated,
     RecalibratedJoint,
+    Rescored,
     Reweighted,
     _Spline,
     score_map,
@@ -333,7 +334,9 @@ def test_table_round_trip_and_row_selection() -> None:
         Recalibrated(base, maps, torch.tensor([0, 1, 1, 0, 1])),
         Recalibrated(D.StudentT(4.0, base.loc, 1.0), maps[:1]),
         Reweighted.by_bin(base, _EDGES, _LOG_RATIO),
+        Rescored(D.Gamma(2.0, base.scale), D.Normal(0.2 * _randn(5, seed=4), 0.9)),
         scale_about(Reweighted.by_bin(base, _EDGES, _LOG_RATIO), 0.5, base.scale + 1.0),
+        scale_about(Rescored(base, D.Normal(0.2, 0.9 * base.scale)), 0.5, base.scale + 1.0),
         scale_about(Recalibrated(base, maps[:1]), 0.5, torch.full((5,), 2.0, dtype=F64)),
         scale_about(D.Gamma(torch.ones(5, dtype=F64), 2.0), 0.5, torch.full((5,), 2.0, dtype=F64)),
     ):

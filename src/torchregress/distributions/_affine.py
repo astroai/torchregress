@@ -27,7 +27,7 @@ from torch.distributions.transforms import AffineTransform
 from torch.types import _size
 
 from ..utils.numerics import as_like
-from ._recalibrated import Recalibrated, RecalibratedJoint, Reweighted
+from ._recalibrated import Recalibrated, RecalibratedJoint, Rescored, Reweighted
 from ._support import Transformed, counts, with_moments
 from .empirical import Empirical, Histogram, QuantileDistribution
 from .families import GEV, AsymmetricLaplace, JohnsonSU, SinhArcsinh, SkewNormal, SkewT
@@ -219,6 +219,11 @@ def _recalibrated(d: Recalibrated, f: _Map) -> Distribution:
 @_rule(Reweighted)
 def _reweighted(d: Reweighted, f: _Map) -> Distribution:
     return Reweighted(_apply(d.base, f), d.old, d.new, d.log_factor)
+
+
+@_rule(Rescored)
+def _rescored(d: Rescored, f: _Map) -> Distribution:
+    return Rescored(_apply(d.base, f), d.scores)
 
 
 @_rule(RecalibratedJoint)

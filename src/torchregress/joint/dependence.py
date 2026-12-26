@@ -72,10 +72,12 @@ from typing import Any, Optional, Union, cast
 
 import torch
 from torch import Tensor, nn
-from torch.distributions import Distribution, Independent, MultivariateNormal
+from torch.distributions import Distribution, Independent, MultivariateNormal, Normal
 from torch.types import _size
 
 from .._parameters import Shown
+from ..distributions._affine import _apply, _Map
+from ..distributions._recalibrated import Rescored
 from ..distributions._support import is_a
 from ..distributions._univariate import _from_normal_scores, _normal_scores
 from ..distributions.empirical import Empirical
@@ -215,6 +217,14 @@ class SklarJoint(JointPredictive):
             return None
         drift = torch.maximum(q.loc.abs(), (q.variance - 1.0).abs())
         return self.marginals if bool((drift <= 1e-5).all()) else None
+
+    def _per_target(self) -> Distribution:
+        z = self.scores._per_target() if self.exact_marginals else None
+        if z is None or isinstance(z, Empirical) or self._closed_marginals() is not None:
+            return super()._per_target()
+        if type(self.marginals) is Normal:
+            return _apply(z, _Map(0.0, self.marginals.scale, self.marginals.loc))
+        return Rescored(self.marginals, z)
 
 
 _register(
