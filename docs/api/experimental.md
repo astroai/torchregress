@@ -120,11 +120,22 @@ Research-track methods: useful, tested, but their API and defaults may change.
 | Name | What it is |
 |:--|:--|
 | [`benjamini_hochberg`][torchregress.experimental.multiple_testing.benjamini_hochberg] | Benjamini-Hochberg step-up rejections over the last dimension. |
+| [`calibrate_log_e_values`][torchregress.experimental.multiple_testing.calibrate_log_e_values] | Log e-values that are valid whatever the density behind them, from draws under the null. |
+| [`combine_log_e_values`][torchregress.experimental.multiple_testing.combine_log_e_values] | The log e-value of several e-values together. |
 | [`e_benjamini_hochberg`][torchregress.experimental.multiple_testing.e_benjamini_hochberg] | e-BH rejections over the last dimension. |
 | [`empirical_p_values`][torchregress.experimental.multiple_testing.empirical_p_values] | p-values of ``statistics`` by their rank among ``null_statistics``. |
 | [`higher_criticism`][torchregress.experimental.multiple_testing.higher_criticism] | Donoho-Jin higher criticism over the last dimension. |
+| [`shift_log_e_value`][torchregress.experimental.multiple_testing.shift_log_e_value] | The log e-value of a shift of ``y`` against a predictive distribution without it. |
 
 ::: torchregress.experimental.multiple_testing.benjamini_hochberg
+    options:
+      heading_level: 3
+
+::: torchregress.experimental.multiple_testing.calibrate_log_e_values
+    options:
+      heading_level: 3
+
+::: torchregress.experimental.multiple_testing.combine_log_e_values
     options:
       heading_level: 3
 
@@ -137,6 +148,10 @@ Research-track methods: useful, tested, but their API and defaults may change.
       heading_level: 3
 
 ::: torchregress.experimental.multiple_testing.higher_criticism
+    options:
+      heading_level: 3
+
+::: torchregress.experimental.multiple_testing.shift_log_e_value
     options:
       heading_level: 3
 

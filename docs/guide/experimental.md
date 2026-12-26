@@ -18,7 +18,7 @@ live in `torchregress.experimental`, one module each, and their names can change
 | [`sls`][torchregress.experimental.sls] | The region of smallest volume for several targets, learned without a density |
 | [`multisource`][torchregress.experimental.multisource] | Smooth offsets between surveys or instruments |
 | [`wifi`][torchregress.experimental.wifi] | Error bars of a learned density ratio, from an ensemble |
-| [`multiple_testing`][torchregress.experimental.multiple_testing] | Many hypotheses at once: false discovery rates |
+| [`multiple_testing`][torchregress.experimental.multiple_testing] | Many hypotheses at once: false discovery rates, and e-values from a predicted density |
 
 ## Intervals for a relation that drifts
 

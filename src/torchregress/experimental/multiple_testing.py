@@ -8,13 +8,9 @@ feature, the objects of a survey or the cells of a map.
   rounds of a scan can be averaged or multiplied first.
 - :func:`higher_criticism` detects a signal in a few of many tests, which their sum would dilute.
 - :func:`empirical_p_values` turns any statistic into p-values, from draws under the null.
-- :func:`shift_log_e_value` computes the log-likelihood-ratio e-value
-  :math:`\log p(y - \delta) - \log p(y)` of an additive shift against any predictive distribution.
-- :func:`combine_log_e_values` merges log-e-values in log space by product (independent or
-  sequential; Ramdas et al. 2023) or weighted average / method of mixtures (arbitrary dependence;
-  Vovk and Wang 2021).
-- :func:`calibrate_log_e_values` recalibrates learned log-e-values against held-out null draws
-  so :math:`\mathbb{E}[\tilde E] \le 1` before multiplying or applying :func:`e_benjamini_hochberg`.
+- :func:`shift_log_e_value`, :func:`combine_log_e_values` and :func:`calibrate_log_e_values`
+  make e-values from a predicted density under the null, merge them, and correct them with draws
+  under the null.
 """
 
 from __future__ import annotations
@@ -25,6 +21,9 @@ from typing import Literal
 import torch
 from torch import Tensor
 from torch.distributions import Distribution
+
+from torchregress.distributions._support import log_density
+from torchregress.utils.numerics import work_dtype
 
 __all__ = [
     "benjamini_hochberg",
@@ -45,6 +44,15 @@ def _probabilities(p_values: Tensor, *, missing: bool) -> Tensor:
     if bool(torch.isnan(finite).any()) or bool(((finite < 0) | (finite > 1)).any()):
         raise ValueError("p-values must lie in [0, 1]")
     return p
+
+
+def _log_values(values: Tensor, name: str) -> Tensor:
+    out = torch.as_tensor(values)
+    if not out.is_floating_point():
+        out = out.to(torch.get_default_dtype())
+    if bool(torch.isnan(out).any()):
+        raise ValueError(f"{name} must not hold NaN")
+    return out
 
 
 def benjamini_hochberg(
@@ -241,49 +249,36 @@ def empirical_p_values(statistics: Tensor, null_statistics: Tensor) -> Tensor:
     return (1.0 + count.to(s.dtype)) / (1.0 + null.numel())
 
 
-def shift_log_e_value(
-    null_dist: Distribution,
-    y: Tensor,
-    shift: Tensor | float,
-) -> Tensor:
-    r"""Log-likelihood-ratio e-value for an additive shift against a predictive null.
-
-    Computes
+def shift_log_e_value(null_dist: Distribution, y: Tensor, shift: Tensor | float) -> Tensor:
+    r"""The log e-value of a shift of ``y`` against a predictive distribution without it.
 
     .. math::
+        \log E = \log p(y - \delta) - \log p(y)
 
-        \ell(y; \delta) = \log p(y - \delta) - \log p(y),
-
-    where :math:`p` is ``null_dist``. For any normalized continuous density
-    supported on :math:`\mathbb{R}^d`, :math:`E = \exp(\ell)` is an exact
-    e-value (:math:`\mathbb{E}_{y\sim p}[E] = 1`). Differentiable with respect
-    to ``y``, ``shift``, and the parameters of ``null_dist``.
+    for the density :math:`p` of ``null_dist``. If ``y`` follows :math:`p`, then
+    :math:`\mathbb E[E] = 1`, or less where :math:`p` has bounds. This needs the right :math:`p`:
+    correct a learned one with :func:`calibrate_log_e_values`.
 
     Args:
-        null_dist: predictive null :class:`~torch.distributions.Distribution`.
-        y: observed values compatible with ``null_dist.log_prob``.
-        shift: additive signal shift :math:`\delta` (scalar or broadcastable
-            with ``y``; extra leading dimensions evaluate a grid of shifts).
+        null_dist: the prediction without a shift, with a density.
+        y: ``[*batch]`` the observed values, ``[*batch, *event]`` for several targets at once.
+        shift: :math:`\delta`, a number or a tensor that broadcasts with ``y``. More leading axes
+            hold a grid of shifts.
 
     Returns:
-        Log-e-values matching the broadcasted batch shape of
-        ``null_dist.log_prob(y - shift)``.
+        ``[*batch]`` log e-values, after the axes of a grid; ``+inf`` where ``y`` is possible only
+        with the shift.
 
     Example:
         >>> import torch
         >>> from torch.distributions import Normal
         >>> from torchregress.experimental.multiple_testing import shift_log_e_value
-        >>> dist = Normal(torch.zeros(2), torch.ones(2))
-        >>> shift_log_e_value(dist, torch.tensor([0.0, 2.0]), 2.0).tolist()
+        >>> shift_log_e_value(Normal(torch.zeros(2), 1.0), torch.tensor([0.0, 2.0]), 2.0).tolist()
         [-2.0, 2.0]
     """
-    y_t = torch.as_tensor(y)
-    if not y_t.is_floating_point():
-        y_t = y_t.to(torch.get_default_dtype())
-    delta = torch.as_tensor(shift, dtype=y_t.dtype, device=y_t.device)
-    if bool(torch.isnan(y_t).any()) or bool(torch.isnan(delta).any()):
-        raise ValueError("y and shift must not contain NaN")
-    return null_dist.log_prob(y_t - delta) - null_dist.log_prob(y_t)
+    y = _log_values(y, "y")
+    shift = _log_values(torch.as_tensor(shift, dtype=y.dtype, device=y.device), "shift")
+    return log_density(null_dist, y - shift) - log_density(null_dist, y)
 
 
 def combine_log_e_values(
@@ -293,134 +288,107 @@ def combine_log_e_values(
     method: Literal["average", "product"] = "average",
     weights: Tensor | None = None,
 ) -> Tensor:
-    r"""Combine log-e-values along ``dim`` in log space.
+    r"""The log e-value of several e-values together.
 
-    * ``method="average"`` computes :math:`\log \sum_k w_k e^{\ell_k}` via
-      ``logsumexp``: the admissible symmetric merger under arbitrary dependence
-      (Vovk and Wang 2021), and the exact method-of-mixtures composite e-value
-      when averaging over a prior on unknown alternative parameters.
-    * ``method="product"`` computes :math:`\sum_k \ell_k`: exact for
-      independent or sequentially adapted e-values (Ramdas et al. 2023).
+    - ``"average"``: :math:`\log \sum_k w_k E_k`, an e-value under any dependence. Over a grid of
+      alternatives, such as the shifts of :func:`shift_log_e_value`, the weights are their prior.
+    - ``"product"``: :math:`\sum_k \log E_k`, an e-value if they are independent, or if each one
+      has a mean of at most 1 given those before it.
 
     Args:
-        log_e: ``[..., K, ...]`` log-e-values (no NaNs; ``-inf`` is valid and
-            corresponds to :math:`E = 0`).
-        dim: dimension along which to combine.
+        log_e: ``[..., K, ...]`` log e-values; ``-inf`` for an e-value of 0.
+        dim: their axis.
         method: ``"average"`` or ``"product"``.
-        weights: optional 1-D non-negative weights of length ``log_e.shape[dim]``
-            summing to 1 (used only when ``method="average"``; default uniform).
+        weights: ``[K]`` weights of the average, chosen without looking at the e-values; they are
+            divided by their sum. Default: equal ones.
 
     Returns:
-        Combined log-e-values with ``dim`` removed.
+        ``[...]`` log e-values, without ``dim``.
 
     Example:
-        >>> import math, torch
+        >>> import torch
         >>> from torchregress.experimental.multiple_testing import combine_log_e_values
-        >>> le = torch.tensor([0.0, math.log(3.0)])
-        >>> round(float(combine_log_e_values(le, method="average").exp()), 6)
+        >>> log_e = torch.tensor([1.0, 3.0]).log()
+        >>> combine_log_e_values(log_e).exp().round(decimals=4).item()
         2.0
-        >>> round(float(combine_log_e_values(le, method="product").exp()), 6)
+        >>> combine_log_e_values(log_e, method="product").exp().round(decimals=4).item()
         3.0
+
+    References:
+        Vovk & Wang (2021). E-values: Calibration, combination and applications. *Annals of
+        Statistics* 49(3), 1736-1754. https://arxiv.org/abs/1912.06116
+
+        Ramdas, Grünwald, Vovk & Shafer (2023). Game-theoretic statistics and safe anytime-valid
+        inference. *Statistical Science* 38(4), 576-601. https://arxiv.org/abs/2210.01948
     """
     if method not in ("average", "product"):
         raise ValueError("method must be 'average' or 'product'")
-    le = torch.as_tensor(log_e)
-    if not le.is_floating_point():
-        le = le.to(torch.get_default_dtype())
-    if bool(torch.isnan(le).any()):
-        raise ValueError("log_e must not contain NaN")
-    ndim = le.ndim
-    if ndim == 0:
-        raise ValueError("log_e must have at least one dimension")
-    axis = dim if dim >= 0 else ndim + dim
-    if axis < 0 or axis >= ndim:
-        raise ValueError(f"dim {dim} out of range for tensor with {ndim} dims")
-    k = le.shape[axis]
+    if method == "product" and weights is not None:
+        raise ValueError("weights belong to method='average'")
+    log_e = _log_values(log_e, "log_e")
+    k = log_e.shape[dim]
     if k == 0:
-        raise ValueError("cannot combine an empty dimension")
-
+        raise ValueError("log_e holds no e-value to combine")
     if method == "product":
-        if weights is not None:
-            raise ValueError("weights are only valid when method='average'")
-        return le.sum(dim=axis)
-
+        return log_e.sum(dim)
     if weights is None:
-        return torch.logsumexp(le, dim=axis) - math.log(k)
-
-    w = torch.as_tensor(weights, dtype=le.dtype, device=le.device)
-    if w.ndim != 1 or w.shape[0] != k:
-        raise ValueError(f"weights must be 1-D with length {k}")
-    if bool(torch.isnan(w).any()) or bool((w < 0).any()):
-        raise ValueError("weights must be finite and non-negative")
-    w_sum = w.sum()
-    if not bool(torch.isfinite(w_sum)) or float(w_sum) <= 0.0:
-        raise ValueError("weights must have positive finite sum")
-    w_norm = w / w_sum
-    shape = [1] * ndim
-    shape[axis] = k
-    log_w = torch.where(
-        w_norm > 0,
-        torch.log(w_norm.clamp_min(torch.finfo(le.dtype).tiny)),
-        torch.full_like(w_norm, -math.inf),
-    ).reshape(shape)
-    return torch.logsumexp(le + log_w, dim=axis)
+        return torch.logsumexp(log_e, dim) - math.log(k)
+    w = torch.as_tensor(weights, dtype=log_e.dtype, device=log_e.device)
+    if w.shape != (k,) or not bool((w >= 0).all()) or not 0.0 < float(w.sum()) < math.inf:
+        raise ValueError(f"weights must be {k} numbers of at least 0 with a positive sum")
+    used = w > 0
+    return torch.logsumexp(log_e.movedim(dim, -1)[..., used] + (w[used] / w.sum()).log(), -1)
 
 
 def calibrate_log_e_values(
-    log_e: Tensor,
-    null_log_e: Tensor,
-    *,
-    finite_sample: bool = True,
+    log_e: Tensor, null_log_e: Tensor, *, finite_sample: bool = True
 ) -> Tensor:
-    r"""Recalibrate log-e-values using held-out null draws so :math:`\mathbb{E}[\tilde E] \le 1`.
+    r"""Log e-values that are valid whatever the density behind them, from draws under the null.
 
-    When a learned null density is slightly miscalibrated in the tails, its raw
-    likelihood ratios may have :math:`a = \mathbb{E}_{H_0}[e^\ell] > 1`.
-    Subtracting :math:`\hat c = \log \hat a` estimated on independent held-out
-    null draws restores unit null expectation before multiplying across
-    observations or applying :func:`e_benjamini_hochberg`.
+    A likelihood ratio of a learned density is no e-value where the density is wrong: its mean
+    under the null can exceed 1. With :math:`E_1, \dots, E_n` the values of draws under the null,
 
-    With ``finite_sample=True`` (default), one unit null draw (:math:`e^0 = 1`)
-    is included in the denominator,
-    :math:`\hat c = \log\!\bigl((1 + \sum_{i=1}^{n_0} e^{\ell_i^0}) / (1 + n_0)\bigr)`,
-    preventing downward bias when all null draws are tiny.
+    .. math::
+        \tilde E = \frac{(n + 1)\, E}{E + \sum_i E_i}
+
+    has :math:`\mathbb E[\tilde E] = 1` for every :math:`n` if :math:`E` is exchangeable with them
+    under the null (Ramdas & Wang 2024, the soft-rank e-value). It is at most :math:`n + 1`.
+
+    The results share their draws. That is allowed in an average and in
+    :func:`e_benjamini_hochberg`. For a product, multiply first, the null draws too, and calibrate
+    the products: the product of calibrated values has a mean of 1 only for many draws.
 
     Args:
-        log_e: ``[...]`` observed log-e-values to calibrate.
-        null_log_e: ``[n_0]`` (or any shape, flattened) held-out null
-            log-e-values.
-        finite_sample: include one unit null draw in the empirical mean
-            (default ``True``).
+        log_e: ``[...]`` log e-values, or the logarithms of any scores of at least 0.
+        null_log_e: ``[n]`` those of draws under the null which the density has not seen.
+        finite_sample: False divides by the mean of the :math:`E_i` alone. Its values have no upper
+            limit, but their mean is 1 only for many draws.
 
     Returns:
-        Calibrated log-e-values of the same shape and dtype as ``log_e``.
+        ``[...]`` calibrated log e-values.
 
     Example:
-        >>> import math, torch
+        >>> import torch
         >>> from torchregress.experimental.multiple_testing import calibrate_log_e_values
-        >>> null = torch.full((4,), math.log(2.0), dtype=torch.float64)
-        >>> cal = calibrate_log_e_values(null, null, finite_sample=False)
-        >>> round(float(cal.exp().mean()), 6)
-        1.0
-    """
-    le = torch.as_tensor(log_e)
-    if not le.is_floating_point():
-        le = le.to(torch.get_default_dtype())
-    null = torch.as_tensor(null_log_e).reshape(-1)
-    if not null.is_floating_point():
-        null = null.to(dtype=le.dtype)
-    null = null.to(device=le.device)
-    if bool(torch.isnan(le).any()) or bool(torch.isnan(null).any()):
-        raise ValueError("log_e and null_log_e must not contain NaN")
-    n0 = null.numel()
-    if n0 == 0:
-        raise ValueError("null_log_e must be non-empty")
+        >>> null = torch.tensor([1.0, 2.0, 3.0]).log()
+        >>> calibrate_log_e_values(torch.tensor([0.0, 6.0]).log(), null).exp().tolist()
+        [0.0, 2.0]
 
-    work_dtype = torch.float32 if le.device.type == "mps" else torch.float64
-    null_w = null.to(dtype=work_dtype)
+    References:
+        Ramdas & Wang (2024). Hypothesis testing with e-values, section 1.7.
+        https://arxiv.org/abs/2410.23614
+    """
+    log_e = _log_values(log_e, "log_e")
+    null = _log_values(null_log_e, "null_log_e").reshape(-1)
+    n = null.numel()
+    if n == 0:
+        raise ValueError("null_log_e holds no draw")
+    exact = work_dtype(log_e.device)
+    total = torch.logsumexp(null.to(log_e.device).to(exact), 0)
+    # Where all are 0, or two are infinite, the ratio is that of equal ones.
+    excess = (total - log_e.to(exact)).nan_to_num(math.log(n), math.inf, -math.inf)
     if finite_sample:
-        zero = torch.zeros(1, dtype=work_dtype, device=le.device)
-        log_mean = torch.logsumexp(torch.cat([null_w, zero], dim=0), dim=0) - math.log(n0 + 1)
+        out = math.log(n + 1) - torch.logaddexp(excess, torch.zeros_like(excess))
     else:
-        log_mean = torch.logsumexp(null_w, dim=0) - math.log(n0)
-    return le - log_mean.to(dtype=le.dtype)
+        out = math.log(n) - excess
+    return out.to(log_e.dtype)
