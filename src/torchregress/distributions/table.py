@@ -37,7 +37,7 @@ import torch.utils._pytree as _pytree
 from torch import Tensor
 from torch.distributions import Categorical, Distribution, MixtureSameFamily, Normal
 
-from ..utils.numerics import to_f64
+from ..utils.numerics import as_like, to_f64
 from ..utils.validation import as_dist
 from ._support import is_a, plain
 from ._univariate import _cdf, _quantile
@@ -305,7 +305,7 @@ def _histogram(
     if edges is None:
         raise ValueError("kind='histogram' needs edges=")
     ref = _reference_tensor(dist)
-    e = torch.as_tensor(edges, device=ref.device, dtype=ref.dtype)
+    e = as_like(edges, ref)
     if e.dim() < 1 or e.shape[-1] < 2 or not bool((e.diff(dim=-1) > 0).all()):
         raise ValueError("edges must hold at least two strictly increasing values per row")
     shared = e.dim() == 1

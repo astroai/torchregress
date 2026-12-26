@@ -90,6 +90,7 @@ changes the shape.
 | the sharpest predictions worse than the others | the same with `floor=True` or `power=True` | 300 |
 | the wrong shape | [`PITCalibrator`][torchregress.calibration.PITCalibrator] | 500 |
 | errors that depend on the input, or on the width | [`BinnedPITCalibrator`][torchregress.calibration.BinnedPITCalibrator] | 200 per bin |
+| a [`Histogram`][torchregress.distributions.Histogram] with mass in the wrong bins, near or far | [`DirichletCalibrator`][torchregress.calibration.DirichletCalibrator] | 2 K² for K bins, fewer with `penalty=[1, 10, 100]` |
 | means in the right order but biased | [`IsotonicMeanCalibrator`][torchregress.calibration.IsotonicMeanCalibrator] | 300 |
 | several targets with the wrong dependence | [`LatentRecalibrator`][torchregress.joint.LatentRecalibrator], [`ScaleRecalibrator`][torchregress.joint.ScaleRecalibrator] | 1,000 |
 

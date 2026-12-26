@@ -30,6 +30,7 @@ import torch
 from scipy.special import chdtri
 from torch import Tensor
 
+from ..utils.numerics import as_like
 from ..utils.validation import alpha_levels
 
 __all__ = [
@@ -115,7 +116,7 @@ def _check_x(x: Tensor) -> Tensor:
 
 
 def _check_bounds(bounds: Tensor | Sequence[Sequence[float]], x: Tensor) -> tuple[Tensor, Tensor]:
-    box = torch.as_tensor(bounds, dtype=x.dtype, device=x.device)
+    box = as_like(bounds, x)
     if box.dim() != 2 or box.shape[1] != 2 or box.shape[0] < 1:
         raise ValueError(f"bounds must have shape [P, 2], got {tuple(box.shape)}")
     if not bool(torch.isfinite(box).all()):
@@ -127,7 +128,7 @@ def _check_bounds(bounds: Tensor | Sequence[Sequence[float]], x: Tensor) -> tupl
 
 
 def _check_rows(name: str, value: Tensor, shape: tuple[int, ...], x: Tensor) -> Tensor:
-    tensor = torch.as_tensor(value, dtype=x.dtype, device=x.device).detach()
+    tensor = as_like(value, x).detach()
     if tuple(tensor.shape) != shape:
         raise ValueError(f"{name} must have shape {shape}, got {tuple(tensor.shape)}")
     if not bool(torch.isfinite(tensor).all()):
@@ -586,7 +587,7 @@ def likelihood_ratio_statistic(
     n_rows = x.shape[0]
     chunk = _check_chunk(chunk_size)
     s_max = _check_rows("s_max", s_max, (n_rows,), x)
-    theta0 = torch.as_tensor(theta0, dtype=x.dtype, device=x.device).detach()
+    theta0 = as_like(theta0, x).detach()
     rows = torch.arange(n_rows, device=x.device)
 
     def values(theta: Tensor, theta_rows: Tensor) -> Tensor:
@@ -710,7 +711,7 @@ def profile_interval(
     if threshold is None:
         (level,), _ = alpha_levels(alpha)
         threshold = float(chdtri(1, level)) / 2.0
-    thr = torch.as_tensor(threshold, dtype=x.dtype, device=x.device).detach()
+    thr = as_like(threshold, x).detach()
     if thr.dim() > 1 or (thr.dim() == 1 and thr.shape[0] != n_rows):
         raise ValueError(f"threshold must be a scalar or have shape [{n_rows}]")
     thr = thr.expand(n_rows)

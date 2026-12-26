@@ -54,6 +54,7 @@ from torch.distributions import Distribution, constraints
 from torch.types import _size
 
 from ..utils.numerics import (
+    as_like,
     matvec,
     normal_icdf,
     normal_log_cdf,
@@ -588,10 +589,8 @@ class StudentTMixture(Distribution):
         j %= n_dim
         lmat = self.scale_tril
         dtype = lmat.dtype
-        value = torch.as_tensor(value, dtype=dtype, device=lmat.device).expand(self.batch_shape)
-        noise_var = torch.as_tensor(noise_var, dtype=dtype, device=lmat.device).expand(
-            self.batch_shape
-        )
+        value = as_like(value, lmat).expand(self.batch_shape)
+        noise_var = as_like(noise_var, lmat).expand(self.batch_shape)
         ok = torch.isfinite(value) & torch.isfinite(noise_var) & (noise_var >= 0)
         z = torch.where(ok, value, torch.zeros_like(value)).unsqueeze(-1)  # [..., 1]
         n = torch.where(ok, noise_var, torch.ones_like(noise_var)).unsqueeze(-1)

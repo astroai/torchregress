@@ -11,6 +11,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch import Tensor
 
+from ..utils.numerics import as_like
 from ..utils.reduction import effective_weights
 from ..utils.validation import validate_positive
 from .base import BaseLoss, WeightedMSELoss
@@ -22,7 +23,7 @@ def barron_rho(
     residual: Tensor, alpha: Union[Tensor, float], scale: Union[Tensor, float]
 ) -> Tensor:
     r"""Barron's :math:`\rho(r; \alpha, c)`, smooth in :math:`\alpha` through 0 and 2."""
-    alpha = torch.as_tensor(alpha, dtype=residual.dtype, device=residual.device)
+    alpha = as_like(alpha, residual)
     # |alpha - 2| rounded off below 1e-4, which keeps the gradient at alpha = 2 finite.
     beta = torch.sqrt((alpha - 2.0).square() + 1e-8)
     lam = torch.log1p((residual / scale).square() / beta)
@@ -121,21 +122,20 @@ class RobustLoss(BaseLoss):
             self._alpha_logit = nn.Parameter(torch.tensor(math.log(alpha / (2.0 - alpha))))
             self._log_scale = nn.Parameter(torch.tensor(math.log(scale)))
         else:
-            self.register_buffer("_alpha", torch.tensor(float(alpha)))
-            self.register_buffer("_scale", torch.tensor(float(scale)))
+            self._alpha, self._scale = float(alpha), float(scale)
 
     @property
-    def alpha(self) -> Tensor:
-        """The shape, trained or fixed."""
+    def alpha(self) -> Union[float, Tensor]:
+        """The shape: a tensor when trained."""
         return 2.0 * torch.sigmoid(self._alpha_logit) if self.adaptive else self._alpha
 
     @property
-    def scale(self) -> Tensor:
-        """The scale, trained or fixed."""
+    def scale(self) -> Union[float, Tensor]:
+        """The scale: a tensor when trained."""
         return self._log_scale.exp() if self.adaptive else self._scale
 
     def elementwise(self, y_pred: Tensor, target: Tensor) -> Tensor:
-        alpha, scale = self.alpha.to(y_pred), self.scale.to(y_pred)
+        alpha, scale = as_like(self.alpha, y_pred), as_like(self.scale, y_pred)
         rho = barron_rho(y_pred - target, alpha, scale)
         return rho + scale.log() + _log_partition(alpha) if self.adaptive else rho
 

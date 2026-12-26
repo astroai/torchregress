@@ -95,10 +95,12 @@ def validate_positive(value: _Value, name: str, allow_zero: bool = False) -> _Va
         if traced():  # no checks on values
             return value
         ok = bool(((value >= 0) if allow_zero else (value > 0)).all())
-        found = "a tensor with NaN" if value.isnan().any() else f"a minimum of {value.min()}"
     else:
-        ok, found = (value >= 0) if allow_zero else (value > 0), str(value)
+        ok = (value >= 0) if allow_zero else (value > 0)
     if not ok:
+        found = str(value)
+        if isinstance(value, torch.Tensor):
+            found = "a tensor with NaN" if value.isnan().any() else f"a minimum of {value.min()}"
         raise ValueError(
             f"{name} must be {'non-negative' if allow_zero else 'positive'}, got {found}"
         )

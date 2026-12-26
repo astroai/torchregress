@@ -41,8 +41,8 @@ from torchregress.distributions._univariate import _quantile
 from torchregress.distributions.crps import ensemble_crps, exact_crps
 from torchregress.distributions.masking import match_target, observed_log_prob
 from torchregress.distributions.operators import _covariance, _per_target, _root
+from torchregress.utils.numerics import as_like, row_blocks, safe_cholesky, solve_root
 from torchregress.utils.numerics import pinball as pinball_loss
-from torchregress.utils.numerics import row_blocks, safe_cholesky, solve_root
 from torchregress.utils.reduction import effective_weights
 from torchregress.utils.validation import as_dist
 
@@ -392,11 +392,7 @@ def reduced_chi2(
     else:
         chi2 = _observed_terms(_covariance_factor(dist, "reduced_chi2"), resid, seen)[0]
     if reduction != "none":  # rows count by their number of observed targets
-        weights = (
-            count
-            if weights is None
-            else count * torch.as_tensor(weights, dtype=count.dtype, device=count.device)
-        )
+        weights = count if weights is None else count * as_like(weights, count)
     score = chi2 / count.clamp_min(1.0)
     return reduce_scores(score, mask=count > 0, weights=weights, reduction=reduction)
 
@@ -432,7 +428,7 @@ def pinball(
         tau, q = dist.levels, dist.values
     else:
         levels = torch.arange(1, 20) / 20 if levels is None else levels
-        tau = torch.as_tensor(levels, dtype=y.dtype, device=y.device).reshape(-1)
+        tau = as_like(levels, y).reshape(-1)
         q = torch.stack([_quantile(dist, y.new_full(dist.batch_shape, t.item())) for t in tau], -1)
     score = pinball_loss(q, y.unsqueeze(-1), tau).mean(dim=-1)
     return reduce_scores(score, mask=mask, weights=weights, reduction=reduction)

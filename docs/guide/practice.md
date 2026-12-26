@@ -103,8 +103,10 @@ step(x[:256], y[:256], seen[:256]).backward()
 
 - Compile the network and the loss together, as above. Fit post-hoc steps outside of the compiled
   function: a fit runs once.
-- Under `torch.compile` and `torch.func.vmap`, checks on tensor values are skipped. Run one batch
-  without them first.
+- On a GPU, move the loss too: `loss_fn.to(device)`. Levels, bin edges and weights per target are
+  tensors of the loss, and the GPU waits for a copy of them at every step otherwise.
+- Under `torch.compile` and `torch.func.vmap`, and while a CUDA graph is captured, checks on tensor
+  values are skipped. Run one batch without them first.
 - Not compiled: [`RankSimLoss`][torchregress.losses.RankSimLoss] and
   [`NormalizingFlowLoss`][torchregress.losses.NormalizingFlowLoss].
 - Under `torch.autocast` the network runs in half precision and the losses in single precision.

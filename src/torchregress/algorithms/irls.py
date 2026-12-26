@@ -10,7 +10,7 @@ from torch import Tensor
 
 from ..losses.robust import barron_rho
 from ..losses.student_t import _student_t_rho, _student_t_weight, _validated_nu
-from ..utils.numerics import MAD_TO_SIGMA, median
+from ..utils.numerics import MAD_TO_SIGMA, as_like, median
 
 __all__ = ["iteratively_reweighted_fit", "robust_weights"]
 
@@ -114,7 +114,7 @@ def iteratively_reweighted_fit(
         known = None if known is None else known.detach().to(r)
         z, seen = _standardize(r, known, mask)
         if not isinstance(scale, str):
-            s = torch.as_tensor(scale, dtype=z.dtype, device=z.device)
+            s = as_like(scale, z)
         elif scale != "mad":
             raise ValueError(f"scale must be 'mad', a number or a tensor, got {scale!r}")
         elif known is None:

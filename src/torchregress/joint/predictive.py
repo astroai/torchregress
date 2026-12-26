@@ -26,6 +26,7 @@ from __future__ import annotations
 import contextlib
 import math
 from collections.abc import Callable, Sequence
+from functools import partial
 from typing import Any, Optional, Union, cast
 
 import torch
@@ -56,6 +57,7 @@ from ..distributions._support import (
     is_a,
     pooled,
     stacked,
+    undo,
     with_moments,
     within,
 )
@@ -479,10 +481,10 @@ def _latent_maps(dist: Distribution) -> Optional[_Maps]:
     if isinstance(dist, FlowDistribution):
         forward, inverse, base = dist._to_base, dist._from_base, dist.base
     elif isinstance(dist, NormalizingFlow):
-        forward, inverse, base = dist.transform, dist.transform.inv, dist.base
+        forward, inverse, base = dist.transform, partial(undo, dist.transform), dist.base
     elif is_a(dist, TransformedDistribution):
         inverse, base = ComposeTransform(dist.transforms), dist.base_dist
-        forward = inverse.inv
+        forward = partial(undo, inverse)
     elif isinstance(dist, RecalibratedJoint):
         marginals, dtype, base = dist.marginals, _reference_tensor(dist).dtype, dist.base
         forward, inverse = (lambda y: marginals.pull(y)[0].to(dtype)), marginals.push

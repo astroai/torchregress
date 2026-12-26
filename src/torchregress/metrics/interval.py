@@ -17,7 +17,7 @@ from torch.distributions import Distribution
 
 from torchregress.distributions.intervals import _level, contains, interval
 from torchregress.distributions.pytree import _reference_tensor
-from torchregress.utils.numerics import traced
+from torchregress.utils.numerics import as_like, traced
 from torchregress.utils.validation import carrier
 
 from ._common import as_float, reduce_scores
@@ -35,7 +35,7 @@ def _bounds(pred: Any, alpha: Optional[float]) -> tuple[Tensor, Tensor]:
             f"pred must be a (lower, upper) tuple or a Distribution, got {type(pred).__name__}"
         )
     lo = as_float(pred[0])
-    lo, hi = torch.broadcast_tensors(lo, torch.as_tensor(pred[1], dtype=lo.dtype, device=lo.device))
+    lo, hi = torch.broadcast_tensors(lo, as_like(pred[1], lo))
     if not traced() and bool((hi < lo).any()):
         raise ValueError("upper bounds must be greater than or equal to lower bounds")
     return lo, hi
@@ -43,7 +43,7 @@ def _bounds(pred: Any, alpha: Optional[float]) -> tuple[Tensor, Tensor]:
 
 def _targets(y_true: Any, lo: Tensor) -> Tensor:
     """``y_true`` shaped as the bounds; ``[N]`` and ``[N, 1]`` match."""
-    y = torch.as_tensor(y_true, dtype=lo.dtype, device=lo.device)
+    y = as_like(y_true, lo)
     if y.shape == lo.shape + (1,):
         y = y.squeeze(-1)
     elif lo.shape == y.shape + (1,):

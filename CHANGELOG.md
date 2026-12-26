@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.7.0] - unreleased
+## [0.7.0] - 2026-12-26
 
 A smaller library in which every prediction is a `torch.distributions.Distribution`. A loss makes one from the output of
 a network, operators combine them, calibrators and conformal predictors take one and return one, and every metric scores
@@ -68,9 +68,13 @@ one.
   at its ends. `mixture([Poisson(torch.zeros(n)), LogNormal(mu, sigma)], logits)` is an amount that is often zero.
 - **Memory**: no operator, metric or post-hoc step needs memory that grows faster than the rows, nor joint distributions
   with full covariances memory that grows faster than the targets. Scores that compare pairs, and draws, work in blocks.
+  The memory of a training step is free when it ends, also with a transformed distribution, whose inverse PyTorch would
+  keep until Python's garbage collector runs.
 - **Speed**: the quantiles of a Student-t, a skew-normal, a skew-t or a gamma are solved once for each distinct shape and
   level, not once per row. A million Student-t intervals with one `df` take a second. So does the CRPS of 50,000
-  Student-t predictions with Gaussian noise added.
+  Student-t predictions with Gaussian noise added. On a CUDA GPU a training step with nearly any loss, also with a
+  `mask`, can be captured as a CUDA graph. `JointRegressor` replays such graphs for tables with missing targets too: on
+  an L4 a step of its mixture network takes 0.7 ms for ten targets, instead of 6.7 ms.
 - **Conformal prediction**: every predictor takes `groups=`, `weights=` (covariate shift) and `x=` with `bandwidth=` (local
   intervals with exact marginal coverage, Hore and Barber 2025). `folds=5` fits a recalibrator and a conformal predictor
   on the same rows; without it, a fit refuses rows that an earlier step has already used. `SplitConformal` scales the
@@ -86,20 +90,26 @@ one.
   likelihood, or with the lowest CRPS for draws, quantiles and histograms. It can fit a floor, a power law of the
   predicted variance and Student-t tails, and takes noisy targets (`target_var=`) and targets that may be wrong
   (`inlier_prob=`); a single label that would decide the factor alone is left out with a warning. `BinnedPITCalibrator`
-  can nest its bins. `state_dict()` and `load_state_dict()` save and load a
-  fitted calibrator.
+  can nest its bins. `DirichletCalibrator` corrects a `Histogram` that puts mass in the wrong bins, however far
+  (Kull et al. 2019). `state_dict()` and `load_state_dict()` save and load a fitted calibrator.
 - **Ensembles**: `posterior_predictive` for MC dropout, variational layers, SWAG and IVON; `laplace` for the last layer;
   `stacking_weights` for the weights of a mixture.
 - **scikit-learn**: `JointRegressor` and `ConformalRegressor` work in its pipelines, `cross_val_score` and `GridSearchCV`.
   Their `score(X, y)` is the R² of the predicted means; give `scoring=` a proper score to compare distributions.
 - **Printing**: a composed prediction shows its parts, and a calibrator or a conformal predictor the call that makes it.
 - **Estimates with uncertainty**: `ppi_mean`, `ppi_quantile` and `partially_linear_effect` return the distribution of the
-  estimate, so `interval(estimate, alpha=0.1)` is its confidence interval.
+  estimate, so `interval(estimate, alpha=0.1)` is its confidence interval. `partially_linear_effect` takes several inputs
+  of interest at once (`t [n, T]`, a `MultivariateNormal` of their effects) and rows with dependent noise (`blocks=`).
+  For few blocks, `null_outcomes` makes outcomes without any effect (the wild bootstrap), whose estimates show what
+  noise alone does, for tests and for errors; `partially_linear_effect` takes them all at once (`y [n, R]`).
 - **Estimating equations with predictions**: `EstimatingEquationPPI` takes gold rows without a prediction
   (`labeled_pred_mask`), which count with their label alone, and independent Gaussian measurements that depend on the
   same parameters (`external`). `PPIEstimate` has the effective numbers of rows (`n_eff`) and a test that the gold and
   the unlabelled rows agree in their predicted score (`balance`, `balance_pvalue`).
 - **Shift**: `LabelShift` and `DensityRatio`, and `BayesianLinearHead(forgetting=...)` for streams that drift.
+- **Evidence against a prediction**: in `experimental.multiple_testing`, `shift_log_e_value` gives the e-value of a shift
+  of the observation, `combine_log_e_values` averages or multiplies e-values, and `calibrate_log_e_values` makes those of
+  a learned density valid with any number of draws under the null.
 - **Documentation**: a quick start, short guides, a cookbook, a gallery of examples, the full mathematical definitions,
   and an API reference made from the docstrings. The tests run the code of every page.
 
@@ -2157,8 +2167,8 @@ API cut. One public name per behavior.
 - Initial PyPI release candidate (unreleased). Pre-1.0 blockers TR-COR-01…09 (all fixed in `6ce4b9e`).
 - Features: 19 loss families, `PredictiveBatch`, `torchmetrics` metrics, conformal (split/CQR/CTI/weighted/Mondrian/CV+), `SemiConformalCalibrator`, ensembles (DeepEnsemble/BatchEnsemble/SWAG/Laplace/BNN/MC-Dropout), algorithms (IRLS/SIMEX/RC/LatentNN/TICTAC/VIDS), causal `dr_*`, PPI, test-time (BLR/OT/COSA/subspace/transport).
 
-[Unreleased]: https://github.com/astroai/torchregress/compare/v0.5.0...HEAD
-[0.7.0]: https://github.com/astroai/torchregress/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/astroai/torchregress/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/astroai/torchregress/compare/v0.5.0...v0.7.0
 [0.5.0]: https://github.com/astroai/torchregress/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/astroai/torchregress/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/astroai/torchregress/compare/v0.3.0b1...v0.3.0

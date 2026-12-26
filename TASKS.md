@@ -3,6 +3,71 @@
 Handoff log for work driven from the pixels-to-cosmo project (cosmodist,
 torchsky, torchregress). Newest first.
 
+## 2026-12-26: what noise alone does, with few blocks
+
+Done: `inference.null_outcomes` makes outcomes without any effect, by giving what
+the confounders leave of whole blocks random signs (the wild cluster bootstrap),
+and `partially_linear_effect` takes many outcomes at once (`y [n, R]`) with a
+model that fits them all in one go. cosmodist needs both: its maps of distance
+offsets have some 150 cells of sky, but an area of the map only 4 to 30 of them.
+Without any effect and at a level of 10%, 390 simulations each: 12 blocks, one
+effect: the formula rejects in 34%, the draws in 10%; 20 blocks, three effects:
+46% and 10%; 50 blocks, three effects: 22% and 9%. The scatter of the draws is
+that of the estimates, or up to 15% more; the formula gives 66 to 93% of it.
+
+Later the same day, documentation and a test: the draws hold a true effect as if
+it were noise. So compare statistics with the error of their own draw (`mean /
+stddev`), or the test loses its power (on cosmodist's sky, an offset of 3.6 errors
+in one area of eight: found in 19% against 62% of the cases at a level of 10%),
+and take the estimate off `y` before you draw for the error of an effect.
+
+- Checks: ruff, `ty check src` as before, the tests of effects, units,
+  docstrings, API pages, public API, docs text and docs code (the page
+  `examples/time-series` needs statsmodels, which is not installed here).
+
+Open questions: none. It changes the library, so the next candidate of 0.7.0
+holds it.
+
+## 2026-12-26: candidates of 0.7.0
+
+`v0.7.0rc1` is tagged on `sfabbro/torchregress`, where a tag tests the package and
+publishes nothing. Reviews and repairs go on until the maintainer releases 0.7.0
+from `astroai/torchregress`. What comes now goes under `## [0.7.0]` in
+`CHANGELOG.md`, and a change of the library gets a new candidate.
+
+## 2026-12-26: several effects at once, and neighbours that are alike
+
+Done: `partially_linear_effect` takes several inputs of interest (`t [n, T]`, one
+`MultivariateNormal`) and `blocks=` of rows with dependent noise (Liang & Zeger
+1986). cosmodist needs both: how far galaxies look in many areas of the sky, or
+along a direction, once the unknown effect of seeing and depth is off, with
+patches that resemble their neighbours. With 60 blocks of ten rows the joint 90%
+region holds the truth in 80 to 95% of 200 simulations, and in less than half of
+them if the blocks are not told.
+
+- Checks: ruff, `ty check src` (89 diagnostics, as before), the tests of effects,
+  units, docstrings, API pages, public API and docs text. Others not run.
+
+Open questions: none. A small number of blocks (under 40) would need the
+correction of Bell and McCaffrey for blocks (CR2), which is not there.
+
+## 2026-12-26: a histogram with mass in the wrong bins
+
+Done: `calibration.DirichletCalibrator` (Kull et al. 2019) corrects the masses of
+a `Histogram` with the targets of held-out rows, whichever bins it confuses, and
+takes labels that may be wrong (`inlier_prob=`). cosmodist needs it: its networks
+give a galaxy the chances of 40 redshifts, and in fields they never saw these put
+galaxies of z 1.1 at 0.65 up to five times too often. There, with 16,000 to
+130,000 spectra, the log loss on the other half of a field falls from 2.02, 1.93
+to 1.78, 1.70 (DEEP2-3). Checked against Bayes' rule and scikit-learn. A sum over
+all pairs of bins needs rows: about 2 K^2 for K bins, or several penalties.
+
+- Checks: ruff check and format, `ty check src` as before, the tests of
+  calibration, and of compile, memory, devices, docstrings, API pages and docs
+  text for the new step. Others not run: no change touches them.
+
+Open questions: none.
+
 ## 2026-12-24: no GitHub tests at a push to main
 
 Done: seb asked for tests on CANFAR or narval first, his Mac if really needed,

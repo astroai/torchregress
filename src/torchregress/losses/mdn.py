@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Optional, Union
+from typing import Union
 
 import torch
 import torch.nn.functional as F
@@ -11,7 +11,7 @@ from torch import Tensor, nn
 from torch.distributions import MixtureSameFamily
 
 from ..distributions.student_t_mixture import StudentTMixture
-from ..utils.numerics import traced, work_dtype
+from ..utils.numerics import as_like, traced, work_dtype
 from ..utils.validation import validate_positive
 from .base import DistributionLoss
 from .gaussian import regressions
@@ -85,7 +85,7 @@ class MixtureDensityLoss(DistributionLoss):
 
     proper = True
     accepts = (StudentTMixture, MixtureSameFamily)
-    max_std: Optional[Tensor]
+    max_std: Union[float, Tensor, None]
 
     def __init__(
         self,
@@ -120,7 +120,10 @@ class MixtureDensityLoss(DistributionLoss):
             raise ValueError("max_std must be finite and larger than min_std")
         if bound is not None and covariance_type == "full" and bound.numel() != 1:
             raise ValueError("full components take one max_std")
-        self.register_buffer("max_std", bound, persistent=False)
+        if isinstance(max_std, Tensor):
+            self.register_buffer("max_std", max_std, persistent=False)
+        else:
+            self.max_std = max_std
 
     @property
     def df(self) -> Union[float, Tensor]:
@@ -140,7 +143,7 @@ class MixtureDensityLoss(DistributionLoss):
             return logits, means.unflatten(-1, (k, d)), self._shrink(factor)
         std = F.softplus(raw) + self.min_std
         if self.max_std is not None:
-            std = torch.minimum(std, self.max_std.to(std))
+            std = torch.minimum(std, as_like(self.max_std, std))
         return logits, means.unflatten(-1, (k, d)), std
 
     def _shrink(self, factor: Tensor) -> Tensor:
@@ -155,7 +158,7 @@ class MixtureDensityLoss(DistributionLoss):
             return factor
         work = work_dtype(factor.device)  # a nearly singular factor inverts in float64
         eye = torch.eye(factor.shape[-1], dtype=factor.dtype, device=factor.device)
-        limit = self.max_std.to(factor.device, work) * math.sqrt(factor.shape[-1])
+        limit = self.max_std * math.sqrt(factor.shape[-1])
 
         def spread(f: Tensor) -> Tensor:
             inverse = torch.linalg.solve_triangular(f.to(work), eye.to(work), upper=False)
@@ -163,8 +166,7 @@ class MixtureDensityLoss(DistributionLoss):
 
         with torch.no_grad():
             wide = factor.isfinite().all(-1).all(-1) & ~(spread(factor) <= limit)
-        capturing = torch.cuda.is_available() and torch.cuda.is_current_stream_capturing()
-        if not (capturing or traced()) and not bool(wide.any()):
+        if not traced() and not bool(wide.any()):
             return factor
         # Without boolean indexing or host reads, so that a CUDA graph can capture it: the
         # other components see the identity, which keeps NaN out of their gradient.
@@ -176,7 +178,7 @@ class MixtureDensityLoss(DistributionLoss):
         lost = ~fixed.isfinite().all(-1).all(-1) | ~(
             condition <= 0.01 / torch.finfo(factor.dtype).eps
         )
-        isotropic = eye / self.max_std.to(factor)
+        isotropic = eye / self.max_std
         fixed = torch.where(lost[..., None, None], isotropic, fixed)
         return torch.where(wide, fixed, factor)
 

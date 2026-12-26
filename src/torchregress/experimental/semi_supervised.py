@@ -28,7 +28,7 @@ from torch.distributions import Distribution, Independent, MixtureSameFamily, No
 from ..distributions import Histogram, QuantileDistribution, mixture
 from ..distributions._support import is_a, is_discrete, log_density, with_moments
 from ..distributions.operators import Mixture
-from ..utils.numerics import interp
+from ..utils.numerics import as_like, interp
 
 
 @torch.no_grad()
@@ -616,11 +616,7 @@ class SAGERegLoss(nn.Module):
         unlabeled_views: Sequence[Distribution],
     ) -> SAGERegOutput:
         agreement = self.agreement(unlabeled_views)
-        supervised = torch.as_tensor(
-            supervised_loss,
-            device=agreement.loss.device,
-            dtype=agreement.loss.dtype,
-        )
+        supervised = as_like(supervised_loss, agreement.loss)
         if supervised.ndim > 0:
             supervised = supervised.mean()
         return SAGERegOutput(

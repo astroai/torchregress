@@ -12,6 +12,7 @@ from torch.distributions import AffineTransform, Distribution, Normal, Poisson
 
 from ..distributions.operators import convolve
 from ..distributions.propagation import propagate
+from ..utils.numerics import as_like
 from ..utils.reduction import effective_weights
 from ..utils.validation import validate_positive
 from .base import DistributionLoss
@@ -115,7 +116,7 @@ class PoissonGaussianLoss(DistributionLoss):
         rate = rate.exp() if self.log_input else validate_positive(rate, "y_pred", allow_zero=True)
 
         def each(value: Union[Tensor, float]) -> Tensor:
-            return torch.as_tensor(value, dtype=rate.dtype, device=rate.device).expand(rate.shape)
+            return as_like(value, rate).expand(rate.shape)
 
         g = each(self.log_gain).exp() if gain is None else validate_positive(each(gain), "gain")
         if read_noise_variance is None:

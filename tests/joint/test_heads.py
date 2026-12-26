@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import copy
 import math
 from collections.abc import Callable
 
 import pytest
 import torch
 from torch import Tensor
-from torch._subclasses.fake_tensor import FakeCopyMode, FakeTensorMode
 
+from tests.accelerator import DEVICE, captured
 from torchregress.distributions import Empirical, tree_map
 from torchregress.joint._heads import (
     EnergyHead,
@@ -41,23 +40,20 @@ def _rows(n: int, seed: int = 0) -> tuple[Tensor, Tensor, Tensor]:
     return x, y, mask
 
 
-# The low-rank covariance needs torch.linalg.cholesky, which reads its outcome: its steps are
-# not captured.
-@pytest.mark.parametrize("name", ["gaussian", "mixture", "flow", "energy"])
-def test_a_training_step_can_be_captured(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A read on the host stalls a GPU at every step, and a step with one cannot be captured
-    as a CUDA graph.  Fake tensors have no values: reading one raises."""
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: True)
-    mode = FakeTensorMode()
-    with FakeCopyMode(mode):
-        head = copy.deepcopy(HEADS[name]())
-    with mode:
-        x, y = torch.randn(8, P), torch.randn(8, D)
+@pytest.mark.parametrize("name", HEADS)
+def test_a_training_step_can_be_captured(name: str) -> None:
+    """See ``test_a_step_of_a_loss_can_be_captured`` in ``tests/test_device_parity.py``."""
+    head = HEADS[name]().to(DEVICE)
+    x, y, mask = (t.to(DEVICE) for t in _rows(8))
+
+    def step() -> None:
         head.loss(x, y, None).backward()
         if name in MASKED:
-            head.loss(x, y, torch.rand(8, D) > 0.4).backward()
-        assert all(p.grad is not None for p in head.parameters())
+            head.loss(x, y, mask).backward()
+
+    step()
+    with captured():
+        step()
 
 
 @pytest.mark.parametrize("name", MASKED)

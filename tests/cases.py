@@ -35,6 +35,7 @@ import torchregress.losses as losses
 import torchregress.metrics as metrics
 from torchregress.calibration import (
     BinnedPITCalibrator,
+    DirichletCalibrator,
     IsotonicMeanCalibrator,
     PITCalibrator,
     VarianceTemperatureScaler,
@@ -475,6 +476,10 @@ STEPS: dict[str, Step] = {
     "BinnedPITCalibrator": Step(
         lambda x, y: BinnedPITCalibrator(n_bins=2, min_count=40).fit(_law(x), y, x[:, None]),
         lambda step, x, y: step(_law(x), x[:, None]).cdf(y),
+    ),
+    "DirichletCalibrator": Step(
+        lambda x, y: DirichletCalibrator().fit(_bars(x), y),
+        lambda step, x, y: step(_bars(x)).cdf(y),
     ),
     "IsotonicMeanCalibrator": _calibrator(IsotonicMeanCalibrator),
     "IsotonicMeanCalibrator[means]": Step(

@@ -4,6 +4,7 @@ name: Release
 # Final tags vX.Y.Z publish to PyPI.
 # Both use Trusted Publishing: astroai/torchregress, workflow release.yml,
 # environment `testpypi` or `pypi` respectively (see docs/project/releasing.md).
+# On a fork, a tag builds and tests the package and publishes nothing.
 
 on:
   push:
@@ -61,7 +62,9 @@ jobs:
         run: python ${{ github.workspace }}/scripts/release/smoke_install.py
 
   publish-testpypi:
-    if: contains(github.ref_name, 'a') || contains(github.ref_name, 'b') || contains(github.ref_name, 'rc')
+    if: >-
+      github.repository == 'astroai/torchregress' &&
+      (contains(github.ref_name, 'a') || contains(github.ref_name, 'b') || contains(github.ref_name, 'rc'))
     needs: [build, install-smoke]
     runs-on: ubuntu-latest
     environment:
@@ -81,7 +84,9 @@ jobs:
           attestations: true
 
   publish-pypi:
-    if: ${{ !(contains(github.ref_name, 'a') || contains(github.ref_name, 'b') || contains(github.ref_name, 'rc')) }}
+    if: >-
+      github.repository == 'astroai/torchregress' &&
+      !(contains(github.ref_name, 'a') || contains(github.ref_name, 'b') || contains(github.ref_name, 'rc'))
     needs: [build, install-smoke]
     runs-on: ubuntu-latest
     environment:

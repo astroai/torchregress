@@ -13,16 +13,19 @@ from torch.distributions import MultivariateNormal, Normal
 
 from torchregress.calibration import (
     BinnedPITCalibrator,
+    DirichletCalibrator,
     IsotonicMeanCalibrator,
     PITCalibrator,
     VarianceTemperatureScaler,
 )
 from torchregress.conformal import SplitConformal
+from torchregress.distributions import Histogram
 from torchregress.joint import LatentRecalibrator, ScaleRecalibrator
 
 X = torch.linspace(0.0, 1.0, 1200)
 Y = X + (0.3 + X) * torch.randn(1200, generator=torch.Generator().manual_seed(0))
 ONE = (Normal(X, 1.0), Y)
+BINS = (Histogram(torch.linspace(-3.0, 5.0, 6), torch.softmax(X[:, None] * torch.arange(5), 1)), Y)
 TWO = (MultivariateNormal(X[::2, None].expand(-1, 2), torch.eye(2)), Y.view(-1, 2))
 
 
@@ -32,11 +35,12 @@ TWO = (MultivariateNormal(X[::2, None].expand(-1, 2), torch.eye(2)), Y.view(-1, 
         (lambda: VarianceTemperatureScaler(floor=True, student_t=True), ONE),
         (lambda: PITCalibrator(n_knots="all"), ONE),
         (lambda: BinnedPITCalibrator(n_bins=(3, 2), nested=True), ONE),
+        (lambda: DirichletCalibrator([1.0, 30.0]), BINS),
         (IsotonicMeanCalibrator, ONE),
         (lambda: ScaleRecalibrator("nll"), TWO),
         (lambda: LatentRecalibrator(n_knots=6), TWO),
     ],
-    ids=["scaler", "pit", "binned pit", "isotonic", "scale per target", "latent"],
+    ids=["scaler", "pit", "binned pit", "dirichlet", "isotonic", "scale per target", "latent"],
 )
 def test_a_saved_calibrator_comes_back(make: Callable[[], Any], data: Any, tmp_path: Path) -> None:
     """With its options, although the new object was made with others."""

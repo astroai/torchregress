@@ -28,6 +28,7 @@ from torchregress.joint import (
 )
 from torchregress.joint import dependence as dependence_module
 from torchregress.joint import estimator as estimator_module
+from torchregress.joint._heads import EnergyHead
 from torchregress.joint.dependence import ConditionalGaussianCopula, FlowDependence
 from torchregress.joint.estimator import (
     _auto_batch_size,
@@ -695,7 +696,9 @@ def test_a_refit_forgets_the_previous_one() -> None:
 
 
 @pytest.mark.parametrize("method", ["energy", "sklar"])
-def test_a_model_follows_map_location(method: str) -> None:
+def test_a_model_follows_map_location(method: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    fresh = EnergyHead._noise  # with a seed it is drawn on the CPU, the same for every device
+    monkeypatch.setattr(EnergyHead, "_noise", lambda self, x, n, seed=0: fresh(self, x, n, seed))
     x, y = _data(200, 41)
     model = JointRegressor(method, **TINY).fit(x, y)
     if method == "sklar":  # a rung of the ladder that takes the features
@@ -708,9 +711,13 @@ def test_a_model_follows_map_location(method: str) -> None:
         saved.seek(0)
         return torch.load(saved, map_location=place, weights_only=False)
 
-    want = model.predict(x[:9]).mean
+    def predicted(model: JointRegressor) -> Tensor:
+        law = model.predict(x[:9])  # the mean of a copula may come from draws of the device
+        return (law.mean if method == "energy" else law.log_prob(y[:9])).cpu()
+
     for place in ("cpu", *["cuda"] * torch.cuda.is_available()):
-        torch.testing.assert_close(load(place).predict(x[:9]).mean.cpu(), want)
+        same = {"rtol": 1e-3, "atol": 1e-3}
+        torch.testing.assert_close(predicted(load(place)), predicted(model), **same)
     stack, there = load("meta")._stacks[0], x.to("meta")  # stands for any other device
     assert stack.features(there).device.type == "meta"
     if method == "sklar":

@@ -33,7 +33,7 @@ from torch.distributions import (
     TransformedDistribution,
 )
 
-from ..utils.numerics import work_dtype
+from ..utils.numerics import as_like, work_dtype
 from ._quadrature import crps_by_quadrature
 from ._special import _lgamma_ratio, _student_t_log_cdf_vec, _t_log_density
 from ._support import (
@@ -42,6 +42,7 @@ from ._support import (
     log_density,
     ours,
     plain,
+    undo,
 )
 from ._univariate import _cdf
 from .empirical import Empirical, _LinearCDF
@@ -221,7 +222,7 @@ def _crps_affine(d: Any, y: Tensor) -> Optional[Tensor]:
     if type(last) is not AffineTransform or not _is_transformed(d):
         return None
     base = TransformedDistribution(d.base_dist, rest, validate_args=False) if rest else d.base_dist
-    score = exact_crps(base, last.inv(y))
+    score = exact_crps(base, undo(last, y))
     return None if score is None else score * abs(last.scale)
 
 
@@ -235,7 +236,7 @@ def _crps_linear_cdf(d: Any, y: Tensor) -> Tensor:
     """Exact CRPS of a CDF that is linear between knots, with exponential tails or none:
     the integral of ``(F(t) - 1{y <= t})^2`` over each piece."""
     x, f = d._q, d._f
-    y = torch.as_tensor(y, dtype=x.dtype, device=x.device)
+    y = as_like(y, x)
     y = y.expand(torch.broadcast_shapes(y.shape, d.batch_shape)).unsqueeze(-1)
     a, b, fa, fb = x[..., :-1], x[..., 1:], f[..., :-1], f[..., 1:]
     c = torch.minimum(torch.maximum(y, a), b)

@@ -26,7 +26,7 @@ import torch
 from torch import Tensor
 from torch.distributions import Distribution
 
-from ..utils.numerics import traced
+from ..utils.numerics import as_like, traced
 from ..utils.validation import as_dist
 from ._univariate import _cdf, _quantile
 from .operators import _per_target
@@ -108,7 +108,7 @@ def cdf(dist: Distribution, x: Union[float, Tensor]) -> Tensor:
     """
     base = _per_target(as_dist(dist, "cdf(dist, x)"))
     ref = _reference_tensor(base)
-    x = torch.as_tensor(x, dtype=ref.dtype, device=ref.device)
+    x = as_like(x, ref)
     if x.shape + (1,) == base.batch_shape:  # one value for each row, not all for all of them
         x = x.unsqueeze(-1)
     return _cdf(base, x.expand(torch.broadcast_shapes(x.shape, base.batch_shape)))

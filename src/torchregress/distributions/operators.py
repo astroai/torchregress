@@ -53,7 +53,7 @@ from torch.distributions import (
 )
 from torch.types import _size
 
-from ..utils.numerics import row_blocks, seeded, traced, work_dtype
+from ..utils.numerics import as_like, row_blocks, seeded, traced, work_dtype
 from ..utils.validation import as_dist
 from . import _elementary
 from ._draws import drawn_moments, kept_draws
@@ -341,7 +341,7 @@ def _mixture_reference(components: Sequence[Distribution], logits: Optional[Tens
 def _weights(logits: Optional[Tensor], batch: tuple[int, ...], k: int, ref: Tensor) -> Tensor:
     if logits is None:
         return torch.zeros(batch + (k,), dtype=ref.dtype, device=ref.device)
-    logits = torch.as_tensor(logits, dtype=ref.dtype, device=ref.device)
+    logits = as_like(logits, ref)
     if logits.dim() == 0 or logits.shape[-1] != k:
         raise ValueError(f"logits needs {k} entries on its last axis, got {tuple(logits.shape)}")
     logits = _per_row(logits, batch, after=1)
@@ -484,7 +484,7 @@ class Mixture(Distribution):
 
     def icdf(self, value: Tensor) -> Tensor:
         ref = self.logits
-        q = torch.as_tensor(value, dtype=ref.dtype, device=ref.device)
+        q = as_like(value, ref)
         return self._tail_quantile(q.expand(torch.broadcast_shapes(q.shape, self.batch_shape)))
 
     def sample(self, sample_shape: _size = torch.Size()) -> Tensor:
@@ -708,7 +708,7 @@ def _marks(d: Any) -> _Marks:
     out, bounds = torch.cat(marks), []
     for bound, inside, near in ((low, torch.gt, q[1:3]), (high, torch.lt, q[[-2, -3]])):
         if bound is not None:
-            bound, jumps = torch.as_tensor(bound).to(out), True
+            bound, jumps = as_like(bound, out), True
             out = torch.where(inside(out, bound), out, bound)
             with torch.no_grad():  # from the points with probabilities 0.01 and 0.05 beyond them
                 gap = (near - bound).abs().clamp_min(torch.finfo(out.dtype).tiny)
@@ -725,7 +725,7 @@ def _limits(d: Any) -> list[Any]:
     if isinstance(d, Truncated):
         ends = zip((d.low, d.high), _limits(d.base), (torch.maximum, torch.minimum), strict=True)
         return [
-            b if a is None else a if b is None else within(a, torch.as_tensor(b).to(a))
+            b if a is None else a if b is None else within(a, as_like(b, a))
             for a, b, within in ends
         ]
     if _is_transformed(d):
@@ -988,7 +988,7 @@ def _noisy_counts(d: Any, e: Distribution) -> Optional[Distribution]:
 def _gauss_rule(y: Tensor) -> tuple[Tensor, Tensor]:
     """The nodes and the weights on ``[0, 1]`` as ``[4, 1, ...]``, for panels of values like
     ``y``."""
-    u, w = (torch.as_tensor(a, dtype=y.dtype, device=y.device) for a in (_NODES, _WEIGHTS))
+    u, w = (as_like(a, y) for a in (_NODES, _WEIGHTS))
     shape = (-1, 1) + (1,) * y.dim()
     return u.reshape(shape), w.reshape(shape)
 
@@ -1191,7 +1191,7 @@ class Convolved(Distribution):
 
     def _value(self, value: Tensor, moved: list[Tensor]) -> Tensor:
         ref = _ref(self.noise)
-        y = torch.as_tensor(value, dtype=ref.dtype, device=ref.device)
+        y = as_like(value, ref)
         y = y.squeeze(-1) if self.event_shape else y
         for loc in moved:
             y = y - loc
@@ -1263,7 +1263,7 @@ class Convolved(Distribution):
 
     def icdf(self, value: Tensor) -> Tensor:
         ref = _ref(self.base)
-        q = torch.as_tensor(value, dtype=ref.dtype, device=ref.device)
+        q = as_like(value, ref)
         return self._tail_quantile(q.expand(torch.broadcast_shapes(q.shape, self.batch_shape)))
 
     def rsample(self, sample_shape: _size = torch.Size()) -> Tensor:
@@ -1296,8 +1296,8 @@ def _corner(h: Tensor, sigma: Tensor) -> Tensor:
     """The share of :data:`_CORNER` that is left for a panel of length ``h`` where noise with
     standard deviation ``sigma`` rounds the corner, from that of a constant density."""
     eta = (0.5 * h / sigma).clamp(0.7, 1e4)
-    weights = torch.as_tensor(np.outer(_WEIGHTS, _WEIGHTS)).to(h)
-    gaps = torch.as_tensor(_GAP).to(h).reshape((4, 4) + (1,) * h.dim())
+    weights = as_like(np.outer(_WEIGHTS, _WEIGHTS), h)
+    gaps = as_like(_GAP, h).reshape((4, 4) + (1,) * h.dim())
     double = torch.einsum("ab,ab...->...", weights, _mean_distance(gaps * eta, math.sqrt(0.5)))
     square, curve = eta.square(), torch.exp(-eta.square())
     integral = (square + 1.5) * eta * torch.erf(eta)
@@ -1355,7 +1355,7 @@ def _noisy_nodes(d: Any, y: Tensor) -> tuple[Tensor, ...]:
     at_x, h = d._base_density(law, x), at.diff(dim=0).abs()
     x = _push(base, x) if image else x
     m, too = masses(at_x, x, log_w)
-    panel, corner = m[2:].unflatten(0, (4, -1)), torch.as_tensor(_CORNER).to(t)
+    panel, corner = m[2:].unflatten(0, (4, -1)), as_like(_CORNER, t)
     missed = torch.einsum("apnk,bpnk,ab,pnk->nk", panel, panel, corner, h * _corner(h, sigma))
     with torch.no_grad():
         lost = (error > 2e-4) | (too > 2e-4) | (counted & (sigma < 0.5))
@@ -1457,7 +1457,7 @@ def _bound(value: _Bound, base: Distribution) -> Optional[Tensor]:
     if value is None:
         return None
     ref, shape = _ref(base), base.batch_shape + base.event_shape
-    return _per_row(torch.as_tensor(value, dtype=ref.dtype, device=ref.device), shape)
+    return _per_row(as_like(value, ref), shape)
 
 
 class _Bounded(Distribution):
@@ -1489,7 +1489,7 @@ class _Bounded(Distribution):
     def _value(self, value: Tensor) -> Tensor:
         ref = self.low if self.low is not None else self.high
         assert ref is not None
-        return torch.as_tensor(value, dtype=ref.dtype, device=ref.device)
+        return as_like(value, ref)
 
     def _clamp(self, x: Tensor) -> Tensor:
         """``x`` between the limits. At a limit the gradient is that of ``x`` alone, unlike that of
@@ -1949,7 +1949,7 @@ def _crps_truncated(d: Any, y: Tensor) -> Optional[Tensor]:
     sign, mode, start, end = d._core()
     t = sign * (y - d.base.loc) / d.base.scale - mode
     at = torch.minimum(torch.maximum(t, start), end)
-    nodes, weights, cumulative = (torch.tensor(v, dtype=t.dtype, device=t.device) for v in _RULE)
+    nodes, weights, cumulative = (as_like(v, t) for v in _RULE)
 
     def part(outer: Tensor) -> tuple[Tensor, Tensor]:
         """The mass between ``outer`` and ``at``, and the integral of the squared mass so far."""

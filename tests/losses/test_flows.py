@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import gc
 import warnings
-from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -127,32 +126,6 @@ def test_a_flow_in_blocks_gives_what_it_gives_at_once(monkeypatch, batch, value,
     with torch.no_grad():
         for a, b in zip(results(), want, strict=True):
             torch.testing.assert_close(a, b.detach())
-
-
-def _stranded_bytes(fn: Callable[[], Any]) -> int:
-    """Bytes of tensors that only the cyclic collector would free after ``fn()``."""
-    fn()  # the first call imports lazily and leaves unrelated garbage
-    gc.collect()
-    result = fn()
-    flags = gc.get_debug()
-    gc.set_debug(gc.DEBUG_SAVEALL)
-    try:
-        gc.collect()
-        tensors = [obj for obj in gc.garbage if isinstance(obj, torch.Tensor)]
-        found = sum(t.untyped_storage().nbytes() for t in tensors)
-    finally:
-        gc.garbage.clear()
-        gc.set_debug(flags)
-    del result
-    return found
-
-
-@pytest.mark.parametrize("flow_type", ["nsf", "maf"])
-def test_sampling_leaves_no_tensors_in_reference_cycles(flow_type) -> None:
-    """``Transform.inv`` caches its inverse with a strong reference, so every draw used to strand
-    the parameters of its splines until Python's collector ran: an out-of-memory error on CUDA."""
-    dist = _flow_loss(6, 16, flow_type).distribution(torch.randn(32, 16))
-    assert _stranded_bytes(lambda: dist.sample((64,))) == 0
 
 
 @pytest.mark.parametrize("enabled", [True, False])

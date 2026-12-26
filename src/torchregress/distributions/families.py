@@ -29,7 +29,7 @@ from torch.distributions import Distribution, Poisson, constraints
 from torch.distributions.utils import broadcast_all
 from torch.types import _size
 
-from ..utils.numerics import normal_cdf, normal_icdf, normal_log_cdf, work_dtype
+from ..utils.numerics import as_like, normal_cdf, normal_icdf, normal_log_cdf, work_dtype
 from ._elementary import log_density
 from ._special import (
     _both_tails,
@@ -135,7 +135,7 @@ class _Skewed(_Family):
     def _log_below(self, z: Tensor, alpha: Tensor) -> Tensor:
         """``log F(z)`` for a standardized ``z <= 0``, by Gauss-Legendre rules."""
         m, drop = (64, 36.0) if z.dtype == torch.float64 else (24, 18.0)
-        x, w = (torch.as_tensor(v, dtype=z.dtype, device=z.device) for v in _gauss_legendre(m))
+        x, w = (as_like(v, z) for v in _gauss_legendre(m))
         x, w = (v.reshape((-1,) + (1,) * (z.dim() + 1)) for v in (x, w))
         # sinh and cosh of the lower limit; from a negative one, 0 to the end and 0 to its modulus
         sinh0 = torch.where(alpha > 0, alpha, 0.0)
@@ -479,9 +479,7 @@ class SinhArcsinh(_NormalMap):
         asinh(Z)``, the value is ``sinh(A) cosh(skewness) + cosh(A) sinh(skewness)``, and the two
         terms are not correlated."""
         ref = self.tailweight
-        nodes, log_weights = (
-            torch.tensor(v, dtype=ref.dtype, device=ref.device) for v in _asinh_rule()
-        )
+        nodes, log_weights = (as_like(v, ref) for v in _asinh_rule())
         a = ref.unsqueeze(-1) * nodes
         once, twice = (a + log_weights).exp(), (2.0 * a + log_weights).exp()
         near = 0.5 * torch.expm1(-a).square()  # exp(-a) (cosh(a) - 1)

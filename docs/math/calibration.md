@@ -79,6 +79,25 @@ $$
 \tag{K3}
 $$
 
+## Confused bins
+
+A histogram with the masses \(p_1, \dots, p_K\) that takes targets of one bin for targets of another
+([`DirichletCalibrator`][torchregress.calibration.DirichletCalibrator];
+[Kull et al. 2019](https://arxiv.org/abs/1910.12656)):
+
+<a id="eq-dirichlet"></a>
+
+$$
+p'_k = \frac{p_k \exp\big( b_k + \sum_j W_{kj} \log p_j \big)}{\sum_l p_l \exp\big( b_l + \sum_j W_{lj} \log p_j \big)},
+\qquad
+(b, W) = \argmax \; \sum_i \log p'_{k(y_i)}(x_i) - \lambda \big( \lVert b \rVert^2 + \lVert W \rVert^2 \big) .
+\tag{K4}
+$$
+
+If the masses predicted for the targets of bin \(k\) follow a Dirichlet law with the parameters
+\(\alpha_k\), this is Bayes' rule, with \(W_{kj} = \alpha_{kj} - \delta_{kj}\) up to a term that is the
+same for all \(k\).
+
 ## Covariate shift
 
 The inputs move, \(p_t(x) \ne p_s(x)\), and \(p(y \given x)\) does not. A logistic regression
@@ -92,7 +111,7 @@ $$
 w(x) = \frac{p_t(x)}{p_s(x)} = \frac{\Prob(\text{target} \given x)}{\Prob(\text{source} \given x)} = \exp(a + b^\top x),
 \qquad
 \E_t[h(x, y)] = \E_s[w(x)\, h(x, y)] .
-\tag{K4}
+\tag{K5}
 $$
 
 Weighted [conformal prediction](conformal.md#eq-weighted-conformal) and weighted losses use it.
@@ -110,7 +129,7 @@ p_t(y \given x) \propto r(y)\, p_s(y \given x),
 \qquad
 r = \frac{p_t(y)}{p_s(y)} = \argmax_r \sum_{i \in \text{target}} \log \int r(y)\, p_s(y \given x_i)\, dy
 \quad \text{with} \int r(y)\, p_s(y)\, dy = 1 .
-\tag{K5}
+\tag{K6}
 $$
 
 It needs calibrated predictions and no target labels. For a \(y\) that is a number, \(\log r\) is
@@ -125,6 +144,9 @@ kept smooth by a penalty.
   Rev.* 133, 1098-1118. [doi:10.1175/MWR2904.1](https://doi.org/10.1175/MWR2904.1)
 - Kuleshov, V., Fenner, N. and Ermon, S. (2018). Accurate uncertainties for deep learning
   using calibrated regression. *ICML*. [arXiv:1807.00263](https://arxiv.org/abs/1807.00263)
+- Kull, M. et al. (2019). Beyond temperature scaling: obtaining well-calibrated multiclass
+  probabilities with Dirichlet calibration. *NeurIPS*.
+  [arXiv:1910.12656](https://arxiv.org/abs/1910.12656)
 - Turnbull, B. W. (1976). The empirical distribution function with arbitrarily grouped, censored
   and truncated data. *J. R. Stat. Soc. B* 38, 290-295.
   [doi:10.1111/j.2517-6161.1976.tb01597.x](https://doi.org/10.1111/j.2517-6161.1976.tb01597.x)

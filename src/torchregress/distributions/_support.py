@@ -33,7 +33,7 @@ from torch.distributions import (
 )
 from torch.types import _size
 
-from ..utils.numerics import traced
+from ..utils.numerics import as_like, traced
 from . import _elementary
 
 _T = TypeVar("_T")
@@ -339,6 +339,8 @@ def _between(low: Any, high: Any, discrete: bool) -> Any:
         return low + 1
     if discrete:
         return low
+    if not isinstance(low, Tensor) and not isinstance(high, Tensor):
+        return low + 1 if math.isinf(high) else 0.5 * (low + high)
     low, high = torch.as_tensor(low), torch.as_tensor(high)
     return torch.where(torch.isinf(high), low + 1, 0.5 * (low + high))
 
@@ -352,9 +354,7 @@ def into_support(
     low, high = _bounds(constraint)
     if low is None and high is None:
         return y, None
-    point = torch.as_tensor(
-        _between(low, high, constraint.is_discrete), dtype=y.dtype, device=y.device
-    )
+    point = as_like(_between(low, high, constraint.is_discrete), y)
     inside = constraint.check(y) | y.isnan()  # NaN stays NaN
     for end in () if ends else (low, high):
         inside = inside if end is None else inside & (y != end)
@@ -370,7 +370,7 @@ def off_the_ends(dist: Distribution, x: Tensor) -> Tensor:
         return x
     for end, way in zip(_bounds(_constraint(dist)), (1.0, -1.0), strict=True):
         if end is not None:
-            end = torch.as_tensor(end).to(x).detach()
+            end = as_like(end, x).detach()
             near = end + way * torch.finfo(x.dtype).tiny  # not 0, nor a number that may become 0
             near = torch.where(near == end, torch.nextafter(end, end + way), near)
             x = torch.where(x == end, near, x)
@@ -401,15 +401,36 @@ def steps(transforms: Sequence[Transform]) -> list[Transform]:
     return out
 
 
+def _parts(t: Any) -> list[Transform]:
+    """``t`` and the transforms that it is made of."""
+    inner = (
+        getattr(t, "base_transform", None),
+        *getattr(t, "parts", ()),
+        *getattr(t, "transforms", ()),
+    )
+    return [t, *(part for each in inner if isinstance(each, Transform) for part in _parts(each))]
+
+
+def undo(t: Transform, y: Tensor) -> Tensor:
+    """``t.inv(y)``, which leaves no inverse behind. PyTorch's transforms keep theirs, and it refers
+    back to them: that cycle would hold the tensors of a training step, and their memory on a GPU,
+    until Python's garbage collector runs."""
+    fresh = [part for part in _parts(t) if getattr(part, "_inv", t) is None]
+    x = t.inv(y)
+    for part in fresh:
+        part._inv = None
+    return cast(Tensor, x)
+
+
 def invert(t: Transform, y: Tensor, ends: bool = True) -> tuple[Tensor, Tensor, Optional[Tensor]]:
     """``y`` moved into the range of ``t``, where it comes from, and where it was (see
     :func:`into_support`). An end of the range that only an infinite value reaches, as for a tanh,
     counts as outside."""
     inside, side = into_support(t.codomain, y, ends)
-    x = t.inv(inside)
+    x = undo(t, inside)
     if side is not None and (traced() or bool(x.isinf().any())):
         inside, side = into_support(t.codomain, y, ends, x.isinf())
-        x = t.inv(inside)
+        x = undo(t, inside)
     return inside, x, side
 
 
@@ -499,7 +520,7 @@ def support_point(dist: Distribution, like: Tensor) -> Tensor:
         value = support_point(dist.base_dist, like)
         for t in maps:
             value = t(value)
-    return torch.as_tensor(value, dtype=like.dtype, device=like.device)
+    return as_like(value, like)
 
 
 def _sum(t: Tensor, n: int) -> Tensor:

@@ -26,7 +26,8 @@ from torch.distributions import Distribution
 from torch.distributions.transforms import AffineTransform
 from torch.types import _size
 
-from ._recalibrated import Recalibrated, RecalibratedJoint, Reweighted
+from ..utils.numerics import as_like
+from ._recalibrated import Recalibrated, RecalibratedJoint, Rescored, Reweighted
 from ._support import Transformed, counts, with_moments
 from .empirical import Empirical, Histogram, QuantileDistribution
 from .families import GEV, AsymmetricLaplace, JohnsonSU, SinhArcsinh, SkewNormal, SkewT
@@ -220,6 +221,11 @@ def _reweighted(d: Reweighted, f: _Map) -> Distribution:
     return Reweighted(_apply(d.base, f), d.old, d.new, d.log_factor)
 
 
+@_rule(Rescored)
+def _rescored(d: Rescored, f: _Map) -> Distribution:
+    return Rescored(_apply(d.base, f), d.scores)
+
+
 @_rule(RecalibratedJoint)
 def _recalibrated_joint(d: RecalibratedJoint, f: _Map) -> Distribution:
     return RecalibratedJoint(_apply(d.base, f), cast(Recalibrated, _recalibrated(d.marginals, f)))
@@ -274,7 +280,7 @@ class AffineTransformed(Transformed):
         cov = _covariance(self.base_dist)
         if cov is None:
             raise NotImplementedError("the base distribution has no closed-form covariance")
-        k = torch.as_tensor(self._affine.scale, dtype=cov.dtype, device=cov.device)
+        k = as_like(self._affine.scale, cov)
         k = k.expand(self.batch_shape + self.event_shape)
         return cov * k.unsqueeze(-1) * k.unsqueeze(-2)
 

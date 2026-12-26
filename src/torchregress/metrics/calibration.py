@@ -44,7 +44,7 @@ from torchregress.distributions._univariate import _cdf_ends
 from torchregress.distributions.masking import match_target
 from torchregress.distributions.operators import _covariance, _diag_normal, _per_target
 from torchregress.distributions.pytree import _draw
-from torchregress.utils.numerics import row_blocks, traced, units_of, work_dtype
+from torchregress.utils.numerics import as_like, row_blocks, traced, units_of, work_dtype
 from torchregress.utils.validation import as_dist
 
 from ._common import as_float, draws_of, reduce_scores
@@ -235,7 +235,7 @@ def tarp_level(pred: Distribution, y_true: Any, reference: Any, *, n_samples: in
     y = match_target(dist, y_true)
     with torch.no_grad():  # ranks have no gradient
         draws = draws_of(dist, n_samples)
-    ref = torch.as_tensor(reference, dtype=y.dtype, device=y.device)
+    ref = as_like(reference, y)
     distance = torch.linalg.vector_norm(y - ref, dim=-1)
     # The draws nearer to the reference are the ones above ``-distance``.
     return _rank_level(
@@ -359,7 +359,7 @@ def hpd_coverage(
 
 
 def _levels(levels: Any, like: Tensor) -> Tensor:
-    tau = torch.as_tensor(levels, dtype=like.dtype, device=like.device).reshape(-1)
+    tau = as_like(levels, like).reshape(-1)
     if bool(((tau < 0) | (tau > 1)).any()):
         raise ValueError("levels must lie in [0, 1]")
     return tau

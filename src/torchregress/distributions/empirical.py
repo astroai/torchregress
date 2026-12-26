@@ -15,7 +15,7 @@ from torch import Tensor
 from torch.distributions import Distribution, constraints
 from torch.types import _size
 
-from ..utils.numerics import normal_icdf, traced
+from ..utils.numerics import as_like, normal_icdf, traced
 from ._support import shown
 
 __all__ = ["Empirical", "Histogram", "QuantileDistribution"]
@@ -161,7 +161,7 @@ class Empirical(Distribution):
         """Share of the draws below ``value``, with those equal to it if ``right``."""
         self._univariate("cdf")
         ordered, batch = self._ordered().detach(), self.batch_shape
-        value = torch.as_tensor(value, dtype=ordered.dtype, device=ordered.device)
+        value = as_like(value, ordered)
         shape = torch.broadcast_shapes(value.shape, batch)
         if shape[len(shape) - len(batch) :] != batch:  # the points widen a batch axis of 1
             ordered, batch = ordered.expand(shape + ordered.shape[-1:]).contiguous(), shape
@@ -180,7 +180,7 @@ class Empirical(Distribution):
     def icdf(self, value: Tensor) -> Tensor:
         self._univariate("icdf")
         ordered = self._ordered()
-        value = torch.as_tensor(value, dtype=ordered.dtype, device=ordered.device)
+        value = as_like(value, ordered)
         shape, last = torch.broadcast_shapes(value.shape, self.batch_shape), self.n_samples - 1
         pos = (value.expand(shape) * (self.n_samples + 1) - 1.0).clamp(0, last)
         lo = pos.floor().long()
@@ -209,7 +209,7 @@ class _LinearCDF(Distribution):
     def _points(self, value: Tensor) -> tuple[Self, Tensor, torch.Size]:
         """``value [*S, *batch]`` as ``[*batch, M]``, the layout in which the points of a
         row share its knots, with this distribution and the output shape."""
-        value = torch.as_tensor(value, dtype=self._x.dtype, device=self._x.device)
+        value = as_like(value, self._x)
         batch = self.batch_shape
         shape = torch.broadcast_shapes(value.shape, batch)
         dist = self
@@ -300,7 +300,7 @@ class _LinearCDF(Distribution):
 
     def _tail_quantile(self, q: Tensor, upper: Tensor) -> Tensor:
         """``F^{-1}(q)``, and ``F^{-1}(1 - q)`` where ``upper``, for levels near 1 too."""
-        q = torch.as_tensor(q, dtype=self._x.dtype, device=self._x.device)
+        q = as_like(q, self._x)
         below_one = 1.0 - torch.finfo(q.dtype).eps / 2
         x = self.icdf(torch.where(upper, 1.0 - q, q).clamp(max=below_one))
         if self._tails is None:
@@ -437,7 +437,7 @@ class QuantileDistribution(_LinearCDF):
         values = torch.as_tensor(values)
         if not values.is_floating_point():
             values = values.to(torch.get_default_dtype())
-        levels = torch.as_tensor(levels, dtype=values.dtype, device=values.device)
+        levels = as_like(levels, values)
         if levels.dim() < 1 or levels.shape[-1] < 2:
             raise ValueError("levels needs at least two entries on its last axis")
         if values.dim() < 1 or values.shape[-1] != levels.shape[-1]:
@@ -577,7 +577,7 @@ class Histogram(_LinearCDF):
         probs = torch.as_tensor(probs)
         if not probs.is_floating_point():
             probs = probs.to(torch.get_default_dtype())
-        edges = torch.as_tensor(edges, dtype=probs.dtype, device=probs.device)
+        edges = as_like(edges, probs)
         if probs.dim() < 1 or edges.dim() < 1 or edges.shape[-1] != probs.shape[-1] + 1:
             raise ValueError(
                 f"edges must have one more entry than probs on the last axis, got "

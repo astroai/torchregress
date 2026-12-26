@@ -40,6 +40,7 @@ platforms = ["linux-64-cuda"]
 
 [feature.cuda.dependencies]
 pytorch-gpu = ">=2.13,<3"
+cuda-cudart-dev = "*" # cuda.h, with which Triton builds its driver for torch.compile
 
 [feature.docs.pypi-dependencies]
 zensical = ">=0.1.7,<0.2"
@@ -47,6 +48,9 @@ mkdocstrings-python = ">=1.18"
 
 [pypi-dependencies]
 torchregress = { path = ".", editable = true }
+
+[target.osx-arm64.activation.env]
+OMP_PREFIX = "$CONDA_PREFIX" # Apple's compiler has no OpenMP: torch.compile finds it here
 
 [environments]
 default = { features = ["dev", "test", "docs"], solve-group = "default" }

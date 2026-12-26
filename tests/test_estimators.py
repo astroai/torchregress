@@ -290,7 +290,7 @@ def test_the_score_is_the_r2_of_scikit_learn():
     w = np.random.default_rng(0).uniform(size=300)
     joint = JointRegressor("gaussian", hidden_dim=16, max_epochs=5).fit(X, y)
     trees = ConformalRegressor(RandomForestRegressor(20, random_state=0)).fit(X, y)
-    means = joint.predict(X).mean.numpy()
+    means = joint.predict(X).mean.cpu().numpy()
     for model, pred in ((joint, means), (trees, trees.predict(X))):
         assert model.score(X, y) == pytest.approx(r2_score(y, pred), abs=1e-6)
         assert model.score(X, y, w) == pytest.approx(r2_score(y, pred, sample_weight=w), abs=1e-6)

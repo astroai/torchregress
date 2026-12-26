@@ -1,8 +1,10 @@
 """No operator, metric or post-hoc step needs memory that grows faster than the rows, and the draws
-of joint distributions need none that grows faster than the targets."""
+of joint distributions need none that grows faster than the targets. None of them, and no loss,
+leaves tensors to Python's garbage collector."""
 
 from __future__ import annotations
 
+import gc
 import weakref
 from collections.abc import Callable
 from typing import Any
@@ -14,12 +16,18 @@ from torch.distributions import Categorical, Distribution, MixtureSameFamily, Mu
 from torch.utils._python_dispatch import TorchDispatchMode
 from torch.utils._pytree import tree_leaves
 
-from tests.cases import METRICS, OPERATORS, STEPS, UNITS, rows
-from torchregress.distributions import QuantileDistribution, StudentTMixture, mixture, propagate
+from tests.cases import LOSSES, METRICS, OPERATORS, STEPS, UNITS, loss_call, rows
+from torchregress.distributions import (
+    FlowDistribution,
+    QuantileDistribution,
+    StudentTMixture,
+    mixture,
+    propagate,
+)
 from torchregress.joint import HPDScore, JointConformal, SklarJoint, as_joint
 from torchregress.losses import FlowMatchingLoss
 from torchregress.metrics import energy_score, hpd_level
-from torchregress.models import FlowMatchingMLP
+from torchregress.models import FlowMatchingMLP, create_flow_model
 
 BLOCK = 1 << 16  # numbers
 
@@ -48,28 +56,66 @@ def _small_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("torchregress.utils.numerics._BLOCK", BLOCK)
 
 
-def _peak(call: Callable[..., Any], *args: Tensor) -> int:
+def _peak(call: Callable[..., Any], *args: Any) -> int:
     with _Peak() as peak:
         call(*args)
     return peak.bytes
+
+
+def _left(call: Callable[..., Any], *args: Any) -> int:
+    """Bytes of the tensors that ``call(*args)`` leaves in reference cycles. They stay until the
+    garbage collector of Python runs. It counts objects, not bytes: on a GPU they can fill the
+    memory first."""
+    call(*args)  # the first call imports modules
+    gc.freeze()  # look only at what the next one makes
+    gc.disable()
+    try:
+        result = call(*args)
+        gc.set_debug(gc.DEBUG_SAVEALL)
+        gc.collect()
+        del result
+        return sum(t.untyped_storage().nbytes() for t in gc.garbage if isinstance(t, Tensor))
+    finally:
+        gc.set_debug(0)
+        gc.garbage.clear()
+        gc.enable()
+        gc.unfreeze()
+
+
+@pytest.mark.parametrize("name", LOSSES)
+def test_losses(name: str) -> None:
+    """A cycle would hold the graph of a whole training step."""
+    loss, args, kwargs = loss_call(name)
+    first = args[0].clone().requires_grad_()
+    assert _left(lambda: loss(first, *args[1:], **kwargs).sum().backward()) == 0
 
 
 @pytest.mark.parametrize("name", [*OPERATORS, *METRICS])
 def test_calls(name: str) -> None:
     call = (OPERATORS | METRICS)[name]
     few, many = (
-        _peak(call, torch.linspace(-0.5, 1.0, n), torch.linspace(-1.47, 2.03, n))
-        for n in (1000, 4000)
+        (torch.linspace(-0.5, 1.0, n), torch.linspace(-1.47, 2.03, n)) for n in (1000, 4000)
     )
-    assert many < 5 * few
+    assert _peak(call, *many) < 5 * _peak(call, *few)
+    assert _left(call, *few) == 0
 
 
 @pytest.mark.parametrize("name", STEPS)
 def test_post_hoc_steps(name: str) -> None:
     fit, call = STEPS[name].fit, STEPS[name].call
     few, many = rows(1000, 1), rows(4000, 1)
+    fitted = fit(*few)
     assert _peak(fit, *many) < 5 * _peak(fit, *few)
-    assert _peak(call, fit(*many), *many) < 5 * _peak(call, fit(*few), *few)
+    assert _peak(call, fit(*many), *many) < 5 * _peak(call, fitted, *few)
+    assert _left(fit, *few) == _left(call, fitted, *few) == 0
+
+
+@pytest.mark.parametrize("flow_type", ["nsf", "maf"])
+def test_draws_of_a_flow(flow_type: str) -> None:
+    """The transforms that a flow makes for each draw keep their inverses."""
+    size: Any = {"n_transforms": 2, "hidden_dims": [16, 16]}
+    dist = FlowDistribution(create_flow_model(6, 16, flow_type, **size), torch.randn(32, 16))
+    assert _left(dist.sample, (64,)) == 0
 
 
 D = 32

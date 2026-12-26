@@ -22,10 +22,12 @@ _INV_SQRT2 = 1.0 / math.sqrt(2.0)
 
 
 def traced() -> bool:
-    """Whether ``torch.func.vmap``, ``torch.compile`` or ``torch.export`` runs the code: none can
-    branch on the value of a tensor. Checks on values are skipped then; those on shapes and
-    options always run."""
+    """Whether ``torch.func.vmap``, ``torch.compile``, ``torch.export`` or the capture of a CUDA
+    graph runs the code: none can branch on the value of a tensor. Checks on values are skipped
+    then; those on shapes and options always run."""
     if torch.compiler.is_compiling():
+        return True
+    if torch.cuda.is_initialized() and torch.cuda.is_current_stream_capturing():
         return True
     transforms = torch._C._functorch.get_interpreter_stack() or ()
     return any(t.key() == torch._C._functorch.TransformType.Vmap for t in transforms)
@@ -119,6 +121,14 @@ def full_precision(fn: _F) -> _F:
 def work_dtype(device: torch.device) -> torch.dtype:
     """float64, or float32 on MPS, which has no float64."""
     return torch.float32 if device.type == "mps" else torch.float64
+
+
+def as_like(value: Any, like: Tensor) -> Tensor:
+    """``value`` in the dtype and on the device of ``like``. A number is written there: a copy from
+    the host waits until a GPU has done all its work, and cannot be captured as a CUDA graph."""
+    if isinstance(value, (int, float)):
+        return torch.full((), value, dtype=like.dtype, device=like.device)
+    return torch.as_tensor(value, dtype=like.dtype, device=like.device)
 
 
 def to_f64(x: Any) -> Tensor:
@@ -262,7 +272,7 @@ def pinball(y_pred: Tensor, target: Tensor, level: Union[float, Tensor]) -> Tens
     The arguments broadcast, so quantiles ``[..., Q]`` take targets ``[..., 1]`` and
     levels ``[Q]``.
     """
-    tau = torch.as_tensor(level, dtype=y_pred.dtype, device=y_pred.device)
+    tau = as_like(level, y_pred)
     residual = target - y_pred
     return torch.maximum(tau * residual, (tau - 1.0) * residual)
 

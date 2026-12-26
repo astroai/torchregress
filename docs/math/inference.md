@@ -163,6 +163,19 @@ the estimate a Student-t with the degrees of freedom
 ([Imbens and Kolesár 2016](https://doi.org/10.1162/REST_a_00552)). Both hold with few rows for each
 term, so the splines have as many as a quarter of the rows, up to 39 for each confounder.
 
+Several inputs of interest \(t_i \in \R^T\), such as the indicators of groups or the components of a direction,
+have residuals \(v_i \in \R^T\), and with \(A = \sum_i v_i v_i^\top\) the estimate
+\(\hat\theta = A^{-1} \sum_i v_i u_i\) has the covariance
+
+$$
+A^{-1} \Big[ \frac{G}{G - 1} \sum_{g=1}^{G} s_g s_g^\top \Big] A^{-1}, \qquad
+s_g = \sum_{i \in g} v_i \big( u_i - v_i^\top \hat\theta \big),
+$$
+
+where the noise of the rows of one of the \(G\) blocks may be correlated in any way
+([Liang and Zeger 1986](https://doi.org/10.1093/biomet/73.1.13)). Without blocks every row is one, with
+\(1/(1 - h_i)\) in place of \(G/(G - 1)\).
+
 **Doubly robust scores.** For a treatment \(t\) with several values and confounders
 \(z\), with out-of-fold regressions \(\hat\mu_k(z)\) of the outcome under treatment
 \(k\) and propensities \(\hat e_k(z) = \widehat{\Prob}(t = k \given z)\)
@@ -282,6 +295,8 @@ a function of \(x\), which is enough for (I8) but not for \(\hat Z\).
 - Donald, S. G. and Newey, W. K. (1994). Series estimation of semilinear models. *Journal of
   Multivariate Analysis* 50, 30-40.
   [doi:10.1006/jmva.1994.1032](https://doi.org/10.1006/jmva.1994.1032)
+- Liang, K.-Y. and Zeger, S. L. (1986). Longitudinal data analysis using generalized linear models.
+  *Biometrika* 73, 13-22. [doi:10.1093/biomet/73.1.13](https://doi.org/10.1093/biomet/73.1.13)
 - Imbens, G. W. and Kolesár, M. (2016). Robust standard errors in small samples: some
   practical advice. *The Review of Economics and Statistics* 98, 701-712.
   [doi:10.1162/REST_a_00552](https://doi.org/10.1162/REST_a_00552)

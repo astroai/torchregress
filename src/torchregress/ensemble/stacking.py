@@ -21,7 +21,7 @@ from torch.distributions import Distribution, Independent, Normal
 from torchregress.distributions._support import is_a, log_density
 from torchregress.distributions.operators import _alike, _per_row
 from torchregress.distributions.pytree import _expanded, _lean, _map_params, _reference_tensor
-from torchregress.utils.numerics import row_blocks, to_f64
+from torchregress.utils.numerics import as_like, row_blocks, to_f64
 from torchregress.utils.quadratic import simplex_program
 
 __all__ = ["stacking_weights"]
@@ -106,7 +106,7 @@ def stacking_weights(
     members = _members(components, dim)
     batch, event = members[0].batch_shape, members[0].event_shape
     ref = _reference_tensor(members[0])
-    y = _per_row(torch.as_tensor(y, dtype=ref.dtype, device=ref.device), batch + event)
+    y = _per_row(as_like(y, ref), batch + event)
     rows = y.shape[: y.dim() - len(event)]
     extra = len(rows) - len(batch)
     fits = extra >= 0 and all(b in (1, n) for b, n in zip(batch, rows[extra:]))

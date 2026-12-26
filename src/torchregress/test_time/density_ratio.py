@@ -9,7 +9,7 @@ from torch import Tensor
 
 from .._parameters import Shown
 from .._rows import not_fitted
-from ..utils.numerics import to_f64, units_of
+from ..utils.numerics import as_like, to_f64, units_of
 
 __all__ = ["DensityRatio"]
 
@@ -110,7 +110,7 @@ def _shares(weights: Optional[Tensor], x: Tensor, name: str) -> Tensor:
     """Row weights that sum to one."""
     if weights is None:
         return x.new_full((len(x),), 1.0 / len(x))
-    w = torch.as_tensor(weights, dtype=x.dtype, device=x.device).reshape(-1)
+    w = as_like(weights, x).reshape(-1)
     if len(w) != len(x):
         raise ValueError(f"{name}_weights has {len(w)} entries for {len(x)} rows")
     if bool((w < 0).any()) or not float(w.sum()) > 0:

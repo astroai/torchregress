@@ -10,12 +10,16 @@ import pytest
 import torch
 from scipy import stats
 
+from torchregress.distributions import mixture
 from torchregress.experimental import multiple_testing
 from torchregress.experimental.multiple_testing import (
     benjamini_hochberg,
+    calibrate_log_e_values,
+    combine_log_e_values,
     e_benjamini_hochberg,
     empirical_p_values,
     higher_criticism,
+    shift_log_e_value,
 )
 
 
@@ -167,11 +171,135 @@ def test_empirical_p_values_are_valid_under_exchangeability() -> None:
         lambda: higher_criticism(torch.tensor([0.1, 2.0])),
         lambda: higher_criticism(torch.tensor([0.1]), alpha0=0.0),
         lambda: empirical_p_values(torch.tensor([torch.nan]), torch.tensor([1.0])),
+        lambda: shift_log_e_value(
+            torch.distributions.Normal(0.0, 1.0), torch.tensor([torch.nan]), 1.0
+        ),
+        lambda: combine_log_e_values(torch.tensor([0.0, 1.0]), method="bad"),  # type: ignore[arg-type]
+        lambda: combine_log_e_values(
+            torch.tensor([0.0, 1.0]), method="product", weights=torch.tensor([0.5, 0.5])
+        ),
+        lambda: combine_log_e_values(torch.tensor([0.0, 1.0]), weights=torch.tensor([-0.5, 1.5])),
+        lambda: calibrate_log_e_values(torch.tensor([0.0]), torch.empty(0)),
     ],
 )
 def test_invalid_inputs_are_refused(call) -> None:
     with pytest.raises(ValueError):
         call()
+
+
+def test_shift_log_e_value_has_unit_null_mean_on_heavy_tailed_mixture() -> None:
+    gen = torch.Generator().manual_seed(11)
+    n = 20_000
+    # Unimodal Gaussian + Laplace contaminated-normal null (matching robust detection heads)
+    g0 = torch.distributions.Normal(torch.zeros(n, dtype=torch.float64), 1.0)
+    g1 = torch.distributions.Normal(torch.zeros(n, dtype=torch.float64), 2.5)
+    lap = torch.distributions.Laplace(torch.zeros(n, dtype=torch.float64), 6.0)
+    logits = torch.log(torch.tensor([0.85, 0.14, 0.01], dtype=torch.float64)).expand(n, 3)
+    null_dist = mixture([g0, g1, lap], logits=logits)
+
+    # Sample from the exact mixture under H0
+    u = torch.rand(n, generator=gen, dtype=torch.float64)
+    z0 = torch.randn(n, generator=gen, dtype=torch.float64)
+    z1 = 2.5 * torch.randn(n, generator=gen, dtype=torch.float64)
+    u_lap = torch.rand(n, generator=gen, dtype=torch.float64) - 0.5
+    z2 = -6.0 * torch.sign(u_lap) * torch.log1p(-2.0 * u_lap.abs())
+    y = torch.where(u < 0.85, z0, torch.where(u < 0.99, z1, z2))
+
+    # Grid of shifts evaluated simultaneously (shape [3, n])
+    shifts = torch.tensor([[1.0], [2.0], [3.5]], dtype=torch.float64)
+    log_e = shift_log_e_value(null_dist, y[None, :], shifts)
+    assert log_e.shape == (3, n)
+    means = log_e.exp().mean(dim=-1)
+    assert torch.allclose(means, torch.ones(3, dtype=torch.float64), atol=0.05)
+
+    # Method-of-mixtures composite e-value across shifts also has unit mean
+    mixed = combine_log_e_values(log_e, dim=0, method="average")
+    assert abs(float(mixed.exp().mean()) - 1.0) < 0.05
+
+
+def test_combine_and_calibrate_log_e_values_restore_fdr_control() -> None:
+    gen = torch.Generator().manual_seed(17)
+    # True null is N(0, 1.25^2), but the model assumes N(0, 1.0^2) -> raw e-values are inflated!
+    m, m1, k_obs, trials = 80, 8, 6, 400
+    true_sigma = 1.25
+    model_null = torch.distributions.Normal(
+        torch.tensor(0.0, dtype=torch.float64), torch.tensor(1.0, dtype=torch.float64)
+    )
+    delta = 1.8
+
+    # Held-out per-observation null draws for calibration (calibrate per step before multiplying)
+    null_y = true_sigma * torch.randn(20_000, generator=gen, dtype=torch.float64)
+    null_step = shift_log_e_value(model_null, null_y, delta)
+    assert float(null_step.exp().mean()) > 1.5  # miscalibrated before calibration
+
+    # Observed test family with m1 true signals across k_obs independent observations
+    y = true_sigma * torch.randn(trials, m, k_obs, generator=gen, dtype=torch.float64)
+    y[:, :m1, :] += delta
+    raw_step = shift_log_e_value(model_null, y, delta)
+    cal_step = calibrate_log_e_values(raw_step, null_step, finite_sample=True)
+    cal_log_e = combine_log_e_values(cal_step, dim=-1, method="product")
+    # Calibrated e-BH controls FDR at q=0.1 while keeping strong power on the m1 signals
+    assert float(cal_step[:, m1:, :].exp().mean()) < 1.15
+    rejected = e_benjamini_hochberg(cal_log_e.exp(), q=0.1)
+    fdp = rejected[:, m1:].sum(-1) / rejected.sum(-1).clamp_min(1)
+    assert float(fdp.mean()) <= 0.12
+    assert float(rejected[:, :m1].float().mean()) > 0.3
+
+
+@pytest.mark.parametrize("n_null", [1, 5, 40])
+def test_calibrated_e_values_have_a_null_mean_of_one_for_any_number_of_draws(n_null: int) -> None:
+    gen = torch.Generator().manual_seed(3)
+    # e-values of a wrong density, whose mean under the null is 5, in 40,000 repeated tests
+    log_e = (
+        math.log(5.0) - 0.5 + torch.randn(40_000, n_null + 1, generator=gen, dtype=torch.float64)
+    )
+    one, null = log_e[:, :1], log_e[:, 1:]
+    exact = torch.stack([calibrate_log_e_values(o, n) for o, n in zip(one, null)]).exp()
+    assert float(exact.mean()) == pytest.approx(1.0, abs=0.025)
+    assert float(exact.max()) <= n_null + 1
+
+
+def test_calibrated_e_values_at_zero_and_infinity() -> None:
+    inf = math.inf
+    null = torch.tensor([1.0, 3.0]).log()
+    e = calibrate_log_e_values(torch.tensor([-inf, inf]), null).exp()
+    assert e.tolist() == pytest.approx([0.0, 3.0])
+    nothing = calibrate_log_e_values(torch.tensor([-inf, 0.0]), torch.tensor([-inf, -inf])).exp()
+    assert nothing.tolist() == pytest.approx([1.0, 3.0])
+    plain = calibrate_log_e_values(torch.tensor([4.0]).log(), null, finite_sample=False).exp()
+    assert plain.tolist() == pytest.approx([2.0])
+
+
+def test_shift_of_a_law_with_bounds_is_impossible_or_certain_outside_them() -> None:
+    null = torch.distributions.Exponential(torch.ones(3))
+    log_e = shift_log_e_value(null, torch.tensor([0.5, 2.0, -1.0]), torch.tensor([1.0, 1.0, -3.0]))
+    assert log_e.tolist() == pytest.approx([-math.inf, 1.0, math.inf])
+    y = torch.distributions.Exponential(1.0).sample((200_000,))
+    e = shift_log_e_value(torch.distributions.Exponential(torch.ones(())), y, 0.7).exp()
+    assert float(e.mean()) <= 1.0 + 0.01
+
+
+def test_combined_e_values_over_any_axis_and_with_weights() -> None:
+    e = torch.tensor([[1.0, 4.0, 0.0], [2.0, 6.0, 5.0]], dtype=torch.float64)
+    assert torch.allclose(combine_log_e_values(e.log(), dim=0).exp(), e.mean(0))
+    assert torch.allclose(combine_log_e_values(e.log(), method="product").exp(), e.prod(-1))
+    w = torch.tensor([1.0, 3.0, 0.0])
+    assert torch.allclose(
+        combine_log_e_values(e.log(), weights=w).exp(), (e @ w.double()) / w.sum()
+    )
+    # an infinite e-value of weight 0 does not count
+    some = torch.tensor([0.0, math.inf])
+    assert combine_log_e_values(some, weights=torch.tensor([1.0, 0.0])).item() == 0.0
+
+
+def test_log_e_value_helpers_are_differentiable() -> None:
+    mu = torch.tensor([0.2, -0.3], dtype=torch.float64, requires_grad=True)
+    dist = torch.distributions.Normal(mu, torch.ones_like(mu))
+    y = torch.tensor([1.1, 0.7], dtype=torch.float64)
+    le = shift_log_e_value(dist, y, torch.tensor([0.5, 1.5], dtype=torch.float64))
+    combined = combine_log_e_values(le, dim=0, method="average", weights=torch.tensor([0.3, 0.7]))
+    combined.backward()
+    assert mu.grad is not None and bool(torch.isfinite(mu.grad).all())
 
 
 def test_docstring_examples_run() -> None:

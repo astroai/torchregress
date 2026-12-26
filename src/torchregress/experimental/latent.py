@@ -46,7 +46,7 @@ from ..distributions._univariate import _quantile
 from ..distributions.operators import _in_layout, _root
 from ..distributions.pytree import _expanded, _reference_tensor
 from ..losses.base import BaseLoss
-from ..utils.numerics import full_precision, inverse_softplus, traced
+from ..utils.numerics import as_like, full_precision, inverse_softplus, traced
 
 __all__ = [
     "ForwardComponents",
@@ -375,7 +375,7 @@ class LabelSource(nn.Module):
             law = marginal(law, self.targets[0] if one else self.targets)
         like = _reference_tensor(law)
         bias, slope, var = self._calibration(context, like)
-        noise = torch.as_tensor(noise_std).to(like)
+        noise = as_like(noise_std, like)
         std = (var + (noise.reshape(len(noise), -1) if noise.dim() else noise).square()).sqrt()
         if one:
             bias, slope, std = bias[:, 0], slope[0], std[..., 0]

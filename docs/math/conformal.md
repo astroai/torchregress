@@ -160,7 +160,7 @@ $$
 
 with \(p_{n+1}(x)\) the test point's own weight (`weights=` in `fit`, `test_weights=` in the
 call). The weights must be known or estimated well ([`DensityRatio`][torchregress.test_time.DensityRatio],
-[K4](calibration.md#eq-density-ratio)); estimating them adds error that (C6) does not
+[K5](calibration.md#eq-density-ratio)); estimating them adds error that (C6) does not
 account for.
 
 ## Jackknife+ and CV+

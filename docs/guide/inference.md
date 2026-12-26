@@ -118,6 +118,34 @@ in `z1 * z2`, or are many for the number of rows, pass a scikit-learn regressor,
 `model=RandomForestRegressor(min_samples_leaf=5)`, which is fitted on other folds. What it fails to
 explain stays in the effect, so prefer one that predicts well.
 
+Rows that share their noise, such as the patients of a clinic or neighbours on a map, are the
+`blocks=` of `partially_linear_effect`. With fewer than about 40 blocks for each effect its error is
+too small. `null_outcomes` then makes outcomes without any effect, by giving the noise of whole blocks
+random signs. What you do to the outcome you do to them as well, and see what noise alone makes of it:
+
+```python
+from sklearn.linear_model import LinearRegression
+from torchregress.inference import null_outcomes
+
+clinic = torch.arange(1000) // 50                            # 20 clinics
+dose = torch.randn(20)[clinic]                               # each gives one dose, without effect
+outcome = 2 * z[:, 0] + torch.randn(20)[clinic] + torch.randn(1000)
+
+how = {"model": LinearRegression(), "blocks": clinic}
+null = null_outcomes(outcome, z, draws=199, **how)
+effect = partially_linear_effect(torch.column_stack([outcome, null]), dose, z, **how)
+size = (effect.mean / effect.stddev).abs()
+print((size >= size[0]).double().mean())                     # chance of such an effect if there is none
+```
+
+For the error of an effect that may be there, take its estimate off before you draw:
+
+```python
+rest = null_outcomes(outcome - effect.mean[0] * dose, z, draws=199, **how)
+noise = partially_linear_effect(rest, dose, z, **how).mean
+print(effect.stddev[0], noise.square().mean().sqrt())        # the formula, and what noise does
+```
+
 For a treatment that is given or not, `doubly_robust_scores` returns one value per row and treatment.
 Their differences average to the effect, and can be fitted against `z` to see who benefits:
 

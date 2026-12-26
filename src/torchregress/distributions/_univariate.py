@@ -43,6 +43,7 @@ from torch.distributions import (
 )
 
 from ..utils.numerics import (
+    as_like,
     mills_ratio,
     normal_cdf,
     normal_icdf,
@@ -345,7 +346,7 @@ def _bracket(
     mean, std = _centre_and_spread(d, low)
     bounds = _bounds(_constraint(d))
     first, last = (
-        torch.as_tensor(end if bound is None else bound).to(low)
+        as_like(end if bound is None else bound, low)
         for bound, end in zip(bounds, (-math.inf, math.inf), strict=True)
     )
     a, b = torch.maximum(mean - 10.0 * std, first), torch.minimum(mean + 10.0 * std, last)
@@ -500,7 +501,7 @@ def _search(
     if low is not None and not is_discrete(d):
         # Where the density is infinite at the bound, a quantile may be many decades closer to it
         # than the spread: those rows look for the logarithm of the distance.
-        low = torch.as_tensor(low).to(q)
+        low = as_like(low, q)
         point = low + 2.0**-7 * (b - low)
         f = cdf(point) - q
         close = f > 0
@@ -572,7 +573,7 @@ def landmarks(d: Distribution, like: Tensor) -> Tensor:
     lead = (-1,) + (1,) * len(d.batch_shape)
     cheap = type(d) in _elementary.FAMILIES or hasattr(d, "_from_normal") or _is_transformed(d)
     z = [-3.7, -2.3, -1.3, 0.0, 1.3, 2.3, 3.7] if cheap else [-3.0, -1.5, -0.5, 0.5, 1.5, 3.0]
-    at = torch.tensor(z, dtype=like.dtype, device=like.device).reshape(lead)
+    at = as_like(z, like).reshape(lead)
     if cheap:
         return _from_normal_scores(d, at.expand((-1,) + d.batch_shape))
     level = like.new_full(d.batch_shape, 1e-4)

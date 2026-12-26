@@ -17,7 +17,7 @@ from torch.distributions import (
     TransformedDistribution,
 )
 
-from ..utils.numerics import traced
+from ..utils.numerics import as_like, traced
 from ..utils.validation import match_shape
 from ._special import _low_rank_terms, _observed_terms
 from ._support import (
@@ -53,7 +53,7 @@ def match_target(dist: Distribution, target: Any) -> Tensor:
     one) scores targets of any batch shape.
     """
     ref = dist.samples if isinstance(dist, Empirical) else _reference_tensor(dist)
-    target = torch.as_tensor(target, device=ref.device, dtype=ref.dtype)
+    target = as_like(target, ref)
     try:
         return match_shape(target, dist.batch_shape + dist.event_shape)
     except ValueError:

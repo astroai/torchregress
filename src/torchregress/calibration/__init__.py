@@ -6,12 +6,14 @@ prediction remembers the rows its calibrators were fitted on, so that a conforma
 downstream refuses to reuse them.
 """
 
+from .dirichlet import DirichletCalibrator
 from .isotonic import IsotonicMeanCalibrator
 from .pit import BinnedPITCalibrator, PITCalibrator
 from .scaling import VarianceTemperatureScaler
 
 __all__ = [
     "BinnedPITCalibrator",
+    "DirichletCalibrator",
     "IsotonicMeanCalibrator",
     "PITCalibrator",
     "VarianceTemperatureScaler",

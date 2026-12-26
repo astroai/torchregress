@@ -212,7 +212,8 @@ def test_a_step_that_cannot_be_captured_trains_eagerly(monkeypatch: pytest.Monke
 )
 def test_mixture_density_losses_are_captured(covariance: str, max_std: object) -> None:
     """MDN steps (full precision factors with a spread bound, diagonal with per-target
-    bounds) stay capturable: no host copies or reads inside the loss."""
+    bounds) stay capturable: no host copies or reads inside the loss. A loss whose bound is a
+    number need not move to the device."""
     from torchregress.losses import MixtureDensityLoss
 
     bound = torch.tensor(max_std) if isinstance(max_std, tuple) else max_std
@@ -220,6 +221,8 @@ def test_mixture_density_losses_are_captured(covariance: str, max_std: object) -
     x = torch.randn(4096, 4, generator=gen).to(DEVICE)
     y = torch.randn(4096, 3, generator=gen).to(DEVICE)
     mdn = MixtureDensityLoss(3, 3, covariance, max_std=bound)
+    if isinstance(bound, Tensor):
+        mdn.to(DEVICE)
     torch.manual_seed(0)
     net = nn.Sequential(nn.Linear(4, 32), nn.SiLU(), nn.Linear(32, mdn.n_outputs))
     net = net.to(DEVICE)

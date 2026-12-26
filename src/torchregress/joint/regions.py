@@ -33,7 +33,7 @@ from ..conformal._thresholds import Calibration, rank
 from ..distributions._special import _observed_terms
 from ..distributions._support import is_a
 from ..distributions.pytree import _draw, tree_map
-from ..utils.numerics import safe_cholesky, seeded, solve_root
+from ..utils.numerics import as_like, safe_cholesky, seeded, solve_root
 from ..utils.validation import alpha_levels, to_tensor
 from ._common import sample_shape_of
 from .predictive import (
@@ -427,9 +427,7 @@ class MahalanobisScore(ConformalScore):
         if not masked:
             return threshold
         t = threshold.detach().cpu().double().clamp(min=0.0).numpy()
-        r2 = torch.as_tensor(
-            _chi2_isf_from_neg_log(t, d), dtype=threshold.dtype, device=threshold.device
-        )
+        r2 = as_like(_chi2_isf_from_neg_log(t, d), threshold)
         return r2.sqrt()
 
     def _closed_log_volume(

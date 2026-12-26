@@ -21,7 +21,7 @@ from ..distributions._special import _low_rank_terms, _observed_terms
 from ..distributions._support import is_a
 from ..distributions.crps import exact_crps
 from ..distributions.masking import decoupled, fill_masked, match_target
-from ..utils.numerics import matvec
+from ..utils.numerics import as_like, matvec
 from ..utils.reduction import effective_weights
 from ..utils.validation import match_shape, validate_positive
 from .base import DistributionLoss
@@ -257,7 +257,7 @@ class FaithfulGaussianLoss(GaussianNLLLoss):
         AISTATS, arXiv:2212.09184.
     """
 
-    mean_weight: Tensor
+    mean_weight: Union[float, Tensor]
 
     def __init__(
         self,
@@ -270,7 +270,10 @@ class FaithfulGaussianLoss(GaussianNLLLoss):
         weight = torch.as_tensor(mean_weight, dtype=torch.get_default_dtype())
         if weight.dim() > 1 or not bool((weight.isfinite() & (weight >= 0)).all()):
             raise ValueError("mean_weight must be a nonnegative number, or one per target")
-        self.register_buffer("mean_weight", weight)
+        if isinstance(mean_weight, (int, float)):
+            self.mean_weight = mean_weight
+        else:
+            self.register_buffer("mean_weight", weight)
         self.huber_delta = (
             None if huber_delta is None else float(validate_positive(huber_delta, "huber_delta"))
         )
@@ -291,7 +294,7 @@ class FaithfulGaussianLoss(GaussianNLLLoss):
                 dist.loc, target, reduction="none", delta=self.huber_delta
             )
         spread = Normal(dist.loc.detach(), dist.scale, validate_args=False)
-        loss = self.mean_weight.to(mean_term) * mean_term - spread.log_prob(target)
+        loss = as_like(self.mean_weight, mean_term) * mean_term - spread.log_prob(target)
         return self._reduce(loss, mask, weights)
 
 
