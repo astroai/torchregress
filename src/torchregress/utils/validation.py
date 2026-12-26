@@ -1,14 +1,14 @@
 """Checks of arguments shared by the whole library (private)."""
 
 from collections.abc import Sequence
-from typing import Any, TypeVar, Union
+from typing import Any, TypeVar
 
 import torch
 from torch.distributions import Distribution
 
 from .numerics import traced
 
-_Value = TypeVar("_Value", bound=Union[float, torch.Tensor])
+_Value = TypeVar("_Value", bound=float | torch.Tensor)
 
 
 def carrier(pred: Any) -> Any:
@@ -62,7 +62,7 @@ def match_rows(target: torch.Tensor, shape: tuple[int, ...]) -> torch.Tensor:
         raise
 
 
-def alpha_levels(alpha: Union[float, Sequence[float]]) -> tuple[tuple[float, ...], bool]:
+def alpha_levels(alpha: float | Sequence[float]) -> tuple[tuple[float, ...], bool]:
     """Miscoverage levels as a tuple, and whether ``alpha`` was a single number."""
     scalar = isinstance(alpha, (int, float))
     levels = (float(alpha),) if scalar else tuple(float(a) for a in alpha)  # type: ignore

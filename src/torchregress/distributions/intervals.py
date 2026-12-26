@@ -19,10 +19,10 @@ that encloses it (a box for vector targets), and :func:`contains` is membership 
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
-from typing import Any, Optional, Protocol, Union
+from typing import Any, Protocol
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import Distribution
 
@@ -49,10 +49,10 @@ class _CarriedSet(Protocol):
         ...
 
 
-def _level(dist: Any, alpha: Optional[float], who: str, default: Optional[float] = None) -> float:
+def _level(dist: Any, alpha: float | None, who: str, default: float | None = None) -> float:
     """``alpha``, or the level of the set that a conformal output carries, which has no other.
     ``default`` is for the functions that show which level they took."""
-    carried: Optional[_CarriedSet] = getattr(dist, _SET, None)
+    carried: _CarriedSet | None = getattr(dist, _SET, None)
     levels = () if carried is None else carried.alphas
     if alpha is None:
         if len(levels) == 1:
@@ -83,7 +83,7 @@ def _level(dist: Any, alpha: Optional[float], who: str, default: Optional[float]
     return float(alpha)
 
 
-def cdf(dist: Distribution, x: Union[float, Tensor]) -> Tensor:
+def cdf(dist: Distribution, x: ArrayLike) -> Tensor:
     r"""Probability :math:`F(x) = P(Y \le x)` of a predictive distribution.
 
     Of any of them, also where ``dist.cdf`` is missing, as in torch's Student-t, Beta and counts.
@@ -114,7 +114,7 @@ def cdf(dist: Distribution, x: Union[float, Tensor]) -> Tensor:
     return _cdf(base, x.expand(torch.broadcast_shapes(x.shape, base.batch_shape)))
 
 
-def quantile(dist: Distribution, q: Union[float, Sequence[float], Tensor]) -> Tensor:
+def quantile(dist: Distribution, q: ArrayLike) -> Tensor:
     r"""Quantiles :math:`F^{-1}(q)` of a predictive distribution, the inverse of :func:`cdf`.
 
     Families without an ``icdf`` are solved from their CDF :math:`F`, and carry the gradient of the
@@ -154,7 +154,7 @@ def quantile(dist: Distribution, q: Union[float, Sequence[float], Tensor]) -> Te
     return _quantile(base, of_rows(level.to(ref)), of_rows(upper.to(ref.device)))
 
 
-def interval(dist: Distribution, *, alpha: Optional[float] = None) -> tuple[Tensor, Tensor]:
+def interval(dist: Distribution, *, alpha: float | None = None) -> tuple[Tensor, Tensor]:
     r"""Central ``1 - alpha`` prediction interval of a predictive distribution.
 
     ``alpha`` is the miscoverage rate, as everywhere in torchregress: ``alpha=0.1`` gives the 90%
@@ -192,7 +192,7 @@ def interval(dist: Distribution, *, alpha: Optional[float] = None) -> tuple[Tens
 def _central(dist: Distribution, alpha: float) -> tuple[Tensor, Tensor]:
     """:func:`interval` at any level: that of the distribution where the calibrated set has
     another."""
-    carried: Optional[_CarriedSet] = getattr(dist, _SET, None)
+    carried: _CarriedSet | None = getattr(dist, _SET, None)
     if carried is not None and alpha in carried.alphas:
         return carried.interval(alpha)
     base = _per_target(dist)
@@ -202,7 +202,7 @@ def _central(dist: Distribution, alpha: float) -> tuple[Tensor, Tensor]:
     return _quantile(base, level, low), _quantile(base, level, ~low)
 
 
-def contains(dist: Distribution, y: Any, *, alpha: Optional[float] = None) -> Tensor:
+def contains(dist: Distribution, y: ArrayLike, *, alpha: float | None = None) -> Tensor:
     r"""Whether ``y`` lies in the prediction set of ``dist``.
 
     For a prediction, in the closed central ``1 - alpha`` interval of :func:`interval`, target by
@@ -231,7 +231,7 @@ def contains(dist: Distribution, y: Any, *, alpha: Optional[float] = None) -> Te
     """
     dist = as_dist(dist, "contains(dist, y, alpha=)")
     alpha = _level(dist, alpha, "contains")
-    carried: Optional[_CarriedSet] = getattr(dist, _SET, None)
+    carried: _CarriedSet | None = getattr(dist, _SET, None)
     if carried is not None:
         return carried.contains(to_tensor(y), alpha)
     lower, upper = _central(dist, alpha)

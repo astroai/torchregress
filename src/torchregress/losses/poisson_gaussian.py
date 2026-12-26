@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Optional, Union
+from typing import Any
 
 import torch
 import torch.nn as nn
@@ -92,9 +92,9 @@ class PoissonGaussianLoss(DistributionLoss):
         log_gain = math.log(validate_positive(float(gain), "gain"))
         log_var = math.log(validate_positive(float(read_noise_variance), "read_noise_variance"))
         # Fixed values stay Python floats: exact in float64 and free of any device.
-        self.log_gain: Union[Tensor, float] = log_gain
-        self.offset: Union[Tensor, float] = float(offset)
-        self.log_read_noise_variance: Union[Tensor, float] = log_var
+        self.log_gain: Tensor | float = log_gain
+        self.offset: Tensor | float = float(offset)
+        self.log_read_noise_variance: Tensor | float = log_var
         if learn_gain:
             self.log_gain = nn.Parameter(torch.tensor(log_gain))
         if learn_offset:
@@ -107,15 +107,15 @@ class PoissonGaussianLoss(DistributionLoss):
         self,
         y_pred: Tensor,
         *,
-        gain: Optional[Tensor] = None,
-        offset: Optional[Tensor] = None,
-        read_noise_variance: Optional[Tensor] = None,
+        gain: Tensor | None = None,
+        offset: Tensor | None = None,
+        read_noise_variance: Tensor | None = None,
     ) -> Distribution:
         """The distribution of the reading, in output units."""
         rate = self._outputs(y_pred)
         rate = rate.exp() if self.log_input else validate_positive(rate, "y_pred", allow_zero=True)
 
-        def each(value: Union[Tensor, float]) -> Tensor:
+        def each(value: Tensor | float) -> Tensor:
             return as_like(value, rate).expand(rate.shape)
 
         g = each(self.log_gain).exp() if gain is None else validate_positive(each(gain), "gain")
@@ -133,12 +133,12 @@ class PoissonGaussianLoss(DistributionLoss):
         self,
         y_pred: Any,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
         *,
-        gain: Optional[Tensor] = None,
-        offset: Optional[Tensor] = None,
-        read_noise_variance: Optional[Tensor] = None,
+        gain: Tensor | None = None,
+        offset: Tensor | None = None,
+        read_noise_variance: Tensor | None = None,
     ) -> Tensor:
         if not isinstance(y_pred, Distribution):
             if mask is not None:  # any prediction will do for a dead pixel

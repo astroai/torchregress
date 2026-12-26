@@ -13,10 +13,10 @@ is NaN if nothing is scored. Every function returns a tensor.
 
 from __future__ import annotations
 
-from typing import Any
-
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
+from torch.distributions import Distribution
 
 from torchregress._predictions import rows2d
 from torchregress.utils.numerics import MAD_TO_SIGMA, as_float, median, row_blocks, to_tensor
@@ -36,19 +36,36 @@ __all__ = [
 ]
 
 
-def _residual(pred: Any, y_true: Any, relative: bool, mask: Any, middle: bool = True) -> Tensor:
+def _residual(
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
+    relative: bool,
+    mask: ArrayLike | None,
+    middle: bool = True,
+) -> Tensor:
     """``pred - y_true``, divided by ``1 + y_true`` when ``relative``."""
     pred, true = point_pair(pred, y_true, mask, middle=middle)
     return (pred - true) / (1.0 + true) if relative else pred - true
 
 
 def bias(
-    pred: Any, y_true: Any, /, *, relative: bool = False, mask: Any = None, weights: Any = None
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
+    /,
+    *,
+    relative: bool = False,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
 ) -> Tensor:
     r"""Mean residual :math:`\overline{\hat y - y}`.
 
-    ``relative=True`` divides the residuals by :math:`1 + y`, the photometric-redshift
-    convention; :func:`nmad` and :func:`outlier_fraction` take the same option.
+    Args:
+        pred: Point predictions, or a distribution, which is scored at its mean.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        relative: Divide the residuals by :math:`1 + y`.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+        weights: Weight of each row or of each target, zero or more.
 
     Example:
         >>> import torch
@@ -61,9 +78,23 @@ def bias(
 
 
 def mse(
-    pred: Any, y_true: Any, /, *, mask: Any = None, weights: Any = None, reduction: str = "mean"
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
+    /,
+    *,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
+    reduction: str = "mean",
 ) -> Tensor:
     r"""Mean squared error, :math:`\overline{(\hat y - y)^2}`.
+
+    Args:
+        pred: Point predictions, or a distribution, which is scored at its mean.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+        weights: Weight of each row or of each target, zero or more.
+        reduction: ``"mean"``, ``"sum"``, or ``"none"`` for one score per target.
 
     Example:
         >>> import torch
@@ -75,10 +106,24 @@ def mse(
     return reduce_scores((pred - true).square(), mask=mask, weights=weights, reduction=reduction)
 
 
-def rmse(pred: Any, y_true: Any, /, *, mask: Any = None, weights: Any = None) -> Tensor:
+def rmse(
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
+    /,
+    *,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
+) -> Tensor:
     r"""Root mean squared error, :math:`\sqrt{\overline{(\hat y - y)^2}}`.
 
     Several targets are pooled: this is not the mean of the per-target RMSEs.
+
+    Args:
+        pred: Point predictions, or a distribution, which is scored at its mean.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+        weights: Weight of each row or of each target, zero or more.
 
     Example:
         >>> import torch
@@ -90,9 +135,23 @@ def rmse(pred: Any, y_true: Any, /, *, mask: Any = None, weights: Any = None) ->
 
 
 def mae(
-    pred: Any, y_true: Any, /, *, mask: Any = None, weights: Any = None, reduction: str = "mean"
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
+    /,
+    *,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
+    reduction: str = "mean",
 ) -> Tensor:
     r"""Mean absolute error, :math:`\overline{|\hat y - y|}`.
+
+    Args:
+        pred: Point predictions, or a distribution, which is scored at its median.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+        weights: Weight of each row or of each target, zero or more.
+        reduction: ``"mean"``, ``"sum"``, or ``"none"`` for one score per target.
 
     Example:
         >>> import torch
@@ -104,12 +163,26 @@ def mae(
     return reduce_scores((pred - true).abs(), mask=mask, weights=weights, reduction=reduction)
 
 
-def r2(pred: Any, y_true: Any, /, *, mask: Any = None, weights: Any = None) -> Tensor:
+def r2(
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
+    /,
+    *,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
+) -> Tensor:
     r"""Coefficient of determination :math:`1 - \sum (y - \hat y)^2 / \sum (y - \bar y)^2`.
 
     Several targets average their own R² (scikit-learn's ``uniform_average``), of those with a row
     that counts. The prediction comes first, unlike in scikit-learn. A constant target gives 1 when
     it is predicted exactly and 0 otherwise.
+
+    Args:
+        pred: Point predictions, or a distribution, which is scored at its mean.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+        weights: Weight of each row or of each target, zero or more.
 
     Example:
         >>> import torch
@@ -129,14 +202,27 @@ def r2(pred: Any, y_true: Any, /, *, mask: Any = None, weights: Any = None) -> T
     return torch.where(count > 0, score, 0.0).sum() / (count > 0).sum()
 
 
-def nmad(pred: Any, y_true: Any, /, *, relative: bool = False, mask: Any = None) -> Tensor:
+def nmad(
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
+    /,
+    *,
+    relative: bool = False,
+    mask: ArrayLike | None = None,
+) -> Tensor:
     r"""Normalised median absolute deviation of the residuals, a robust standard deviation.
 
     .. math:: 1.4826 \cdot \operatorname{med} |e - \operatorname{med}(e)|,\quad e = \hat y - y
 
-    ``relative=True`` divides the residuals by :math:`1 + y` first
-    (:math:`\sigma_\mathrm{NMAD}` of photometric redshifts). Medians average the two
-    middle values, as in NumPy and SciPy.
+    Medians average the two middle values, as in NumPy and SciPy. With ``relative=True`` it is
+    the :math:`\sigma_\mathrm{NMAD}` of photometric redshifts.
+
+    Args:
+        pred: Point predictions, or a distribution, which is scored at its median.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        relative: Divide the residuals by :math:`1 + y`.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
 
     Example:
         >>> import torch
@@ -151,19 +237,27 @@ def nmad(pred: Any, y_true: Any, /, *, relative: bool = False, mask: Any = None)
 
 
 def outlier_fraction(
-    pred: Any,
-    y_true: Any,
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
     /,
     *,
     threshold: float,
     relative: bool = False,
-    mask: Any = None,
-    weights: Any = None,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
 ) -> Tensor:
     r"""Fraction of residuals with :math:`|\hat y - y|` above ``threshold``.
 
-    ``relative=True`` divides the residuals by :math:`1 + y` first; photometric redshifts
-    are usually quoted with ``threshold=0.15, relative=True``.
+    Photometric redshifts are usually quoted with ``threshold=0.15, relative=True``.
+
+    Args:
+        pred: Point predictions, or a distribution, which is scored at its median.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        threshold: Largest residual that is not an outlier.
+        relative: Divide the residuals by :math:`1 + y`.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+        weights: Weight of each row or of each target, zero or more.
 
     Example:
         >>> import torch
@@ -175,12 +269,17 @@ def outlier_fraction(
     return reduce_scores((e.abs() > threshold).to(e.dtype), mask=mask, weights=weights)
 
 
-def tail_mask(y_true: Any, /, *, quantile: float = 0.9, tail: str = "upper") -> Tensor:
+def tail_mask(y_true: ArrayLike, /, *, quantile: float = 0.9, tail: str = "upper") -> Tensor:
     """Rows whose target lies in a tail of the target distribution, a ``mask`` for any metric.
 
-    ``tail`` is ``"upper"`` (at or above the ``quantile``), ``"lower"`` (at or below the
-    ``1 - quantile`` quantile) or ``"both"`` (the ``1 - quantile`` share farthest from the
-    median). Several targets ``[N, D]`` are masked each in its own tail.
+    Several targets ``[N, D]`` are masked each in its own tail.
+
+    Args:
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        quantile: Level at which the tail begins, in ``(0, 1)``.
+        tail: ``"upper"`` for the targets at or above that quantile, ``"lower"`` for those at or
+            below the ``1 - quantile`` quantile, ``"both"`` for the ``1 - quantile`` share farthest
+            from the median.
 
     Example:
         >>> import torch
@@ -203,15 +302,25 @@ def tail_mask(y_true: Any, /, *, quantile: float = 0.9, tail: str = "upper") -> 
     raise ValueError(f"tail must be 'upper', 'lower' or 'both', got {tail!r}")
 
 
-def concordance_index(pred: Any, y_true: Any, /, *, censoring: Any = None) -> Tensor:
+def concordance_index(
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
+    /,
+    *,
+    censoring: ArrayLike | None = None,
+) -> Tensor:
     r"""Harrell's concordance index: the share of comparable pairs ranked correctly.
 
-    ``censoring`` marks each row: ``0`` observed, ``1`` right-censored (the truth is at
-    least ``y_true``), ``-1`` left-censored (at most ``y_true``). A pair counts when the
-    data fix its order: row ``i`` observed, and either ``j`` observed with
+    A pair counts when the data fix its order: row ``i`` observed, and either ``j`` observed with
     :math:`y_i < y_j` or ``j`` right-censored with :math:`y_i \le y_j`. Tied predictions
     count one half. NaN when no pair is comparable. It looks at every pair, which takes about
     a minute for 100,000 rows on a CPU.
+
+    Args:
+        pred: Point predictions, or a distribution, which is scored at its median.
+        y_true: Targets, ``[N]``: times, or limits on them where censored.
+        censoring: Code of each row: 0 observed, 1 right-censored (the truth is at least
+            ``y_true``), -1 left-censored (at most ``y_true``). Default: all observed.
 
     Example:
         >>> import torch

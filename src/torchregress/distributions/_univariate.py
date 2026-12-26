@@ -19,7 +19,7 @@ import math
 from collections.abc import Callable
 from functools import partial
 from statistics import NormalDist
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 import torch
 from torch import Tensor
@@ -94,7 +94,7 @@ def _by_sign(sign: Any, up: Callable[[], Tensor], down: Callable[[], Tensor]) ->
     return torch.where(sign > 0, up(), down())
 
 
-def _inside(d: Distribution, x: Tensor) -> tuple[Tensor, Optional[Tensor]]:
+def _inside(d: Distribution, x: Tensor) -> tuple[Tensor, Tensor | None]:
     """:func:`into_support` for a CDF. A discrete ``d`` also has one between its values, and
     that of a continuous one is 0 or 1 at the ends of the support."""
     discrete = is_discrete(d)
@@ -222,9 +222,7 @@ def _cdf_ends(d: Any, x: Tensor, wide: bool = False) -> tuple[Tensor, Tensor]:
     return _log_tail(d, x, upper=False, before=True).exp() if jumps(d) else upto, upto
 
 
-def _quantile(
-    d: Any, q: Tensor, upper: Optional[Tensor] = None, wide: Optional[Tensor] = None
-) -> Tensor:
+def _quantile(d: Any, q: Tensor, upper: Tensor | None = None, wide: Tensor | None = None) -> Tensor:
     r"""``F^{-1}(q)`` of a univariate ``d``, and ``F^{-1}(1 - q)`` where ``upper`` is true;
     for a discrete ``d`` the smallest value whose CDF reaches the level. ``wide`` is ``q`` in
     double precision, where a level underflows in the precision of ``d``.
@@ -253,7 +251,7 @@ def _quantile(
     return loc + scale * _standard_quantile(family, shapes, q, upper, wide)
 
 
-def _solved_quantile(d: Any, q: Tensor, upper: Optional[Tensor], wide: Optional[Tensor]) -> Tensor:
+def _solved_quantile(d: Any, q: Tensor, upper: Tensor | None, wide: Tensor | None) -> Tensor:
     """:func:`_quantile` of a ``d`` without a formula, row by row."""
     if upper is None:
         level = q
@@ -278,8 +276,8 @@ def _below_one(q: Tensor, upper: Tensor) -> Tensor:
 def _solve(
     d: Distribution,
     q: Tensor,
-    upper: Optional[Tensor] = None,
-    log_tail: Optional[Callable[[Tensor, bool], Tensor]] = None,
+    upper: Tensor | None = None,
+    log_tail: Callable[[Tensor, bool], Tensor] | None = None,
 ) -> Tensor:
     """:func:`_quantile` by :func:`_search`. With ``upper`` on the logarithm of the mass in that
     tail, since a level near 1 has too few digits left. ``log_tail(x, upper)`` stands for
@@ -421,7 +419,7 @@ def _location_and_scale(d: Any, like: Tensor) -> tuple[Tensor, Tensor]:
     return 0.5 * (low + high), 0.5 * (high - low)
 
 
-def _standardized(d: Any) -> Optional[tuple[Any, Any, Callable[..., Distribution], list[Tensor]]]:
+def _standardized(d: Any) -> tuple[Any, Any, Callable[..., Distribution], list[Tensor]] | None:
     """``loc``, ``scale``, the family of ``Z`` and its shape parameters, for a ``d`` that is the
     distribution of ``loc + scale * Z``."""
     if type(d) in (Normal, Laplace, Cauchy, Gumbel):
@@ -443,8 +441,8 @@ def _standard_quantile(
     family: Callable[..., Distribution],
     shapes: list[Tensor],
     q: Tensor,
-    upper: Optional[Tensor],
-    wide: Optional[Tensor],
+    upper: Tensor | None,
+    wide: Tensor | None,
 ) -> Tensor:
     """:func:`_quantile` of ``family(*shapes)``, solved once for each distinct combination of
     shapes and level: predictions often share theirs, however many rows there are."""
@@ -478,7 +476,7 @@ def _search(
     d: Distribution,
     q: Tensor,
     cdf: Callable[..., Tensor],
-    upper: Optional[Tensor] = None,
+    upper: Tensor | None = None,
 ) -> Tensor:
     """Where ``cdf``, an increasing function of the values of ``d``, reaches ``q``, down to its
     rounding. For a discrete ``d`` the smallest value where it does. Where ``cdf`` jumps past
@@ -587,7 +585,7 @@ def landmarks(d: Any, like: Tensor) -> Tensor:
 
 
 @torch.no_grad()
-def _solve_mixture(d: Distribution, q: Tensor, upper: Optional[Tensor]) -> Optional[Tensor]:
+def _solve_mixture(d: Distribution, q: Tensor, upper: Tensor | None) -> Tensor | None:
     """Quantiles of a Student-t, or of a mixture of Normals or Student-t's, else ``None``.
 
     Also ``None`` under ``vmap`` and ``torch.compile``, which cannot stop the solver on a value.

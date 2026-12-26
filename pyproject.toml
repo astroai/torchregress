@@ -84,7 +84,7 @@ line-length = 100
 extend-exclude = ["*.md"] # the code of the docs keeps its aligned comments
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "TID251"]
+select = ["E", "F", "W", "I", "TID251", "UP006", "UP007", "UP035", "UP037", "UP045"]
 
 [tool.ruff.lint.per-file-ignores]
 "{src/torchregress/utils/numerics.py,tests/**}" = ["TID251"]

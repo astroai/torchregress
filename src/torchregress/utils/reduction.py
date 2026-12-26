@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 import torch
 from torch import Tensor
@@ -44,7 +44,7 @@ def effective_weights(values: Tensor, mask: Any = None, weights: Any = None) -> 
     return eff
 
 
-def by_row(rows: Tensor, mask: Any, weights: Any) -> tuple[Optional[Tensor], Optional[Tensor]]:
+def by_row(rows: Tensor, mask: Any, weights: Any) -> tuple[Tensor | None, Tensor | None]:
     """``mask`` and ``weights`` for ``rows``, one value per row of targets: a row counts if one of
     its targets is observed, and its weight is the mean of those of its observed targets."""
     axes = rows.dim()
@@ -52,6 +52,8 @@ def by_row(rows: Tensor, mask: Any, weights: Any) -> tuple[Optional[Tensor], Opt
     weights = None if weights is None else as_like(weights, rows)
     if weights is not None and weights.dim() > axes:
         _check_rows(weights, rows, "weights")
+        if mask is not None and mask.dim() == weights.dim() and weights.shape[axes:].numel() == 1:
+            weights = weights.expand(weights.shape[:axes] + mask.shape[axes:])  # one per row
         total, count = (effective_weights(weights, mask, w) for w in (weights, None))
         weights = total.flatten(axes).sum(-1) / count.flatten(axes).sum(-1).clamp_min(1.0)
     if mask is not None and mask.dim() > axes:

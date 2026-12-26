@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import math
 import warnings
-from typing import Optional, cast
+from typing import cast
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import Categorical, Distribution
 from torch.nn.functional import binary_cross_entropy_with_logits, softplus
@@ -110,10 +111,10 @@ class LabelShift(Shown):
             raise ValueError(f"length_scale must be positive, got {length_scale}")
         self.n_bins = n_bins
         self.length_scale = float(length_scale)
-        self.edges_: Optional[Tensor] = None
-        self.source_prior_: Optional[Tensor] = None
-        self.target_prior_: Optional[Tensor] = None
-        self._log_ratio: Optional[Tensor] = None
+        self.edges_: Tensor | None = None
+        self.source_prior_: Tensor | None = None
+        self.target_prior_: Tensor | None = None
+        self._log_ratio: Tensor | None = None
 
     def fit(self, source: Distribution, target: Distribution) -> LabelShift:
         """Estimate the ratio from the predictions for source and for target rows, made by the
@@ -142,7 +143,7 @@ class LabelShift(Shown):
         self.target_prior_ = (log_prior + self._log_ratio).exp()
         return self
 
-    def weights(self, y: Tensor) -> Tensor:
+    def weights(self, y: ArrayLike) -> Tensor:
         """The ratio ``p_t(y) / p_s(y)`` at labels ``y``, in their shape."""
         ratio = self._fitted().exp()
         y = to_tensor(y, device=ratio.device)

@@ -8,7 +8,8 @@ that matters: in the gaps of a mixture, or in a heavy tail.
 from __future__ import annotations
 
 import math
-from typing import Any, Callable, Optional
+from collections.abc import Callable
+from typing import Any
 
 import torch
 from torch import Tensor
@@ -102,7 +103,7 @@ def _ends(dist: Any, at: Tensor) -> tuple[Tensor, Tensor, Tensor]:
     return index, area, at + far * beyond
 
 
-def _rule(dist: Any, y: Optional[Tensor] = None) -> tuple[Tensor, Tensor, Tensor, Tensor, Tensor]:
+def _rule(dist: Any, y: Tensor | None = None) -> tuple[Tensor, Tensor, Tensor, Tensor, Tensor]:
     r"""``y`` (or the median) and, for the integral of the squared (or the plain) probability beyond
     a value over the values of ``dist``: nodes ``[4, P, *shape]``, weights, the probabilities, which
     are ``F`` below ``y`` and ``1 - F`` above it, and which panels are above.

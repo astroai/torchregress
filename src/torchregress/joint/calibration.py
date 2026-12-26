@@ -19,9 +19,10 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 import torch
+from numpy.typing import ArrayLike
 from scipy.special import gammaincinv
 from torch import Tensor
 from torch.distributions import Distribution
@@ -98,21 +99,26 @@ class ScaleRecalibrator(_Saved):
         if objective not in ("variance", "nll"):
             raise ValueError(f"objective must be 'variance' or 'nll', got {objective!r}")
         self.objective = objective
-        self.scale_: Optional[Tensor] = None
-        self._rows: tuple[Optional[Tensor], Optional[Tensor]] = (None, None)
+        self.scale_: Tensor | None = None
+        self._rows: tuple[Tensor | None, Tensor | None] = (None, None)
 
     @records_fit
     def fit(
         self,
         dist: Distribution,
-        y: Tensor,
-        mask: Optional[Tensor] = None,
+        y: ArrayLike,
+        mask: ArrayLike | None = None,
         *,
-        rows: Optional[Tensor] = None,
+        rows: ArrayLike | None = None,
     ) -> ScaleRecalibrator:
-        """Fit the factors on calibration rows: predictions ``dist``, targets ``y [n, d]`` and an
-        optional boolean ``mask [n, d]`` (``True`` = observed). ``rows`` are optional integer row
-        ids."""
+        """Fit the factors on held-out rows.
+
+        Args:
+            dist: Their predictions.
+            y: Their targets ``[n, d]``.
+            mask: ``True`` for observed targets.
+            rows: Integer ids of the rows, for the check that conformal predictors make.
+        """
         joint = as_joint(dist)
         y = _targets(joint, y)
         if mask is None:
@@ -242,7 +248,7 @@ class LatentRecalibratedJoint(JointPredictive):
     def from_latent(self, z: Tensor) -> Tensor:
         return self.base.from_latent(self._radial(self._check(z), inverse=False))
 
-    def log_prob(self, value: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def log_prob(self, value: Tensor, mask: Tensor | None = None) -> Tensor:
         y = self._check(value)
         if mask is not None:
             self._check_mask(y, mask)  # raises: a radial map mixes the targets
@@ -304,18 +310,24 @@ class LatentRecalibrator(_Saved):
           Normalizing Flows. *NeurIPS*. https://arxiv.org/abs/2505.16636
     """
 
-    def __init__(self, n_knots: Optional[int] = None) -> None:
+    def __init__(self, n_knots: int | None = None) -> None:
         if n_knots is not None and n_knots < 2:
             raise ValueError("n_knots must be at least 2")
         self.n_knots = n_knots
-        self.spline_: Optional[_Spline] = None
-        self._rows: tuple[Optional[Tensor], Optional[Tensor]] = (None, None)
+        self.spline_: _Spline | None = None
+        self._rows: tuple[Tensor | None, Tensor | None] = (None, None)
 
     @records_fit
     def fit(
-        self, dist: Distribution, y: Tensor, *, rows: Optional[Tensor] = None
+        self, dist: Distribution, y: ArrayLike, *, rows: ArrayLike | None = None
     ) -> LatentRecalibrator:
-        """Fit ``r`` on calibration rows ``y [n, d]`` (``rows``: optional integer row ids)."""
+        """Fit ``r`` on held-out rows.
+
+        Args:
+            dist: Their predictions, with a latent space.
+            y: Their targets ``[n, d]``.
+            rows: Integer ids of the rows, for the check that conformal predictors make.
+        """
         joint = _latent_joint(dist)
         y = _targets(joint, y)
         with torch.no_grad():

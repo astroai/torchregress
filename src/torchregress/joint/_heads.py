@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from typing import Optional
 
 import torch
 from torch import Tensor, nn
@@ -36,12 +35,12 @@ class Head(nn.Module):
     def predictive(self, x: Tensor) -> JointPredictive:
         return as_joint(self.distribution(x))
 
-    def loss(self, x: Tensor, y: Tensor, mask: Optional[Tensor]) -> Tensor:
+    def loss(self, x: Tensor, y: Tensor, mask: Tensor | None) -> Tensor:
         """Mean negative log density of the observed targets."""
         return -self.predictive(x).log_prob(y, mask).mean()
 
     def validation(
-        self, x: Tensor, y: Tensor, mask: Optional[Tensor], seed: int
+        self, x: Tensor, y: Tensor, mask: Tensor | None, seed: int
     ) -> Callable[[], Tensor]:
         """The loss on the validation rows, as a function of the current weights."""
         return lambda: self.loss(x, y, mask)
@@ -58,7 +57,7 @@ class GaussianHead(Head):
     supports_missing = True
 
     def __init__(
-        self, in_dim: int, d: int, hidden_dim: int, n_blocks: int, rank: Optional[int]
+        self, in_dim: int, d: int, hidden_dim: int, n_blocks: int, rank: int | None
     ) -> None:
         super().__init__()
         self.nll = (
@@ -78,7 +77,7 @@ class GaussianHead(Head):
     def distribution(self, x: Tensor) -> Distribution:
         return self.nll.distribution(self.net(x))
 
-    def loss(self, x: Tensor, y: Tensor, mask: Optional[Tensor]) -> Tensor:
+    def loss(self, x: Tensor, y: Tensor, mask: Tensor | None) -> Tensor:
         return self.nll(self.net(x), y, mask)
 
 
@@ -142,7 +141,7 @@ class FlowHead(Head):
         return FlowDistribution(self.flow, self.net(x))
 
 
-def masked_energy_score(draws: Tensor, y: Tensor, mask: Optional[Tensor]) -> Tensor:
+def masked_energy_score(draws: Tensor, y: Tensor, mask: Tensor | None) -> Tensor:
     r"""Energy score of each row, ``draws [n, m, d]``, ``y [n, d]`` -> ``[n]``.
 
     .. math::
@@ -187,7 +186,7 @@ class EnergyHead(Head):
         """Draws ``[n, s, d]`` for features ``x [n, p]`` and noise ``eps [n, s, k]``."""
         return self.net(x.unsqueeze(1).expand(-1, eps.shape[1], -1), eps.to(x))  # type: ignore[no-any-return]
 
-    def _noise(self, x: Tensor, n_draws: int, seed: Optional[int] = None) -> Tensor:
+    def _noise(self, x: Tensor, n_draws: int, seed: int | None = None) -> Tensor:
         shape = (x.shape[0], n_draws, self.noise_dim)
         if seed is None:
             return torch.randn(shape, device=x.device, dtype=x.dtype)
@@ -204,17 +203,17 @@ class EnergyHead(Head):
     def predictive(self, x: Tensor) -> JointPredictive:
         return _GeneratedJoint(self, x)
 
-    def _mean_score(self, x: Tensor, y: Tensor, mask: Optional[Tensor], eps: Tensor) -> Tensor:
+    def _mean_score(self, x: Tensor, y: Tensor, mask: Tensor | None, eps: Tensor) -> Tensor:
         """Mean energy score over the rows with an observed target, for given noise."""
         es = masked_energy_score(self.generate(x, eps), y, mask)
         return es.mean() if mask is None else es.sum() / mask.any(-1).sum().clamp_min(1)
 
-    def loss(self, x: Tensor, y: Tensor, mask: Optional[Tensor]) -> Tensor:
+    def loss(self, x: Tensor, y: Tensor, mask: Tensor | None) -> Tensor:
         """Mean energy score of the observed targets, ``n_draws`` fresh draws per row."""
         return self._mean_score(x, y, mask, self._noise(x, self.n_draws))
 
     def validation(
-        self, x: Tensor, y: Tensor, mask: Optional[Tensor], seed: int
+        self, x: Tensor, y: Tensor, mask: Tensor | None, seed: int
     ) -> Callable[[], Tensor]:
         eps = self._noise(x, VALIDATION_DRAWS, seed)  # epochs are compared on the same draws
         return lambda: self._mean_score(x, y, mask, eps)

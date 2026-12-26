@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from typing import Union
 
 import torch
 import torch.nn.functional as F
@@ -85,7 +84,7 @@ class MixtureDensityLoss(DistributionLoss):
 
     proper = True
     accepts = (StudentTMixture, MixtureSameFamily)
-    max_std: Union[float, Tensor, None]
+    max_std: float | Tensor | None
 
     def __init__(
         self,
@@ -96,7 +95,7 @@ class MixtureDensityLoss(DistributionLoss):
         df: float = math.inf,
         learn_df: bool = False,
         min_std: float = 1e-3,
-        max_std: Union[float, Tensor, None] = None,
+        max_std: float | Tensor | None = None,
         reduction: str = "mean",
     ) -> None:
         super().__init__(reduction)
@@ -126,7 +125,7 @@ class MixtureDensityLoss(DistributionLoss):
             self.max_std = max_std
 
     @property
-    def df(self) -> Union[float, Tensor]:
+    def df(self) -> float | Tensor:
         """Degrees of freedom of the components: a tensor when trained."""
         return self._df if self.raw_df is None else self._df * self.raw_df.exp()
 

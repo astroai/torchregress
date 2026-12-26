@@ -9,13 +9,13 @@ from __future__ import annotations
 import math
 import textwrap
 from collections.abc import Mapping, Sequence
-from typing import Any, Optional
 
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from numpy.typing import ArrayLike
 from scipy.stats import kstest
 from torch import Tensor
 from torch.distributions import Distribution
@@ -305,11 +305,11 @@ def _tarp(draws: Tensor, y: Tensor, seed: int) -> Tensor:
 
 def plot_joint_diagnostics(
     pred: Distribution,
-    y_true: Any,
+    y_true: ArrayLike,
     *,
-    x: Any = None,
-    region: Optional[JointRegion] = None,
-    names: Optional[Sequence[str]] = None,
+    x: ArrayLike | None = None,
+    region: JointRegion | None = None,
+    names: Sequence[str] | None = None,
     n_samples: int = 256,
     max_targets: int = 6,
     seed: int = 0,

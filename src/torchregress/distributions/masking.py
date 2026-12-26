@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 import torch
 from torch import Tensor
@@ -88,8 +88,8 @@ def _observed_gaussian(
 
 
 def observed_log_prob(
-    dist: Distribution, target: Tensor, mask: Optional[Tensor] = None, *, strict: bool = True
-) -> tuple[Tensor, Optional[Tensor]]:
+    dist: Distribution, target: Tensor, mask: Tensor | None = None, *, strict: bool = True
+) -> tuple[Tensor, Tensor | None]:
     """Log density of the observed entries of ``target``.
 
     Args:

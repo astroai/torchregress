@@ -11,7 +11,7 @@ from __future__ import annotations
 import functools
 import math
 from collections.abc import Sequence
-from typing import Any, Optional, TypeGuard, TypeVar, cast
+from typing import Any, TypeGuard, TypeVar, cast
 
 import torch
 import torch.utils._pytree as _pytree
@@ -348,8 +348,8 @@ def _between(low: Any, high: Any, discrete: bool) -> Any:
 
 
 def into_support(
-    constraint: Any, y: Tensor, ends: bool = True, out: Optional[Tensor] = None
-) -> tuple[Tensor, Optional[Tensor]]:
+    constraint: Any, y: Tensor, ends: bool = True, out: Tensor | None = None
+) -> tuple[Tensor, Tensor | None]:
     """``y`` with the values outside the bounds of ``constraint`` moved to a point between them,
     and where each was: -1 below, 1 above, 0 inside. ``None`` if there are no bounds, which
     themselves count as outside unless ``ends``; so do the values that ``out`` marks, and an
@@ -425,7 +425,7 @@ def undo(t: Transform, y: Tensor) -> Tensor:
     return cast(Tensor, x)
 
 
-def invert(t: Transform, y: Tensor, ends: bool = True) -> tuple[Tensor, Tensor, Optional[Tensor]]:
+def invert(t: Transform, y: Tensor, ends: bool = True) -> tuple[Tensor, Tensor, Tensor | None]:
     """``y`` moved into the range of ``t``, where it comes from, and where it was (see
     :func:`into_support`). An end of the range that only an infinite value reaches, as for a tanh,
     counts as outside."""
@@ -439,7 +439,7 @@ def invert(t: Transform, y: Tensor, ends: bool = True) -> tuple[Tensor, Tensor, 
 
 def _back(
     transforms: Sequence[Transform], y: Tensor, ends: bool = True
-) -> tuple[Tensor, Any, Optional[Tensor]]:
+) -> tuple[Tensor, Any, Tensor | None]:
     """Where ``y`` comes from, the sign of the map there, and where ``y`` lies outside its range
     (see :func:`invert`)."""
     sign, outside = 1, None
@@ -452,7 +452,7 @@ def _back(
     return y, sign, outside
 
 
-def _endless(x: Tensor, sign: Any, outside: Optional[Tensor]) -> Tensor:
+def _endless(x: Tensor, sign: Any, outside: Tensor | None) -> Tensor:
     """``x`` of :func:`_back`, infinite where ``y`` lies beyond the range of the map."""
     return x if outside is None else torch.where(outside == 0, x, sign * outside * math.inf)
 
@@ -472,7 +472,7 @@ def _masses(d: Any, y: Tensor, x: Tensor, masses: int = 1) -> tuple[Tensor, Tens
     return mass, same, same | massive(base, x)
 
 
-def _pull(d: Any, y: Tensor) -> tuple[Tensor, Any, Optional[Tensor]]:
+def _pull(d: Any, y: Tensor) -> tuple[Tensor, Any, Tensor | None]:
     """:func:`_back` for a transformed ``d``, onto the values where its CDF jumps. The ends of the
     range have probabilities of 0 and 1 below them, also where the inverse is finite there, as
     torch's logit is."""
@@ -490,7 +490,7 @@ def origin(d: Any, y: Tensor) -> Tensor:
     return _endless(*_pull(d, y))
 
 
-def elementwise(dist: TransformedDistribution) -> Optional[list[Transform]]:
+def elementwise(dist: TransformedDistribution) -> list[Transform] | None:
     """The transforms of ``dist`` as maps of single targets, or ``None`` if one mixes targets."""
     out = []
     for t in steps(dist.transforms):
@@ -531,7 +531,7 @@ def _sum(t: Tensor, n: int) -> Tensor:
     return t.flatten(-n).sum(-1) if n else t
 
 
-def _all(inside: Optional[Tensor], more: Optional[Tensor], n: int) -> Optional[Tensor]:
+def _all(inside: Tensor | None, more: Tensor | None, n: int) -> Tensor | None:
     """``inside``, and ``more`` on all of its last ``n`` axes."""
     if more is None:
         return inside
@@ -539,7 +539,7 @@ def _all(inside: Optional[Tensor], more: Optional[Tensor], n: int) -> Optional[T
     return more if inside is None else inside & more
 
 
-Density = tuple[Tensor, Optional[Tensor]]
+Density = tuple[Tensor, Tensor | None]
 
 
 def density(dist: Distribution, y: Tensor) -> Density:
@@ -626,9 +626,9 @@ def log_sum(parts: Tensor, dim: int) -> Tensor:
 
 def pooled(
     parts: Tensor,
-    inside: Optional[Tensor],
+    inside: Tensor | None,
     dim: int,
-    sure: Optional[Tensor] = None,
+    sure: Tensor | None = None,
     past: Any = 0,
 ) -> Density:
     """The density of a mixture from the weighted ones of its components on axis ``dim``, of
@@ -646,7 +646,7 @@ def pooled(
     return log_sum(torch.where(inside | ~some, parts, -math.inf), dim), some.squeeze(dim)
 
 
-def within(lp: Tensor, inside: Optional[Tensor]) -> Tensor:
+def within(lp: Tensor, inside: Tensor | None) -> Tensor:
     """``lp`` inside the support, and ``-inf`` outside."""
     return lp if inside is None else torch.where(inside, lp, -math.inf)
 

@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Optional, Union
+from typing import Self
 
 import torch
 from torch import Tensor
 from torch.distributions import Distribution, MultivariateNormal, Normal
-from typing_extensions import Self
 
 from .._parameters import Shown
 from .._rows import not_fitted
@@ -71,8 +70,8 @@ class RegressionCalibration(Shown):
     """
 
     def __init__(self) -> None:
-        self.mean_: Optional[Tensor] = None  # [D]
-        self.covariance_: Optional[Tensor] = None  # [D, D]
+        self.mean_: Tensor | None = None  # [D]
+        self.covariance_: Tensor | None = None  # [D, D]
 
     def fit(self, x: Distribution) -> Self:
         """Estimate the mean and covariance of the clean inputs from noisy rows ``x``."""
@@ -98,7 +97,7 @@ class RegressionCalibration(Shown):
         self.mean_, self.covariance_ = mean, root @ root.T
         return self
 
-    def __call__(self, x: Distribution) -> Union[Normal, MultivariateNormal]:
+    def __call__(self, x: Distribution) -> Normal | MultivariateNormal:
         """Distribution of the clean inputs of the rows ``x``."""
         if self.mean_ is None or self.covariance_ is None:
             raise not_fitted(self, "fit(x)")

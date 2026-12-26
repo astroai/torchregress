@@ -2,23 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Optional, TypeVar, cast
+from typing import TypeVar, cast
 
 import numpy as np
 import torch
+from numpy.typing import ArrayLike
 from scipy.optimize import isotonic_regression
 from torch import Tensor
 from torch.distributions import Distribution
 
-from .._predictions import Prediction, center, continuous, target_like
-from .._rows import mark, not_fitted, records_fit, row_keys
+from .._predictions import center, continuous, target_like
+from .._rows import Prediction, mark, not_fitted, records_fit, row_keys
 from .._state import _Saved
 from ..distributions._affine import shift
 from ..utils.numerics import interp, read, to_f64
 
 __all__ = ["IsotonicMeanCalibrator"]
 
-_P = TypeVar("_P", Distribution, Tensor)
+PredictionT = TypeVar("PredictionT", Distribution, Tensor)
 
 
 class IsotonicMeanCalibrator(_Saved):
@@ -58,14 +59,21 @@ class IsotonicMeanCalibrator(_Saved):
     """
 
     def __init__(self) -> None:
-        self.x_: Optional[Tensor] = None
-        self.y_: Optional[Tensor] = None
-        self._rows: tuple[Optional[Tensor], Optional[Tensor]] = (None, None)
+        self.x_: Tensor | None = None
+        self.y_: Tensor | None = None
+        self._rows: tuple[Tensor | None, Tensor | None] = (None, None)
 
     @records_fit
-    def fit(self, pred: _P, y: Tensor, *, rows: Optional[Tensor] = None) -> IsotonicMeanCalibrator:
-        """Fit :math:`g` on held-out rows; ``rows`` are optional integer ids, for the check that
-        conformal predictors make."""
+    def fit(
+        self, pred: Prediction, y: ArrayLike, *, rows: ArrayLike | None = None
+    ) -> IsotonicMeanCalibrator:
+        """Fit :math:`g` on held-out rows.
+
+        Args:
+            pred: Their predictions, distributions or points.
+            y: Their targets.
+            rows: Integer ids of the rows, for the check that conformal predictors make.
+        """
         who = "IsotonicMeanCalibrator.fit"
         point = _mean(pred, who)
         y = target_like(y, point.shape, point.device, who)
@@ -77,7 +85,7 @@ class IsotonicMeanCalibrator(_Saved):
         self._rows = row_keys(pred, y, rows)
         return self
 
-    def __call__(self, pred: _P) -> _P:
+    def __call__(self, pred: PredictionT) -> PredictionT:
         """``g(pred)`` for a tensor, or the distribution with mean ``g(pred.mean)``."""
         if self.x_ is None or self.y_ is None:
             raise not_fitted(self)
@@ -86,8 +94,8 @@ class IsotonicMeanCalibrator(_Saved):
         x = to_f64(point)
         new = interp(x, self.x_.to(x.device), self.y_.to(x.device)).to(point)
         if isinstance(pred, Distribution):
-            return cast(_P, mark(shift(pred, new - point), pred, self))
-        return cast(_P, mark(new, point, self))
+            return cast(PredictionT, mark(shift(pred, new - point), pred, self))
+        return cast(PredictionT, mark(new, point, self))
 
 
 def _mean(pred: Prediction, who: str) -> Tensor:

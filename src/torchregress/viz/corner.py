@@ -10,7 +10,7 @@ import math
 import textwrap
 import warnings
 from collections.abc import Mapping, Sequence
-from typing import Any, Optional, Union
+from typing import Any
 
 import matplotlib.colors as mcolors
 import matplotlib.patheffects as pe
@@ -22,9 +22,9 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 from matplotlib.ticker import FixedLocator, MaxNLocator, ScalarFormatter
+from numpy.typing import ArrayLike
 from scipy.ndimage import map_coordinates
 from scipy.signal import fftconvolve
-from torch import Tensor
 from torch.distributions import Distribution
 
 from torchregress.conformal._crossfit import n_rows, take_rows
@@ -172,9 +172,9 @@ class _RegionLevel:
         alpha = region.alpha if isinstance(region.alpha, (int, float)) else region.alpha[level]
         self.label = f"{100 * (1 - float(alpha)):.3g}% conformal region ({region.score.name})"
         self.style = _REGION_STYLES[index % len(_REGION_STYLES)]
-        self.box: Optional[np.ndarray] = None  # [d, 2]
-        self.draws: Optional[np.ndarray] = None
-        self.ellipse: Optional[tuple[np.ndarray, np.ndarray]] = None  # centre, image of a sphere
+        self.box: np.ndarray | None = None  # [d, 2]
+        self.draws: np.ndarray | None = None
+        self.ellipse: tuple[np.ndarray, np.ndarray] | None = None  # centre, image of a sphere
         score, state = region.score, region._state
         if math.isinf(float(region.threshold[row, level])):
             self.label += " (unbounded, not drawn)"
@@ -237,16 +237,16 @@ def _ticks(lo: float, hi: float) -> FixedLocator:
 
 
 def plot_corner(
-    samples: Union[Distribution, Tensor, np.ndarray],
+    samples: Distribution | ArrayLike,
     *,
     row: int = 0,
     n_samples: int = 10_000,
-    dims: Optional[Sequence[int]] = None,
-    names: Optional[Sequence[str]] = None,
-    truth: Optional[Union[Tensor, np.ndarray, Sequence[float]]] = None,
+    dims: Sequence[int] | None = None,
+    names: Sequence[str] | None = None,
+    truth: ArrayLike | None = None,
     label: str = "Prediction",
-    others: Optional[Mapping[str, Any]] = None,
-    region: Optional[JointRegion] = None,
+    others: Mapping[str, Any] | None = None,
+    region: JointRegion | None = None,
     levels: Sequence[float] = (0.68, 0.95),
     smooth: float = 1.0,
 ) -> tuple[Figure, np.ndarray]:

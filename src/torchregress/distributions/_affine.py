@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, Union, cast
+from typing import Any, cast
 
 import torch
 import torch.distributions as D
@@ -46,7 +46,7 @@ from .student_t_mixture import StudentTMixture
 
 __all__ = ["onto", "scale_about", "shift"]
 
-_Num = Union[Tensor, float]
+_Num = Tensor | float
 
 
 @dataclass(frozen=True)

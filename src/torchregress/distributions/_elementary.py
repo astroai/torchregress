@@ -10,7 +10,7 @@ and returns ``None`` for a family that it does not know.
 from __future__ import annotations
 
 import math
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 import torch
 import torch.utils._pytree as _pytree
@@ -70,7 +70,7 @@ FAMILIES = (
 _LARGE_TERMS = (Poisson, Binomial, NegativeBinomial, Gamma, Chi2, Beta, FisherSnedecor)
 
 
-def log_density(d: Any, y: Tensor) -> Optional[Tensor]:
+def log_density(d: Any, y: Tensor) -> Tensor | None:
     """``d.log_prob(y)``."""
     if type(d) in _LARGE_TERMS:  # in single precision, 0.2 nats are lost at 100,000 counts
         work = work_dtype(y.device)
@@ -128,7 +128,7 @@ def _symmetric_log_cdf(d: Any, z: Tensor) -> Tensor:
     return torch.where(z < 0.0, z.clamp(max=0.0) - _LOG_2, right)
 
 
-def log_tail(d: Any, x: Tensor, upper: bool) -> Optional[Tensor]:
+def log_tail(d: Any, x: Tensor, upper: bool) -> Tensor | None:
     """``log F(x)``, or ``log(1 - F(x))`` if ``upper``."""
     if type(d) in (Normal, StudentT, Laplace, Cauchy):
         return _symmetric_log_cdf(d, (d.loc - x if upper else x - d.loc) / d.scale)
@@ -159,7 +159,7 @@ def log_tail(d: Any, x: Tensor, upper: bool) -> Optional[Tensor]:
     return log_sf if upper else _log1mexp(log_sf)
 
 
-def quantile(d: Any, q: Tensor, upper: Tensor) -> Optional[Tensor]:
+def quantile(d: Any, q: Tensor, upper: Tensor) -> Tensor | None:
     """``F^{-1}(q)``, and ``F^{-1}(1 - q)`` where ``upper``."""
     if type(d) is Normal:
         z = normal_icdf(q)

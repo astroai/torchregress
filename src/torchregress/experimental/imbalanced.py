@@ -7,7 +7,6 @@ RankSim and Rank-N-Contrast.
 from __future__ import annotations
 
 import math
-from typing import Optional
 
 import torch
 import torch.nn.functional as F
@@ -82,8 +81,8 @@ class ConRLoss(BaseLoss):
         self,
         y_pred: Tensor,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
         *,
         prediction: Tensor,
     ) -> Tensor:

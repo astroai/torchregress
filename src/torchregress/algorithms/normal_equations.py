@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 
 from ..utils.numerics import as_float, read
@@ -59,11 +60,11 @@ class NormalEquationsSolution:
 
 
 def solve_normal_equations(
-    normal: Tensor,
-    rhs: Tensor,
+    normal: ArrayLike,
+    rhs: ArrayLike,
     *,
-    nonnegative: Tensor | None = None,
-    start: Tensor | None = None,
+    nonnegative: ArrayLike | None = None,
+    start: ArrayLike | None = None,
     ridge: float = 1.0e-8,
     kkt_tol: float = NNLS_KKT_TOL,
     rank_tol: float = 0.0,

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from typing import Any, Union
+from typing import Any
 
 import pytest
 import torch
@@ -48,7 +48,7 @@ def _law(name: str) -> tuple[Distribution, Tensor]:
     return LAWS[name](one, LOC, SCALE, Z, LEVELS), TARGETS.get(name, torch.clone)(Y)
 
 
-def _rows(law: Distribution, index: Union[Tensor, int]) -> Distribution:
+def _rows(law: Distribution, index: Tensor | int) -> Distribution:
     if isinstance(law, Empirical):
         return Empirical(law.samples[:, index])
     return tree_map(lambda t: t[index] if t.dim() and len(t) == N else t, law)

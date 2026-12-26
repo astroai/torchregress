@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
 import torch
 from torch import Tensor, nn
 
@@ -17,6 +15,10 @@ def _uniform(*shape: int) -> Tensor:
 
 class FeatureTokenizer(nn.Module):
     """Map each numeric feature to a token with its own scale and bias.
+
+    Args:
+        n_features: Number of features :math:`P` of the input ``[N, P]``.
+        d_token: Size of a token; the output is ``[N, P, d_token]``.
 
     Examples:
         >>> import torch
@@ -39,6 +41,15 @@ class FeatureTokenizer(nn.Module):
 class FTTransformer(nn.Module):
     """Feature-tokenizer Transformer for tables (Gorishniy et al. 2021, arXiv:2106.11959).
 
+    Args:
+        n_features: Number of features :math:`P` of the input ``[N, P]``.
+        d_token: Size of a token, a multiple of ``n_heads``.
+        n_layers: Number of transformer layers.
+        n_heads: Number of attention heads.
+        dropout: Dropout rate of the layers.
+        out_dim: Number of outputs, such as ``loss_fn.n_outputs``. ``None`` returns the features of
+            the last layer, ``[N, d_token]``.
+
     Examples:
         >>> import torch
         >>> from torchregress.models import FTTransformer
@@ -55,7 +66,7 @@ class FTTransformer(nn.Module):
         n_layers: int = 3,
         n_heads: int = 4,
         dropout: float = 0.1,
-        out_dim: Optional[int] = None,
+        out_dim: int | None = None,
     ) -> None:
         super().__init__()
         if d_token % n_heads != 0:

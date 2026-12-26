@@ -6,6 +6,11 @@ icon: lucide/book-open
 
 One entry per public name: its signature, what it computes, its arguments and an example that the tests run. The definitions are collected in [Math](../math/index.md).
 
+Two names in the signatures say what you can pass:
+
+- `ArrayLike`: a tensor, a NumPy array, a list, a number, or a pandas or polars column or frame. Results are tensors on the device of the prediction.
+- `Distribution`: any [`torch.distributions`](https://pytorch.org/docs/stable/distributions.html) object, such as what `loss.distribution(...)` or an operator returns.
+
 | Package | What it holds | Names |
 |:--|:--|--:|
 | :lucide-waves: [Losses](losses.md) | Losses to predict a value, quantiles, a distribution, a region or a likelihood ratio. | 37 |

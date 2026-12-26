@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 import math
-from typing import Optional, Union
 
 import torch
 import torch.nn as nn
@@ -19,9 +18,7 @@ from .base import BaseLoss, WeightedMSELoss
 __all__ = ["CVaRLoss", "GroupDROLoss", "RobustLoss", "TukeyBiweightLoss"]
 
 
-def barron_rho(
-    residual: Tensor, alpha: Union[Tensor, float], scale: Union[Tensor, float]
-) -> Tensor:
+def barron_rho(residual: Tensor, alpha: Tensor | float, scale: Tensor | float) -> Tensor:
     r"""Barron's :math:`\rho(r; \alpha, c)`, smooth in :math:`\alpha` through 0 and 2."""
     alpha = as_like(alpha, residual)
     # |alpha - 2| rounded off below 1e-4, which keeps the gradient at alpha = 2 finite.
@@ -125,12 +122,12 @@ class RobustLoss(BaseLoss):
             self._alpha, self._scale = float(alpha), float(scale)
 
     @property
-    def alpha(self) -> Union[float, Tensor]:
+    def alpha(self) -> float | Tensor:
         """The shape: a tensor when trained."""
         return 2.0 * torch.sigmoid(self._alpha_logit) if self.adaptive else self._alpha
 
     @property
-    def scale(self) -> Union[float, Tensor]:
+    def scale(self) -> float | Tensor:
         """The scale: a tensor when trained."""
         return self._log_scale.exp() if self.adaptive else self._scale
 
@@ -176,7 +173,7 @@ class TukeyBiweightLoss(BaseLoss):
         return self.c**2 / 6.0 * u * (3.0 - u * (3.0 - u))  # 1 - (1 - u)^3 without cancellation
 
 
-def _unreduced(base_loss: Optional[BaseLoss]) -> BaseLoss:
+def _unreduced(base_loss: BaseLoss | None) -> BaseLoss:
     """A copy of the loss that shares its parameters and returns one value per entry."""
     loss = copy.copy(base_loss or WeightedMSELoss())
     loss.reduction = "none"
@@ -187,8 +184,8 @@ def _row_losses(
     loss: BaseLoss,
     y_pred: Tensor,
     target: Tensor,
-    mask: Optional[Tensor],
-    weights: Optional[Tensor],
+    mask: Tensor | None,
+    weights: Tensor | None,
 ) -> tuple[Tensor, Tensor]:
     """The loss of each row, averaged over its observed targets, and the weight of the row: 0 if
     it has none. A joint loss gives one value for the observed targets of a row."""
@@ -233,7 +230,7 @@ class CVaRLoss(BaseLoss):
     """
 
     def __init__(
-        self, alpha: float = 0.1, base_loss: Optional[BaseLoss] = None, reduction: str = "mean"
+        self, alpha: float = 0.1, base_loss: BaseLoss | None = None, reduction: str = "mean"
     ) -> None:
         super().__init__(reduction)
         if not 0.0 < alpha <= 1.0:
@@ -245,8 +242,8 @@ class CVaRLoss(BaseLoss):
         self,
         y_pred: Tensor,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         rows, w = _row_losses(self.base_loss, y_pred, target, mask, weights)
         if self.reduction == "none":
@@ -320,7 +317,7 @@ class GroupDROLoss(BaseLoss):
         self,
         n_groups: int,
         step_size: float = 0.01,
-        base_loss: Optional[BaseLoss] = None,
+        base_loss: BaseLoss | None = None,
         reduction: str = "mean",
     ) -> None:
         super().__init__(reduction)
@@ -339,8 +336,8 @@ class GroupDROLoss(BaseLoss):
         self,
         y_pred: Tensor,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
         *,
         group: Tensor,
     ) -> Tensor:

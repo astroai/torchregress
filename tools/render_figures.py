@@ -25,7 +25,6 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Optional
 
 import matplotlib
 from PIL import Image
@@ -146,10 +145,10 @@ class Block:
 
     code: str
     indent: str = ""  # that of the tab around it
-    tab: Optional[str] = None  # label of the tab
-    output: Optional[str] = None  # what the page says that it prints
+    tab: str | None = None  # label of the tab
+    output: str | None = None  # what the page says that it prints
     span: tuple[int, int] = (0, 0)  # where the page says so
-    figure: Optional[Path] = None  # the image that it draws
+    figure: Path | None = None  # the image that it draws
     size: tuple[int, int] = (0, 0)  # where the page says how wide it is
 
 
@@ -170,7 +169,7 @@ def blocks(page: Path) -> list[Block]:
     return out
 
 
-def run(page: Path) -> Iterator[tuple[Block, Optional[plt.Figure], str]]:
+def run(page: Path) -> Iterator[tuple[Block, plt.Figure | None, str]]:
     """Run a page's blocks; yield each with the figure that it draws and what it prints."""
     namespace: dict[str, object] = {"__name__": "__docs__"}
     with plt.rc_context(STYLE):

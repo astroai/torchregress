@@ -50,7 +50,10 @@ its parameters.
   gets a line in the changelog that says what replaces it.
 - Imports are direct. No `try: import x` with a flag: a missing package fails at the import.
 - Whatever a user hands in goes through `to_tensor` of `utils/numerics.py` once: it reads tensors, arrays, lists,
-  frames and series, read-only ones too (`as_float` and `as_like` build on it).
+  frames and series, read-only ones too (`as_float` and `as_like` build on it). Its type is `ArrayLike`; `Tensor` in
+  a signature means a tensor, as for what a network returns.
+- A docstring opens with a plain sentence that says what the thing is, then has the formula, and names every argument
+  under `Args:`. The reference is made of them, and the tests check that no argument is left out.
 - An estimate from a formula with a rounding risk (weighted quantiles, cumulative sums) is computed in float64.
 - `utils/numerics.py` has the helpers that every module shares: `to_f64` and `work_dtype` (Apple GPUs have no double
   precision), `full_precision` (a function that must not run in half precision) and `seeded` (a block with its own

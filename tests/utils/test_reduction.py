@@ -52,3 +52,14 @@ def test_wrong_shapes_and_reductions_raise() -> None:
             by_row(VALUES[:, 0], **given)
     with pytest.raises(ValueError, match="reduction must be"):
         reduce_values(VALUES, reduction="median")
+
+
+def test_one_weight_per_row_fits_a_mask_of_single_targets() -> None:
+    """``[N]``, ``[N, 1]`` and ``[N, D]`` weights that say the same give the same."""
+    rows, mask = VALUES.sum(1), torch.tensor([[True, False], [True, True], [False, False]])
+    w = torch.tensor([1.0, 2.0, 3.0])
+    want = by_row(rows, mask, w)
+    for same in (w[:, None], w[:, None].expand(3, 2)):
+        got = by_row(rows, mask, same)
+        assert torch.equal(got[0], want[0])
+        assert torch.equal(got[1][got[0]], want[1][want[0]])

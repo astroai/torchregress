@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from typing import Any, cast
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor, nn
 from torch.distributions import Distribution, Independent, constraints
 from torch.nn.functional import pad
@@ -86,7 +87,7 @@ class FlowDistribution(Integrated, NormalizingFlow):  # type: ignore[misc]
 
     support = constraints.real_vector
 
-    def __init__(self, flow: nn.Module, context: Tensor) -> None:
+    def __init__(self, flow: nn.Module, context: ArrayLike) -> None:
         weight, context = _widest(flow.parameters()), to_tensor(context)
         self._dtype = context.dtype if weight is None else weight.dtype
         self.flow, self.context = flow, context.to(self._dtype)

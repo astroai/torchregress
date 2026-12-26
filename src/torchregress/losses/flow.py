@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import warnings
-from typing import Any, Optional
+from typing import Any
 
 from torch import Tensor, nn
 from zuko.distributions import NormalizingFlow  # type: ignore[import-untyped]
@@ -72,7 +72,7 @@ class NormalizingFlowLoss(DistributionLoss):
             raise TypeError(f"flow must be a torch.nn.Module, got {type(flow).__name__}")
         self.flow = flow
         self.n_outputs = getattr(flow, "context", None) or None
-        self._bound: Optional[float] = getattr(
+        self._bound: float | None = getattr(
             flow, "tail_bound", 5.0 if isinstance(flow, NSF) else None
         )
         self._warned = False
@@ -86,8 +86,8 @@ class NormalizingFlowLoss(DistributionLoss):
         self,
         y_pred: Any,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         if self._bound is not None and not self._warned and not traced():
             if bool((target.abs() > self._bound).any()):

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from typing import Any, Optional, Union, cast
+from typing import Any, cast
 
 import numpy as np
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 
 from .._predictions import target_like
@@ -75,24 +76,24 @@ class DirichletCalibrator(_Saved):
     """
 
     def __init__(
-        self, penalty: Union[float, Sequence[float]] = (1e4, 1e3, 100.0, 10.0, 1.0, 0.1)
+        self, penalty: float | Sequence[float] = (1e4, 1e3, 100.0, 10.0, 1.0, 0.1)
     ) -> None:
         self.penalty = penalty
-        self.weight_: Optional[Tensor] = None
-        self.bias_: Optional[Tensor] = None
-        self.edges_: Optional[Tensor] = None
-        self.penalty_: Optional[float] = None
-        self._rows: tuple[Optional[Tensor], Optional[Tensor]] = (None, None)
+        self.weight_: Tensor | None = None
+        self.bias_: Tensor | None = None
+        self.edges_: Tensor | None = None
+        self.penalty_: float | None = None
+        self._rows: tuple[Tensor | None, Tensor | None] = (None, None)
 
     @records_fit
     def fit(
         self,
         pred: Histogram,
-        y: Tensor,
-        mask: Optional[Tensor] = None,
+        y: ArrayLike,
+        mask: ArrayLike | None = None,
         *,
-        inlier_prob: Union[float, Tensor, None] = None,
-        rows: Optional[Tensor] = None,
+        inlier_prob: ArrayLike | None = None,
+        rows: ArrayLike | None = None,
     ) -> DirichletCalibrator:
         """Fit on the predictions and targets of held-out rows.
 
@@ -180,7 +181,7 @@ def _new(theta: Tensor, logs: Tensor) -> Tensor:
 
 
 def _nll(
-    theta: Tensor, logs: Tensor, k: Tensor, right: Optional[Tensor] = None, wrong: Any = None
+    theta: Tensor, logs: Tensor, k: Tensor, right: Tensor | None = None, wrong: Any = None
 ) -> Tensor:
     out = _new(theta, logs).gather(-1, k[:, None])[:, 0]
     return -(out if right is None else torch.logaddexp(right + out, wrong))

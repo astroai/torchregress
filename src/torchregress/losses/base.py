@@ -16,8 +16,9 @@ Every loss is a module called as ``loss(y_pred, target, mask=None, weights=None)
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import partial
-from typing import Any, Callable, Optional, Union
+from typing import Any
 
 import torch
 import torch.nn as nn
@@ -79,8 +80,8 @@ class BaseLoss(nn.Module):
         tensor(8.)
     """
 
-    proper: Optional[bool] = None
-    n_outputs: Optional[int] = None
+    proper: bool | None = None
+    n_outputs: int | None = None
     _parameter_axes = 0  # trailing axes of y_pred that hold parameters, not targets
 
     def __init__(self, reduction: str = "mean") -> None:
@@ -102,7 +103,7 @@ class BaseLoss(nn.Module):
             )
         return not_half(y_pred)
 
-    def _observed_target(self, y_pred: Tensor, target: Tensor, mask: Optional[Tensor]) -> Tensor:
+    def _observed_target(self, y_pred: Tensor, target: Tensor, mask: Tensor | None) -> Tensor:
         """``target`` in the shape and dtype of the prediction, 1 where it is masked."""
         shape = y_pred.shape[: y_pred.dim() - self._parameter_axes]
         target = match_shape(target, shape).to(device=y_pred.device, dtype=y_pred.dtype)
@@ -112,7 +113,7 @@ class BaseLoss(nn.Module):
         return torch.where(effective_weights(target, mask) > 0, target, 1.0)
 
     def _reduce(
-        self, loss: Tensor, mask: Optional[Tensor] = None, weights: Optional[Tensor] = None
+        self, loss: Tensor, mask: Tensor | None = None, weights: Tensor | None = None
     ) -> Tensor:
         return reduce_values(loss, mask, weights, self.reduction)
 
@@ -120,8 +121,8 @@ class BaseLoss(nn.Module):
         self,
         y_pred: Tensor,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         y_pred = self._outputs(y_pred)
         target = self._observed_target(y_pred, target, mask)
@@ -133,6 +134,9 @@ class BaseLoss(nn.Module):
 
 class WeightedMSELoss(BaseLoss):
     r"""Squared error :math:`\ell = (\hat y - y)^2`, with masks and sample weights.
+
+    Args:
+        reduction: ``"mean"``, ``"sum"`` or ``"none"``.
 
     Example:
         >>> import torch
@@ -150,6 +154,9 @@ class WeightedMSELoss(BaseLoss):
 
 class WeightedL1Loss(BaseLoss):
     r"""Absolute error :math:`\ell = |\hat y - y|`, minimised by the median.
+
+    Args:
+        reduction: ``"mean"``, ``"sum"`` or ``"none"``.
 
     Example:
         >>> import torch
@@ -207,6 +214,9 @@ class DistributionLoss(BaseLoss):
 
     Subclass it for a head that :class:`DistributionNLLLoss` cannot build.
 
+    Args:
+        reduction: ``"mean"``, ``"sum"`` or ``"none"``.
+
     Example:
         >>> import torch
         >>> from torch.distributions import Gumbel
@@ -242,8 +252,8 @@ class DistributionLoss(BaseLoss):
         self,
         dist: Distribution,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         loss = -observed_log_prob(dist, target, mask)[0]
         return self._reduce(loss, *by_row(loss, mask, weights))
@@ -252,8 +262,8 @@ class DistributionLoss(BaseLoss):
         self,
         y_pred: Any,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         return self._nll(self._resolve(y_pred), target, mask, weights)
 
@@ -340,7 +350,7 @@ class DistributionNLLLoss(DistributionLoss):
 
     def __init__(
         self,
-        family: Union[type[Distribution], partial, None] = None,
+        family: type[Distribution] | partial | None = None,
         *,
         eps: float = 1e-6,
         reduction: str = "mean",

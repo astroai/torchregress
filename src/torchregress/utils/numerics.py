@@ -7,7 +7,7 @@ import math
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from functools import partial
-from typing import Any, Optional, TypeVar, Union, cast
+from typing import Any, TypeVar, cast
 
 import numpy as np
 import torch
@@ -131,7 +131,7 @@ def work_dtype(device: torch.device) -> torch.dtype:
 
 
 def to_tensor(
-    data: Any, dtype: Optional[torch.dtype] = None, device: Optional[torch.device] = None
+    data: Any, dtype: torch.dtype | None = None, device: torch.device | None = None
 ) -> Tensor:
     """``data`` as a tensor, of ``dtype`` and on ``device`` if given: a tensor, or anything that
     NumPy reads, with Python's floats in double precision as there.
@@ -194,7 +194,7 @@ def to_f64(x: Any) -> Tensor:
 
 
 def units_of(
-    x: Tensor, observed: Optional[Tensor] = None, *, still: float = 1.0
+    x: Tensor, observed: Tensor | None = None, *, still: float = 1.0
 ) -> tuple[Tensor, Tensor]:
     """Mean and standard deviation of each column of ``x [n, ...]``, of its ``observed`` entries.
 
@@ -220,7 +220,7 @@ def units_of(
 
 
 @contextmanager
-def seeded(seed: Optional[int]) -> Generator[None]:
+def seeded(seed: int | None) -> Generator[None]:
     """Run a block with the generators of every device seeded by ``seed`` (``None``: as they are),
     and give the caller's random state back after.
 
@@ -317,7 +317,7 @@ def inverse_softplus(x: Tensor) -> Tensor:
     return x + torch.log(-torch.expm1(-x))
 
 
-def pinball(y_pred: Tensor, target: Tensor, level: Union[float, Tensor]) -> Tensor:
+def pinball(y_pred: Tensor, target: Tensor, level: float | Tensor) -> Tensor:
     r"""Pinball loss :math:`\max\{\tau r, (\tau - 1) r\}` with :math:`r = y - q`.
 
     The arguments broadcast, so quantiles ``[..., Q]`` take targets ``[..., 1]`` and
@@ -345,9 +345,9 @@ def interp(x: Tensor, xp: Tensor, fp: Tensor) -> Tensor:
 
 def median(
     values: Tensor,
-    dim: Optional[int] = None,
+    dim: int | None = None,
     keepdim: bool = False,
-    mask: Optional[Tensor] = None,
+    mask: Tensor | None = None,
 ) -> Tensor:
     """Median that averages the two middle values of an even count, as NumPy does
     (``torch.median`` returns the lower one). NaN for no values; ``dim=None`` takes them all.

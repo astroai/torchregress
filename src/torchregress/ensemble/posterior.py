@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 import torch
 from torch import Tensor, nn
@@ -45,7 +45,7 @@ def posterior_predictive(
     x: Tensor,
     head: Head,
     *,
-    posterior: Optional[Distribution] = None,
+    posterior: Distribution | None = None,
     n_samples: int = 50,
     linearize: bool = False,
 ) -> Distribution:
@@ -161,7 +161,7 @@ def laplace(
     x: Tensor,
     head: Head,
     *,
-    prior_precision: Optional[float] = None,
+    prior_precision: float | None = None,
     n_samples: int = 64,
 ) -> MultivariateNormal:
     r"""Gaussian posterior over the weights of a trained network, from the curvature.

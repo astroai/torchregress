@@ -8,7 +8,8 @@ torch model, use the predictors themselves on its predictions.
 from __future__ import annotations
 
 import copy
-from typing import Any, Callable, Optional, Self, Union
+from collections.abc import Callable
+from typing import Any, Self
 
 import numpy as np
 import torch
@@ -77,10 +78,10 @@ class ConformalRegressor(Parameters):
     def __init__(
         self,
         model: Any,
-        predictor: Union[_IntervalPredictor, CTI, None] = None,
+        predictor: _IntervalPredictor | CTI | None = None,
         *,
-        predict: Optional[Callable[[Any, Any], Any]] = None,
-        cv: Optional[int] = None,
+        predict: Callable[[Any, Any], Any] | None = None,
+        cv: int | None = None,
         held_out: float = 0.25,
         prefit: bool = False,
         seed: int = 0,
@@ -186,7 +187,7 @@ class ConformalRegressor(Parameters):
         lower, upper = interval(self.distribution(X, **rows))
         return lower.numpy(), upper.numpy()
 
-    def _predictor(self) -> Union[_IntervalPredictor, CTI]:
+    def _predictor(self) -> _IntervalPredictor | CTI:
         """A copy of the predictor, or the default one."""
         if self.predictor is not None:
             return copy.deepcopy(self.predictor)
@@ -207,7 +208,7 @@ class ConformalRegressor(Parameters):
         return model
 
     @torch.no_grad()
-    def _predict(self, model: Any, X: Any) -> Union[Tensor, Distribution]:
+    def _predict(self, model: Any, X: Any) -> Tensor | Distribution:
         """The predictions of rows ``X``, on the CPU as the rows are."""
         if self.predict_fn is not None:
             pred = self.predict_fn(model, X)

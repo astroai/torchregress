@@ -5,9 +5,10 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Literal, Protocol, Union
+from typing import Literal, Protocol
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 
 from ..test_time.density_ratio import DensityRatio
@@ -22,7 +23,7 @@ class _FeatureMap(Protocol):
     def evaluate(self, y: Tensor) -> Tensor: ...
 
 
-Features = Union[_FeatureMap, Callable[[Tensor], Tensor]]
+Features = _FeatureMap | Callable[[Tensor], Tensor]
 
 
 def _apply(features: Features, y: Tensor) -> Tensor:
@@ -37,13 +38,13 @@ def _apply(features: Features, y: Tensor) -> Tensor:
 
 
 def cross_fit_density_ratio(
-    x_gold: Tensor,
-    x_target: Tensor,
-    gold_folds: Tensor,
-    target_folds: Tensor,
+    x_gold: ArrayLike,
+    x_target: ArrayLike,
+    gold_folds: ArrayLike,
+    target_folds: ArrayLike,
     *,
-    target_weights: Tensor | None = None,
-    gold_weights: Tensor | None = None,
+    target_weights: ArrayLike | None = None,
+    gold_weights: ArrayLike | None = None,
     l2: float = 1e-3,
 ) -> Tensor:
     r"""Out-of-fold density ratio :math:`r(x) = p_T(x) / p_G(x)` ``[n]`` at the gold rows.
@@ -53,6 +54,16 @@ def cross_fit_density_ratio(
     in the features you pass, with the ridge penalty ``l2``. Use folds that share the block
     labels of the PPI step (:func:`block_folds`). With ``l2=0``, samples that a plane separates
     raise an error.
+
+    Args:
+        x_gold: Features of the labelled (gold) rows, ``[n]`` or ``[n, P]``, such as ``[x, x ** 2]``
+            for a Gaussian shift.
+        x_target: The same features of the target rows, ``[N]`` or ``[N, P]``.
+        gold_folds: Fold of each gold row, integers from 0, ``[n]``.
+        target_folds: Fold of each target row, ``[N]``.
+        target_weights: Weight of each target row, for a target population of its own.
+        gold_weights: Weight of each gold row.
+        l2: Ridge penalty on the slopes of :math:`\log r`.
 
     Examples:
         >>> import torch
@@ -79,7 +90,9 @@ def cross_fit_density_ratio(
     return ratio
 
 
-def _per_row(folds: Tensor, weights: Tensor | None, x: Tensor, name: str) -> tuple[Tensor, Tensor]:
+def _per_row(
+    folds: ArrayLike, weights: ArrayLike | None, x: Tensor, name: str
+) -> tuple[Tensor, Tensor]:
     """Fold labels and weights, one per row of ``x``."""
     f = to_tensor(folds, device=x.device).reshape(-1)
     w = torch.ones(len(x), dtype=_DTYPE, device=x.device)
@@ -97,7 +110,7 @@ def _per_row(folds: Tensor, weights: Tensor | None, x: Tensor, name: str) -> tup
 
 @dataclass(frozen=True)
 class DistributionEstimate:
-    """PPI estimate of ``E_T[h(Y)]``.
+    """Estimated distribution of an outcome, as the averages of a set of features, with errors.
 
     Attributes:
         theta: Estimate ``[Q]`` (with the implied last coordinate for sum-to-one bases).
@@ -139,11 +152,15 @@ class DistributionEstimate:
         *,
         metric: Literal["mahalanobis", "euclidean"] = "mahalanobis",
     ) -> Tensor:
-        """Project ``theta`` onto the simplex (masses) or monotone CDFs, as a point summary.
+        """The nearest possible distribution to ``theta``, as a point summary.
 
-        ``"mahalanobis"`` uses the (pseudo-)inverse of ``cov``, the generalised
-        least-squares projection; it raises if ``cov`` is degenerate inside the
-        feasible directions (for example an empty bin), where ``"euclidean"`` still works.
+        Args:
+            kind: ``"simplex"`` for masses, which are at least 0 and sum to 1, or
+                ``"monotone"`` for values of a CDF, which increase.
+            metric: ``"mahalanobis"`` weights the distance with the (pseudo-)inverse of ``cov``,
+                the generalised least-squares projection. It raises an error if ``cov`` is
+                degenerate inside the feasible directions (an empty bin, say), where
+                ``"euclidean"`` still works.
         """
         metric_m: Tensor | None = None
         if metric == "mahalanobis":
@@ -240,14 +257,14 @@ class DistributionPPI:
     def __init__(
         self,
         features: Features | None,
-        labels: Tensor,
-        labeled_pred: Tensor,
-        unlabeled_pred: Tensor,
+        labels: ArrayLike,
+        labeled_pred: ArrayLike,
+        unlabeled_pred: ArrayLike,
         *,
-        labeled_weights: Tensor | None = None,
-        unlabeled_weights: Tensor | None = None,
-        labeled_blocks: Tensor | None = None,
-        unlabeled_blocks: Tensor | None = None,
+        labeled_weights: ArrayLike | None = None,
+        unlabeled_weights: ArrayLike | None = None,
+        labeled_blocks: ArrayLike | None = None,
+        unlabeled_blocks: ArrayLike | None = None,
         lam: Lam | Literal["auto", "auto_diag"] = "auto_diag",
         sum_to_one: bool | None = None,
         atol: float = 1e-6,
@@ -339,7 +356,7 @@ class DistributionPPI:
     def region(
         self,
         estimate: DistributionEstimate,
-        grid: Tensor,
+        grid: ArrayLike,
         *,
         interest: Sequence[int],
         alpha: float = 0.05,
@@ -349,8 +366,9 @@ class DistributionPPI:
     ) -> PPIRegion:
         """Score-test region over ``grid`` for the ``interest`` coordinates (others profiled).
 
-        For a sum-to-one basis the implied last coordinate cannot be an interest
-        coordinate; reorder the basis if it is the one of interest.
+        The arguments are those of :meth:`EstimatingEquationPPI.region`. For a sum-to-one basis
+        the implied last coordinate cannot be an interest coordinate; reorder the basis if it is
+        the one of interest.
         """
         interest_t = tuple(int(i) for i in interest)
         if any(i < 0 or i >= self.p for i in interest_t):

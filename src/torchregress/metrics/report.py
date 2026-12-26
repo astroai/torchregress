@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, Optional
+from typing import Any
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import Distribution
 
@@ -23,14 +24,14 @@ __all__ = ["report"]
 
 
 def report(
-    pred: Any,
-    y_true: Any,
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
     /,
     *,
-    alpha: Optional[float] = None,
+    alpha: float | None = None,
     n_samples: int = 256,
-    mask: Any = None,
-    weights: Any = None,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
 ) -> dict[str, float]:
     r"""Scores of one prediction as floats, under the names of the functions behind them.
 
@@ -71,7 +72,8 @@ def report(
         >>> sorted(report((y - 1.0, y + 1.0), y))
         ['alpha', 'coverage', 'interval_score', 'interval_width']
     """
-    pred, row, y = carrier(pred), {"mask": mask, "weights": weights}, as_float(y_true)
+    row: dict[str, Any] = {"mask": mask, "weights": weights}
+    pred, y = carrier(pred), as_float(y_true)
     finite(torch.where(effective_weights(y, mask) > 0, y, 0.0), "y_true")
 
     def levels() -> Tensor:
@@ -80,7 +82,7 @@ def report(
         level = hpd_level(pred, y_true, n_samples=n_samples) if joint else pit(pred, y_true)
         return level if mask is None else level[effective_weights(level, mask) > 0]
 
-    def point(middle: bool) -> Optional[Tensor]:
+    def point(middle: bool) -> Tensor | None:
         """The mean or the median, if there is one: a Cauchy has no mean."""
         try:
             value = point_of(pred, middle)

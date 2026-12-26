@@ -83,7 +83,7 @@ Research-track methods: useful, tested, but their API and defaults may change.
 
 | Name | What it is |
 |:--|:--|
-| [`ForwardComponents`][torchregress.experimental.latent.ForwardComponents] | ``prediction = physics + residual``; ``residual_parallel`` is what was projected out. |
+| [`ForwardComponents`][torchregress.experimental.latent.ForwardComponents] | Parts of a forward model: ``prediction = physics + residual``. |
 | [`LabelSource`][torchregress.experimental.latent.LabelSource] | How one source reports the true label \(y\) of a row. |
 | [`LatentLabelLoss`][torchregress.experimental.latent.LatentLabelLoss] | Negative log likelihood of what several sources report about one true label. |
 | [`OrthogonalResidualForward`][torchregress.experimental.latent.OrthogonalResidualForward] | Physics-anchored forward model: a cheap model plus a learned residual. |
@@ -249,9 +249,9 @@ Research-track methods: useful, tested, but their API and defaults may change.
 
 | Name | What it is |
 |:--|:--|
-| [`SAGERegAgreement`][torchregress.experimental.semi_supervised.SAGERegAgreement] | Distributional agreement statistics for one unlabeled batch. |
+| [`SAGERegAgreement`][torchregress.experimental.semi_supervised.SAGERegAgreement] | How well the teacher's views agree on one batch of unlabelled rows. |
 | [`SAGERegLoss`][torchregress.experimental.semi_supervised.SAGERegLoss] | Composite supervised + weighted distributional pseudo-supervision loss. |
-| [`SAGERegOutput`][torchregress.experimental.semi_supervised.SAGERegOutput] | Composite supervised + self-agreement objective. |
+| [`SAGERegOutput`][torchregress.experimental.semi_supervised.SAGERegOutput] | Result of [`SAGERegLoss`][torchregress.experimental.semi_supervised.SAGERegLoss]. |
 | [`TeacherStudentTrainer`][torchregress.experimental.semi_supervised.TeacherStudentTrainer] | Modular Teacher-Student consistency trainer for semi-supervised regression. |
 | [`disagreement_to_weight`][torchregress.experimental.semi_supervised.disagreement_to_weight] | Convert disagreement scores into trust weights. |
 | [`uncertainty_to_weight`][torchregress.experimental.semi_supervised.uncertainty_to_weight] | Convert a teacher's predictive standard deviation into trust weights. |

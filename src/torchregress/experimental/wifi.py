@@ -42,7 +42,6 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Optional
 
 import torch
 from torch import Tensor
@@ -88,7 +87,7 @@ class MixtureFractionEstimate:
     at_boundary: bool
 
 
-def _as_features(features: Tensor, name: str, n_members: Optional[int] = None) -> Tensor:
+def _as_features(features: Tensor, name: str, n_members: int | None = None) -> Tensor:
     features = to_f64(features).detach()
     if features.dim() == 1:
         features = features.unsqueeze(-1)
@@ -149,8 +148,8 @@ class WifiRatioEnsemble:
         self.max_iter = max_iter
         self.tol = float(tol)
         self.rcond = float(rcond)
-        self.weights_: Optional[Tensor] = None
-        self.covariance_: Optional[Tensor] = None
+        self.weights_: Tensor | None = None
+        self.covariance_: Tensor | None = None
         self.n_iter_: int = 0
         self.converged_: bool = False
 
@@ -201,7 +200,7 @@ class WifiRatioEnsemble:
         s_q = design_q @ weights
         return (torch.exp(-s_p) - s_p).mean() + (torch.exp(s_q) + s_q).mean()
 
-    def fit(self, numerator_features: Tensor, denominator_features: Tensor) -> "WifiRatioEnsemble":
+    def fit(self, numerator_features: Tensor, denominator_features: Tensor) -> WifiRatioEnsemble:
         """Fit the weights and their sandwich covariance.
 
         Args:

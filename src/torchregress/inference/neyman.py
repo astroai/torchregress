@@ -26,10 +26,11 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from typing import Optional, Self, Union
+from typing import Self
 
 import torch
 import torch.nn.functional as F
+from numpy.typing import ArrayLike
 from scipy.special import bdtr
 from torch import Tensor, nn
 
@@ -127,7 +128,7 @@ class CriticalValueRegressor(Shown):
 
     def __init__(
         self,
-        alpha: Union[float, Sequence[float]] = 0.1,
+        alpha: float | Sequence[float] = 0.1,
         *,
         method: str = "mlp",
         hidden_dim: int = 64,
@@ -137,9 +138,9 @@ class CriticalValueRegressor(Shown):
         batch_size: int = 512,
         lr: float = 3e-3,
         val_fraction: float = 0.2,
-        n_neighbors: Optional[int] = None,
-        statistic_fn: Optional[Callable[[Tensor, Tensor], Tensor]] = None,
-        confidence: Optional[float] = None,
+        n_neighbors: int | None = None,
+        statistic_fn: Callable[[Tensor, Tensor], Tensor] | None = None,
+        confidence: float | None = None,
         seed: int = 0,
     ) -> None:
         self._levels, self._scalar = alpha_levels(alpha)
@@ -162,9 +163,9 @@ class CriticalValueRegressor(Shown):
         self.statistic_fn = statistic_fn
         self.confidence = confidence
         self.seed = seed
-        self._predict: Optional[Callable[[Tensor], Tensor]] = None
+        self._predict: Callable[[Tensor], Tensor] | None = None
 
-    def fit(self, theta: Tensor, statistic: Tensor, x: Optional[Tensor] = None) -> Self:
+    def fit(self, theta: ArrayLike, statistic: ArrayLike, x: ArrayLike | None = None) -> Self:
         """Fit on ``n`` independent pairs.
 
         Args:
@@ -191,7 +192,7 @@ class CriticalValueRegressor(Shown):
             self._predict = self._neighbours(z, statistic, x)
         return self
 
-    def __call__(self, theta: Tensor) -> Tensor:
+    def __call__(self, theta: ArrayLike) -> Tensor:
         """Critical values at ``theta``."""
         if self._predict is None:
             raise not_fitted(self, "fit(theta, statistic)")
@@ -249,7 +250,7 @@ class CriticalValueRegressor(Shown):
         return predict
 
     def _neighbours(
-        self, z: Tensor, statistic: Tensor, x: Optional[Tensor]
+        self, z: Tensor, statistic: Tensor, x: Tensor | None
     ) -> Callable[[Tensor], Tensor]:
         n, n_params = z.shape
         k = self.n_neighbors

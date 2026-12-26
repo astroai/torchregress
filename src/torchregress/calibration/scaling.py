@@ -5,9 +5,10 @@ from __future__ import annotations
 import math
 import os
 import warnings
-from typing import Any, Optional, Union
+from typing import Any
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import Distribution, Independent, Normal, StudentT
 from torch.utils._pytree import tree_leaves
@@ -120,24 +121,24 @@ class VarianceTemperatureScaler(_Saved):
         self.floor = floor
         self.power = power
         self.student_t = student_t
-        self.temperature_: Optional[float] = None
+        self.temperature_: float | None = None
         self.floor_ = 0.0
         self.power_ = 0.0
         self.df_ = math.inf
         self.unit_ = 1.0
-        self._rows: tuple[Optional[Tensor], Optional[Tensor]] = (None, None)
+        self._rows: tuple[Tensor | None, Tensor | None] = (None, None)
 
     @records_fit
     @torch.inference_mode(False)
     def fit(
         self,
         pred: Distribution,
-        y: Tensor,
-        mask: Optional[Tensor] = None,
+        y: ArrayLike,
+        mask: ArrayLike | None = None,
         *,
-        target_var: Optional[Tensor] = None,
-        inlier_prob: Union[float, Tensor, None] = None,
-        rows: Optional[Tensor] = None,
+        target_var: ArrayLike | None = None,
+        inlier_prob: ArrayLike | None = None,
+        rows: ArrayLike | None = None,
     ) -> VarianceTemperatureScaler:
         """Fit on the predictions and targets of held-out rows.
 
@@ -172,7 +173,7 @@ class VarianceTemperatureScaler(_Saved):
         if not bool((torch.isfinite(v) & (v > 0)).all()):
             raise ValueError(f"{who}: every predictive variance must be positive and finite")
 
-        def per_target(value: Union[float, Tensor], name: str) -> Tensor:
+        def per_target(value: ArrayLike, name: str) -> Tensor:
             t = to_tensor(value, device=device)
             t = t.expand(shape) if t.dim() == 0 else target_like(t, shape, device, f"{who} {name}")
             t = to_f64(t[seen])

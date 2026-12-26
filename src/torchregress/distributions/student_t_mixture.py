@@ -141,7 +141,7 @@ def _validated_df(df: float | Tensor, like: Tensor) -> Tensor:
 
 
 class StudentTMixture(Distribution):
-    r"""Batch of mixtures of multivariate Student-t distributions.
+    r"""Mixture of Student-t distributions over one or several targets, one mixture per row.
 
     .. math::
 

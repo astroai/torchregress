@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from typing import Optional
 
 import torch
 import torch.nn as nn
@@ -66,7 +65,7 @@ class DensityWeights(nn.Module):
     grid: Tensor
     log_weights: Tensor
 
-    def __init__(self, strength: float = 1.0, bandwidth: Optional[float] = None) -> None:
+    def __init__(self, strength: float = 1.0, bandwidth: float | None = None) -> None:
         super().__init__()
         self.strength = float(validate_positive(strength, "strength", allow_zero=True))
         self.bandwidth = (
@@ -184,11 +183,11 @@ class BalancedMSELoss(BaseLoss):
         arXiv:2203.16427 (batch-based Monte Carlo form, with a trained noise scale).
     """
 
-    def __init__(self, sigma: Optional[float] = None, reduction: str = "mean") -> None:
+    def __init__(self, sigma: float | None = None, reduction: str = "mean") -> None:
         super().__init__(reduction)
         self.sigma = None if sigma is None else float(validate_positive(sigma, "sigma"))
 
-    def noise(self, y_pred: Tensor, target: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def noise(self, y_pred: Tensor, target: Tensor, mask: Tensor | None = None) -> Tensor:
         """The noise scale of these rows, the ``sigma`` of the call with the same arguments."""
         distance, y, rows = self._pairs(y_pred, target, mask)
         return (2.0 * self._rate(distance, y, rows)).rsqrt()
@@ -197,8 +196,8 @@ class BalancedMSELoss(BaseLoss):
         self,
         y_pred: Tensor,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         distance, y, rows = self._pairs(y_pred, target, mask)
         rate = self._rate(distance, y, rows)
@@ -207,7 +206,7 @@ class BalancedMSELoss(BaseLoss):
         return self._reduce(loss, rows if mask is not None else None, weights)
 
     def _pairs(
-        self, y_pred: Tensor, target: Tensor, mask: Optional[Tensor]
+        self, y_pred: Tensor, target: Tensor, mask: Tensor | None
     ) -> tuple[Tensor, Tensor, Tensor]:
         """Squared distances of each prediction to each target of the batch, the targets, and
         which rows count."""

@@ -42,7 +42,7 @@ import inspect
 import math
 from collections.abc import Callable, Generator, Iterable, Sequence
 from numbers import Number
-from typing import Any, Optional, TypeVar, cast
+from typing import Any, TypeVar, cast
 
 import torch
 import torch.distributions as D
@@ -80,7 +80,7 @@ from .student_t_mixture import StudentTMixture
 
 __all__ = ["tree_map"]
 
-_T = TypeVar("_T")
+TreeT = TypeVar("TreeT")
 _LAWS = (Distribution, T.Transform)
 _Inverse = type(T.ExpTransform().inv)  # its name is private
 
@@ -89,7 +89,7 @@ _Parts = Callable[[Any], tuple[Sequence[str], list[Any], Any]]
 _Build = Callable[[list[Any], Any], Any]
 
 
-def tree_map(fn: Callable[..., Any], tree: _T, *rests: Any) -> _T:
+def tree_map(fn: Callable[..., Any], tree: TreeT, *rests: Any) -> TreeT:
     """Apply ``fn`` to every tensor of a distribution (or any pytree of them).
 
     :func:`torch.utils._pytree.tree_map`, here so that user code needs no private
@@ -105,6 +105,11 @@ def tree_map(fn: Callable[..., Any], tree: _T, *rests: Any) -> _T:
     still refuses rows used upstream). ``fn`` maps the
     rows of that record the same way, and integer and boolean tensors keep their
     dtype. torch's own pytree functions drop what a prediction carries.
+
+    Args:
+        fn: Function of one tensor, or of one tensor from each tree.
+        tree: A distribution, or any nesting of lists, tuples, dicts and distributions.
+        rests: Further trees of the same structure.
 
     Example:
         >>> import torch
@@ -129,7 +134,7 @@ def tree_map(fn: Callable[..., Any], tree: _T, *rests: Any) -> _T:
     return out
 
 
-def _map_params(fn: Callable[..., Any], tree: _T, *rests: Any) -> _T:
+def _map_params(fn: Callable[..., Any], tree: TreeT, *rests: Any) -> TreeT:
     """``tree_map`` that drops what the trees carry: for building new distributions out
     of parts (operators, tables). What an operator keeps, ``_carry_bounds`` adds."""
     if torch.compiler.is_compiling():
@@ -462,7 +467,7 @@ def _by_arguments(cls: Any) -> None:
     family, node = law_of(cls), node_of(cls)
     seen: list[Any] = []  # the contexts of objects that came out the same
 
-    def read(obj: Any, shape: Optional[torch.Size]) -> tuple[Sequence[str], list[Any], Any]:
+    def read(obj: Any, shape: torch.Size | None) -> tuple[Sequence[str], list[Any], Any]:
         children: dict[str, Any] = {}
         rest: dict[str, Any] = {}
         for name in names:
@@ -482,7 +487,7 @@ def _by_arguments(cls: Any) -> None:
                 raise TypeError(f"its argument {name!r} is a {type(value).__name__}")
         return tuple(children), list(children.values()), (tuple(children), tuple(rest.items()))
 
-    def check(obj: Any, out: Any, shape: Optional[torch.Size]) -> None:
+    def check(obj: Any, out: Any, shape: torch.Size | None) -> None:
         again = build(*out[1:])
         shapes = [(d.batch_shape, d.event_shape) for d in (obj, again) if shape is not None]
         if traced():  # which cannot compare values
@@ -530,7 +535,7 @@ def _by_arguments(cls: Any) -> None:
         _TO_SHAPE[cls] = to_shape
 
 
-def _leading(obj: Any, name: str, value: Tensor, shape: Optional[torch.Size]) -> Tensor:
+def _leading(obj: Any, name: str, value: Tensor, shape: torch.Size | None) -> Tensor:
     """A parameter with ``shape`` in front of the axes that belong to one value."""
     try:
         own = value.dim() - obj.arg_constraints[name].event_dim
@@ -902,7 +907,7 @@ def _register_torchregress() -> None:
     _register(StudentTMixture, stm_parts, stm_build)
 
 
-def _widest(values: Iterable[Any]) -> Optional[Tensor]:
+def _widest(values: Iterable[Any]) -> Tensor | None:
     """The first floating tensor of the highest precision among ``values``, if there is one."""
     found = None
     for value in values:
@@ -1013,7 +1018,7 @@ def _draw_blocks(d: Distribution, n: int) -> list[slice]:
     return row_blocks(n, 16 * math.prod((*d.batch_shape, *d.event_shape)))
 
 
-def _draw(d: Distribution, n: int, fn: Optional[Callable[[Tensor], Any]] = None) -> Any:
+def _draw(d: Distribution, n: int, fn: Callable[[Tensor], Any] | None = None) -> Any:
     """``n`` draws ``[n, *batch, *event]`` of ``d``, with gradients where it has them, or the
     tensors that ``fn`` makes of them, in blocks."""
     d = _lean(d)

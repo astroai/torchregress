@@ -39,9 +39,10 @@ import math
 import warnings
 from collections import Counter
 from collections.abc import Callable, Sequence
-from typing import Any, Literal, NamedTuple, Optional, Union, cast, get_args
+from typing import Any, Literal, NamedTuple, cast, get_args
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor, nn
 from torch.distributions import Distribution
 
@@ -111,7 +112,6 @@ _ENERGY_DRAWS = 2
 _CHUNK = 65_536
 
 Method = Literal["auto", "gaussian", "mixture", "flow", "sklar", "energy"]
-ArrayLike = Any  # a tensor, a NumPy array, nested lists, or a pandas or polars frame or series
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -169,7 +169,7 @@ class _Table(NamedTuple):
     def rows(self, index: Tensor) -> _Table:
         return _Table(self.x[index], self.y[index], self.observed[index])
 
-    def targets(self, dims: Optional[Sequence[int]]) -> _Table:
+    def targets(self, dims: Sequence[int] | None) -> _Table:
         if dims is None:
             return self
         return _Table(self.x, self.y[:, dims], self.observed[:, dims])
@@ -288,8 +288,8 @@ class _SklarHead:
             rows.append(train[held])
             scores.append(self._marginal(engine, xs[rows[-1]], ys[rows[-1]], _scores))
         ladder = self._ladder(est, batch_size, seed, ys.shape[1])
-        for rung in ladder:
-            rung.fit(torch.cat(scores), xs[torch.cat(rows)])
+        for model in ladder:
+            model.fit(torch.cat(scores), xs[torch.cat(rows)])
         held_out = self._marginal(self.engine, xs[val], ys[val], _scores)
         self.dependence, self.dependence_scores = _select_dependence(ladder, held_out, xs[val])
 
@@ -318,18 +318,18 @@ class _SklarHead:
     def _ladder(est: JointRegressor, batch_size: int, seed: int, d: int) -> list[Dependence]:
         """Dependence models, simplest first.
 
-        The affine rungs absorb a global bias or mis-scaling of the marginals, so the
-        conditional and flow rungs are kept for dependence only.  The networks keep their own
-        epochs and patience, capped by the estimator's: a quick fit stays quick.
+        The affine models absorb a global bias or mis-scaling of the marginals, so that the
+        conditional ones and the flow are kept for dependence only.  The networks keep their
+        own epochs and patience, capped by the estimator's: a quick fit stays quick.
         """
         ladder: list[Dependence] = [IndependenceDependence(), IndependenceDependence(affine=True)]
         if d == 1:  # a copula on one target is the independence copula
             return ladder
         ladder += [GaussianCopula(), GaussianCopula(affine=True)]
-        for rung in (ConditionalGaussianCopula, MixtureDependence, FlowDependence):
-            default = inspect.signature(rung).parameters
+        for model in (ConditionalGaussianCopula, MixtureDependence, FlowDependence):
+            default = inspect.signature(model).parameters
             ladder.append(
-                rung(
+                model(
                     seed=seed,
                     batch_size=batch_size,
                     max_epochs=min(default["max_epochs"].default, est.max_epochs),
@@ -409,7 +409,7 @@ class _Stack:
         dev = est.device or ("cuda" if torch.cuda.is_available() else "cpu")
         self._like = torch.empty(0, dtype=torch.float32, device=dev)  # follows map_location
         self.x_units, self.y_units = units_of(x), _target_units(y, observed)
-        self.x_range: Optional[tuple[Tensor, Tensor]] = None
+        self.x_range: tuple[Tensor, Tensor] | None = None
         if est.clip_features:
             xs = self.features(x)
             self.x_range = xs.amin(0), xs.amax(0)
@@ -422,7 +422,7 @@ class _Stack:
         observed = held_in.observed.to(xs.device)
         split = _Split(xs, self.targets(held_in), observed, train, val, generator)
         copies = est.n_members or (3 if est.method == "auto" and est.cv is None else 1)
-        self.heads: dict[str, list[Union[Head, _SklarHead]]] = {}
+        self.heads: dict[str, list[Head | _SklarHead]] = {}
         for offset, name in enumerate(names):
             if name == "sklar":
                 torch.manual_seed(seed + offset)
@@ -502,7 +502,7 @@ class _Stack:
             rows, val = split.complete(rows), split.complete(val)
         missing = not bool(split.observed[rows].all() and split.observed[val].all())
 
-        def batch(index: Tensor) -> tuple[Tensor, Tensor, Optional[Tensor]]:
+        def batch(index: Tensor) -> tuple[Tensor, Tensor, Tensor | None]:
             return split.x[index], split.y[index], split.observed[index] if missing else None
 
         self._train(
@@ -550,7 +550,7 @@ class _Stack:
             out[keep.cpu(), h] = log_density - log_units[keep.cpu()]
         return out
 
-    def predictive(self, x: Tensor, weights: Optional[Tensor] = None) -> JointPredictive:
+    def predictive(self, x: Tensor, weights: Tensor | None = None) -> JointPredictive:
         """Stacked predictive of the rows ``x [n, p]`` in data units: one flat mixture of the
         copies of every head and the defensive component.
 
@@ -632,7 +632,7 @@ class _Blocks(JointPredictive):
     def _reference(self) -> Tensor:
         return self.blocks[0]._reference()
 
-    def log_prob(self, value: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def log_prob(self, value: Tensor, mask: Tensor | None = None) -> Tensor:
         rows = self._check(value).split(self._sizes, dim=-2)
         return torch.cat([b.log_prob(y) for b, y in zip(self.blocks, rows)], dim=-1)
 
@@ -663,7 +663,7 @@ def _mean_tables(tables: Sequence[dict[str, float]]) -> dict[str, float]:
     return {k: sum(t[k] for t in tables) / len(tables) for k in (tables[0] if tables else {})}
 
 
-def _most_frequent(names: Sequence[str]) -> Optional[str]:
+def _most_frequent(names: Sequence[str]) -> str | None:
     """The most frequent name, the first one seen among ties."""
     return Counter(names).most_common(1)[0][0] if names else None
 
@@ -681,8 +681,8 @@ class JointRegressor(Parameters):
             validation log score.  A single head can be requested instead:
             ``"gaussian"`` (full or low-rank covariance, the reference model),
             ``"mixture"`` (mixture density network), ``"flow"`` (conditional spline
-            flow), ``"sklar"`` (per-target marginals joined by the lowest rung of the
-            dependence ladder that validation supports: independence, constant Gaussian
+            flow), ``"sklar"`` (per-target marginals joined by the simplest model of
+            their dependence that validation supports: independence, constant Gaussian
             copula, covariate-dependent Gaussian copula, conditional Gaussian mixture,
             conditional flow) or
             ``"energy"`` (engression: a generator :math:`g(x, \varepsilon)` trained by
@@ -709,8 +709,8 @@ class JointRegressor(Parameters):
         rank: Rank of the Gaussian head's low-rank covariance; ``None`` uses a full
             covariance up to 32 targets and rank 8 beyond.
         max_epochs, patience, lr, weight_decay: Training budget per head (and per
-            marginal engine of the Sklar route).  The network dependence rungs of the
-            Sklar route keep their own epochs and patience (200/20 or 300/25), capped
+            marginal engine of the Sklar route).  The networks for the dependence in
+            the Sklar route keep their own epochs and patience (200/20 or 300/25), capped
             by these.
         batch_size: Minibatch size, or ``"auto"`` (default): 256, halved while an
             epoch would have fewer than 8 steps, down to 16 (below about 2,000 training
@@ -822,8 +822,8 @@ class JointRegressor(Parameters):
         marginal_scores_: Mean held-out sum of marginal log densities of each marginal
             engine of the Sklar route, in the units of the data, on the complete
             validation rows.
-        dependence_: Name of the dependence rung the Sklar route uses.
-        dependence_scores_: Validation log score of each dependence rung.
+        dependence_: Name of the dependence model that the Sklar route uses.
+        dependence_scores_: Validation log score of each dependence model.
         fold_choices_: Choices of the Sklar route in each fold model of ``cv``:
             ``{"marginal_engine": [...], "dependence": [...]}``.  ``marginal_engine_`` and
             ``dependence_`` are then the most frequent choice, and ``marginal_scores_`` and
@@ -853,24 +853,24 @@ class JointRegressor(Parameters):
         self,
         method: Method = "auto",
         *,
-        marginals: Optional[MarginalEngine] = None,
+        marginals: MarginalEngine | None = None,
         hidden_dim: int = 128,
         n_blocks: int = 2,
         n_components: int = 5,
-        rank: Optional[int] = None,
+        rank: int | None = None,
         max_epochs: int = 300,
         patience: int = 30,
-        batch_size: Union[int, Literal["auto"]] = "auto",
+        batch_size: int | Literal["auto"] = "auto",
         lr: float = 2e-3,
         weight_decay: float = 1e-5,
         val_fraction: float = 0.1,
         conformal_fraction: float = 0.1,
-        cv: Optional[int] = None,
+        cv: int | None = None,
         recalibrate: bool = True,
         clip_features: bool = True,
-        score: Optional[ConformalScore] = None,
-        n_members: Optional[int] = None,
-        device: Optional[Union[str, torch.device]] = None,
+        score: ConformalScore | None = None,
+        n_members: int | None = None,
+        device: str | torch.device | None = None,
         seed: int = 0,
     ) -> None:
         if method not in get_args(Method):
@@ -898,28 +898,28 @@ class JointRegressor(Parameters):
         self.score_fn, self.n_members, self.device, self.seed = score, n_members, device, int(seed)
 
         self.members_: list[str] = []
-        self.weights_: Optional[Tensor] = None
+        self.weights_: Tensor | None = None
         self.validation_log_score_: dict[str, float] = {}
         self.validation_energy_score_: dict[str, float] = {}
-        self.marginal_engine_: Optional[str] = None
+        self.marginal_engine_: str | None = None
         self.marginal_scores_: dict[str, float] = {}
-        self.dependence_: Optional[str] = None
+        self.dependence_: str | None = None
         self.dependence_scores_: dict[str, float] = {}
         self.fold_choices_: dict[str, list[str]] = {}
-        self.folds_: Optional[Tensor] = None
-        self.scale_: Optional[Tensor] = None
-        self.batch_size_: Optional[int] = None
-        self.n_features_in_: Optional[int] = None
-        self.n_targets_: Optional[int] = None
-        self.n_train_: Optional[int] = None
-        self.n_val_: Optional[int] = None
-        self.n_recal_: Optional[int] = None
-        self.n_conformal_: Optional[int] = None
+        self.folds_: Tensor | None = None
+        self.scale_: Tensor | None = None
+        self.batch_size_: int | None = None
+        self.n_features_in_: int | None = None
+        self.n_targets_: int | None = None
+        self.n_train_: int | None = None
+        self.n_val_: int | None = None
+        self.n_recal_: int | None = None
+        self.n_conformal_: int | None = None
         self._stacks: list[_Stack] = []  # one, or one per fold of cv
-        self._recalibrator: Optional[ScaleRecalibrator] = None
+        self._recalibrator: ScaleRecalibrator | None = None
         # Rows that calibrate regions. Cross-conformal: every training row, scored by the
         # fold model that did not see it.
-        self._conformal: Optional[_Table] = None
+        self._conformal: _Table | None = None
         self._cross = False
         self._calibrated: dict[Any, Any] = {}  # what region() has computed from them
 
@@ -1012,7 +1012,7 @@ class JointRegressor(Parameters):
         return scores
 
     def _recalibrate(
-        self, data: _Table, held: Sequence[Tensor], check: Optional[Tensor] = None
+        self, data: _Table, held: Sequence[Tensor], check: Tensor | None = None
     ) -> None:
         """Fit the scale factors on the complete rows ``held[k]`` that stack ``k`` did not see.
 
@@ -1059,13 +1059,13 @@ class JointRegressor(Parameters):
         self.batch_size_ = max(s.batch_size for s in stacks)
         sklar = [cast(_SklarHead, s.heads["sklar"][0]) for s in stacks if "sklar" in s.heads]
         engines = [head.engine_name for head in sklar]
-        rungs = [head.dependence.name for head in sklar]
-        self.marginal_engine_, self.dependence_ = _most_frequent(engines), _most_frequent(rungs)
+        ties = [head.dependence.name for head in sklar]
+        self.marginal_engine_, self.dependence_ = _most_frequent(engines), _most_frequent(ties)
         self.marginal_scores_ = _mean_tables([head.marginal_scores for head in sklar])
         self.dependence_scores_ = _mean_tables([head.dependence_scores for head in sklar])
         self.fold_choices_ = {}
         if self.cv is not None and sklar:
-            self.fold_choices_ = {"marginal_engine": engines, "dependence": rungs}
+            self.fold_choices_ = {"marginal_engine": engines, "dependence": ties}
 
     @property
     def n_parameters_(self) -> int:
@@ -1134,9 +1134,9 @@ class JointRegressor(Parameters):
     def region(
         self,
         X: ArrayLike,
-        alpha: Union[float, Sequence[float]] = 0.1,
+        alpha: float | Sequence[float] = 0.1,
         *,
-        interest: Optional[Sequence[int]] = None,
+        interest: Sequence[int] | None = None,
     ) -> JointRegion:
         r"""Conformal prediction region for the rows of ``X``.
 
@@ -1230,9 +1230,9 @@ class JointRegressor(Parameters):
         self,
         x: Tensor,
         rows: _Table,
-        alpha: Union[float, Sequence[float]],
-        dims: Optional[list[int]],
-        masked: Optional[ConformalScore],
+        alpha: float | Sequence[float],
+        dims: list[int] | None,
+        masked: ConformalScore | None,
     ) -> JointRegion:
         """Split conformal region of :meth:`predict`, calibrated on held-out rows."""
 
@@ -1259,9 +1259,9 @@ class JointRegressor(Parameters):
         self,
         x: Tensor,
         rows: _Table,
-        alpha: Union[float, Sequence[float]],
-        dims: Optional[list[int]],
-        masked: Optional[ConformalScore],
+        alpha: float | Sequence[float],
+        dims: list[int] | None,
+        masked: ConformalScore | None,
     ) -> JointRegion:
         """Cross-conformal region from the out-of-fold scores of the training rows."""
         assert self.folds_ is not None

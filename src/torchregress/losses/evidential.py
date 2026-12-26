@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
 import torch.nn.functional as F
 from torch import Tensor
 from torch.distributions import StudentT
@@ -92,8 +90,8 @@ class EvidentialRegressionLoss(DistributionLoss):
         self,
         y_pred: Tensor,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         if not isinstance(y_pred, Tensor) or not self.coeff_nig:
             return super().forward(y_pred, target, mask, weights)

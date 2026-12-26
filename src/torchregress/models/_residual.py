@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
 import torch
 from torch import Tensor, nn
 from torch.nn.functional import silu
@@ -20,7 +18,7 @@ class _Block(nn.Module):
         nn.init.zeros_(self.outer.weight)
         nn.init.zeros_(self.outer.bias)
 
-    def forward(self, h: Tensor, extra: Optional[Tensor]) -> Tensor:
+    def forward(self, h: Tensor, extra: Tensor | None) -> Tensor:
         z = self.norm(h)
         if extra is not None:
             z = torch.cat([z, extra], dim=-1)
@@ -61,7 +59,7 @@ class ResidualNetwork(nn.Module):
         )
         self.last = nn.Linear(hidden_dim, out_dim)
 
-    def forward(self, x: Tensor, extra: Optional[Tensor] = None) -> Tensor:
+    def forward(self, x: Tensor, extra: Tensor | None = None) -> Tensor:
         h = self.first(x)
         for block in self.blocks:
             h = block(h, extra)

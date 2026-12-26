@@ -12,7 +12,6 @@ References:
 """
 
 import math
-from typing import Optional
 
 import torch
 from torch import Tensor
@@ -76,10 +75,10 @@ def student_t_nll(
     precision: Tensor,
     nu: float,
     *,
-    mask: Optional[Tensor] = None,
+    mask: Tensor | None = None,
     dim: int | tuple[int, ...] | None = -1,
 ) -> Tensor:
-    r"""Exact Student-t negative log-likelihood with per-element precision.
+    r"""Negative log-likelihood of a Student-t, with a known precision for each value.
 
     Each element is scored under ``t_ν(0, σ²)`` with scale ``σ = precision^{-1/2}``:
 
@@ -132,15 +131,15 @@ def student_t_nll(
 
 
 def effective_precision(precision: Tensor, model: Tensor, eta: float | Tensor) -> Tensor:
-    r"""Precision of the variance model ``1/λ + η² m²``.
+    r"""Precision of data with a known error and one proportional to the model.
 
     .. math::
 
         \lambda_{\mathrm{eff}} = \frac{1}{1/\lambda + \eta^2 m^2}
         = \frac{\lambda}{1 + \eta^2 m^2 \lambda},
 
-    i.e. known noise plus an error proportional to the model ``m`` (a
-    fractional template or calibration error ``η``). Zero precision (no
+    The error proportional to the model ``m`` is a fraction ``η`` of it, for an imperfect
+    template or calibration. Zero precision (no
     information) stays zero for a finite model; non-finite model values
     propagate (fail closed). For ``eta == 0`` (a Python number) ``precision``
     itself is returned, not a copy.

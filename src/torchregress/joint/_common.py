@@ -7,13 +7,13 @@ import math
 import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Optional, Union
+from typing import Any
 
 import torch
 from torch import Tensor, nn
 
 
-def target_index(dims: Union[int, Sequence[int]], event_dim: int) -> list[int]:
+def target_index(dims: int | Sequence[int], event_dim: int) -> list[int]:
     """Validate a target index (an int or distinct ints in ``[0, event_dim)``)."""
     out = [int(dims)] if isinstance(dims, int) else [int(i) for i in dims]
     if not out:
@@ -61,7 +61,7 @@ _GRAPH_MIN_BATCHES = 8  # full batches per epoch below which the step is not cap
 _RECENT = 8
 
 
-def _capture_step(step: Callable[[Tensor], None], idx: Tensor) -> Optional[Any]:
+def _capture_step(step: Callable[[Tensor], None], idx: Tensor) -> Any | None:
     """Capture ``step`` on a static copy of ``idx``; ``None`` when the step cannot be captured.
 
     The capture runs nothing, so the caller replays the graph once for this batch.
@@ -89,7 +89,7 @@ def train(
     lr: float,
     generator: torch.Generator,
     weight_decay: float = 0.0,
-    clip_norm: Optional[float] = None,
+    clip_norm: float | None = None,
     skip_nonfinite: bool = False,
     include_initial: bool = False,
     name: str = "model",
@@ -153,8 +153,8 @@ def train(
             nn.utils.clip_grad_norm_(params, clip_norm)
         opt.step()
 
-    graph: Optional[Any] = None
-    static_idx: Optional[Tensor] = None
+    graph: Any | None = None
+    static_idx: Tensor | None = None
     n_warm, stream = 0, None
 
     def step(idx: Tensor) -> None:

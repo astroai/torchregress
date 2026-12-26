@@ -17,7 +17,7 @@ icon: lucide/waves
 | [`BetaNLLLoss`][torchregress.losses.BetaNLLLoss] | Gaussian likelihood with the pull of each point on the mean evened out. |
 | [`BinnedDensityLoss`][torchregress.losses.BinnedDensityLoss] | Cross-entropy over target bins: a histogram as predictive density. |
 | [`CVaRLoss`][torchregress.losses.CVaRLoss] | Conditional value at risk: the mean loss of the worst fraction of the rows. |
-| [`CumulativeLinkLoss`][torchregress.losses.CumulativeLinkLoss] | Ordinal regression through the exceedance probabilities \(P(y > k)\). |
+| [`CumulativeLinkLoss`][torchregress.losses.CumulativeLinkLoss] | Loss for ordered classes, through the probabilities \(P(y > k)\) of lying above each. |
 | [`DensityWeights`][torchregress.losses.DensityWeights] | Sample weights that rise where the training targets are rare. |
 | [`DiscreteWasserstein1Loss`][torchregress.losses.DiscreteWasserstein1Loss] | Earth mover's distance between two distributions over the same bins. |
 | [`DistributionLoss`][torchregress.losses.DistributionLoss] | Base class of the losses that score a predictive distribution. |
@@ -46,9 +46,9 @@ icon: lucide/waves
 | [`WeightedHuberLoss`][torchregress.losses.WeightedHuberLoss] | Huber loss: quadratic for small residuals \(r = \hat y - y\), linear beyond. |
 | [`WeightedL1Loss`][torchregress.losses.WeightedL1Loss] | Absolute error \(\ell = \vert \hat y - y\vert \), minimised by the median. |
 | [`WeightedMSELoss`][torchregress.losses.WeightedMSELoss] | Squared error \(\ell = (\hat y - y)^2\), with masks and sample weights. |
-| [`effective_precision`][torchregress.losses.effective_precision] | Precision of the variance model ``1/λ + η² m²``. |
+| [`effective_precision`][torchregress.losses.effective_precision] | Precision of data with a known error and one proportional to the model. |
 | [`structural_similarity_1d`][torchregress.losses.structural_similarity_1d] | Structural similarity of 1-D sequences along the last dimension. |
-| [`student_t_nll`][torchregress.losses.student_t_nll] | Exact Student-t negative log-likelihood with per-element precision. |
+| [`student_t_nll`][torchregress.losses.student_t_nll] | Negative log-likelihood of a Student-t, with a known precision for each value. |
 
 ::: torchregress.losses.BalancedMSELoss
     options:

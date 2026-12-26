@@ -12,15 +12,15 @@ icon: lucide/chart-scatter
 
 | Name | What it is |
 |:--|:--|
-| [`ConditionalGaussianCopula`][torchregress.joint.ConditionalGaussianCopula] | Rung 3: Gaussian score density whose covariance depends on ``x``. |
+| [`ConditionalGaussianCopula`][torchregress.joint.ConditionalGaussianCopula] | Correlations that change with ``x``: a Gaussian on the scores, from a network. |
 | [`ConformalScore`][torchregress.joint.ConformalScore] | Conformity score \(s(x, y)\): small means typical under the predictive. |
 | [`CrossConformalRegion`][torchregress.joint.CrossConformalRegion] | Cross-conformal regions (Vovk 2015) from ``K`` fold models. |
-| [`DensityScore`][torchregress.joint.DensityScore] | Negative log density, \(s(x, y) = -\log \hat p(y \mid x)\) (DR-CP). |
-| [`Dependence`][torchregress.joint.Dependence] | A model of the score density \(q(z \mid x)\), fitted on training normal scores. |
-| [`FlowDependence`][torchregress.joint.FlowDependence] | Rung 5: conditional neural spline flow on the normal scores. |
-| [`GaussianCopula`][torchregress.joint.GaussianCopula] | Rung 2: constant Gaussian copula, \(q(z \mid x) = \mathcal N(0, R)\). |
-| [`HPDScore`][torchregress.joint.HPDScore] | Highest-predictive-density level (HPD-split, C-HDR). |
-| [`IndependenceDependence`][torchregress.joint.IndependenceDependence] | Rung 0: \(q(z \mid x) = \mathcal N(0, I)\). |
+| [`DensityScore`][torchregress.joint.DensityScore] | Regions above one density level, the same for every row (DR-CP). |
+| [`Dependence`][torchregress.joint.Dependence] | Interface for a model of how the targets move together. |
+| [`FlowDependence`][torchregress.joint.FlowDependence] | Dependence of any shape: a conditional spline flow on the scores. |
+| [`GaussianCopula`][torchregress.joint.GaussianCopula] | One correlation matrix for every row: \(q(z \mid x) = \mathcal N(0, R)\). |
+| [`HPDScore`][torchregress.joint.HPDScore] | Regions of highest density with the same mass in every row (HPD-split). |
+| [`IndependenceDependence`][torchregress.joint.IndependenceDependence] | Independent targets: \(q(z \mid x) = \mathcal N(0, I)\). |
 | [`JointConformal`][torchregress.joint.JointConformal] | Conformal regions of several targets, from one score of the whole vector. |
 | [`JointPredictive`][torchregress.joint.JointPredictive] | A batch of ``n`` joint predictive distributions over ``d`` targets. |
 | [`JointRegion`][torchregress.joint.JointRegion] | Calibrated joint regions \(R_\alpha(x_i) = \{y : s(x_i, y) \le t_i\}\). |
@@ -28,13 +28,13 @@ icon: lucide/chart-scatter
 | [`LatentRecalibrator`][torchregress.joint.LatentRecalibrator] | Recalibrates the norm of the latent residuals (Dheur and Ben Taieb 2025). |
 | [`LatentScore`][torchregress.joint.LatentScore] | Latent norm, \(s(x, y) = \lVert T^{-1}(y; x) \rVert_2\) (L-CP). |
 | [`MahalanobisScore`][torchregress.joint.MahalanobisScore] | Standardized residual (ellipsoid), from the predictive mean and covariance. |
-| [`MarginalEngine`][torchregress.joint.MarginalEngine] | Anything that predicts per-target distributions. |
+| [`MarginalEngine`][torchregress.joint.MarginalEngine] | Interface for a model that predicts each target alone. |
 | [`MaxResidualScore`][torchregress.joint.MaxResidualScore] | Largest standardized absolute residual (a box with a joint guarantee). |
-| [`MixtureDependence`][torchregress.joint.MixtureDependence] | Rung 4: Gaussian mixture on the normal scores with parameters that depend on ``x``. |
+| [`MixtureDependence`][torchregress.joint.MixtureDependence] | Dependence with a few regimes: a Gaussian mixture on the scores, from a network. |
 | [`MixtureNetworkEngine`][torchregress.joint.MixtureNetworkEngine] | Built-in marginal engine: one network predicting a Gaussian mixture per target. |
 | [`QuantileNetworkEngine`][torchregress.joint.QuantileNetworkEngine] | Built-in marginal engine: one network predicting a grid of quantiles per target. |
 | [`ScaleRecalibrator`][torchregress.joint.ScaleRecalibrator] | One scale factor per target about the centre of the prediction. |
-| [`SchaakeShuffle`][torchregress.joint.SchaakeShuffle] | Rung 1: the empirical copula of the training scores (Schaake shuffle). |
+| [`SchaakeShuffle`][torchregress.joint.SchaakeShuffle] | The ranks of the training rows as a template for draws (Schaake shuffle). |
 | [`SklarJoint`][torchregress.joint.SklarJoint] | Joint predictive from per-target marginals and a distribution of their normal scores. |
 | [`as_joint`][torchregress.joint.as_joint] | The operations of a [`JointPredictive`][torchregress.joint.JointPredictive] on any distribution over ``d`` targets. |
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from functools import partial
-from typing import Any, Optional
+from typing import Any
 
 import torch
 from torch import Tensor, nn
@@ -70,7 +70,7 @@ class TransformerAutoregressiveTransform(LazyTransform):  # type: ignore[misc]
         features: int,
         context: int = 0,
         *,
-        order: Optional[Tensor] = None,
+        order: Tensor | None = None,
         univariate: str = "spline",
         bins: int = 8,
         bound: float = 5.0,
@@ -136,7 +136,7 @@ class TransformerAutoregressiveTransform(LazyTransform):  # type: ignore[misc]
         mask = torch.triu(torch.ones(self.features, self.features, dtype=torch.bool), diagonal=1)
         self.register_buffer("causal_mask", mask, persistent=False)
 
-    def _parameters_for(self, c: Optional[Tensor], x: Tensor) -> Tensor:
+    def _parameters_for(self, c: Tensor | None, x: Tensor) -> Tensor:
         """Univariate parameters ``[..., D, total]`` in natural coordinate order."""
         if c is not None:
             batch = torch.broadcast_shapes(x.shape[:-1], c.shape[:-1])
@@ -155,7 +155,7 @@ class TransformerAutoregressiveTransform(LazyTransform):  # type: ignore[misc]
         phi = phi[:, self.inverse_order]
         return phi.reshape(*batch_shape, self.features, self.total)
 
-    def meta(self, c: Optional[Tensor], x: Tensor) -> Any:
+    def meta(self, c: Tensor | None, x: Tensor) -> Any:
         phi = self._parameters_for(c, x)
         params = []
         start = 0
@@ -166,7 +166,7 @@ class TransformerAutoregressiveTransform(LazyTransform):  # type: ignore[misc]
             start += size
         return DependentTransform(self.univariate(*params), 1)
 
-    def forward(self, c: Optional[Tensor] = None) -> Any:
+    def forward(self, c: Tensor | None = None) -> Any:
         return AutoregressiveTransform(partial(self.meta, c), self.features)
 
 

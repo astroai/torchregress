@@ -8,9 +8,10 @@ an ensemble, CRPS of a piecewise-linear quantile function) use it.
 from __future__ import annotations
 
 import math
-from typing import Any, Optional, Self, Sequence, Union, cast
+from typing import Any, Self, cast
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import Distribution, constraints
 from torch.types import _size
@@ -21,7 +22,7 @@ from ._support import shown
 __all__ = ["Empirical", "Histogram", "QuantileDistribution"]
 
 
-def _validating(validate_args: Optional[bool]) -> bool:
+def _validating(validate_args: bool | None) -> bool:
     """Whether to run the argument checks that read tensor values: unless ``validate_args=False``
     or the code is :func:`~torchregress.utils.numerics.traced`. They ignore torch's global
     default, which importing zuko turns off."""
@@ -36,7 +37,7 @@ def _floating(data: Any) -> Tensor:
 
 
 class Empirical(Distribution):
-    r"""Equal-weight distribution of predictive draws.
+    r"""A prediction given by draws, all of the same weight.
 
     .. math::
         F(y) = \frac1S \sum_{s=1}^S \mathbf 1\{y^{(s)} \le y\}
@@ -76,10 +77,10 @@ class Empirical(Distribution):
 
     def __init__(
         self,
-        samples: Tensor,
+        samples: ArrayLike,
         sample_dim: int = 0,
         event_dims: int = 0,
-        validate_args: Optional[bool] = None,
+        validate_args: bool | None = None,
     ) -> None:
         samples = _floating(samples)
         if samples.dim() < 1:
@@ -119,7 +120,7 @@ class Empirical(Distribution):
         denom = max(self.n_samples - 1, 1)
         return torch.einsum("s...i,s...j->...ij", centred, centred) / denom
 
-    def expand(self, batch_shape: _size, _instance: Optional[Distribution] = None) -> "Empirical":
+    def expand(self, batch_shape: _size, _instance: Distribution | None = None) -> Empirical:
         draws = self.samples.movedim(0, -1)  # expand adds axes in front
         draws = draws.expand(torch.Size(batch_shape) + self.event_shape + draws.shape[-1:])
         return Empirical(draws, -1, self.event_dims, validate_args=False)
@@ -230,7 +231,7 @@ class _LinearCDF(Distribution):
     _x: Tensor  # knots of the density, [K] (shared by every row) or [*batch, K]
     _f: Tensor  # CDF at the knots, same shapes
     _mass: Tensor  # probability between neighbouring knots, [K - 1] or [*batch, K - 1]
-    _tails: Optional[tuple[Tensor, Tensor]] = None  # scales [*batch] of the two tails
+    _tails: tuple[Tensor, Tensor] | None = None  # scales [*batch] of the two tails
 
     def _points(self, value: Tensor) -> tuple[Self, Tensor, torch.Size]:
         """``value [*S, *batch]`` as ``[*batch, M]``, the layout in which the points of a
@@ -456,9 +457,9 @@ class QuantileDistribution(_LinearCDF):
 
     def __init__(
         self,
-        levels: Union[Tensor, Sequence[float]],
-        values: Tensor,
-        validate_args: Optional[bool] = None,
+        levels: ArrayLike,
+        values: ArrayLike,
+        validate_args: bool | None = None,
     ) -> None:
         values = _floating(values)
         levels = as_like(levels, values)
@@ -557,8 +558,8 @@ class QuantileDistribution(_LinearCDF):
         return near.movedim(-1, 0).reshape(shape)
 
     def expand(
-        self, batch_shape: _size, _instance: Optional[Distribution] = None
-    ) -> "QuantileDistribution":
+        self, batch_shape: _size, _instance: Distribution | None = None
+    ) -> QuantileDistribution:
         batch_shape = torch.Size(batch_shape)
         levels = self.levels
         if levels.dim() > 1:
@@ -594,9 +595,9 @@ class Histogram(_LinearCDF):
 
     def __init__(
         self,
-        edges: Union[Tensor, Sequence[float]],
-        probs: Tensor,
-        validate_args: Optional[bool] = None,
+        edges: ArrayLike,
+        probs: ArrayLike,
+        validate_args: bool | None = None,
     ) -> None:
         probs = _floating(probs)
         edges = as_like(edges, probs)
@@ -621,7 +622,7 @@ class Histogram(_LinearCDF):
         self.cdf_knots = torch.cat([zero, self.probs.cumsum(-1)], dim=-1).clamp(max=1.0)
         self._x, self._f, self._mass = edges, self.cdf_knots, self.probs
 
-    def expand(self, batch_shape: _size, _instance: Optional[Distribution] = None) -> "Histogram":
+    def expand(self, batch_shape: _size, _instance: Distribution | None = None) -> Histogram:
         batch_shape = torch.Size(batch_shape)
         edges = self.edges
         if edges.dim() > 1:

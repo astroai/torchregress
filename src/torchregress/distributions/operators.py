@@ -28,11 +28,12 @@ import itertools
 import math
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
-from typing import Any, Optional, Union, cast
+from typing import Any, TypeVar, cast
 
 import numpy as np
 import torch
 import torch.utils._pytree as _pytree
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import (
     Bernoulli,
@@ -133,7 +134,7 @@ __all__ = [
     "truncate",
 ]
 
-_Bound = Union[Tensor, float, None]
+_Bound = ArrayLike | None
 _INV_SQRT_PI = 1.0 / math.sqrt(math.pi)
 _INV_SQRT_2PI = 1.0 / math.sqrt(2.0 * math.pi)
 
@@ -240,7 +241,7 @@ def _alike(dists: Sequence[Distribution]) -> list[Distribution]:
 # mixture
 # ---------------------------------------------------------------------------
 
-_Mixer = Callable[[list[Distribution], Optional[Tensor]], Distribution]
+_Mixer = Callable[[list[Distribution], ArrayLike | None], Distribution]
 # Mixtures of types defined elsewhere (joint predictives), registered by their modules.
 _MIXTURES: dict[type, _Mixer] = {}
 
@@ -256,10 +257,10 @@ def _register_mixture(cls: type) -> Callable[[_Mixer], _Mixer]:
 
 
 def mixture(
-    components: Union[Distribution, Sequence[Distribution]],
-    logits: Optional[Tensor] = None,
+    components: Distribution | Sequence[Distribution],
+    logits: ArrayLike | None = None,
     *,
-    dim: Optional[int] = None,
+    dim: int | None = None,
 ) -> Distribution:
     r"""Mixture of predictive distributions.
 
@@ -327,7 +328,7 @@ def mixture(
     return Mixture(comps, logits)
 
 
-def _mixture_reference(components: Sequence[Distribution], logits: Optional[Tensor]) -> Tensor:
+def _mixture_reference(components: Sequence[Distribution], logits: ArrayLike | None) -> Tensor:
     """A tensor with the mixture's dtype and device: from a component, else the logits,
     else one draw (a flow from another library declares neither its dtype nor a mean)."""
     for c in components:
@@ -341,7 +342,7 @@ def _mixture_reference(components: Sequence[Distribution], logits: Optional[Tens
         return components[0].sample()
 
 
-def _weights(logits: Optional[Tensor], batch: tuple[int, ...], k: int, ref: Tensor) -> Tensor:
+def _weights(logits: ArrayLike | None, batch: tuple[int, ...], k: int, ref: Tensor) -> Tensor:
     if logits is None:
         return torch.zeros(batch + (k,), dtype=ref.dtype, device=ref.device)
     logits = as_like(logits, ref)
@@ -352,7 +353,7 @@ def _weights(logits: Optional[Tensor], batch: tuple[int, ...], k: int, ref: Tens
     return logits.expand(shape + (k,))
 
 
-def _same_family(components: Distribution, logits: Optional[Tensor]) -> Distribution:
+def _same_family(components: Distribution, logits: ArrayLike | None) -> Distribution:
     batch, k = components.batch_shape[:-1], components.batch_shape[-1]
     if logits is None and isinstance(components, Empirical):  # the draws of all, together
         draws = components.samples.movedim(1 + len(batch), 1).flatten(0, 1)
@@ -381,8 +382,8 @@ class Mixture(Distribution):
     def __init__(
         self,
         components: Sequence[Distribution],
-        logits: Optional[Tensor] = None,
-        validate_args: Optional[bool] = None,
+        logits: ArrayLike | None = None,
+        validate_args: bool | None = None,
     ) -> None:
         self.components = list(components)
         if not self.components:
@@ -482,7 +483,7 @@ class Mixture(Distribution):
         each = [_log_tail(c, x, upper, before) for c in self.components]
         return log_sum(self.logits + self._stack(each), -1)
 
-    def _tail_quantile(self, q: Tensor, upper: Optional[Tensor] = None) -> Tensor:
+    def _tail_quantile(self, q: Tensor, upper: Tensor | None = None) -> Tensor:
         return _solve(self, q, upper)
 
     def icdf(self, value: Tensor) -> Tensor:
@@ -519,7 +520,7 @@ class Mixture(Distribution):
 # convolve
 # ---------------------------------------------------------------------------
 
-_Conv = Callable[[Any, Any], Optional[Distribution]]
+_Conv = Callable[[Any, Any], Distribution | None]
 _CONVOLUTIONS: dict[tuple[type, type], _Conv] = {}
 
 
@@ -532,7 +533,7 @@ def _register_convolution(type_d: type, type_e: type) -> Callable[[_Conv], _Conv
     return decorator
 
 
-def _closed_convolution(d: Distribution, e: Distribution) -> Optional[Distribution]:
+def _closed_convolution(d: Distribution, e: Distribution) -> Distribution | None:
     from ._affine import shift
 
     for draws, noise in ((d, e), (e, d)):
@@ -549,7 +550,7 @@ def _closed_convolution(d: Distribution, e: Distribution) -> Optional[Distributi
     return None if fn is None else fn(d, e)
 
 
-def _diag_normal(d: Distribution) -> Optional[Normal]:
+def _diag_normal(d: Distribution) -> Normal | None:
     """The Normal base of ``Independent(Normal, 1)``."""
     if is_a(d, Independent) and d.reinterpreted_batch_ndims == 1:
         base = d.base_dist
@@ -558,7 +559,7 @@ def _diag_normal(d: Distribution) -> Optional[Normal]:
     return None
 
 
-def _root(d: Distribution) -> Optional[Tensor]:
+def _root(d: Distribution) -> Tensor | None:
     """``R [*batch, D, K]`` with the covariance ``R R^T`` of a Gaussian over ``D`` targets, or
     ``None`` for another family."""
     if is_a(d, MultivariateNormal):
@@ -597,7 +598,7 @@ def _conv_poisson(d: Poisson, e: Poisson) -> Poisson:
 @_register_convolution(MultivariateNormal, MultivariateNormal)
 @_register_convolution(MultivariateNormal, LowRankMultivariateNormal)
 @_register_convolution(MultivariateNormal, Independent)
-def _conv_mvn(d: MultivariateNormal, e: Distribution) -> Optional[Distribution]:
+def _conv_mvn(d: MultivariateNormal, e: Distribution) -> Distribution | None:
     noise = _root(e)
     if noise is None:
         return None
@@ -607,7 +608,7 @@ def _conv_mvn(d: MultivariateNormal, e: Distribution) -> Optional[Distribution]:
 
 @_register_convolution(LowRankMultivariateNormal, LowRankMultivariateNormal)
 @_register_convolution(LowRankMultivariateNormal, Independent)
-def _conv_low_rank(d: LowRankMultivariateNormal, e: Distribution) -> Optional[Distribution]:
+def _conv_low_rank(d: LowRankMultivariateNormal, e: Distribution) -> Distribution | None:
     loc, factor = d.loc + e.mean, d.cov_factor
     if isinstance(e, LowRankMultivariateNormal):
         factors = [f.expand(loc.shape + f.shape[-1:]) for f in (factor, e.cov_factor)]
@@ -620,14 +621,14 @@ def _conv_low_rank(d: LowRankMultivariateNormal, e: Distribution) -> Optional[Di
 
 
 @_register_convolution(Independent, Independent)
-def _conv_independent(d: Independent, e: Independent) -> Optional[Distribution]:
+def _conv_independent(d: Independent, e: Independent) -> Distribution | None:
     if d.reinterpreted_batch_ndims != e.reinterpreted_batch_ndims:
         return None
     inner = convolve(d.base_dist, e.base_dist)
     return Independent(inner, d.reinterpreted_batch_ndims, validate_args=False)
 
 
-def _conv_mixture(d: MixtureSameFamily, e: Distribution) -> Optional[Distribution]:
+def _conv_mixture(d: MixtureSameFamily, e: Distribution) -> Distribution | None:
     """Mixture + noise: every component convolved with the same noise."""
     nb = len(e.batch_shape)
     noise = _map_params(lambda t: t.unsqueeze(nb), e)  # a component axis of size 1
@@ -639,7 +640,7 @@ def _conv_mixture(d: MixtureSameFamily, e: Distribution) -> Optional[Distributio
     return MixtureSameFamily(d.mixture_distribution, comp, validate_args=False)
 
 
-def _conv_t_mixture(d: StudentTMixture, e: Distribution) -> Optional[Distribution]:
+def _conv_t_mixture(d: StudentTMixture, e: Distribution) -> Distribution | None:
     """A Gaussian-component :class:`StudentTMixture` (an MDN head) + Gaussian noise.
 
     Every component's scale matrix gains the noise covariance; Student-t
@@ -765,7 +766,7 @@ def _limits(d: Any) -> list[Any]:
     return list(_bounds(_constraint(d)))
 
 
-def _carried(d: Any, places: Callable[[Any], Optional[Tensor]]) -> Optional[Tensor]:
+def _carried(d: Any, places: Callable[[Any], Tensor | None]) -> Tensor | None:
     """``places [J, *batch]`` of the density of ``d`` in ascending order, also between limits and
     for the image of a law that has some."""
     if (at := places(d)) is not None:
@@ -777,12 +778,12 @@ def _carried(d: Any, places: Callable[[Any], Optional[Tensor]]) -> Optional[Tens
     return None if at is None else _push(d, at).sort(0).values
 
 
-def _jumps_of(d: Any) -> Optional[Tensor]:
+def _jumps_of(d: Any) -> Tensor | None:
     """The ends of the bins of a histogram, or of a law given by its quantiles."""
     return d._x.expand(*d.batch_shape, d._x.shape[-1]) if isinstance(d, _LinearCDF) else None
 
 
-def _corner_of(d: Any) -> Optional[Tensor]:
+def _corner_of(d: Any) -> Tensor | None:
     """The peak of a Laplace, or of an asymmetric one, which may lie away from the median."""
     return d.loc.unsqueeze(-1) if type(d) in (Laplace, AsymmetricLaplace) else None
 
@@ -878,7 +879,7 @@ def _sum_between(marks: Tensor, y: Tensor) -> tuple[Tensor, Tensor, Tensor]:
 
 
 def convolve(
-    dist: Distribution, noise: Distribution, *, n_samples: Optional[int] = None
+    dist: Distribution, noise: Distribution, *, n_samples: int | None = None
 ) -> Distribution:
     r"""Distribution of ``y = f + e`` for independent ``f ~ dist`` and ``e ~ noise``.
 
@@ -967,7 +968,7 @@ def _merged_terms(terms: list[Distribution]) -> list[Distribution]:
     return terms
 
 
-def _sum_of_two(d: Distribution, e: Distribution, n_samples: Optional[int]) -> Distribution:
+def _sum_of_two(d: Distribution, e: Distribution, n_samples: int | None) -> Distribution:
     for rule in (_conv_by_component, _noisy_counts):
         exact = rule(d, e)
         if exact is not None:
@@ -975,7 +976,7 @@ def _sum_of_two(d: Distribution, e: Distribution, n_samples: Optional[int]) -> D
     return Convolved(d, e, n_samples=n_samples)
 
 
-def _components(d: Any) -> Optional[tuple[Sequence[Distribution], Tensor]]:
+def _components(d: Any) -> tuple[Sequence[Distribution], Tensor] | None:
     """The components and the log weights of a mixture, of the part of one between limits, or of
     the image of one. Each component has one peak, where a quadrature knows its marks."""
     from ._affine import AffineTransformed
@@ -1000,7 +1001,7 @@ def _components(d: Any) -> Optional[tuple[Sequence[Distribution], Tensor]]:
     return [Transformed(c, d.transforms, validate_args=False) for c in parts], logits
 
 
-def _conv_by_component(d: Distribution, e: Distribution) -> Optional[Distribution]:
+def _conv_by_component(d: Distribution, e: Distribution) -> Distribution | None:
     """Of mixtures, on either side: the mixture of the sums of their components."""
     one, two = _components(d), _components(e)
     if one is None and two is None:
@@ -1019,7 +1020,7 @@ def _conv_by_component(d: Distribution, e: Distribution) -> Optional[Distributio
     return mixture(cast(list[Distribution], sums), logits.flatten(-2))
 
 
-def _noisy_counts(d: Any, e: Distribution) -> Optional[Distribution]:
+def _noisy_counts(d: Any, e: Distribution) -> Distribution | None:
     """``d + e`` for a ``d`` with point masses that has other units, or a few values."""
     from ._affine import AffineTransformed, _apply, _Map, shift
 
@@ -1087,8 +1088,8 @@ class Convolved(Distribution):
         self,
         base: Distribution,
         noise: Distribution,
-        n_samples: Optional[int] = None,
-        validate_args: Optional[bool] = None,
+        n_samples: int | None = None,
+        validate_args: bool | None = None,
     ) -> None:
         batch = torch.broadcast_shapes(base.batch_shape, noise.batch_shape)
         self.base = base if base.batch_shape == batch else _expanded(base, batch)
@@ -1285,8 +1286,8 @@ class Convolved(Distribution):
         self,
         value: Tensor,
         upper: bool,
-        parts: Optional[_Parts] = None,
-        marks: Optional[list[_Marks]] = None,
+        parts: _Parts | None = None,
+        marks: list[_Marks] | None = None,
     ) -> Tensor:
         """``log F(value)``, or ``log(1 - F(value))`` if ``upper``."""
         if self.event_shape:
@@ -1316,7 +1317,7 @@ class Convolved(Distribution):
     def cdf(self, value: Tensor) -> Tensor:
         return self._log_tail(value, upper=False).exp()
 
-    def _tail_quantile(self, q: Tensor, upper: Optional[Tensor] = None) -> Tensor:
+    def _tail_quantile(self, q: Tensor, upper: Tensor | None = None) -> Tensor:
         parts = (base, noise), _ = self._parts()  # once for every step of the search
         marks = [_marks_before(base), _marks(noise)]
         tail = functools.partial(self._log_tail, parts=parts, marks=marks)
@@ -1346,7 +1347,7 @@ _CORNER = np.einsum("i,ia,ib->ab", _WEIGHTS, _UPTO / _WEIGHTS, 1.0 - _UPTO / _WE
 _CORNER = _CORNER + _CORNER.T - _GAP
 
 
-def _mean_distance(x: Tensor, sigma: Union[Tensor, float]) -> Tensor:
+def _mean_distance(x: Tensor, sigma: Tensor | float) -> Tensor:
     """``E|x + sigma Z|`` for a standard normal ``Z``."""
     unit = math.sqrt(2.0) * sigma
     z = x / unit
@@ -1452,7 +1453,7 @@ def _noisy_score(laws: list[Any], weights: Tensor, y: Tensor) -> tuple[Tensor, T
 
 
 @closed_form(Convolved)
-def _crps_with_noise(d: Any, y: Tensor) -> Optional[Tensor]:
+def _crps_with_noise(d: Any, y: Tensor) -> Tensor | None:
     """Of a sum with normal noise, or of a mixture of such sums; ``None`` for all others, and for
     the image of a law under a map with a pole at one of its ends, which would be a node. Rows
     that the nodes do not resolve go to the integral of the CDF."""
@@ -1513,7 +1514,7 @@ for _noise_type in (Normal, MultivariateNormal, LowRankMultivariateNormal, Indep
 # ---------------------------------------------------------------------------
 
 
-def _bound(value: _Bound, base: Distribution) -> Optional[Tensor]:
+def _bound(value: _Bound, base: Distribution) -> Tensor | None:
     """A limit in the layout, the dtype and on the device of the values of ``base``."""
     if value is None:
         return None
@@ -1604,8 +1605,8 @@ def _bounded(cls: type, dist: Distribution, low: _Bound, high: _Bound) -> Distri
 
 
 def _tighter(
-    one: Optional[Tensor], two: Any, pick: Callable[[Tensor, Tensor], Tensor]
-) -> Optional[Tensor]:
+    one: Tensor | None, two: Any, pick: Callable[[Tensor, Tensor], Tensor]
+) -> Tensor | None:
     """The one of two limits, each of which may be missing, that lies inside the other."""
     if one is None or two is None:
         return two if one is None else one
@@ -1633,7 +1634,8 @@ def _bounded_image(cls: type, dist: Any, low: _Bound, high: _Bound) -> Distribut
 
 
 def censor(dist: Distribution, low: _Bound = None, high: _Bound = None) -> Distribution:
-    r"""``dist`` with values below ``low`` reported at ``low`` and above ``high`` at ``high``.
+    r"""What an instrument with limits reports: values below ``low`` read ``low``, values above
+    ``high`` read ``high``.
 
     .. math::
         p(y) = \begin{cases}
@@ -1642,18 +1644,22 @@ def censor(dist: Distribution, low: _Bound = None, high: _Bound = None) -> Distr
             P(Y \ge \text{high}) & y = \text{high}
         \end{cases}
 
-    The bounds carry point masses: an upper limit (only ``y <= limit`` is known) is
-    a row with ``low=limit`` and ``y = limit``, a saturated value one with
-    ``high=level`` and ``y = level``, also for counts. Bounds are per row (they
-    broadcast against the batch shape, and ``[N]`` and ``[N, 1]`` are the same for
-    one target); ``-inf``/``inf`` means none. Censor last, in the units of the
-    targets, as in ``censor(propagate(units, dist), low)``: a bound that goes through
-    a change of units may miss its targets by a rounding error.
-    ``log_prob`` is the censored log-likelihood: the log density between the
-    bounds and the log mass at them. ``Independent`` distributions are censored
-    component by component. The calibrated intervals of a conformal output are cut at
-    the limits, and keep their coverage: ``interval(censor(out, low=0.0))`` for a target that
-    cannot be negative.
+    The limits carry point masses, and ``log_prob`` is the censored log-likelihood: the log
+    density between the limits, the log mass at them. A row that says no more than
+    ``y <= limit`` has ``low=limit`` and the target ``limit``; a saturated value has
+    ``high=level`` and the target ``level``. Counts work in the same way.
+
+    Censor last, in the units of the targets, as in ``censor(propagate(units, dist), low)``: a
+    limit that goes through a change of units may miss its targets by a rounding error. The
+    calibrated intervals of a conformal output are cut at the limits and keep their coverage:
+    ``interval(censor(out, low=0.0))`` for a target that cannot be negative.
+
+    Args:
+        dist: Distribution of the value that an instrument without limits would report.
+            ``Independent`` distributions are censored target by target.
+        low: Lower limit, a number or one per row (``[N]`` and ``[N, 1]`` are the same for one
+            target); ``-inf`` or ``None`` for none.
+        high: Upper limit, likewise; ``inf`` or ``None`` for none.
 
     Example:
         >>> import torch
@@ -1681,7 +1687,7 @@ class Censored(_Bounded):
         base: Distribution,
         low: _Bound = None,
         high: _Bound = None,
-        validate_args: Optional[bool] = None,
+        validate_args: bool | None = None,
     ) -> None:
         super().__init__(base, low, high)
 
@@ -1773,16 +1779,22 @@ class Censored(_Bounded):
 
 
 def truncate(dist: Distribution, low: _Bound = None, high: _Bound = None) -> Distribution:
-    r"""``dist`` restricted to ``[low, high]`` and renormalised.
+    r"""``dist`` given that the value lies in ``[low, high]``: cut there and renormalised.
 
     .. math::
         p(y) = \frac{f(y)\, \mathbf 1\{\text{low} \le y \le \text{high}\}}
                     {F(\text{high}) - F(\text{low})}
 
-    Use it when rows outside the bounds were never observed (selection in the
-    likelihood). Bounds are per row, as in :func:`censor`. Sampling needs
-    ``icdf`` (a search on ``cdf`` otherwise, without gradients). ``Independent``
-    distributions are truncated component by component.
+    Use it when rows outside the bounds never enter the table, such as events too weak to
+    trigger a detector; :func:`censor` is for rows that are listed at the limit. Draws carry
+    gradients if ``dist`` has an ``icdf``; otherwise they come from a search on ``cdf``, without
+    gradients.
+
+    Args:
+        dist: Distribution before the selection. ``Independent`` distributions are truncated
+            target by target.
+        low: Lower bound, a number or one per row, as in :func:`censor`.
+        high: Upper bound, likewise.
 
     Example:
         >>> import torch
@@ -1795,7 +1807,7 @@ def truncate(dist: Distribution, low: _Bound = None, high: _Bound = None) -> Dis
     return _bounded(Truncated, dist, low, high)
 
 
-def _draws_left(d: Any) -> Optional[tuple[Tensor, Tensor]]:
+def _draws_left(d: Any) -> tuple[Tensor, Tensor] | None:
     """The draws ``[S, *batch]`` of an :class:`Empirical` between limits, from the smallest to the
     largest, and which of them a truncation leaves; ``None`` for any other distribution."""
     if type(d) is Empirical:
@@ -1810,8 +1822,8 @@ def _draws_left(d: Any) -> Optional[tuple[Tensor, Tensor]]:
 
 def _tails(
     d: Distribution,
-    low: Optional[Tensor],
-    high: Optional[Tensor],
+    low: Tensor | None,
+    high: Tensor | None,
     before: tuple[bool, bool] = (True, False),
 ) -> tuple[Tensor, Tensor, Tensor, Tensor]:
     """``log F`` at ``low`` and ``high``, then ``log(1 - F)``, where a point mass at each of the two
@@ -1835,8 +1847,8 @@ def _tails(
 
 def _log_interval_mass(
     d: Distribution,
-    low: Optional[Tensor],
-    high: Optional[Tensor],
+    low: Tensor | None,
+    high: Tensor | None,
     before: tuple[bool, bool] = (True, False),
 ) -> Tensor:
     """``log P(low <= Y <= high)`` from whichever tail keeps the precision; the interval starts and
@@ -1859,7 +1871,7 @@ class Truncated(Integrated, _Bounded):
         base: Distribution,
         low: _Bound = None,
         high: _Bound = None,
-        validate_args: Optional[bool] = None,
+        validate_args: bool | None = None,
     ) -> None:
         super().__init__(base, low, high)
 
@@ -1938,7 +1950,7 @@ class Truncated(Integrated, _Bounded):
         ``z = sign (mode + t)``."""
         loc, scale = self.base.loc, self.base.scale
 
-        def standard(bound: Optional[Tensor], missing: float) -> Tensor:
+        def standard(bound: Tensor | None, missing: float) -> Tensor:
             if bound is None:
                 return torch.full_like(loc, missing)
             none = torch.isinf(bound)
@@ -2034,7 +2046,7 @@ def _crps_left(x: Tensor, left: Tensor, y: Tensor) -> Tensor:
 
 
 @closed_form(Censored)
-def _crps_censored(d: Any, y: Tensor) -> Optional[Tensor]:
+def _crps_censored(d: Any, y: Tensor) -> Tensor | None:
     r"""Between the bounds the CDF is that of the base; for a Normal
     :math:`\int_a^b (\Phi(t) - 1\{t \ge z\})^2 dt + |z - z_c|`."""
     if (found := _draws_left(d)) is not None:
@@ -2047,7 +2059,7 @@ def _crps_censored(d: Any, y: Tensor) -> Optional[Tensor]:
 
 
 @closed_form(Truncated)
-def _crps_truncated(d: Any, y: Tensor) -> Optional[Tensor]:
+def _crps_truncated(d: Any, y: Tensor) -> Tensor | None:
     r"""Truncated Normal: :math:`\int_{-\infty}^y F^2 + \int_y^\infty (1 - F)^2`, by quadrature
     over the parts where the integrands are neither 0 nor 1."""
     if (found := _draws_left(d)) is not None:
@@ -2077,7 +2089,7 @@ def _crps_truncated(d: Any, y: Tensor) -> Optional[Tensor]:
 # ---------------------------------------------------------------------------
 
 # A rule returns None for what has no closed form.
-_Marg = Callable[[Any, list[int], bool], Optional[Distribution]]
+_Marg = Callable[[Any, list[int], bool], Distribution | None]
 _MARGINALS: dict[type, _Marg] = {}
 # Rules matched with isinstance when the exact type has none: a base class whose
 # subclasses share one rule (JointPredictive, registered by torchregress.joint).
@@ -2092,14 +2104,14 @@ def _register_marginal(cls: type, *, subclasses: bool = False) -> Callable[[_Mar
     return decorator
 
 
-def _closed_marginal(dist: Distribution, idx: list[int], squeeze: bool) -> Optional[Distribution]:
+def _closed_marginal(dist: Distribution, idx: list[int], squeeze: bool) -> Distribution | None:
     fn = _MARGINALS.get(law_of(type(dist)))
     if fn is None:
         fn = next((f for base, f in _MARGINAL_BASES.items() if isinstance(dist, base)), None)
     return None if fn is None else fn(dist, idx, squeeze)
 
 
-def _targets(dist: Distribution, dims: Union[int, Sequence[int]], name: str) -> list[int]:
+def _targets(dist: Distribution, dims: int | Sequence[int], name: str) -> list[int]:
     """The event components ``dims`` of ``dist``, counted from zero."""
     if not dist.event_shape:
         raise ValueError(f"{type(dist).__name__} has one target, {name} needs several")
@@ -2112,10 +2124,9 @@ def _targets(dist: Distribution, dims: Union[int, Sequence[int]], name: str) -> 
     return [i % size for i in idx]
 
 
-def marginal(dist: Distribution, dims: Union[int, Sequence[int]]) -> Distribution:
-    r"""Marginal distribution of the event components ``dims``, with the others integrated out.
+def marginal(dist: Distribution, dims: int | Sequence[int]) -> Distribution:
+    r"""Distribution of some of the targets, with the others integrated out.
 
-    An integer drops the event axis (a univariate result); a sequence keeps it.
     Exact for multivariate Normals (full and low-rank), ``Independent``
     distributions, mixtures of these, :class:`StudentTMixture`, draws
     (:class:`Empirical`), the results of :func:`convolve` and :func:`mixture`, and any of
@@ -2125,6 +2136,11 @@ def marginal(dist: Distribution, dims: Union[int, Sequence[int]]) -> Distributio
     rows in parts.
     For a sequence, a :class:`~torchregress.joint.JointPredictive` returns its own
     ``marginal(dims)``.
+
+    Args:
+        dist: Distribution over several targets, ``event_shape == (D,)``.
+        dims: The targets to keep. An integer keeps one and drops the event axis; a sequence
+            keeps the axis, also with one target.
 
     Example:
         >>> import torch
@@ -2193,13 +2209,13 @@ def _marginal_mixture_same_family(
 
 @_register_marginal(Mixture)
 def _marginal_mixture(d: Mixture, idx: list[int], squeeze: bool) -> Distribution:
-    dims: Union[int, list[int]] = idx[0] if squeeze else idx
+    dims: int | list[int] = idx[0] if squeeze else idx
     return Mixture([marginal(c, dims) for c in d.components], d.logits)
 
 
 @_register_marginal(Convolved)
 def _marginal_convolved(d: Convolved, idx: list[int], squeeze: bool) -> Distribution:
-    dims: Union[int, list[int]] = idx[0] if squeeze else idx
+    dims: int | list[int] = idx[0] if squeeze else idx
     return convolve(marginal(d.base, dims), marginal(d.noise, dims), n_samples=d.n_samples)
 
 
@@ -2216,7 +2232,7 @@ def _marginal_empirical(d: Empirical, idx: list[int], squeeze: bool) -> Distribu
 @_register_marginal(TransformedDistribution)
 def _marginal_transformed(
     d: TransformedDistribution, idx: list[int], squeeze: bool
-) -> Optional[Distribution]:
+) -> Distribution | None:
     maps = elementwise(d)
     if maps is None or not d.base_dist.event_shape:
         return None  # a transform that mixes the targets, as in a flow
@@ -2279,12 +2295,13 @@ def _marginal_student_t_mixture(d: StudentTMixture, idx: list[int], squeeze: boo
 
 # From a law, its known targets, the others, and the values ``[*batch, k]`` of the known ones.
 # A rule returns None for what has no closed form.
-_Given = Callable[[Any, list[int], list[int], Tensor], Optional[Distribution]]
+_Given = Callable[[Any, list[int], list[int], Tensor], Distribution | None]
 _CONDITIONS: dict[type, _Given] = {}
+_G = TypeVar("_G", bound=_Given)
 
 
-def _register_condition(cls: type) -> Callable[[_Given], _Given]:
-    def decorator(fn: _Given) -> _Given:
+def _register_condition(cls: type) -> Callable[[_G], _G]:
+    def decorator(fn: _G) -> _G:
         _CONDITIONS[cls] = fn
         return fn
 
@@ -2298,17 +2315,15 @@ def _times(a: Tensor, x: Tensor) -> Tensor:
 
 def _closed_condition(
     dist: Any, known: list[int], rest: list[int], y: Tensor
-) -> Optional[Distribution]:
+) -> Distribution | None:
     if hasattr(dist, "_condition"):  # a joint predictive
-        return cast(Optional[Distribution], dist._condition(known, rest, y))
+        return cast(Distribution | None, dist._condition(known, rest, y))
     fn = _CONDITIONS.get(law_of(type(dist)))
     return None if fn is None else fn(dist, known, rest, y)
 
 
-def condition(
-    dist: Distribution, dims: Union[int, Sequence[int]], values: Union[Tensor, float]
-) -> Distribution:
-    r"""Distribution of the other event components once the components ``dims`` are known.
+def condition(dist: Distribution, dims: int | Sequence[int], values: ArrayLike) -> Distribution:
+    r"""Distribution of the other targets, once the targets ``dims`` are known.
 
     .. math::
         p(y_{\mathrm{rest}} \mid y_{\mathrm{dims}}) =
@@ -2402,7 +2417,7 @@ def _given_independent(
 @_register_condition(MixtureSameFamily)
 def _given_mixture_same_family(
     d: MixtureSameFamily, known: list[int], rest: list[int], y: Tensor
-) -> Optional[Distribution]:
+) -> Distribution | None:
     parts, y = d.component_distribution, y.unsqueeze(-2)
     y = y.expand(*parts.batch_shape, len(known))
     given = _closed_condition(parts, known, rest, y)
@@ -2415,9 +2430,7 @@ def _given_mixture_same_family(
 
 
 @_register_condition(Mixture)
-def _given_mixture(
-    d: Mixture, known: list[int], rest: list[int], y: Tensor
-) -> Optional[Distribution]:
+def _given_mixture(d: Mixture, known: list[int], rest: list[int], y: Tensor) -> Distribution | None:
     given = [_closed_condition(c, known, rest, y) for c in d.components]
     if any(g is None for g in given):
         return None
@@ -2452,7 +2465,7 @@ def _given_student_t_mixture(
 @_register_condition(TransformedDistribution)
 def _given_transformed(
     d: TransformedDistribution, known: list[int], rest: list[int], y: Tensor
-) -> Optional[Distribution]:
+) -> Distribution | None:
     seen, left = (_marginal_transformed(d, idx, False) for idx in (known, rest))
     if seen is None or left is None:
         return None
@@ -2489,17 +2502,17 @@ def _per_target(dist: Distribution) -> Distribution:
     return _map_params(lambda *t: torch.stack(t, dim=axis), *marginals)
 
 
-def _closed_marginals(dist: Any) -> Optional[Distribution]:
+def _closed_marginals(dist: Any) -> Distribution | None:
     """The marginals of a distribution over ``D`` targets, as in :func:`_per_target`, if they have
     closed forms."""
     if hasattr(dist, "_closed_marginals"):  # a joint predictive
-        return cast(Optional[Distribution], dist._closed_marginals())
+        return cast(Distribution | None, dist._closed_marginals())
     return None if _closed_marginal(dist, [0], True) is None else _per_target(dist)
 
 
 def several_moments(
     dist: Distribution, covariance: bool = False
-) -> tuple[Tensor, Tensor, Optional[Tensor]]:
+) -> tuple[Tensor, Tensor, Tensor | None]:
     """Mean and variance ``[*batch, D]`` and, if asked, covariance ``[*batch, D, D]`` of a
     distribution over ``D`` targets that has no formula for them.
 
@@ -2524,7 +2537,7 @@ def several_moments(
     return mean, variance, cast(Tensor, cov) * scale.unsqueeze(-1) * scale.unsqueeze(-2)
 
 
-def _covariance(dist: Distribution) -> Optional[Tensor]:
+def _covariance(dist: Distribution) -> Tensor | None:
     """Covariance ``[*batch, D, D]`` of a distribution over ``D`` targets, or ``None`` where it
     has no closed form."""
     try:
@@ -2537,7 +2550,7 @@ def _covariance(dist: Distribution) -> Optional[Tensor]:
             covs = [_covariance(c) for c in dist.components]
             if any(c is None for c in covs):
                 return None
-            cov: Optional[Tensor] = torch.stack(cast(list[Tensor], covs), dim=-3)
+            cov: Tensor | None = torch.stack(cast(list[Tensor], covs), dim=-3)
             means = dist._stack([with_moments(c).mean for c in dist.components])
             weights = dist.probs
         else:

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import math
-from typing import Optional, Union
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import Normal, StudentT
 
@@ -88,8 +88,8 @@ class BayesianLinearHead(Shown):
     def __init__(
         self,
         *,
-        prior_precision: Optional[float] = None,
-        noise_std: Optional[float] = None,
+        prior_precision: float | None = None,
+        noise_std: float | None = None,
         forgetting: float = 1.0,
     ) -> None:
         if prior_precision is not None and not prior_precision > 0:
@@ -102,14 +102,14 @@ class BayesianLinearHead(Shown):
         self.noise_std = noise_std
         self.forgetting = float(forgetting)
         # Weighted second moments of (1, features, targets), about an origin near the first rows.
-        self._moments: Optional[Tensor] = None
-        self._origin: Optional[Tensor] = None
+        self._moments: Tensor | None = None
+        self._origin: Tensor | None = None
         self._n_features = 0
         self._target_shape = torch.Size()
-        self._posterior: Optional[dict[str, Tensor]] = None
+        self._posterior: dict[str, Tensor] | None = None
 
     def fit(
-        self, features: Tensor, y: Tensor, *, weights: Optional[Tensor] = None
+        self, features: ArrayLike, y: ArrayLike, *, weights: ArrayLike | None = None
     ) -> BayesianLinearHead:
         """The posterior from rows ``features [n, d]`` and ``y [n]`` or ``[n, D]``, for which
         the ``D`` targets have their own coefficients and noise. ``weights`` multiply the log
@@ -118,9 +118,15 @@ class BayesianLinearHead(Shown):
         return self.update(features, y, weights=weights)
 
     def update(
-        self, features: Tensor, y: Tensor, *, weights: Optional[Tensor] = None
+        self, features: ArrayLike, y: ArrayLike, *, weights: ArrayLike | None = None
     ) -> BayesianLinearHead:
-        """Add rows to those seen so far, after forgetting some of these."""
+        """Add rows to those seen so far, after forgetting some of these.
+
+        Args:
+            features: Features ``[n, d]`` of the new rows.
+            y: Their targets, ``[n]`` or ``[n, D]``.
+            weights: Weight of each new row, which multiplies its log likelihood.
+        """
         phi, target = _rows(features), to_tensor(y).detach()
         n = len(phi)
         if not n:
@@ -148,9 +154,7 @@ class BayesianLinearHead(Shown):
         self._posterior = None
         return self
 
-    def distribution(
-        self, features: Tensor, *, include_noise: bool = True
-    ) -> Union[Normal, StudentT]:
+    def distribution(self, features: ArrayLike, *, include_noise: bool = True) -> Normal | StudentT:
         """The prediction for rows ``features [n, d]``, with the batch shape of ``y``. Without
         ``include_noise`` it is the posterior of the mean :math:`a + \\beta^\\top \\phi(x)`."""
         post = self._solve()
@@ -258,7 +262,7 @@ class BayesianLinearHead(Shown):
         return basis, gain, projected, evidence(log_tau.unsqueeze(0))[0]
 
 
-def _rows(features: Tensor) -> Tensor:
+def _rows(features: ArrayLike) -> Tensor:
     phi = to_f64(features).detach()
     if phi.dim() != 2:
         raise ValueError(f"features must be [n, d], got {list(phi.shape)}")
