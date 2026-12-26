@@ -61,7 +61,7 @@ print(coverage(out, y[test], mask=seen[test]), interval_width(out, mask=seen[tes
 ```
 
 Compare models by the scores of their own predictions, and use the conformal step for the intervals:
-here they cover about 90% of the test targets, with a mean width near 110. Every loss and metric takes
+here they cover about 90% of the test targets, with a mean width near 105. Every loss and metric takes
 `mask` (true where the target was observed; the other values may be NaN) and `weights`.
 
 Any `torch.nn.Module` can take the place of the small network. For a table,
