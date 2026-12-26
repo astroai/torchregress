@@ -76,7 +76,7 @@ class RegressionCalibration(Shown):
 
     def fit(self, x: Distribution) -> Self:
         """Estimate the mean and covariance of the clean inputs from noisy rows ``x``."""
-        w, noise = noisy_rows(x)
+        w, noise = noisy_rows(x, least=2)
         dense = noise.dim() == 3
         noise_var = noise.diagonal(dim1=-2, dim2=-1) if dense else noise
         total = w.var(0)

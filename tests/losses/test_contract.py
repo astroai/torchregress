@@ -93,6 +93,37 @@ def test_a_masked_row_is_a_missing_row(name: str) -> None:
 
 
 @every
+def test_nothing_to_learn_from_costs_nothing(name: str) -> None:
+    """A batch of masked rows, and one without rows, as a semi-supervised step may have."""
+    case, y_pred, y, extra = _inputs(name)
+    empty = {k: v[:0] if v.dim() and len(v) == N else v for k, v in extra.items()}
+    none = {"mask": torch.zeros(N, dtype=torch.bool)}
+    for rows, target, more in ((y_pred, y, {**extra, **none}), (y_pred[:0], y[:0], empty)):
+        rows = rows.clone().requires_grad_()
+        for reduction in ("mean", "sum"):
+            loss = _call(case, rows, target, reduction=reduction, **more)
+            loss.backward()
+            assert loss.item() == 0.0 and not rows.grad.any()
+        each = _call(case, rows, target, reduction="none", **more)
+        assert each.shape == (len(rows), *case.values[1:]) and not each.any()
+
+
+@every
+def test_a_missing_target_without_a_mask_shows(name: str) -> None:
+    case, y_pred, y, extra = _inputs(name)
+    y = y.float()
+    y[2] = float("nan")
+    if name == "CumulativeLinkLoss":  # NaN is no class
+        with pytest.raises(ValueError, match="class indices"):
+            _call(case, y_pred, y, **extra)
+        return
+    assert bool(_call(case, y_pred, y, **extra).isnan())
+    each = _call(case, y_pred, y, reduction="none", **extra).isnan().reshape(N, -1)
+    others = torch.arange(N) != 2
+    assert bool(each[2].any()) and (name == "BalancedMSELoss" or not each[others].any())
+
+
+@every
 def test_dtypes(name: str) -> None:
     case, y_pred, y, extra = _inputs(name)
     double = {k: v.double() if v.is_floating_point() else v for k, v in extra.items()}

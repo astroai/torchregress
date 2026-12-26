@@ -117,6 +117,9 @@ class OrthogonalDistanceRegressionLoss(BaseLoss):
                 "pass the observed input as Normal(x, sigma_x) or MultivariateNormal(x, cov) and "
                 "the observed target as Normal(y, sigma_y)"
             )
+        if is_a(base, Normal) and len(base.batch_shape) == 1 and not y_pred.event_shape:
+            loc, scale = base.loc.unsqueeze(-1), base.scale.unsqueeze(-1)  # one feature
+            y_pred = Normal(loc, scale, validate_args=False)
         x, dense = y_pred.mean, isinstance(y_pred, _DENSE)
         root = cast(Tensor, _root(y_pred)) if dense else y_pred.stddev  # of Sigma_x
         y, precision = _columns(target.loc, x), _columns(1.0 / target.scale, x)

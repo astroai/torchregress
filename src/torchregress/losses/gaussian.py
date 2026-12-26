@@ -22,7 +22,7 @@ from ..distributions._support import is_a
 from ..distributions.crps import exact_crps
 from ..distributions.masking import decoupled, fill_masked, match_target
 from ..utils.numerics import as_like, matvec
-from ..utils.reduction import effective_weights
+from ..utils.reduction import by_row, effective_weights
 from ..utils.validation import match_shape, validate_positive
 from .base import DistributionLoss
 
@@ -122,7 +122,9 @@ class GaussianNLLLoss(DistributionLoss):
                 )
             y_pred = y_pred.chunk(2, dim=-1)
         mean, raw = map(self._outputs, y_pred)
-        std = spread(raw).clamp_min(math.sqrt(self.min_variance))
+        std = spread(raw)
+        # The gradient passes the floor, so that a spread below it can grow again.
+        std = std + (math.sqrt(self.min_variance) - std).clamp_min(0.0).detach()
         return Normal(mean, std, validate_args=False)
 
     def _elementwise(
@@ -321,14 +323,14 @@ class _CovarianceLoss(DistributionLoss):
         y_pred, d = self._outputs(y_pred), self.n_targets
         mean = y_pred[..., :d]
         resid = match_shape(target.to(mean), mean.shape) - mean
-        count, rows = torch.full_like(mean[..., 0], d), None
+        count = torch.full_like(mean[..., 0], d)
         if mask is not None:
             mask = effective_weights(mean, mask) > 0
-            count, rows = mask.sum(-1).to(mean), mask.any(-1)
+            count = mask.sum(-1).to(mean)
             resid = torch.where(mask, resid, 0.0)
         quad, half_log_det = self._terms(y_pred[..., d:], resid, mask)
         loss = 0.5 * quad + half_log_det + 0.5 * math.log(2.0 * math.pi) * count
-        return self._reduce_rows(loss, mask, rows, weights)
+        return self._reduce(loss, *by_row(loss, mask, weights))
 
 
 class MultivariateGaussianLoss(_CovarianceLoss):

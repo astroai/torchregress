@@ -36,6 +36,15 @@ def test_linear_model_has_the_textbook_distance(line) -> None:
     )
 
 
+def test_one_input_may_have_an_axis_or_not() -> None:
+    torch.manual_seed(1)
+    x, y, s_x, s_y = (t.abs() + 0.1 for t in torch.randn(4, 6, dtype=F64))
+    loss = OrthogonalDistanceRegressionLoss(lambda t: 2 * t, reduction="none")
+    want = (y - 2 * x).square() / (s_y.square() + 4 * s_x.square())
+    for noisy in (Normal(x, s_x), Normal(x[:, None], s_x[:, None])):
+        torch.testing.assert_close(loss(noisy, Normal(y, s_y)), want)
+
+
 @pytest.mark.parametrize("kind", ["dense", "low_rank"])
 def test_correlated_input_noise(line, kind) -> None:
     torch.manual_seed(1)

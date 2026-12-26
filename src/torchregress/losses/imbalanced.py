@@ -10,6 +10,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch import Tensor
 
+from .._predictions import rows2d
+from ..utils.numerics import as_float
 from ..utils.validation import validate_positive
 from .base import BaseLoss
 
@@ -85,7 +87,7 @@ class DensityWeights(nn.Module):
 
     def fit(self, y: Tensor) -> DensityWeights:
         """Estimate the density of the training targets ``y`` and return ``self``."""
-        y, device = self._scalar(y.detach()), self.grid.device
+        y, device = self._scalar(as_float(y).detach()), self.grid.device
         double = y.dtype == torch.float64 and device.type != "mps"  # the digits of a date
         y = y[y.isfinite()].to(device, torch.float64 if double else torch.float32)
         if y.numel() < 2 or y.min() == y.max():
@@ -122,6 +124,7 @@ class DensityWeights(nn.Module):
         """Weight of each target."""
         if not self.log_weights.numel():
             raise RuntimeError("call fit(y) with the training targets first")
+        y = as_float(y)
         values = self._scalar(y).to(self.grid)
         finite = values.isfinite()
         low, fraction = self._cell(torch.where(finite, values, self.grid[0]))
@@ -213,9 +216,9 @@ class BalancedMSELoss(BaseLoss):
         n = len(target)
         rows = torch.ones(n, dtype=torch.bool, device=target.device)
         if mask is not None:
-            rows = mask.to(rows).reshape(n, -1).all(-1)
-        y = target.reshape(n, -1)
-        distance = (y_pred.reshape(n, 1, -1) - y).square().sum(-1)
+            rows = rows2d(mask.to(rows)).all(-1)
+        y = rows2d(target)
+        distance = (rows2d(y_pred)[:, None] - y).square().sum(-1)
         # A dropped row leaves every sum over the batch, but keeps its own term finite.
         itself = torch.eye(n, dtype=torch.bool, device=target.device)
         return distance.masked_fill(~rows & ~itself, math.inf), y, rows
@@ -240,6 +243,8 @@ class BalancedMSELoss(BaseLoss):
         half, own = 0.5 * y.shape[1], distance.diagonal()
         least = torch.where(spread > 0, half / (9.0 * spread).clamp_min(info.tiny), 0.0)
         rate = torch.maximum(half / (mean(own) + info.eps**2 * spread).clamp_min(info.tiny), least)
+        # Without rows, or with equal targets that are all met, any finite rate gives 0.
+        rate = torch.where(mean(own) + spread > 0, rate, info.max**0.5)
         for _ in range(2):
             u = rate * distance
             share = (-u).softmax(1)

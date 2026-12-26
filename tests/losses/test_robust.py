@@ -13,6 +13,7 @@ from torchregress.losses import (
     GaussianNLLLoss,
     GroupDROLoss,
     MultiQuantileLoss,
+    MultivariateGaussianLoss,
     RobustLoss,
     TukeyBiweightLoss,
     WeightedHuberLoss,
@@ -89,6 +90,10 @@ def test_tukey_and_huber_are_the_textbook_formulas() -> None:
     c = 4.685
     tukey = [c**2 / 6 * (1 - (1 - (v / c) ** 2) ** 3) if v < c else c**2 / 6 for v in r.tolist()]
     torch.testing.assert_close(TukeyBiweightLoss(reduction="none")(r, 0 * r), torch.tensor(tukey))
+    small = torch.tensor([1e-4])  # the square of the residual, not a difference of ones
+    torch.testing.assert_close(
+        TukeyBiweightLoss(reduction="none")(small, 0 * small), small**2 / 2, rtol=1e-6, atol=0
+    )
     torch.testing.assert_close(
         WeightedHuberLoss(1.0, reduction="none")(r, 0 * r), torch.tensor([0.125, 1.5, 99.5])
     )
@@ -132,6 +137,28 @@ def test_cvar_and_group_dro_take_any_loss(base, width) -> None:
     assert y_pred.grad.abs().sum() > 0 and base.reduction == "mean"
     group = torch.arange(10) % 2
     assert GroupDROLoss(2, base_loss=base)(y_pred, y, group=group).isfinite()
+
+
+def test_a_row_with_some_targets_missing_counts_under_a_joint_loss() -> None:
+    """The joint loss integrates the missing targets out; the row keeps its weight, the mean over
+    its observed targets, and a weight behind the mask may be NaN."""
+    joint = MultivariateGaussianLoss(2, reduction="none")
+    y_pred, y = torch.randn(6, joint.n_outputs), torch.randn(6, 2)
+    mask = torch.tensor([[1, 1], [1, 0], [0, 1], [0, 0], [1, 1], [1, 0]], dtype=torch.bool)
+    each, group = joint(y_pred, y, mask=mask), torch.zeros(6, dtype=torch.long)
+    some = mask.any(1)
+    for loss, extra in (
+        (CVaRLoss(1.0, joint), {}),
+        (GroupDROLoss(1, base_loss=joint), {"group": group}),
+    ):
+        torch.testing.assert_close(loss(y_pred, y, mask=mask, **extra), each[some].mean())
+        w = torch.where(mask, torch.rand(6, 2), torch.nan)
+        rows = w.nanmean(1).nan_to_num(0.0)
+        want = (rows * each).sum() / rows.sum()
+        torch.testing.assert_close(loss(y_pred, y, mask=mask, weights=w, **extra), want)
+        joint.reduction = "mean"
+        torch.testing.assert_close(joint(y_pred, y, mask=mask, weights=w), want)
+        joint.reduction = "none"
 
 
 @pytest.mark.parametrize("alpha", [0.0, 1.1, -0.1])

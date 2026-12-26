@@ -10,7 +10,7 @@ from torch import Tensor
 
 from ..losses.robust import barron_rho
 from ..losses.student_t import _student_t_rho, _student_t_weight, _validated_nu
-from ..utils.numerics import MAD_TO_SIGMA, as_like, median
+from ..utils.numerics import MAD_TO_SIGMA, as_float, as_like, median, to_tensor
 
 __all__ = ["iteratively_reweighted_fit", "robust_weights"]
 
@@ -61,7 +61,8 @@ def iteratively_reweighted_fit(
     :func:`batched_iteratively_reweighted_fit`.
 
     Args:
-        residuals: Residuals ``[N]``, or ``[N, D]`` for ``D`` targets, of a state.
+        residuals: Residuals ``[N]``, or ``[N, D]`` for ``D`` targets, of a state: a tensor or
+            an array.
         refit: New state from the current one and the precision of the rows, ``w`` times
             ``precision``: ``[N]``, ``[N, D]`` when ``precision`` or ``mask`` is, or
             ``[N, D, D]``.
@@ -104,14 +105,15 @@ def iteratively_reweighted_fit(
     """
     if max_iter < 1:
         raise ValueError(f"max_iter must be at least 1, got {max_iter}")
+    mask = None if mask is None else to_tensor(mask)
     weights: Optional[Tensor] = None
     n_refits, converged = 0, False
     while True:
-        r = residuals(state).detach()
-        if r.dim() not in (1, 2) or not r.is_floating_point():
-            raise ValueError(f"residuals must be floats [N] or [N, D], got {tuple(r.shape)}")
+        r = as_float(residuals(state)).detach()
+        if r.dim() not in (1, 2):
+            raise ValueError(f"residuals must be [N] or [N, D], got {tuple(r.shape)}")
         known = precision(state) if callable(precision) else precision
-        known = None if known is None else known.detach().to(r)
+        known = None if known is None else as_like(known, r).detach()
         z, seen = _standardize(r, known, mask)
         if not isinstance(scale, str):
             s = as_like(scale, z)
@@ -214,7 +216,7 @@ def robust_weights(
         >>> robust_weights(torch.tensor([0.5, 1.0, 3.0]), "huber", {"delta": 1.0})
         tensor([1.0000, 1.0000, 0.3333])
     """
-    u = standardized_residuals.abs()
+    u = as_float(standardized_residuals).abs()
     params = _parameters(weight, weight_params)
     if callable(weight):
         w = weight(u, **params)
@@ -253,10 +255,11 @@ def _robust_rho(
         delta = params["delta"]
         return torch.where(u <= delta, 0.5 * u.square(), delta * (u - 0.5 * delta))
     if weight == "pseudo_huber":
-        return params["delta"] ** 2 * ((1.0 + (u / params["delta"]).square()).sqrt() - 1.0)
+        t = (u / params["delta"]).square()
+        return params["delta"] ** 2 * t / (1.0 + (1.0 + t).sqrt())
     if weight == "tukey":
-        c = params["c"]
-        return c**2 / 6.0 * (1.0 - (1.0 - (u / c).square()).clamp_min(0.0).pow(3))
+        t = (u / params["c"]).square().clamp_max(1.0)
+        return params["c"] ** 2 / 6.0 * t * (3.0 - t * (3.0 - t))
     if weight == "cauchy":
         return 0.5 * params["c"] ** 2 * torch.log1p((u / params["c"]).square())
     if weight == "barron":

@@ -133,3 +133,9 @@ def test_new_rows_and_errors() -> None:
         rc(Normal(x[:, :1], 0.5))
     with pytest.raises(TypeError, match=r"such as Normal\(w, sigma\), got Tensor"):
         rc.fit(x)
+    for few in (0, 1):
+        with pytest.raises(ValueError, match=f"at least 2 rows, got {few}"):
+            rc.fit(Normal(x[:few], 0.1))
+    assert rc(Normal(x[:0], 0.1)).sample().shape == (0, 2)
+    alone = RegressionCalibration().fit(Normal(x[:, 0], 0.1))
+    assert alone(Normal(x[:0, 0], 0.1)).sample().shape == (0,)
