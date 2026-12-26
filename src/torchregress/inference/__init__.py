@@ -19,7 +19,7 @@ from .likelihood import (
 )
 from .marginal_ratio import MarginalRatioEstimator, RatioPosterior
 from .neyman import CriticalValueRegressor
-from .orthogonal import doubly_robust_scores, partially_linear_effect
+from .orthogonal import doubly_robust_scores, null_outcomes, partially_linear_effect
 from .ppi import ppi_mean, ppi_quantile
 from .ppi_distribution import DistributionEstimate, DistributionPPI, cross_fit_density_ratio
 from .ppi_ee import (
@@ -45,6 +45,7 @@ __all__ = [
     "doubly_robust_scores",
     "likelihood_ratio_statistic",
     "maximize_score",
+    "null_outcomes",
     "partially_linear_effect",
     "ppi_mean",
     "ppi_quantile",

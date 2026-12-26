@@ -67,6 +67,7 @@ from torchregress.ensemble import stacking_weights
 from torchregress.inference import (
     CriticalValueRegressor,
     doubly_robust_scores,
+    null_outcomes,
     partially_linear_effect,
     ppi_mean,
     ppi_quantile,
@@ -471,6 +472,11 @@ ESTIMATES: dict[str, tuple[Callable[[Tensor, Tensor, Tensor], Any], int, int]] =
         -1,
         1,
     ),
+    "null_outcomes": (
+        lambda x, y, p: null_outcomes(y, x, model=_Linear(), draws=9),
+        0,
+        1,
+    ),
     "doubly_robust_scores": (
         lambda x, y, p: doubly_robust_scores(
             y, x[:, 0] > 0, x[:, 1:], outcome_model=_Linear(), propensity_model=_Logistic()
@@ -520,6 +526,7 @@ MOVED = {
     "conditional_coverage_gap": 0,
     "worst_slab_coverage": 0,
     "partially_linear_effect": 0,
+    "null_outcomes": 1,
     "ppi_mean": 1,
     "ppi_quantile": 1,
     "DensityRatio": 0,

@@ -228,6 +228,10 @@ CASES: dict[str, tuple[Callable[..., Any], tuple[Tensor, ...]]] = {
         lambda *data: inference.partially_linear_effect(*data).mean,
         (Y - ZERO, W + torch.sin(9.0 * Y), INPUTS[:, 0]),
     ),
+    "null_outcomes": (
+        lambda y, z, b: inference.null_outcomes(y, z, model=LinearRegression(), blocks=b, draws=3),
+        (Y - ZERO, INPUTS, torch.arange(N) // 4),
+    ),
     "block_folds": (lambda b, w: inference.block_folds(b, 3, weights=w), (torch.arange(N) // 4, W)),
     "EstimatingEquationPPI": (
         lambda x, y, new, start: (

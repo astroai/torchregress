@@ -259,6 +259,7 @@ inference.cross_fit_density_ratio(x_gold, x_target, gold_folds, target_folds, *,
 inference.doubly_robust_scores(y, t, z, *, outcome_model, propensity_model, folds=5, min_propensity=0.01)
 inference.likelihood_ratio_statistic(score, x, theta0, s_max, *, clamp=True, chunk_size=None)
 inference.maximize_score(score, x, bounds, *, n_candidates=256, n_starts=4, steps=50, init=None, tol=None, chunk_size=None, generator=None)
+inference.null_outcomes(y, z, *, model, folds=5, blocks=None, draws=199, seed=0)
 inference.partially_linear_effect(y, t, z, *, model=None, folds=None, blocks=None)
 inference.ppi_mean(y, pred, pred_unlabeled, *, power=None)
 inference.ppi_quantile(y, pred, pred_unlabeled, q, *, power=None)
