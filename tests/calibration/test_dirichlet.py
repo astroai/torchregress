@@ -2,6 +2,8 @@
 
 import pytest
 import torch
+import torch.nn.functional as F
+from scipy.optimize import minimize_scalar
 from sklearn.linear_model import LogisticRegression
 from torch.distributions import Dirichlet, Normal
 
@@ -48,13 +50,29 @@ def test_matches_scikit_learn_without_a_penalty():
     torch.testing.assert_close(out, torch.from_numpy(model.predict_proba(x)), atol=2e-3, rtol=0)
 
 
-def test_a_large_penalty_changes_nothing_and_the_best_of_several_is_taken():
+def test_a_large_penalty_gives_temperature_scaling_and_the_best_of_several_is_taken():
     pred, y, _ = _rows(3000, 3)
-    same = DirichletCalibrator(1e9).fit(pred, y)(pred).probs
-    torch.testing.assert_close(same, pred.probs, atol=2e-4, rtol=0)  # but for the floor
+    logs = pred.probs.clamp_min(1e-4).log()
+    k = torch.searchsorted(EDGES[1:-1], y, right=True)
+    power = minimize_scalar(lambda a: float(F.cross_entropy(a * logs, k)), bounds=(0.1, 10)).x
+    scaled = DirichletCalibrator(1e9).fit(pred, y)(pred).probs
+    torch.testing.assert_close(scaled, (power * logs).softmax(-1), atol=1e-4, rtol=0)
     cal = DirichletCalibrator([1e9, 1.0, 1e6]).fit(pred, y)
     assert cal.penalty_ == 1.0
     torch.testing.assert_close(cal(pred).probs, DirichletCalibrator(1.0).fit(pred, y)(pred).probs)
+
+
+def test_few_rows_do_not_spoil_a_right_prediction():
+    torch.manual_seed(8)
+    probs = Dirichlet(torch.ones(30, dtype=torch.float64)).sample((3000,))
+    pred = Histogram(torch.arange(31.0, dtype=torch.float64), probs)
+    y = torch.multinomial(probs, 1)[:, 0] + 0.5
+
+    def lost(*penalty):
+        cal = DirichletCalibrator(*penalty).fit(Histogram(pred.edges, probs[:200]), y[:200])
+        return (pred.log_prob(y) - cal(pred).log_prob(y))[200:].mean()
+
+    assert lost() < 0.02 < 1 < lost(1.0)
 
 
 def test_labels_that_may_be_wrong():

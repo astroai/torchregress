@@ -90,13 +90,16 @@ A histogram with the masses \(p_1, \dots, p_K\) that takes targets of one bin fo
 $$
 p'_k = \frac{p_k \exp\big( b_k + \sum_j W_{kj} \log p_j \big)}{\sum_l p_l \exp\big( b_l + \sum_j W_{lj} \log p_j \big)},
 \qquad
-(b, W) = \argmax \; \sum_i \log p'_{k(y_i)}(x_i) - \lambda \big( \lVert b \rVert^2 + \lVert W \rVert^2 \big) .
+(b, W) = \argmax \; \sum_i \log p'_{k(y_i)}(x_i) - \lambda \big( \lVert b \rVert^2 + \lVert W - \bar w I \rVert^2 \big) ,
+\quad \bar w = \tfrac1K \operatorname{tr} W .
 \tag{K4}
 $$
 
 If the masses predicted for the targets of bin \(k\) follow a Dirichlet law with the parameters
 \(\alpha_k\), this is Bayes' rule, with \(W_{kj} = \alpha_{kj} - \delta_{kj}\) up to a term that is the
-same for all \(k\).
+same for all \(k\). The penalty leaves the mean \(\bar w\) of the diagonal free: with a large
+\(\lambda\) it alone is left, which is temperature scaling with \(T = 1 / (1 + \bar w)\). By default
+\(\lambda\) is chosen among powers of ten, by how well a fit to one half of the rows predicts the other.
 
 ## Covariate shift
 

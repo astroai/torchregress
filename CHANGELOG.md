@@ -94,7 +94,8 @@ one.
   predicted variance and Student-t tails, and takes noisy targets (`target_var=`) and targets that may be wrong
   (`inlier_prob=`); a single label that would decide the factor alone is left out with a warning. `BinnedPITCalibrator`
   can nest its bins. `DirichletCalibrator` corrects a `Histogram` that puts mass in the wrong bins, however far
-  (Kull et al. 2019). `state_dict()` and `load_state_dict()` save and load a fitted calibrator.
+  (Kull et al. 2019); with few rows it only sharpens or widens. `state_dict()` and `load_state_dict()` save and load a
+  fitted calibrator.
 - **Ensembles**: `posterior_predictive` for MC dropout, variational layers, SWAG and IVON; `laplace` for the last layer;
   `stacking_weights` for the weights of a mixture.
 - **scikit-learn**: `JointRegressor` and `ConformalRegressor` work in its pipelines, `cross_val_score` and `GridSearchCV`.
