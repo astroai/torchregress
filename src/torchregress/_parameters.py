@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import inspect
-from typing import Any, Self, cast
+from typing import Any, ClassVar, Self, cast
 
 
 class Shown:
@@ -26,6 +26,8 @@ class Parameters(Shown):
     The constructor keeps every argument as given, under its own name, or with ``_fn`` behind it
     where a method has that name.
     """
+
+    _fitted_by: ClassVar[str]  # the attribute that is None before ``fit``
 
     def get_params(self, deep: bool = True) -> dict[str, Any]:
         """The arguments of the constructor; with ``deep`` also those of the estimators among
@@ -63,6 +65,9 @@ class Parameters(Shown):
 
         pred, y = cast(Any, self).predict(X), to_tensor(y)
         return float(r2(pred, y, mask=~y.isnan(), weights=sample_weight))
+
+    def __sklearn_is_fitted__(self) -> bool:
+        return vars(self)[self._fitted_by] is not None
 
     def __sklearn_tags__(self) -> Any:
         from sklearn.utils import RegressorTags, Tags, TargetTags

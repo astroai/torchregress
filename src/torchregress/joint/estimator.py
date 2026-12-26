@@ -847,6 +847,8 @@ class JointRegressor(Parameters):
         torch.Size([5])
     """
 
+    _fitted_by = "n_features_in_"
+
     def __init__(
         self,
         method: Method = "auto",

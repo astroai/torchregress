@@ -18,7 +18,8 @@ from torch.distributions import (
 )
 
 from ..utils.numerics import as_like, traced
-from ..utils.validation import match_rows, match_shape
+from ..utils.reduction import align
+from ..utils.validation import match_rows
 from ._special import _low_rank_terms, _observed_terms
 from ._support import (
     Density,
@@ -115,11 +116,10 @@ def observed_log_prob(
         return _checked(dist, density(dist, target), strict), None
     mask = mask.to(dtype=torch.bool, device=target.device)
     n_event = len(dist.event_shape)
-    if n_event == 0:
-        mask = match_shape(mask, target.shape) if mask.dim() >= target.dim() else mask
     if n_event == 0 or mask.dim() == len(dist.batch_shape):
-        entries = mask.reshape(mask.shape + (1,) * (target.dim() - mask.dim()))
-        return _checked(dist, density(dist, fill_masked(dist, target, entries)), strict), mask
+        entries = align(mask, target, "mask")
+        lp = _checked(dist, density(dist, fill_masked(dist, target, entries)), strict)
+        return lp, mask if n_event else entries
     if mask.shape != target.shape:
         raise ValueError(
             f"mask shape {tuple(mask.shape)} must match target {tuple(target.shape)} "

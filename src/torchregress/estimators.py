@@ -72,6 +72,8 @@ class ConformalRegressor(Parameters):
         torch.Size([1000])
     """
 
+    _fitted_by = "predictor_"
+
     def __init__(
         self,
         model: Any,
@@ -106,8 +108,12 @@ class ConformalRegressor(Parameters):
             **rows: What the ``fit`` of the predictor takes for each row, given for every row
                 of ``X``: ``groups``, ``weights`` or ``x``.
         """
-        y = np.asarray(y, dtype=np.float64)
+        y = np.atleast_1d(np.asarray(y, dtype=np.float64))
         n, predictor = len(y), self._predictor()
+        for name, value in {"X": X, **rows}.items():
+            size = _array(value).shape[0]
+            if size != n:
+                raise ValueError(f"{name} and y must have the same rows, got {size} and {n}")
         order = np.random.default_rng(self.seed).permutation(n)
         if self.cv is not None:
             if rows:
@@ -216,8 +222,11 @@ class ConformalRegressor(Parameters):
         return to_tensor(pred, torch.float64)
 
 
+def _array(X: Any) -> Any:
+    """``X`` if it is a data frame, an array, a tensor or a sparse matrix, else as an array."""
+    return X if hasattr(X, "shape") else np.asarray(X)
+
+
 def _take(X: Any, idx: np.ndarray) -> Any:
-    """Rows ``idx`` of a data frame, an array, a tensor or a sparse matrix, of the same kind."""
-    if hasattr(X, "iloc"):
-        return X.iloc[idx]
-    return (X if hasattr(X, "shape") else np.asarray(X))[idx]
+    """Rows ``idx`` of ``X``, of the same kind."""
+    return X.iloc[idx] if hasattr(X, "iloc") else _array(X)[idx]

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import torch
 
-from torchregress.utils.reduction import effective_weights, reduce_values
+from torchregress.utils.reduction import by_row, effective_weights, reduce_values
 
 VALUES = torch.tensor([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
 
@@ -44,5 +44,11 @@ def test_wrong_shapes_and_reductions_raise() -> None:
         reduce_values(VALUES, torch.ones(2, dtype=torch.bool))
     with pytest.raises(ValueError, match="weights shape"):
         reduce_values(VALUES, weights=torch.ones(3, 3))
+    row = torch.ones(1, 3)  # one row of three, which is not one value for each of three rows
+    with pytest.raises(ValueError, match=r"weights shape \(1, 3\) does not fit .* \(3,\)"):
+        reduce_values(VALUES[:, 0], weights=row)
+    for given in ({"mask": row, "weights": None}, {"mask": None, "weights": row}):
+        with pytest.raises(ValueError, match=r"shape \(1, 3\) does not fit .* \(3,\)"):
+            by_row(VALUES[:, 0], **given)
     with pytest.raises(ValueError, match="reduction must be"):
         reduce_values(VALUES, reduction="median")
