@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.7.0] - 2026-12-28
+## [0.7.0] - 2026-12-26
 
 A smaller library in which every prediction is a `torch.distributions.Distribution`. A loss makes one from the output of
 a network, operators combine them, calibrators and conformal predictors take one and return one, and every metric scores

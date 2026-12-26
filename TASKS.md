@@ -3,6 +3,11 @@
 Handoff log for work driven from the pixels-to-cosmo project (cosmodist,
 torchsky, torchregress). Newest first.
 
+## 2026-12-26: 0.7.0 is frozen
+
+The release is made from this day's `main`. What comes now goes under
+`## [Unreleased]` in `CHANGELOG.md`, for 0.7.1.
+
 ## 2026-12-26: several effects at once, and neighbours that are alike
 
 Done: `partially_linear_effect` takes several inputs of interest (`t [n, T]`, one
