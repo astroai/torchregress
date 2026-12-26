@@ -27,6 +27,7 @@ icon: lucide/sigma
 | [`doubly_robust_scores`][torchregress.inference.doubly_robust_scores] | One value per row and treatment whose mean is the outcome under that treatment. |
 | [`likelihood_ratio_statistic`][torchregress.inference.likelihood_ratio_statistic] | Likelihood-ratio statistic \(\lambda = s_{\max} - s(\theta_0, x)\). |
 | [`maximize_score`][torchregress.inference.maximize_score] | Batched global maximization of a score over a box (the MLE). |
+| [`null_outcomes`][torchregress.inference.null_outcomes] | Outcomes ``[n, draws]`` on which nothing but ``z`` acts: the wild bootstrap. |
 | [`partially_linear_effect`][torchregress.inference.partially_linear_effect] | Effect \(\theta\) of ``t`` in \(y = \theta\, t + g(z) + \varepsilon\). |
 | [`ppi_mean`][torchregress.inference.ppi_mean] | Mean of an outcome, from a few labels and many predictions. |
 | [`ppi_quantile`][torchregress.inference.ppi_quantile] | Quantile of an outcome, from a few labels and many predictions. |
@@ -89,6 +90,10 @@ icon: lucide/sigma
       heading_level: 2
 
 ::: torchregress.inference.maximize_score
+    options:
+      heading_level: 2
+
+::: torchregress.inference.null_outcomes
     options:
       heading_level: 2
 

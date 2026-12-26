@@ -3,6 +3,25 @@
 Handoff log for work driven from the pixels-to-cosmo project (cosmodist,
 torchsky, torchregress). Newest first.
 
+## 2026-12-26: what noise alone does, with few blocks
+
+Done: `inference.null_outcomes` makes outcomes without any effect, by giving what
+the confounders leave of whole blocks random signs (the wild cluster bootstrap),
+and `partially_linear_effect` takes many outcomes at once (`y [n, R]`) with a
+model that fits them all in one go. cosmodist needs both: its maps of distance
+offsets have some 150 cells of sky, but an area of the map only 4 to 30 of them.
+Without any effect and at a level of 10%, 390 simulations each: 12 blocks, one
+effect: the formula rejects in 34%, the draws in 10%; 20 blocks, three effects:
+46% and 10%; 50 blocks, three effects: 22% and 9%. The scatter of the draws is
+that of the estimates, or up to 15% more; the formula gives 66 to 93% of it.
+
+- Checks: ruff, `ty check src` as before, the tests of effects, units,
+  docstrings, API pages, public API, docs text and docs code (the page
+  `examples/time-series` needs statsmodels, which is not installed here).
+
+Open questions: none. It changes the library, so the next candidate of 0.7.0
+holds it.
+
 ## 2026-12-26: candidates of 0.7.0
 
 `v0.7.0rc1` is tagged on `sfabbro/torchregress`, where a tag tests the package and
