@@ -76,7 +76,6 @@ class ResidualLaw:
         return cls(tuple(score_map(z[:, j]) for j in range(r.shape[1])), scale)
 
     def distribution(self, point: Tensor, who: str) -> Distribution:
-        point = torch.as_tensor(point)
         trailing = point.shape[1:]
         d = math.prod(trailing)
         if d != len(self.maps):
@@ -265,7 +264,7 @@ def _search_grid(dist: Distribution, like: Tensor, size: int) -> Tensor:
     except NotImplementedError:
         knots = _from_normal_scores(Empirical(kept_draws(base), validate_args=False), z)
     largest = torch.finfo(like.dtype).max / 4
-    knots = knots.reshape((-1,) + batch).to(like.dtype).clamp(-largest, largest)
+    knots = knots.reshape((len(_SCORES),) + batch).to(like.dtype).clamp(-largest, largest)
     per = max(1, size // (len(_SCORES) - 1))
     share = torch.arange(per).to(like).div(per).reshape((-1,) + (1,) * len(batch))
     between = knots[:-1, None] + share * knots.diff(dim=0)[:, None]

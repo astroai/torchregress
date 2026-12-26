@@ -216,5 +216,7 @@ class ConformalRegressor(Parameters):
 
 
 def _take(X: Any, idx: np.ndarray) -> Any:
-    """Rows ``idx`` of an array or a data frame."""
-    return X.iloc[idx] if hasattr(X, "iloc") else np.asarray(X)[idx]
+    """Rows ``idx`` of a data frame, an array, a tensor or a sparse matrix, of the same kind."""
+    if hasattr(X, "iloc"):
+        return X.iloc[idx]
+    return (X if hasattr(X, "shape") else np.asarray(X))[idx]

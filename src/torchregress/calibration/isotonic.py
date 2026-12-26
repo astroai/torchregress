@@ -14,7 +14,7 @@ from .._predictions import Prediction, center, continuous, target_like
 from .._rows import mark, not_fitted, records_fit, row_keys
 from .._state import _Saved
 from ..distributions._affine import shift
-from ..utils.numerics import interp, to_f64
+from ..utils.numerics import interp, read, to_f64
 
 __all__ = ["IsotonicMeanCalibrator"]
 
@@ -81,6 +81,7 @@ class IsotonicMeanCalibrator(_Saved):
         """``g(pred)`` for a tensor, or the distribution with mean ``g(pred.mean)``."""
         if self.x_ is None or self.y_ is None:
             raise not_fitted(self)
+        pred = read(pred)
         point = _mean(pred, "IsotonicMeanCalibrator")
         x = to_f64(point)
         new = interp(x, self.x_.to(x.device), self.y_.to(x.device)).to(point)

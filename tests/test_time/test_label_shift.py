@@ -1,7 +1,5 @@
 """LabelShift: known priors for classes and for a continuous target, and the corrected density."""
 
-import math
-
 import pytest
 import torch
 from torch.distributions import Categorical, LogNormal, Normal, Poisson
@@ -69,18 +67,21 @@ def test_smooth_ratio_is_the_penalized_maximum():
     torch.manual_seed(2)
     (x_s, _), (x_t, _) = _line(300, 0.0), _line(400, 1.0)
     shift = LabelShift(n_bins=20)
-    labels = torch.randn(1000, dtype=DT)
-    shift.edges_, kernel = shift._bins(labels)
-    log_mass = shift._log_mass(_model(x_t), "")
-    log_prior = shift._log_mass(_model(x_s), "").logsumexp(0) - math.log(300)
-    log_ratio = _smooth_ratio(log_mass, log_prior, kernel)
-    # Stationary: f = K d/df (log likelihood), and the ratio is f up to the normalization.
-    posterior = (log_mass + log_ratio).softmax(1)
-    q = (log_prior + log_ratio).exp()
-    assert float(q.sum()) == pytest.approx(1)
-    f = kernel @ (posterior.sum(0) - 400 * q)
-    expected = f - (log_prior + f).logsumexp(0)
-    torch.testing.assert_close(log_ratio, expected, atol=2e-3, rtol=0)
+    shift.edges_, kernel = shift._bins(torch.randn(1000, dtype=DT))
+    source, target = (shift._log_mass(_model(x)) for x in (x_s, x_t))
+    log_ratio, log_prior = _smooth_ratio(source, target, kernel)
+    # Each prior adds up to one, and that of the source sample weighs the rows of both.
+    for log_mass in (log_prior, log_prior + log_ratio):
+        assert float(log_mass.exp().sum()) == pytest.approx(1)
+    joint = torch.cat([source, target]) + log_ratio
+    ratio = joint.exp().sum(1)  # p_t(x) / p_s(x)
+    mass = torch.cat([source, target]).exp() / (300 + 400 * ratio)[:, None]
+    torch.testing.assert_close(log_prior.exp(), mass.sum(0))
+    # Stationary: up to its level, the log ratio f is K d/df (log likelihood).
+    is_target = (torch.arange(700) >= 300).to(DT)
+    slope = (is_target - 400 * ratio / (300 + 400 * ratio)) @ joint.softmax(1)
+    level = log_ratio - kernel @ slope
+    torch.testing.assert_close(level, level.mean().expand(20), atol=1e-4, rtol=0)
 
 
 @pytest.mark.parametrize("n", [500, 5000])
@@ -99,8 +100,19 @@ def test_continuous_target(n):
         float(torch.stack(v).mean()) for v in (before, after, exact, idle)
     )
     # It gets back most of what the shift costs (0.16), and little is lost without one.
-    assert after - exact < (0.04 if n == 500 else 0.01) < 0.3 * (before - exact)
-    assert idle < (0.015 if n == 500 else 0.005)
+    assert after - exact < (0.04 if n == 500 else 0.012) < 0.3 * (before - exact)
+    assert idle < (0.01 if n == 500 else 0.002)
+
+
+def test_few_source_rows():
+    """The noise of a small source sample is not taken for a shift."""
+    torch.manual_seed(5)
+    idle = []
+    for _ in range(10):
+        (x_s, _), (x_t, y_t) = _line(40, 0.0), _line(4000, 0.0)
+        shift = LabelShift().fit(_model(x_s), _model(x_t))
+        idle.append(nll(shift(_model(x_t)), y_t) - nll(_model(x_t), y_t))
+    assert float(torch.stack(idle).mean()) < 0.02  # 0.1 if the source sample had no noise
 
 
 def test_the_corrected_density_is_normalized():

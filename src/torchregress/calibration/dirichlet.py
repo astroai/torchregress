@@ -12,7 +12,7 @@ from .._predictions import target_like
 from .._rows import mark, not_fitted, records_fit, row_keys
 from .._state import _Saved
 from ..distributions import Histogram
-from ..utils.numerics import lbfgs, to_f64, traced
+from ..utils.numerics import lbfgs, to_f64, to_tensor, traced
 
 __all__ = ["DirichletCalibrator"]
 
@@ -109,7 +109,7 @@ class DirichletCalibrator(_Saved):
         k = torch.searchsorted(to_f64(edges)[1:-1], target, right=True)
         data = [to_f64(_logs(pred.probs.detach().expand(*shape, -1)[seen])), k]
         if inlier_prob is not None:
-            trust = torch.as_tensor(inlier_prob, device=device)
+            trust = to_tensor(inlier_prob, device=device)
             trust = (
                 trust.expand(shape) if not trust.dim() else target_like(trust, shape, device, who)
             )

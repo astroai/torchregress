@@ -5,10 +5,25 @@ import warnings
 
 import pytest
 import torch
-from torch.distributions import Exponential, Independent, Laplace, Normal, StudentT
+from torch.distributions import (
+    AffineTransform,
+    Exponential,
+    Gamma,
+    Independent,
+    Laplace,
+    Normal,
+    StudentT,
+)
 
 from torchregress.calibration import VarianceTemperatureScaler
-from torchregress.distributions import GEV, Empirical, QuantileDistribution, contains, mixture
+from torchregress.distributions import (
+    GEV,
+    Empirical,
+    QuantileDistribution,
+    contains,
+    mixture,
+    propagate,
+)
 from torchregress.metrics import crps, nll
 
 DT = torch.float64
@@ -245,6 +260,17 @@ def test_a_bound_does_not_decide_the_factor():
         y = law.mean + 0.5 * (law.sample() - law.mean)
         y[0] = -5.0  # outside: a likelihood would be zero
         assert VarianceTemperatureScaler().fit(law, y).temperature_ == pytest.approx(0.25, rel=0.1)
+
+
+def test_a_bound_is_found_wherever_it_lies():
+    torch.manual_seed(1)
+    law = Gamma(torch.full((2000,), 3.0, dtype=DT), 1.0)
+    y = (law.mean + 1.3 * (law.sample() - law.mean)).clamp_min(1e-3)
+    expected = VarianceTemperatureScaler().fit(law, y).temperature_
+    for zero, sign in ((5.0, 1.0), (0.0, -1.0)):
+        moved = propagate(AffineTransform(zero, sign), law)
+        found = VarianceTemperatureScaler().fit(moved, zero + sign * y).temperature_
+        assert found == pytest.approx(expected, rel=1e-4)
 
 
 @pytest.mark.parametrize("inside", [False, True])

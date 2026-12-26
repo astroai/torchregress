@@ -21,14 +21,13 @@ import copy
 import math
 from typing import Any, Callable, Optional, Sequence, Union
 
-import numpy as np
 import torch
 from torch import Tensor
 from torch.distributions import Distribution
 
 from .._rows import _FIT, Provenance, Step, provenance
 from ..distributions.pytree import tree_map
-from ..utils.numerics import row_blocks
+from ..utils.numerics import row_blocks, to_tensor
 from ._thresholds import rank
 
 Prediction = Union[Distribution, Tensor]
@@ -38,11 +37,10 @@ def n_rows(pred: Any) -> int:
     if isinstance(pred, Distribution):
         shape = tuple(pred.batch_shape)
         return int(shape[0]) if shape else 1
-    t = torch.as_tensor(pred)
-    return int(t.shape[0]) if t.dim() else 1
+    return int(pred.shape[0]) if pred.dim() else 1
 
 
-def fold_ids(folds: Union[int, Tensor, Sequence[int], np.ndarray], n: int, who: str) -> Tensor:
+def fold_ids(folds: Any, n: int, who: str) -> Tensor:
     """Fold of each of ``n`` rows, ``0 .. K-1``.
 
     ``folds`` is a number of folds ``K`` (rows are dealt to the folds in a fixed random
@@ -54,23 +52,21 @@ def fold_ids(folds: Union[int, Tensor, Sequence[int], np.ndarray], n: int, who: 
         if not 2 <= folds <= n:
             raise ValueError(f"{who}: folds={folds} must be from 2 to the number of rows, {n}")
         return torch.randperm(n, generator=torch.Generator().manual_seed(0)) % folds
-    labels = torch.as_tensor(folds)
-    if labels.dim() != 1 or labels.shape[0] != n:
-        raise ValueError(f"{who}: folds= must be [{n}], got {tuple(labels.shape)}")
-    if labels.is_floating_point() or labels.dtype == torch.bool:
-        raise TypeError(f"{who}: folds= must be integers, got {labels.dtype}")
-    _, index = torch.unique(labels.cpu(), return_inverse=True)
+    folds = to_tensor(folds)
+    if folds.dim() != 1 or folds.shape[0] != n:
+        raise ValueError(f"{who}: folds= must be [{n}], got {tuple(folds.shape)}")
+    if folds.is_floating_point() or folds.dtype == torch.bool:
+        raise TypeError(f"{who}: folds= must be integers, got {folds.dtype}")
+    _, index = torch.unique(folds.cpu(), return_inverse=True)
     if int(index.max()) < 1:
         raise ValueError(f"{who}: folds= names a single fold; cross-fitting needs two or more")
     return index
 
 
 def take_rows(pred: Any, idx: Tensor) -> Any:
-    """Rows ``idx`` of a prediction: a tensor, an array or a registered distribution."""
+    """Rows ``idx`` of a prediction: a tensor or a registered distribution."""
     if isinstance(pred, Tensor):
         return pred[idx.to(pred.device)]
-    if isinstance(pred, np.ndarray):
-        return pred[idx.cpu().numpy()]
     if not isinstance(pred, Distribution):
         raise TypeError(f"cannot take rows of a {type(pred).__name__}")
     try:
@@ -86,14 +82,10 @@ def take_rows(pred: Any, idx: Tensor) -> Any:
 
 
 def take_arg(value: Any, idx: Optional[Tensor], n: int) -> Any:
-    """Rows ``idx`` of a per-row argument (a tensor or array with ``n`` rows); other
-    arguments as they are."""
-    if idx is None:
-        return value
-    if isinstance(value, Tensor) and value.dim() and value.shape[0] == n:
+    """Rows ``idx`` of a per-row argument (a tensor with ``n`` rows); other arguments as they
+    are."""
+    if idx is not None and isinstance(value, Tensor) and value.dim() and value.shape[0] == n:
         return value[idx.to(value.device)]
-    if isinstance(value, np.ndarray) and value.ndim and value.shape[0] == n:
-        return value[idx.cpu().numpy()]
     return value
 
 
@@ -242,7 +234,7 @@ class CrossFit:
             fresh = copy.deepcopy(step.obj, memo)
             args = {name: take_arg(v, idx, n) for name, v in rec.args.items()}
             try:
-                fresh.fit(pred, take_arg(torch.as_tensor(rec.y), idx, n), **args)
+                fresh.fit(pred, take_arg(rec.y, idx, n), **args)
             except (ValueError, RuntimeError) as err:
                 raise type(err)(
                     f"{self.who}: refitting {type(step.obj).__name__} without fold {k} "
@@ -278,9 +270,11 @@ class CrossFit:
         return _through(prov, self._chains[k], idx)
 
     def check_chain(self, prov: Provenance) -> None:
-        """Raise unless ``prov`` went through the steps this fit was cross-fitted over."""
+        """Raise unless ``prov`` went through the steps this fit was cross-fitted over. A copy of a
+        step shares the record of its fit."""
         same = len(prov.steps) == len(self.steps) and all(
-            a.obj is b.obj and a.fit is b.fit for a, b in zip(prov.steps, self.steps)
+            a.fit is b.fit and (a.fit is not None or a.obj is b.obj)
+            for a, b in zip(prov.steps, self.steps)
         )
         if not same:
             ours = " -> ".join(type(s.obj).__name__ for s in self.steps) or "none"
@@ -335,7 +329,7 @@ def cv_plus(
 def splits_by_rows(pred: Any) -> bool:
     """Whether :func:`take_rows` works on ``pred``."""
     try:
-        take_rows(pred, torch.zeros(1, dtype=torch.long))
+        take_rows(pred, torch.arange(min(1, n_rows(pred))))
     except TypeError:
         return False
     return True

@@ -28,7 +28,7 @@ from ..distributions.empirical import Empirical
 from ..distributions.intervals import _central
 from ..distributions.operators import _per_target, mixture
 from ..distributions.pytree import _reference_tensor, tree_map
-from ..utils.numerics import to_f64, traced
+from ..utils.numerics import read, to_f64, to_tensor, traced
 from ..utils.validation import as_dist
 from . import _crossfit
 from . import _outputs as _out
@@ -135,7 +135,7 @@ class _Predictor(Shown):
             self.groups_ = self._calibration.group_ids
             self.threshold_ = self._shown()
         if not isinstance(pred, Distribution):
-            self._law = _out.ResidualLaw.fit(torch.as_tensor(pred), target)
+            self._law = _out.ResidualLaw.fit(pred, target)
         self._rows = (keys, ids)
         return self
 
@@ -165,7 +165,7 @@ class _Predictor(Shown):
             UserWarning: If some sets are unbounded, because too little weight is left to the
                 calibration rows. Their intervals are infinite.
         """
-        call = {"groups": groups, "test_weights": test_weights, "x": x}
+        pred, call = read(pred), {"groups": groups, "test_weights": test_weights, "x": x}
         if self._cv is not None:
             if any(value is not None for value in call.values()):
                 raise ValueError(f"{self._who}: a fit with folds= takes no {', '.join(call)}")
@@ -244,6 +244,7 @@ class _Predictor(Shown):
             raise not_fitted(self)
         if not rate > 0:
             raise ValueError(f"rate must be positive, got {rate}")
+        pred = read(pred)
         shape = self._shape(pred)
         target = _pred.target_like(y, shape, _pred.device_of(pred), who)
         n = int(shape[0])
@@ -512,8 +513,7 @@ class SplitConformal(_IntervalPredictor):
     def _center_and_scale(self, pred: Prediction) -> tuple[Tensor, Tensor]:
         """The scale is infinite where a distribution has no finite mean or standard deviation."""
         if not isinstance(pred, Distribution):
-            center = torch.as_tensor(pred)
-            return center, torch.ones((), device=center.device)
+            return pred, torch.ones((), device=pred.device)
         center, variance = _pred.mean_and_variance(pred, self._who)
         known = torch.isfinite(center) & torch.isfinite(variance)
         scale = variance.sqrt().clamp_min(torch.finfo(variance.dtype).tiny)
@@ -865,7 +865,7 @@ class CVPlus(Shown):
         spec, who = self.predictor, "CVPlus"
         shape = spec._shape(pred)
         target = _pred.target_like(y, shape, _pred.device_of(pred), who)
-        fold = torch.as_tensor(folds, device=target.device)
+        fold = to_tensor(folds, device=target.device)
         if fold.shape != shape[:1] or fold.is_floating_point() or bool((fold < 0).any()):
             raise ValueError(f"{who}: folds must be [{shape[0]}] integers from 0 to K - 1")
         keys, ids = row_keys(pred, target, rows)
@@ -875,7 +875,7 @@ class CVPlus(Shown):
         self._by_fold = [scores[fold == k] for k in range(int(fold.max()) + 1)]
         self._law = None
         if not isinstance(pred, Distribution):
-            self._law = _out.ResidualLaw.fit(torch.as_tensor(pred), target)
+            self._law = _out.ResidualLaw.fit(pred, target)
         self._rows = (keys, ids)
         return self
 
@@ -913,7 +913,7 @@ class CVPlus(Shown):
         if all(isinstance(p, Distribution) for p in preds):
             pooled = mixture(cast(list[Distribution], preds))
         elif self._law is not None and not any(isinstance(p, Distribution) for p in preds):
-            points = torch.stack([torch.as_tensor(p) for p in preds]).mean(0)
+            points = torch.stack(cast(list[Tensor], preds)).mean(0)
             pooled = self._law.distribution(points, who)
         else:
             raise TypeError(f"{who}: the members must be of the kind that was fitted")
@@ -924,14 +924,14 @@ class CVPlus(Shown):
 def _member_list(members: Any, dim: Optional[int], who: str) -> list[Prediction]:
     """The members of an ensemble as a list: a sequence as it is, or one prediction split along
     its axis ``dim``."""
-    if not isinstance(members, (Distribution, Tensor)) and not hasattr(members, "__array__"):
+    if not isinstance(members, Distribution) and not hasattr(members, "__array__"):
         if dim is not None:
             raise ValueError(f"{who}: dim= is for one prediction with an axis for the members")
-        return list(members)
+        return [read(member) for member in members]
     if dim is None:
         raise ValueError(f"{who}: pass dim=, the axis of the members in this prediction")
     if not isinstance(members, Distribution):
-        return list(torch.as_tensor(members).unbind(dim))
+        return list(to_tensor(members).unbind(dim))
     axes = len(members.batch_shape)
     if not -axes <= dim < axes:
         raise ValueError(f"{who}: dim={dim} is not a batch axis of {tuple(members.batch_shape)}")

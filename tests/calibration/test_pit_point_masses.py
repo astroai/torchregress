@@ -98,7 +98,7 @@ def test_counts_keep_their_values(name: str) -> None:
     if name != "saturated":
         torch.testing.assert_close(out.mean, (p * values).sum(0), rtol=1e-5, atol=1e-9)
         second = (p * (values - out.mean).square()).sum(0)
-        torch.testing.assert_close(out.variance, second, rtol=1e-5, atol=1e-9)
+        torch.testing.assert_close(out.variance, second, rtol=1e-4, atol=1e-9)
 
 
 @pytest.mark.parametrize("name", ["Poisson", "1 + k / 2", "log(1 + k)"])

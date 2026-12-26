@@ -115,6 +115,8 @@ def stacking_weights(
             f"y has shape {tuple(y.shape)}; it needs the members' event shape {tuple(event)} last, "
             f"and their batch shape {tuple(batch)} must broadcast to the rows of y"
         )
+    if not y.numel():
+        raise ValueError("stacking_weights needs at least one row")
     members = [_expanded(m, rows) for m in members]
     with torch.no_grad():
         if score == "log":
