@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
 import torch
 from torch import Tensor
+
+from .numerics import as_like, to_tensor
 
 
 def align(t: Any, values: Tensor, name: str) -> Tensor:
@@ -14,7 +16,7 @@ def align(t: Any, values: Tensor, name: str) -> Tensor:
     ``[N]`` applies to every column of ``[N, D]``. Trailing axes that ``values`` does not
     have are collapsed: a mask holds where all its entries do, weights are averaged.
     """
-    t = torch.as_tensor(t, device=values.device)
+    t = to_tensor(t, device=values.device)
     if t.dim() > values.dim():
         t = t.flatten(values.dim())
         t = t.all(-1) if t.dtype == torch.bool else t.mean(-1)
@@ -31,19 +33,37 @@ def effective_weights(values: Tensor, mask: Any = None, weights: Any = None) -> 
     """Weight of each entry of ``values``: ``weights`` (default 1), or 0 where ``mask`` is false."""
     eff = torch.ones_like(values)
     if weights is not None:
-        eff = align(torch.as_tensor(weights, dtype=values.dtype), values, "weights")
+        eff = align(as_like(weights, values), values, "weights")
     if mask is not None:
-        eff = torch.where(align(torch.as_tensor(mask, dtype=torch.bool), values, "mask"), eff, 0.0)
+        eff = torch.where(align(to_tensor(mask, torch.bool), values, "mask"), eff, 0.0)
     return eff
 
 
+def by_row(rows: Tensor, mask: Any, weights: Any) -> tuple[Optional[Tensor], Optional[Tensor]]:
+    """``mask`` and ``weights`` for ``rows``, one value per row of targets: a row counts if one of
+    its targets is observed, and its weight is the mean of those of its observed targets."""
+    axes = rows.dim()
+    mask = None if mask is None else to_tensor(mask, torch.bool, rows.device)
+    weights = None if weights is None else as_like(weights, rows)
+    if weights is not None and weights.dim() > axes:
+        total, count = (effective_weights(weights, mask, w) for w in (weights, None))
+        weights = total.flatten(axes).sum(-1) / count.flatten(axes).sum(-1).clamp_min(1.0)
+    if mask is not None and mask.dim() > axes:
+        mask = mask.flatten(axes).any(-1)
+    return mask, weights
+
+
 def reduce_values(
-    values: Tensor, mask: Any = None, weights: Any = None, reduction: str = "mean"
+    values: Tensor,
+    mask: Any = None,
+    weights: Any = None,
+    reduction: str = "mean",
+    nothing: float = 0.0,
 ) -> Tensor:
     r"""Reduce per-entry values :math:`\ell_i` with weights :math:`w_i` (0 where masked).
 
     ``"none"`` returns :math:`w_i \ell_i`, ``"sum"`` returns :math:`\sum_i w_i \ell_i` and
-    ``"mean"`` returns :math:`\sum_i w_i \ell_i / \sum_i w_i`, or 0 when nothing counts.
+    ``"mean"`` returns :math:`\sum_i w_i \ell_i / \sum_i w_i`, or ``nothing`` if no entry counts.
     Entries of zero weight never contribute, whatever their value.
     """
     if reduction not in ("mean", "sum", "none"):
@@ -51,7 +71,9 @@ def reduce_values(
     if mask is None and weights is None:
         if reduction == "none":
             return values
-        return values.sum() if reduction == "sum" else values.mean()
+        if reduction == "mean" and values.numel():
+            return values.mean()
+        return values.sum() + (nothing if reduction == "mean" else 0.0)
     eff = effective_weights(values, mask, weights)
     weighted = torch.where(eff != 0, values, 0.0) * eff
     if reduction == "none":
@@ -59,4 +81,4 @@ def reduce_values(
     if reduction == "sum":
         return weighted.sum()
     total = eff.sum()
-    return weighted.sum() / torch.where(total > 0, total, 1.0)
+    return torch.where(total > 0, weighted.sum() / torch.where(total > 0, total, 1.0), nothing)

@@ -25,7 +25,9 @@ from torch.distributions import (
     Independent,
     IndependentTransform,
     Kumaraswamy,
+    LowRankMultivariateNormal,
     MixtureSameFamily,
+    MultivariateNormal,
     Transform,
     TransformedDistribution,
     Weibull,
@@ -599,6 +601,8 @@ def density(dist: Distribution, y: Tensor) -> Density:
         return _sum(lp, event) - log_det, _all(ok, inside, event)
     y, side = into_support(_constraint(dist), y)
     lp = _elementary.log_density(dist, y)
+    if lp is None and not y.numel() and is_a(dist, MultivariateNormal, LowRankMultivariateNormal):
+        lp = (y - dist.loc).sum(-1)  # torch divides by the number of rows
     return dist.log_prob(y) if lp is None else lp, None if side is None else side == 0
 
 

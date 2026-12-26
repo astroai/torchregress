@@ -158,6 +158,7 @@ SYMMETRIC = {
     "Empirical",
     "Mixture",
 }
+TURNED = {"Uniform", "SkewNormal", "SkewT", "JohnsonSU", "SinhArcsinh", "AsymmetricLaplace"}
 JOINT = {
     **{
         name: CASES[name]
@@ -179,7 +180,7 @@ def test_negative_factors_mirror_the_law(name: str) -> None:
     down = torch.arange(shape.numel()).reshape(shape) % 2 == 0
     units = D.AffineTransform(25.0 + _r(*shape), torch.where(down, -2.5, 1.0) * _pos(*shape))
     out = propagate(units, d)
-    if name in SYMMETRIC | set(JOINT):
+    if name in SYMMETRIC | TURNED | set(JOINT):
         assert type(out) is type(d)
     else:
         assert isinstance(out, AffineTransformed)

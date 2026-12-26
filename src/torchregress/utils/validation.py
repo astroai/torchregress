@@ -3,35 +3,12 @@
 from collections.abc import Sequence
 from typing import Any, TypeVar, Union
 
-import numpy as np
 import torch
 from torch.distributions import Distribution
 
 from .numerics import traced
 
 _Value = TypeVar("_Value", bound=Union[float, torch.Tensor])
-
-
-def to_tensor(data: Any) -> torch.Tensor:
-    """``data`` as a tensor: a tensor (returned as it is) or anything NumPy reads.
-
-    NumPy arrays, nested lists and numbers go through :func:`torch.as_tensor`.  Any
-    other object that converts to an array (a pandas or polars frame or series, an
-    xarray array) is converted by NumPy first; torch alone rejects a frame and reads
-    a series element by element.  A read-only array is copied, so the tensor never
-    aliases memory torch may not write to, and a column-major one (what a polars
-    frame gives) is copied to row-major, so the same numbers give the same fit to the
-    last bit whatever container they came in.
-    """
-    if isinstance(data, torch.Tensor):
-        return data
-    if not isinstance(data, (np.ndarray, list, tuple, int, float, bool)) and hasattr(
-        data, "__array__"
-    ):
-        data = np.asarray(data)
-    if isinstance(data, np.ndarray) and not (data.flags.writeable and data.flags.c_contiguous):
-        data = np.array(data, order="C")  # a writable, row-major copy
-    return torch.as_tensor(data)
 
 
 def carrier(pred: Any) -> Any:
@@ -68,6 +45,21 @@ def match_shape(target: torch.Tensor, shape: tuple[int, ...]) -> torch.Tensor:
     if target.shape + (1,) == shape:
         return target.unsqueeze(-1)
     raise ValueError(f"target has shape {tuple(target.shape)} but the prediction needs {shape}")
+
+
+def match_rows(target: torch.Tensor, shape: tuple[int, ...]) -> torch.Tensor:
+    """:func:`match_shape`, except that one prediction takes the targets of any number of rows.
+
+    One prediction has no axis of rows, or one of size one: ``[]``, ``[1]``, ``[D]`` or
+    ``[1, D]``. Then ``target``, ``[N]`` or ``[N, D]``, keeps its shape and broadcasts.
+    """
+    try:
+        return match_shape(target, shape)
+    except ValueError:
+        one = tuple(shape[next((i for i, n in enumerate(shape) if n != 1), len(shape)) :])
+        if tuple(target.shape[target.dim() - len(one) :]) == one:
+            return target
+        raise
 
 
 def alpha_levels(alpha: Union[float, Sequence[float]]) -> tuple[tuple[float, ...], bool]:

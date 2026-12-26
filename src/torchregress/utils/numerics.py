@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from functools import partial
 from typing import Any, Optional, TypeVar, Union, cast
 
+import numpy as np
 import torch
 import torch.utils._pytree as _pytree
 from torch import Tensor
@@ -45,6 +46,12 @@ def row_blocks(n: int, size: int) -> list[slice]:
     in one block, and one empty block for no rows."""
     step = max(1, _BLOCK // max(1, size))
     return [slice(i, min(i + step, n)) for i in range(0, max(n, 1), step)]
+
+
+def draws_first(t: Tensor, batch: torch.Size) -> Tensor:
+    """``t [*S, *batch]`` with one axis of draws, ``[M, *batch]``. ``reshape`` cannot tell ``M`` for
+    a batch without rows."""
+    return t.reshape(t.shape[: t.dim() - len(batch)].numel(), *batch)
 
 
 def _by_row(fn: Callable[[Tensor, Tensor], Tensor], a: Tensor, x: Tensor) -> Tensor:
@@ -123,12 +130,56 @@ def work_dtype(device: torch.device) -> torch.dtype:
     return torch.float32 if device.type == "mps" else torch.float64
 
 
+def to_tensor(
+    data: Any, dtype: Optional[torch.dtype] = None, device: Optional[torch.device] = None
+) -> Tensor:
+    """``data`` as a tensor, of ``dtype`` and on ``device`` if given: a tensor, or anything that
+    NumPy reads, with Python's floats in double precision as there.
+
+    An object that converts to an array (a pandas or polars frame or series, an xarray array) is
+    converted by NumPy first: torch alone rejects a frame and reads a series element by element.
+    A read-only array is copied, so the tensor never aliases memory torch may not write to, and a
+    column-major one (what a polars frame gives) is copied to row-major, so the same numbers give
+    the same fit to the last bit whatever container they came in.
+    """
+    if not isinstance(data, (Tensor, np.ndarray, list, tuple, int, float)) and hasattr(
+        data, "__array__"
+    ):
+        data = np.asarray(data)
+    if isinstance(data, np.ndarray) and not torch.compiler.is_compiling():  # it knows no flags
+        if not (data.flags.writeable and data.flags.c_contiguous):
+            data = np.array(data, order="C")  # a writable, row-major copy
+    out = torch.as_tensor(data, dtype=dtype)
+    if dtype is None and out.is_floating_point() and isinstance(data, (list, tuple, float)):
+        out = torch.as_tensor(data, dtype=torch.float64)
+    if device is None or out.device == device:
+        return out
+    single = dtype is None and out.dtype == torch.float64
+    return out.to(device, work_dtype(device) if single else None)
+
+
+def as_float(x: Any) -> Tensor:
+    """``x`` as a floating tensor, keeping its precision, which for integers is double."""
+    t = to_tensor(x)
+    return t if t.is_floating_point() else t.to(work_dtype(t.device))
+
+
+def read(value: Any) -> Any:
+    """``value`` as a tensor if it is an array, a frame, a series or a list; anything else (a
+    distribution, a number, ``None``) as it is."""
+    if isinstance(value, Tensor) or not (
+        isinstance(value, (list, tuple)) or (hasattr(value, "__array__") and value.shape != ())
+    ):
+        return value
+    return to_tensor(value)
+
+
 def as_like(value: Any, like: Tensor) -> Tensor:
     """``value`` in the dtype and on the device of ``like``. A number is written there: a copy from
     the host waits until a GPU has done all its work, and cannot be captured as a CUDA graph."""
     if isinstance(value, (int, float)):
         return torch.full((), value, dtype=like.dtype, device=like.device)
-    return torch.as_tensor(value, dtype=like.dtype, device=like.device)
+    return to_tensor(value, like.dtype, like.device)
 
 
 def to_f64(x: Any) -> Tensor:
@@ -138,7 +189,7 @@ def to_f64(x: Any) -> Tensor:
     strided MPS view returns wrong values (zeros for ``diagonal()``) on torch 2.14.
     """
     if not isinstance(x, Tensor):
-        return torch.as_tensor(x, dtype=torch.float64)
+        return to_tensor(x, torch.float64)
     return (x.cpu() if x.device.type == "mps" else x).to(torch.float64)
 
 

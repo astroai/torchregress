@@ -26,6 +26,8 @@ for Gaussian mixtures as well: this is extreme deconvolution
 ([Bovy, Hogg and Roweis 2011](https://doi.org/10.1214/10-AOAS439)). The part of a mixture
 between limits, and its image under a map, are mixtures too, and are taken in the same way.
 For \(S\) draws \(y_s\) in place of \(f\), it is the average of \(g(y - y_s)\), whatever the noise.
+Two Cauchy or two Poisson distributions add up to one, and a skew-normal with Gaussian noise is
+another skew-normal.
 For any other two distributions of one target, a sum over nodes \(e_i\) with weights
 \(w_i\) gives
 
@@ -47,7 +49,8 @@ families, and up to \(10^{-3}\) for a log-normal with \(\sigma = 3\) or a Gamma 
 0.1. The CDF sums the tail of \(g\) at the same nodes, and beyond the reach of the noise takes
 the tail of \(f\) as a whole, so that both of its tails keep their digits. Several dependent
 targets without a closed form take the average of \(f(y - e)\) over `n_samples` draws of the
-noise.
+noise. Of three or more terms, those with a closed form for their sum are added first, and each of
+the others takes one more sum (E2).
 
 <a id="counts"></a>
 

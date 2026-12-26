@@ -109,16 +109,18 @@ def _rule(dist: Any, y: Optional[Tensor] = None) -> tuple[Tensor, Tensor, Tensor
 
     The panels end at ``y`` and at a few :func:`landmarks`. As ``F`` never decreases, the error of a
     panel is at most its length times the change of the integrand; for moments the length is that of
-    the squared distance from the median. Rounds of halving the eight with the largest such bounds
-    go on until none is above 1% of the integral, whatever the shape of ``F``. Then comes a Lobatto
-    rule with four nodes in every panel, and the limits of ``F`` from inside at its ends: a point
-    mass between two panels costs nothing. For counts, also on another scale or with limits, a panel
-    is a sum over whole numbers, exact for up to four of them. Panels of any other distribution of
-    single values are split at the value that halves their probability.
+    the squared distance from the median. Rounds of splitting the eight with the largest such bounds
+    go on until none is above 1% of the integral, or 0.1% for a long panel of a steep tail or one
+    where ``F`` jumps inside. Then comes a Lobatto rule with four nodes in every panel, and the
+    limits of ``F`` from inside at its ends: a jump between two panels costs nothing, and panels are
+    split at one if they can. For counts, also on another scale or with limits, a panel is a sum
+    over whole numbers, exact for up to four of them. Panels of any other distribution of single
+    values are split at the value that halves their probability.
     """
     image = _is_transformed(dist) and counts(dist.base_dist)
     d = dist.base_dist if image else dist
     whole, steps, power = counts(d), atoms(d) == 2, 1 if y is None else 2
+    some = jumps(d) and not (whole or steps)
 
     def place(t: Tensor) -> Tensor:  # a whole number, or the limit that it is beyond
         return nearest(d, t) if whole and not is_discrete(d) else t
@@ -160,25 +162,37 @@ def _rule(dist: Any, y: Optional[Tensor] = None) -> tuple[Tensor, Tensor, Tensor
     f, fixed = in_blocks(ends, t, 1), traced()
     enough = 1e-3 if steps else 1e-2 if power == 2 else 3e-3
     for _ in range(6 if fixed else 40):
-        width, first, last, above = lengths(t), f[1, :-1], f[0, 1:], t[:-1] >= at
-        size = torch.where(above, 1.0 - 0.5 * (first + last), 0.5 * (first + last))
-        least = 4.0 if whole else 4.0 * torch.finfo(t.dtype).eps * t[1:].abs()
-        split = t.diff(dim=0) > least  # else exact, or as short as the numbers allow
-        change = power * (last - first) * size ** (power - 1)
-        bound = torch.where(split, width * change, 0.0).topk(min(8, len(width)), dim=0)
-        total = (width * size**power).sum(0)
-        if not fixed and not bool((bound.values[0] > enough * total).any()):
-            break
-        if steps:
-            middle = nearest(d, _quantile(d, 0.5 * (first + last).gather(0, bound.indices)))
-        else:
-            low, high = t.gather(0, bound.indices), t.gather(0, bound.indices + 1)
-            middle = 0.5 * (low + high)
-            if whole:
-                middle = middle.floor()
-            elif jumps(d):
-                mass = nearest(d, middle, masses=2).detach()
-                middle = torch.where((low < mass) & (mass < high), mass, middle)
+        with torch.no_grad():  # which panels to split, and where
+            width, first, last, above = lengths(t), f[1, :-1], f[0, 1:], t[:-1] >= at
+            size = torch.where(above, 1.0 - 0.5 * (first + last), 0.5 * (first + last))
+            least = 4.0 if whole else 4.0 * torch.finfo(t.dtype).eps * t[1:].abs()
+            split = t.diff(dim=0) > least  # else exact, or as short as the numbers allow
+            change = power * (last - first) * size ** (power - 1)
+            middle, low, high = 0.5 * (t[:-1] + t[1:]), t[:-1] - at, t[1:] - at
+            if not whole:  # in a tail, at the mean of the logarithms of the distances
+                near, far = low.abs().minimum(high.abs()), low.abs().maximum(high.abs())
+                wide = (low * high.sign() > 0.0) & (1e-6 * far < near) & (near < 0.25 * far)
+                middle = torch.where(wide, at + low.sign() * near.sqrt() * far.sqrt(), middle)
+                # Four nodes miss more of an integrand that falls faster than 1 / distance, but not
+                # over the outer half of a panel from the centre: near = far / 2 is not long.
+                p_near = torch.where(above, 1.0 - first, last)
+                p_far = torch.where(above, 1.0 - last, first)
+                steep = (near < 0.49 * far) & (p_near**power * near > p_far**power * far)
+                change = torch.where(steep, 10.0 * change, change)
+            if some:  # a panel with a jump inside has the error that its bound says
+                jump = nearest(d, middle, masses=2)
+                inside = (t[:-1] < jump) & (jump < t[1:])
+                middle = torch.where(inside, jump, middle)
+                change = torch.where(inside, 10.0 * change, change)
+            bound = torch.where(split, width * change, 0.0).topk(min(8, len(width)), dim=0)
+            total = (width * size**power).sum(0)
+            if not fixed and not bool((bound.values[0] > enough * total).any()):
+                break
+            if steps:
+                middle = nearest(d, _quantile(d, 0.5 * (first + last).gather(0, bound.indices)))
+            else:
+                middle = middle.gather(0, bound.indices)
+                middle = middle.floor() if whole else middle
         t, order = torch.cat([t, middle]).sort(dim=0)
         f = torch.cat([f, in_blocks(ends, middle, 1)], 1).gather(1, order.expand(2, *order.shape))
 

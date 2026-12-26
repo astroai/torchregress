@@ -597,8 +597,8 @@ class StudentTMixture(Distribution):
         row = lmat[..., j, :]  # [..., K, P] = l (support 0..j)
         cov_col = (lmat @ row.unsqueeze(-1)).squeeze(-1)  # Σ[:, j]
         sq = row.square()
-        # tail[i] = sum_{m > i} l_m^2 (exact reverse cumulative sum).
-        tail = sq.flip(-1).cumsum(-1).flip(-1) - sq
+        # tail[i] = sum_{m > i} l_m^2: summed without l_i^2, whose digits would hide the rest.
+        tail = F.pad(sq[..., 1:].flip(-1).cumsum(-1).flip(-1), (0, 1))
         s = sq.sum(-1) + n  # Σ_jj + n
         t_i = (n.unsqueeze(-1) + tail) / s.unsqueeze(-1)  # [..., K, P], t_i
         t_prev = torch.cat([torch.ones_like(t_i[..., :1]), t_i[..., :-1]], dim=-1)

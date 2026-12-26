@@ -26,7 +26,7 @@ import torch
 from torch import Tensor
 from torch.distributions import Distribution
 
-from ..utils.numerics import as_like, traced
+from ..utils.numerics import as_like, to_tensor, traced
 from ..utils.validation import as_dist
 from ._univariate import _cdf, _quantile
 from .operators import _per_target
@@ -142,7 +142,7 @@ def quantile(dist: Distribution, q: Union[float, Sequence[float], Tensor]) -> Te
     """
     base = _per_target(as_dist(dist, "quantile(dist, q)"))
     ref = _reference_tensor(base)
-    q = torch.as_tensor(q, dtype=None if isinstance(q, Tensor) else torch.float64)
+    q = to_tensor(q)
     if not traced() and not bool(((q > 0.0) & (q < 1.0)).all()):
         raise ValueError(f"q must lie in (0, 1), got {q.tolist()}")
     upper = q > 0.5  # counted from the nearer tail, where the level has more digits
@@ -233,7 +233,7 @@ def contains(dist: Distribution, y: Any, *, alpha: Optional[float] = None) -> Te
     alpha = _level(dist, alpha, "contains")
     carried: Optional[_CarriedSet] = getattr(dist, _SET, None)
     if carried is not None:
-        return carried.contains(torch.as_tensor(y), alpha)
+        return carried.contains(to_tensor(y), alpha)
     lower, upper = _central(dist, alpha)
     y = _candidates(y, lower.shape, lower)
     return (lower <= y) & (y <= upper)

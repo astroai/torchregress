@@ -51,6 +51,7 @@ for net in (ignored, modelled):
 Any noise distribution works, not only a Gaussian one: for labels of which some are far off, add a
 [`mixture`][torchregress.distributions.mixture] of a narrow and a wide Gaussian. When the noise of the
 targets of a row is correlated, give its covariance: `convolve(pred, MultivariateNormal(zeros, C))`.
+Several errors go one around the other, in any order: `convolve(convolve(source, sky), read_noise)`.
 When what is measured is a function of the target, such as a flux for its logarithm, put it in
 between: `convolve(propagate(ExpTransform(), pred), Normal(0.0, err))`. Around it, `censor` adds the
 detection limit of the instrument: [See through noise and limits](../examples/measurement-model.md).

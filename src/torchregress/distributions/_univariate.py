@@ -564,7 +564,7 @@ def _search(
 
 
 @torch.no_grad()
-def landmarks(d: Distribution, like: Tensor) -> Tensor:
+def landmarks(d: Any, like: Tensor) -> Tensor:
     """A few values ``[L, *d.batch_shape]`` that enclose all but 1e-4 of the mass on either side
     and lie where most of it is: quantiles where they are cheap, else the ends of
     :func:`_bracket` and values up to three standard deviations from the mean."""
@@ -581,6 +581,8 @@ def landmarks(d: Distribution, like: Tensor) -> Tensor:
     mean, std = _centre_and_spread(d, like)
     inner = torch.minimum(torch.maximum(mean + at * std, a), b)
     out = torch.cat([a.unsqueeze(0), inner, b.unsqueeze(0)])
+    if hasattr(d, "_clamp"):  # no panel across a limit, where the density jumps
+        out = d._clamp(out)
     return out.round() if is_discrete(d) else out
 
 

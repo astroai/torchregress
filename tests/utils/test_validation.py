@@ -8,10 +8,10 @@ import numpy as np
 import pytest
 import torch
 
+from torchregress.utils.numerics import to_tensor
 from torchregress.utils.validation import (
     alpha_levels,
     match_shape,
-    to_tensor,
     validate_positive,
     validate_reduction,
 )
@@ -38,6 +38,9 @@ def test_to_tensor_reads_what_numpy_reads() -> None:
     t = torch.ones(2)
     assert to_tensor(t) is t
     assert to_tensor([1, 2.5]).tolist() == [1.0, 2.5]
+    assert to_tensor([1, 2.1]).dtype == to_tensor(2.1).dtype == torch.float64  # as in NumPy
+    assert to_tensor([1, 2]).dtype == torch.int64
+    assert to_tensor([1, 0], torch.bool, torch.device("cpu")).tolist() == [True, False]
 
 
 def test_alpha_levels() -> None:

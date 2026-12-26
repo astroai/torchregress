@@ -151,7 +151,7 @@ for _ in range(500):
 target plus that label's error, so the network fits the noise-free target and its
 scatter. `censor(..., low=limits)` scores an upper limit by its probability
 \(F(\text{limit})\) instead of a density. Both are exact for Gaussian errors on
-Normal and Gaussian-mixture predictives; other predictives of one target use
+Normal, skew-normal and Gaussian-mixture predictives; most others of one target use
 quadrature over the error ([noisy data](noise.md), [censored targets](special-targets.md)).
 
 ## Ensembles

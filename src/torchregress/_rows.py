@@ -37,7 +37,7 @@ import torch.utils._pytree as _pytree
 from torch import Tensor
 from torch.distributions import Distribution
 
-from .utils.numerics import seeded
+from .utils.numerics import read, seeded, to_tensor
 
 __all__ = [
     "FitRecord",
@@ -212,14 +212,14 @@ def row_keys(
     n = _n_rows(pred)
     ids = None
     if rows is not None:
-        ids = torch.as_tensor(rows).reshape(-1).to(torch.long)
+        ids = to_tensor(rows).reshape(-1).to(torch.long)
         if ids.numel() != n:
             raise ValueError(f"rows= has {ids.numel()} ids for {n} calibration rows")
     base = provenance(pred).base
     columns = _base_columns(base, n) if _n_rows(base) == n else None
     if columns is None:
         return None, ids
-    target = torch.as_tensor(y).detach().reshape(n, -1).to(columns.device)
+    target = y.detach().reshape(n, -1).to(columns.device)
     keys = _mix(_hash_rows(columns, seed=1) * _signed(0x2545F4914F6CDD1D) + _hash_rows(target, 2))
     return keys, ids
 
@@ -270,7 +270,8 @@ def mark(out: _Out, source: Prediction, obj: Any, **call: Any) -> _Out:
     """
     upstream = provenance(source)
     fitted = upstream.fitted + (getattr(obj, "_rows", (None, None)),)
-    step = Step(obj, getattr(obj, _FIT, None), {k: v for k, v in call.items() if v is not None})
+    call = {name: read(value) for name, value in call.items() if value is not None}
+    step = Step(obj, getattr(obj, _FIT, None), call)
     try:
         setattr(out, _ATTR, Provenance(upstream.base, fitted, upstream.steps + (step,)))
     except AttributeError:  # an object that takes no attributes keeps no provenance
@@ -329,8 +330,9 @@ def _without_graph(value: Any) -> Any:
 
 
 def records_fit(fit: _F) -> _F:
-    """Decorate the ``fit(pred, y, ...)`` of a post-hoc object so that it keeps a
-    :class:`FitRecord` of its arguments, which ``folds=`` needs to refit copies of it.
+    """Decorate the ``fit(pred, y, ...)`` of a post-hoc object so that it takes arrays, lists and
+    frames as tensors, and keeps a :class:`FitRecord` of its arguments, which ``folds=`` needs to
+    refit copies of it.
 
     The record is taken after a successful fit (whose rows are then in ``obj._rows``).
     """
@@ -340,6 +342,8 @@ def records_fit(fit: _F) -> _F:
 
     @functools.wraps(fit)
     def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        args = tuple(read(value) for value in args)
+        kwargs = {name: read(value) for name, value in kwargs.items()}
         out = fit(self, *args, **kwargs)
         if not torch.compiler.is_compiling():
             named = dict(signature.bind(self, *args, **kwargs).arguments)

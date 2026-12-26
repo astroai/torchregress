@@ -106,6 +106,13 @@ def _through(transform: Transform, dist: Distribution) -> Distribution:
 
 
 def _transformed(transform: Transform, dist: Any) -> Distribution:
+    if (
+        is_a(dist, TransformedDistribution)
+        and not traced()
+        and transform.inv == dist.transforms[-1]
+    ):
+        rest = dist.transforms[:-1]  # it is undone
+        return Transformed(dist.base_dist, rest, validate_args=False) if rest else dist.base_dist
     if type(dist) in (TransformedDistribution, Transformed, AffineTransformed):
         return Transformed(dist.base_dist, [*dist.transforms, transform], validate_args=False)
     if type(dist) is Empirical:
@@ -118,9 +125,6 @@ def _transformed(transform: Transform, dist: Any) -> Distribution:
             return Independent(base, dist.reinterpreted_batch_ndims, validate_args=False)
         if is_a(dist, Normal) and type(transform) is ExpTransform:
             return LogNormal(dist.loc, dist.scale, validate_args=False)
-        if is_a(dist, LogNormal) and type(transform) is _Inverse:
-            if type(transform.inv) is ExpTransform:
-                return Normal(dist.loc, dist.scale, validate_args=False)
         parts = getattr(dist, "components", [getattr(dist, "component_distribution", None)])
         # The slope counts in the parts without a point mass, and draws stay draws.
         if (atoms(dist) and not counts(dist)) or any(type(c) is Empirical for c in parts):

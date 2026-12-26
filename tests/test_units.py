@@ -269,6 +269,7 @@ def test_predictions_far_from_zero(name: str, law: str) -> None:
     # A miss of the interval counts tenfold, and a factor and a floor trade against each other.
     # What is within ten steps of a zero counts as zero.
     loose = name in ("interval_score", "VarianceTemperatureScaler") or law == "often zero"
+    loose = loose or (name, law) == ("LabelShift", "draws")  # a level between two draws
     tol = 1e-2 if loose else 5e-3
     for dtype, units in FAR.items():
         near, far = (run(*torch.tensor(at, dtype=dtype)) for at in ((0.0, 1.0), units))
@@ -347,8 +348,9 @@ def test_joint_predictions_with_targets_in_different_units(name: str, law: str) 
         return JOINT_FUNCTIONS[name](pred, units * ROWS.to(dtype), units)
 
     # A log density carries the logarithm of the units: single precision rounds that sum, which
-    # moves an optimum or a draw across the edge of a region.
-    _assert_free_of_units(run, {"HPDScore": 5e-2, "ScaleRecalibrator[nll]": 2e-3}.get(name, 2e-5))
+    # moves an optimum, a draw across the edge of a region, or a draw into a tie (half a rank).
+    tol = {"HPDScore": 5e-2, "ScaleRecalibrator[nll]": 2e-3, "hpd_level": 0.51 / 256}
+    _assert_free_of_units(run, tol.get(name, 2e-5))
 
 
 @pytest.mark.parametrize("law", JOINT)

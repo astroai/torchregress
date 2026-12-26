@@ -53,7 +53,8 @@ from torch.distributions import Distribution
 from torch.types import _size
 from zuko.transforms import MonotonicRQSTransform  # type: ignore[import-untyped]
 
-from ..utils.numerics import matvec, row_blocks, traced
+from ..utils.numerics import matvec, row_blocks, to_tensor, traced
+from ..utils.validation import match_rows
 from ._support import (
     PARAMETRIC,
     Transformed,
@@ -172,18 +173,10 @@ _ADDED = {"_validate_args", "_cached_x_y", "_draws", "_drawn", _SET, _PROVENANCE
 
 def _candidates(y: Any, shape: torch.Size, like: Tensor) -> Tensor:
     """``y`` as values of a prediction whose sets have ``shape``, with optional leading
-    sample axes (``[n]`` and ``[n, 1]`` agree for one target per row)."""
-    y = torch.as_tensor(y, device=like.device)
-    if not y.is_floating_point():
-        y = y.to(like.dtype)
-    if tuple(y.shape[y.dim() - len(shape) :]) == tuple(shape) and y.dim() >= len(shape):
-        return y
-    if y.numel() == shape.numel():
-        return y.reshape(shape)
-    raise ValueError(
-        f"y has shape {tuple(y.shape)}, but the prediction sets have shape {tuple(shape)} "
-        "(y may lead with sample axes)"
-    )
+    sample axes (``[n]`` and ``[n, 1]`` agree for one target per row). One set takes the values
+    of any number of rows."""
+    y = to_tensor(y, device=like.device)
+    return match_rows(y if y.is_floating_point() else y.to(like.dtype), shape)
 
 
 class BoundsSet:
@@ -727,6 +720,17 @@ def _expand_transform(t: T.Transform, shape: torch.Size) -> tuple[T.Transform, t
         return T.PowerTransform(t.exponent.expand(shape), cache_size=t._cache_size), out
     if type(t) is _Inverse:
         return _expand_transform(t.inv, shape)[0].inv, out
+    if type(t) is T.IndependentTransform:
+        part, ndims = _expand_transform(t.base_transform, shape)[0], t.reinterpreted_batch_ndims
+        return T.IndependentTransform(part, ndims, cache_size=t._cache_size), out
+    if type(t) is T.CumulativeDistributionTransform:
+        law = _expanded(t.distribution, shape)
+        return T.CumulativeDistributionTransform(law, cache_size=t._cache_size), out
+    if type(t) is T.CatTransform:  # each part maps its own of an axis
+        lead, rest = shape[: t.dim], shape[t.dim :][1:]
+        shapes = [torch.Size((*lead, n, *rest)) for n in t.lengths]
+        parts = [_expand_transform(p, s)[0] for p, s in zip(t.transforms, shapes, strict=True)]
+        return T.CatTransform(parts, t.dim, t.lengths, cache_size=t._cache_size), out
     if type(t) in _TO_SHAPE:
         return _TO_SHAPE[type(t)](t, shape[: len(shape) - t.domain.event_dim]), out
     return t, out

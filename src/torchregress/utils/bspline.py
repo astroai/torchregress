@@ -112,8 +112,8 @@ class BSplineDensityBasis:
 
         Quantile placement equalises the expected number of training labels
         per knot interval, which balances gradient flow across the support.
-        Interior knots that fall outside ``(lo, hi)`` or closer than
-        ``min_spacing`` to a neighbour are dropped.
+        Interior knots that fall outside ``(lo, hi)``, or closer to a neighbour
+        than ``min_spacing`` times ``hi - lo``, are dropped.
         """
         if n_interior < 0:
             raise ValueError("n_interior must be >= 0")
@@ -126,9 +126,9 @@ class BSplineDensityBasis:
         else:
             q = torch.linspace(0.0, 1.0, n_interior + 2, dtype=torch.float64)[1:-1]
             interior = torch.quantile(x, q)
-        pts = [float(lo)]
+        pts, gap = [float(lo)], min_spacing * (float(hi) - float(lo))
         for v in interior.tolist():
-            if v - pts[-1] > min_spacing and hi - v > min_spacing:
+            if v - pts[-1] > gap and hi - v > gap:
                 pts.append(v)
         pts.append(float(hi))
         return cls(torch.tensor(pts, dtype=torch.float64), degree)
@@ -164,14 +164,9 @@ class BSplineDensityBasis:
         t, scale = self._knots_like(x)
         shape = x.shape
         z = x.reshape(-1, 1)
-        left = t[:-1]
-        right = t[1:]
-        # Degree-0 indicator on half-open intervals [t_i, t_{i+1}); closed at hi.
-        b = ((z >= left) & (z < right)).to(z.dtype)
-        at_hi = (z == t[-1]).squeeze(-1)
-        if bool(at_hi.any()):
-            last = int(torch.nonzero(right > left).max())
-            b[at_hi, last] = 1.0
+        # Degree-0 indicator on half-open intervals [t_i, t_{i+1}); the last one is closed at hi.
+        last = torch.arange(t.numel() - 1, device=t.device) == self.n_basis - 1
+        b = (((z >= t[:-1]) & (z < t[1:])) | ((z == t[-1]) & last)).to(z.dtype)
         for p in range(1, self.order):
             den_l = t[p:-1] - t[: -p - 1]
             den_r = t[p + 1 :] - t[1:-p]

@@ -476,7 +476,7 @@ def test_contains_is_membership_in_the_closed_central_interval() -> None:
     y = torch.tensor([[0.0, 1.0, 2.0], [-2.0, 0.0, 1.7]])  # [S, n]
     assert inside(y).tolist() == [[True, True, False], [False, True, False]]
     assert inside(y[0].unsqueeze(-1)).tolist() == [True, True, False]  # [n, 1]
-    with pytest.raises(ValueError, match="y has shape"):
+    with pytest.raises(ValueError, match="target has shape"):
         inside(torch.zeros(4))
 
 

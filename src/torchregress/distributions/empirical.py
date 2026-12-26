@@ -8,14 +8,14 @@ an ensemble, CRPS of a piecewise-linear quantile function) use it.
 from __future__ import annotations
 
 import math
-from typing import Optional, Self, Sequence, Union, cast
+from typing import Any, Optional, Self, Sequence, Union, cast
 
 import torch
 from torch import Tensor
 from torch.distributions import Distribution, constraints
 from torch.types import _size
 
-from ..utils.numerics import as_like, normal_icdf, traced
+from ..utils.numerics import as_like, draws_first, normal_icdf, to_tensor, traced
 from ._support import shown
 
 __all__ = ["Empirical", "Histogram", "QuantileDistribution"]
@@ -26,6 +26,13 @@ def _validating(validate_args: Optional[bool]) -> bool:
     or the code is :func:`~torchregress.utils.numerics.traced`. They ignore torch's global
     default, which importing zuko turns off."""
     return validate_args is not False and not traced()
+
+
+def _floating(data: Any) -> Tensor:
+    """``data`` as a floating tensor: lists and integers in torch's default precision."""
+    t = to_tensor(data)
+    default = isinstance(data, (list, tuple)) or not t.is_floating_point()
+    return t.to(torch.get_default_dtype()) if default else t
 
 
 class Empirical(Distribution):
@@ -65,6 +72,7 @@ class Empirical(Distribution):
     __repr__ = shown
     support = constraints.real
     has_rsample = True
+    _jumps = True  # its CDF, at every draw
 
     def __init__(
         self,
@@ -73,9 +81,7 @@ class Empirical(Distribution):
         event_dims: int = 0,
         validate_args: Optional[bool] = None,
     ) -> None:
-        samples = torch.as_tensor(samples)
-        if not samples.is_floating_point():
-            samples = samples.to(torch.get_default_dtype())
+        samples = _floating(samples)
         if samples.dim() < 1:
             raise ValueError("samples needs at least one axis (the draws)")
         samples = samples.movedim(sample_dim, 0)
@@ -157,18 +163,37 @@ class Empirical(Distribution):
                 self._order = ordered
         return cast(Tensor, ordered)
 
-    def _share(self, value: Tensor, right: bool) -> Tensor:
-        """Share of the draws below ``value``, with those equal to it if ``right``."""
+    def _by_row(self, value: Tensor) -> tuple[Tensor, Tensor, torch.Size]:
+        """The sorted draws and ``value [*S, *batch]`` as ``[*batch, M]``, the layout in which the
+        points of a row share its draws, and the shape of the output."""
         self._univariate("cdf")
         ordered, batch = self._ordered().detach(), self.batch_shape
         value = as_like(value, ordered)
         shape = torch.broadcast_shapes(value.shape, batch)
         if shape[len(shape) - len(batch) :] != batch:  # the points widen a batch axis of 1
             ordered, batch = ordered.expand(shape + ordered.shape[-1:]).contiguous(), shape
-        points = value.detach().expand(shape).reshape((-1,) + batch).movedim(0, -1).contiguous()
+        points = draws_first(value.detach().expand(shape), batch).movedim(0, -1).contiguous()
+        return ordered, points, shape
+
+    def _share(self, value: Tensor, right: bool) -> Tensor:
+        """Share of the draws below ``value``, with those equal to it if ``right``."""
+        ordered, points, shape = self._by_row(value)
         share = torch.searchsorted(ordered, points, right=right).to(ordered) / self.n_samples
         share = share.masked_fill(ordered[..., -1:].isnan() | points.isnan(), torch.nan)
         return share.movedim(-1, 0).reshape(shape)
+
+    def _log_tail(self, x: Tensor, upper: bool, before: bool = False) -> Tensor:
+        share = self._share(x, right=not before)
+        return (1.0 - share if upper else share).log()
+
+    def _nearest(self, x: Tensor, masses: int) -> Tensor:
+        """The draw closest to ``x`` for ``masses`` of 2. None is a value with a probability."""
+        if masses < 2:
+            return torch.full_like(x, math.nan) if masses else x
+        ordered, points, shape = self._by_row(x)
+        k = torch.searchsorted(ordered, points)
+        a, b = (ordered.gather(-1, at.clamp(0, self.n_samples - 1)) for at in (k - 1, k))
+        return torch.where(points - a < b - points, a, b).movedim(-1, 0).reshape(shape)
 
     def cdf(self, value: Tensor) -> Tensor:
         return self._share(value, right=True)
@@ -179,17 +204,18 @@ class Empirical(Distribution):
 
     def icdf(self, value: Tensor) -> Tensor:
         self._univariate("icdf")
-        ordered = self._ordered()
-        value = as_like(value, ordered)
-        shape, last = torch.broadcast_shapes(value.shape, self.batch_shape), self.n_samples - 1
-        pos = (value.expand(shape) * (self.n_samples + 1) - 1.0).clamp(0, last)
-        lo = pos.floor().long()
-        hi = (lo + 1).clamp(max=last)
-        frac = pos - lo.to(pos.dtype)
-        ordered = ordered.expand(shape + (self.n_samples,))
-        q_lo = torch.gather(ordered, -1, lo.unsqueeze(-1)).squeeze(-1)
-        q_hi = torch.gather(ordered, -1, hi.unsqueeze(-1)).squeeze(-1)
-        return q_lo + frac * (q_hi - q_lo)
+        value = as_like(value, self.samples)
+        return self._at(value * (self.n_samples + 1) - 1.0)
+
+    def _at(self, rank: Tensor) -> Tensor:
+        """The draw with ``rank`` draws of its row below it; for a fraction, between two."""
+        ordered, last = self._ordered(), self.n_samples - 1
+        rank = rank.expand(torch.broadcast_shapes(rank.shape, self.batch_shape)).clamp(0, last)
+        ordered, low = ordered.expand(rank.shape + (self.n_samples,)), rank.floor()
+        k, more = low.long(), rank - low
+        below = ordered.gather(-1, k.unsqueeze(-1)).squeeze(-1)
+        above = ordered.gather(-1, (k + 1).clamp(max=last).unsqueeze(-1)).squeeze(-1)
+        return torch.where(more > 0.0, below + more * (above - below), below)
 
 
 class _LinearCDF(Distribution):
@@ -215,7 +241,7 @@ class _LinearCDF(Distribution):
         dist = self
         if shape[len(shape) - len(batch) :] != batch:  # the points widen a batch axis of 1
             dist, batch = cast(Self, self.expand(shape)), shape
-        return dist, value.expand(shape).reshape((-1,) + batch).movedim(0, -1), shape
+        return dist, draws_first(value.expand(shape), batch).movedim(0, -1), shape
 
     def _search(self, knots: Tensor, points: Tensor, right: bool) -> Tensor:
         """Number of ``knots`` below each point (or equal to it, if ``right``)."""
@@ -319,7 +345,7 @@ class _LinearCDF(Distribution):
         empty = density == 0
         inside = density.masked_fill(empty, 1.0).log().masked_fill(empty, -math.inf)
         if d._tails is None:
-            outside = torch.full_like(inside, -math.inf)
+            outside = torch.where(y.isnan(), y, -math.inf)
             return self._join(k, inside, outside, outside, shape)
         x0, m0, b0, x1, m1, b1 = d._tail_terms(d._x)
         left = (m0 / b0).log() + ((y - x0) / b0).clamp(max=0.0)
@@ -434,9 +460,7 @@ class QuantileDistribution(_LinearCDF):
         values: Tensor,
         validate_args: Optional[bool] = None,
     ) -> None:
-        values = torch.as_tensor(values)
-        if not values.is_floating_point():
-            values = values.to(torch.get_default_dtype())
+        values = _floating(values)
         levels = as_like(levels, values)
         if levels.dim() < 1 or levels.shape[-1] < 2:
             raise ValueError("levels needs at least two entries on its last axis")
@@ -574,9 +598,7 @@ class Histogram(_LinearCDF):
         probs: Tensor,
         validate_args: Optional[bool] = None,
     ) -> None:
-        probs = torch.as_tensor(probs)
-        if not probs.is_floating_point():
-            probs = probs.to(torch.get_default_dtype())
+        probs = _floating(probs)
         edges = as_like(edges, probs)
         if probs.dim() < 1 or edges.dim() < 1 or edges.shape[-1] != probs.shape[-1] + 1:
             raise ValueError(
