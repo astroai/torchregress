@@ -36,12 +36,14 @@ Actions builds the package, installs the wheel on Linux and macOS with Python 3.
     git push origin main vX.Y.Z
     ```
 
-5. Look at **Actions → Release**, then at [PyPI](https://pypi.org/project/torchregress/). The push to `main` also
-   publishes the documentation of the new version.
+    Once `main` has the new version, the [release page](https://github.com/astroai/torchregress/releases/new) of GitHub
+    can make the tag too.
+
+5. Look at **Actions → Release**, then at [PyPI](https://pypi.org/project/torchregress/). The documentation of the new
+   version follows when that workflow has ended.
 
 `prepare_release.sh` sets the version in `pyproject.toml`, runs what the CI runs, builds and checks the archives,
-commits and tags. Push `main` and the tag together, so that the documentation of the push takes the new version. The
-workflow stops when the tag does not match the version of its commit.
+commits and tags. The workflow stops when the tag does not match the version of its commit.
 
 ## Set up once
 
