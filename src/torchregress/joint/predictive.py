@@ -681,11 +681,11 @@ class AffineJoint(JointPredictive):
         return self._unstandardise(self.base.rsample(sample_shape))
 
     def log_prob(self, value: Tensor, mask: Optional[Tensor] = None) -> Tensor:
-        u, log_scale = self._standardise(self._check(value)), self.scale.log()
+        y, log_scale = self._check(value), self.scale.log()
         if mask is not None:
-            mask = self._check_mask(u, mask)
-            log_scale = torch.where(mask, log_scale, 0.0)
-        return self.base.log_prob(u, mask) - log_scale.sum(-1)
+            mask = self._check_mask(y, mask)
+            y, log_scale = torch.where(mask, y, self.loc), torch.where(mask, log_scale, 0.0)
+        return self.base.log_prob(self._standardise(y), mask) - log_scale.sum(-1)
 
     def to_latent(self, y: Tensor) -> Tensor:
         return self.base.to_latent(self._standardise(self._check(y)))

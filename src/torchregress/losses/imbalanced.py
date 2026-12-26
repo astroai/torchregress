@@ -191,7 +191,7 @@ class BalancedMSELoss(BaseLoss):
     def noise(self, y_pred: Tensor, target: Tensor, mask: Optional[Tensor] = None) -> Tensor:
         """The noise scale of these rows, the ``sigma`` of the call with the same arguments."""
         distance, y, rows = self._pairs(y_pred, target, mask)
-        return (2.0 * self._rate(distance.detach(), y, rows)).rsqrt()
+        return (2.0 * self._rate(distance, y, rows)).rsqrt()
 
     def forward(
         self,
@@ -201,7 +201,7 @@ class BalancedMSELoss(BaseLoss):
         weights: Optional[Tensor] = None,
     ) -> Tensor:
         distance, y, rows = self._pairs(y_pred, target, mask)
-        rate = self._rate(distance.detach(), y, rows)
+        rate = self._rate(distance, y, rows)
         labels = torch.arange(len(y), device=y.device)
         loss = F.cross_entropy(-rate * distance, labels, reduction="none") / rate
         return self._reduce(loss, rows if mask is not None else None, weights)
@@ -223,6 +223,7 @@ class BalancedMSELoss(BaseLoss):
         itself = torch.eye(n, dtype=torch.bool, device=target.device)
         return distance.masked_fill(~rows & ~itself, math.inf), y, rows
 
+    @torch.no_grad()
     def _rate(self, distance: Tensor, y: Tensor, rows: Tensor) -> Tensor:
         r""":math:`1 / 2\sigma^2`, that of the largest likelihood unless :math:`\sigma` is given.
 

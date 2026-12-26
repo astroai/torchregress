@@ -176,6 +176,7 @@ class SklarJoint(JointPredictive):
         smooth = _has_density(marginals) and not atoms(marginals)
         self.has_density = smooth and scores.has_density
         self.has_latent = smooth and scores.has_latent
+        self.has_rsample = smooth and scores.has_rsample
         self.exact_marginals = smooth and scores.exact_marginals
 
     def _targets(self, z: Tensor) -> Tensor:
@@ -184,6 +185,11 @@ class SklarJoint(JointPredictive):
     def sample(self, sample_shape: _size = torch.Size()) -> Tensor:
         with torch.no_grad():
             return self._targets(self.scores.sample(sample_shape))
+
+    def rsample(self, sample_shape: _size = torch.Size()) -> Tensor:
+        if not self.has_rsample:
+            return super().rsample(sample_shape)
+        return self._targets(self.scores.rsample(sample_shape))
 
     def normal_scores(self, y: Tensor) -> Tensor:
         """Normal scores of ``y`` under the marginals (same shape)."""
@@ -196,7 +202,8 @@ class SklarJoint(JointPredictive):
         if mask is not None:
             mask = self._check_mask(y, mask)
             with torch.no_grad():
-                y = torch.where(mask, y, self._targets(torch.zeros_like(mask, dtype=y.dtype)))
+                medians = self._targets(torch.zeros_like(mask, dtype=y.dtype))
+            y = torch.where(mask, y, medians)
         z = _normal_scores(self.marginals, y, self.eps)
         jac = self.marginals.log_prob(y) + 0.5 * z.square() + _HALF_LOG_2PI
         if mask is not None:

@@ -11,7 +11,8 @@ binned densities are distributions too: wrap them in
 ``y_true`` has shape ``pred.batch_shape + pred.event_shape``. A score takes ``n_samples``
 draws only of a type for which it has neither a formula nor a quadrature. The scores of one
 target, :func:`crps` and :func:`pinball`, score each target of a vector event under its own
-marginal.
+marginal. Draws carry gradients where the distribution has ``rsample``, but those behind a
+marginal carry none.
 
 Masks (``True`` = scored) and weights follow the losses: ``"mean"`` divides the
 weighted sum by the total effective weight, ``"none"`` returns the zero-filled

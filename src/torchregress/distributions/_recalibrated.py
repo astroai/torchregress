@@ -425,13 +425,17 @@ class Reweighted(Recalibrated):
         if inverse:
             start, end, factor = end, start, -factor
         k = torch.searchsorted(start.contiguous(), w)
-        (a, c), (b, d) = (
-            [F.pad(t, side, value=beyond).gather(-1, k) for t in (start, end)]
-            for side, beyond in (((1, 0), -math.inf), ((0, 1), math.inf))
-        )
+
+        def edges(t: Tensor, beyond: float, upper: bool) -> Tensor:
+            """``t`` at the lower or upper edge of each value's bin."""
+            return F.pad(t, (int(not upper), int(upper)), value=beyond).gather(-1, k)
+
         factor, normal = factor.gather(-1, k), Normal(w.new_zeros(()), 1.0, validate_args=False)
-        below = torch.logaddexp(normal_log_cdf(c), factor + _log_interval_mass(normal, a, w))
-        above = torch.logaddexp(normal_log_cdf(-d), factor + _log_interval_mass(normal, w, b))
+        at = torch.where(w.isinf(), 0.0, w)  # an end stays where it is, without a slope
+        left = _log_interval_mass(normal, edges(start, -math.inf, False), at)
+        right = _log_interval_mass(normal, at, edges(start, math.inf, True))
+        below = torch.logaddexp(edges(normal_log_cdf(end), -math.inf, False), factor + left)
+        above = torch.logaddexp(edges(normal_log_cdf(-end), -math.inf, True), factor + right)
         out = torch.where(w.isinf(), w, _nearer_tail(below, above))
         log_slope = factor + 0.5 * (out.square() - w.square())
         return out.movedim(-1, 0).reshape(shape), log_slope.movedim(-1, 0).reshape(shape)

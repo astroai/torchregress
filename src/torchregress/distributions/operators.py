@@ -920,8 +920,8 @@ def convolve(
         if exact is not None:
             return exact
     if n_samples is None:  # as many draws as a sum inside takes
-        sums = (d for d in map(_unmapped, (dist, noise)) if isinstance(d, Convolved))
-        n_samples = max((d.n_samples or 0 for d in sums), default=0) or None
+        sums = [d for d in map(_unmapped, (dist, noise)) if isinstance(d, Convolved)]
+        n_samples = max([0, *(d.n_samples or 0 for d in sums)]) or None
 
     def add(d: Distribution, e: Distribution) -> Distribution:
         return _sum_of_two(d, e, n_samples)
@@ -1292,7 +1292,9 @@ class Convolved(Distribution):
             raise NotImplementedError("cdf is defined for a scalar event only")
         (base, noise), moved = parts or self._parts()
         marks = marks or [_marks_before(base), _marks(noise)]
-        at_x, x, e, log_w, ends = self._rule(base, marks, self._value(value, moved))
+        y = self._value(value, moved)
+        far = y.isinf()
+        at_x, x, e, log_w, ends = self._rule(base, marks, torch.where(far, 0.0, y))
         mass = within(*at_x) + log_w
         below, above = (mass + _log_tail(noise, e, up) for up in (False, True))
 
@@ -1307,7 +1309,8 @@ class Convolved(Distribution):
             return whole + torch.log1p(-torch.where(near, -math.inf, moved).exp().sum(0))
 
         low, high = tail(False), tail(True)
-        return (high if upper else low) - torch.logaddexp(low, high)
+        beyond = torch.where((y > 0) == upper, -math.inf, 0.0)
+        return torch.where(far, beyond, (high if upper else low) - torch.logaddexp(low, high))
 
     def cdf(self, value: Tensor) -> Tensor:
         return self._log_tail(value, upper=False).exp()
@@ -1811,21 +1814,22 @@ def _tails(
     before: tuple[bool, bool] = (True, False),
 ) -> tuple[Tensor, Tensor, Tensor, Tensor]:
     """``log F`` at ``low`` and ``high``, then ``log(1 - F)``, where a point mass at each of the two
-    lies above it if ``before``. A missing or infinite bound gets a finite stand-in, so that no
-    gradient passes through ``F(inf)``."""
+    lies above it if ``before``. For an infinite bound, or a missing one, ``F`` is taken at a finite
+    value, so that no gradient passes through ``F(inf)``."""
     ref = low if low is not None else high
     assert ref is not None
-    lo = torch.full_like(ref, -math.inf) if low is None else low
-    hi = torch.full_like(ref, math.inf) if high is None else high
-    no_lo, no_hi = torch.isinf(lo), torch.isinf(hi)
-    lo = torch.where(no_lo, torch.where(no_hi, 0.0, hi - 1.0), lo)
-    hi = torch.where(no_hi, lo + 1.0, hi)
-    return (
-        torch.where(no_lo, -math.inf, _log_tail(d, lo, False, before[0])),
-        torch.where(no_hi, 0.0, _log_tail(d, hi, False, before[1])),
-        torch.where(no_lo, 0.0, _log_tail(d, lo, True, before[0])),
-        torch.where(no_hi, -math.inf, _log_tail(d, hi, True, before[1])),
-    )
+    low = torch.full_like(ref, -math.inf) if low is None else low
+    high = torch.full_like(ref, math.inf) if high is None else high
+    lo = torch.where(low.isinf(), torch.where(high.isinf(), 0.0, high - 1.0), low)
+    hi = torch.where(high.isinf(), lo + 1.0, high)
+
+    def tail(end: Tensor, at: Tensor, upper: bool, before: bool) -> Tensor:
+        beyond = torch.where((end > 0) == upper, -math.inf, 0.0)
+        return torch.where(end.isinf(), beyond, _log_tail(d, at, upper, before))
+
+    ends = (low, lo, before[0]), (high, hi, before[1])
+    below, above = ([tail(e, at, up, jump) for e, at, jump in ends] for up in (False, True))
+    return below[0], below[1], above[0], above[1]
 
 
 def _log_interval_mass(
@@ -2102,8 +2106,9 @@ def marginal(dist: Distribution, dims: Union[int, Sequence[int]]) -> Distributio
     distributions, mixtures of these, :class:`StudentTMixture`, draws
     (:class:`Empirical`), the results of :func:`convolve` and :func:`mixture`, and any of
     these after transforms that act on one target at a time. Any other distribution, such as a
-    flow over several targets, gives the marginal of 1,000 of its draws, which it keeps for the
-    next call: 4 kB per row and target in single precision, so predict a million rows in parts.
+    flow over several targets, gives the marginal of 1,000 of its draws, without gradients, which
+    it keeps for the next call: 4 kB per row and target in single precision, so predict a million
+    rows in parts.
     For a sequence, a :class:`~torchregress.joint.JointPredictive` returns its own
     ``marginal(dims)``.
 

@@ -629,7 +629,7 @@ def _ndtri_exp(log_p: Tensor) -> Tensor:
     info = torch.finfo(log_p.dtype)
     none = log_p < -info.max / 32  # -inf, or so far that the square of the score overflows
     log_p = torch.where(none, -1.0, log_p)
-    floor = math.log(info.tiny)
+    floor = math.log(2.0 * info.tiny)  # whose exponential is not rounded to 0 anywhere
     near = normal_icdf(log_p.clamp_min(floor).exp())
     if not traced() and not bool((none | (log_p < floor)).any()):
         return near  # no tail to solve
