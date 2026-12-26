@@ -292,6 +292,32 @@ def test_null_outcomes_tell_what_noise_alone_does_with_few_blocks() -> None:
     assert 0.9 < ratio < 1.25  # the scatter of the draws is that of the estimate
 
 
+def test_null_outcomes_without_the_estimate_tell_the_error_of_an_effect_of_any_size() -> None:
+    how = {"model": LinearRegression(), "blocks": torch.arange(200) // 10}
+    for size in (0.0, 3.0):
+        off, said, with_it, formula = [], [], [], []
+        for seed in range(150):
+            g = torch.Generator().manual_seed(seed)
+            z = torch.randn(200, 5, generator=g) + torch.randn(20, 5, generator=g)[how["blocks"]]
+            t = torch.randn(20, generator=g)[how["blocks"]]
+            noise = torch.randn(20, generator=g)[how["blocks"]] + torch.randn(200, generator=g)
+            y = size * t + z[:, 0] - z[:, 1] + noise
+            est = partially_linear_effect(y, t, z, **how)
+            rest = null_outcomes(y - est.mean * t, z, draws=49, **how)
+            both = torch.cat([rest, null_outcomes(y, z, draws=49, **how)], 1)
+            drawn = partially_linear_effect(both, t, z, **how).mean.square().reshape(2, 49).mean(1)
+            off.append(float(est.mean) - size)
+            formula.append(float(est.variance))
+            said.append(float(drawn[0]))
+            with_it.append(float(drawn[1]))
+        true = torch.tensor(off).std()
+        ratio = {k: torch.tensor(v).mean().sqrt() / true for k, v in
+                 {"rest": said, "all": with_it, "formula": formula}.items()}  # fmt: skip
+        assert 0.85 < ratio["rest"] < 1.25  # standard error 0.06
+        assert ratio["formula"] < 0.85 * ratio["rest"]
+        assert ratio["all"] > (1.0 if size == 0 else 2.0)  # there the effect counts as noise
+
+
 def test_effect_follows_the_units() -> None:
     y, t, z = (v.double() for v in _continuous(200, 2))
     one = partially_linear_effect(y, t, z)

@@ -15,6 +15,12 @@ effect: the formula rejects in 34%, the draws in 10%; 20 blocks, three effects:
 46% and 10%; 50 blocks, three effects: 22% and 9%. The scatter of the draws is
 that of the estimates, or up to 15% more; the formula gives 66 to 93% of it.
 
+Later the same day, documentation and a test: the draws hold a true effect as if
+it were noise. So compare statistics with the error of their own draw (`mean /
+stddev`), or the test loses its power (on cosmodist's sky, an offset of 3.6 errors
+in one area of eight: found in 19% against 62% of the cases at a level of 10%),
+and take the estimate off `y` before you draw for the error of an effect.
+
 - Checks: ruff, `ty check src` as before, the tests of effects, units,
   docstrings, API pages, public API, docs text and docs code (the page
   `examples/time-series` needs statsmodels, which is not installed here).

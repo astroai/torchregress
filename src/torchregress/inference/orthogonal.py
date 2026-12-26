@@ -9,7 +9,7 @@ of the two errors. The regressions are fitted out of fold, so that no row is pre
 that has seen it (double machine learning, Chernozhukov et al. 2018).
 
 * :func:`partially_linear_effect`: a continuous :math:`t`, or several, with a constant effect.
-  :func:`null_outcomes` makes the outcomes of no effect, for its error and test with few blocks.
+  :func:`null_outcomes` makes outcomes of no effect, for its test and error with few blocks.
 * :func:`doubly_robust_scores`: a :math:`t` with a few values (treated or not), and an effect that
   may change with :math:`z`.
 
@@ -321,9 +321,15 @@ def null_outcomes(
     effect, 12 to 50 blocks and a level of 10%, that test rejected in 9 to 12% of them, and the
     one with the formula in 22 to 46%.
 
+    Compare statistics that each have the error of their own draw, such as ``mean / stddev``. In
+    the size of the estimates alone a true effect hides: what the confounders leave of ``y`` holds
+    it too, and the draws scatter more. For the error of an effect that is there, take its estimate
+    off first: ``null_outcomes(y - effect.mean * t, z, ...)``. In the same simulations these draws
+    scattered 0.9 to 1.1 times as much as the estimate, whatever the size of the effect, and the
+    formula promised 0.7 to 0.9 times as much.
+
     With fewer patterns of signs than draws the weights are the six of Webb (2023), :math:`\pm
-    \sqrt{1/2}`, :math:`\pm 1` and :math:`\pm \sqrt{3/2}`. What the confounders leave holds a
-    true effect too, which makes the draws scatter more. With one input that is not 0 in only a
+    \sqrt{1/2}`, :math:`\pm 1` and :math:`\pm \sqrt{3/2}`. With one input that is not 0 in only a
     few blocks the test is conservative (MacKinnon & Webb 2018).
 
     Args:
@@ -501,4 +507,4 @@ def doubly_robust_scores(
     return {"scores": scores.to(like), "propensity": propensity.to(like)}
 
 
-__all__ = ["doubly_robust_scores", "partially_linear_effect"]
+__all__ = ["doubly_robust_scores", "null_outcomes", "partially_linear_effect"]

@@ -134,9 +134,16 @@ outcome = 2 * z[:, 0] + torch.randn(20)[clinic] + torch.randn(1000)
 how = {"model": LinearRegression(), "blocks": clinic}
 null = null_outcomes(outcome, z, draws=199, **how)
 effect = partially_linear_effect(torch.column_stack([outcome, null]), dose, z, **how)
-print(effect.stddev[0], effect.mean[1:].std())               # the formula, and what noise does
 size = (effect.mean / effect.stddev).abs()
 print((size >= size[0]).double().mean())                     # chance of such an effect if there is none
+```
+
+For the error of an effect that may be there, take its estimate off before you draw:
+
+```python
+rest = null_outcomes(outcome - effect.mean[0] * dose, z, draws=199, **how)
+noise = partially_linear_effect(rest, dose, z, **how).mean
+print(effect.stddev[0], noise.square().mean().sqrt())        # the formula, and what noise does
 ```
 
 For a treatment that is given or not, `doubly_robust_scores` returns one value per row and treatment.
