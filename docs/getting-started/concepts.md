@@ -62,7 +62,7 @@ not a promise for each \(x\), and when the data change it needs [weights](../gui
 |:--|:--|
 | Order of arguments | prediction first, observed values second, as in PyTorch: `loss_fn(out, y)`, `crps(pred, y)`, `cp.fit(pred, y)` |
 | Shapes | `[n]` or `[n, 1]` for one target, `[n, d]` for several; the parameters of a prediction are on the last axis of the output |
-| Broadcasting | none between prediction and target, except `[n]` against `[n, 1]`: a mismatch raises an error |
+| Broadcasting | none between prediction and target, except `[n]` against `[n, 1]` and one prediction for all rows: any other mismatch raises an error |
 | `mask=` | `True` where the target was observed; the entries left out may be NaN |
 | `weights=` | one per row or per entry; the result is the weighted mean |
 | `reduction=` | `"mean"` by default; `"none"` keeps the values apart |

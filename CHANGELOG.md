@@ -34,12 +34,13 @@ one.
   function), `censor`, `truncate` and `marginal`. They use closed forms where these exist, and quadrature or draws
   elsewhere: intervals and scores of each target also come out of a flow over several targets, or of a mixture that
   holds one. The noise may itself be a mixture, such as a Gaussian with rare gross errors: sums go component by
-  component. Draws need no approximation either: `convolve` puts the noise around each of them, and `propagate` maps
-  them one by one, through a function too. Predictions and values per row of one target combine whether they have shape
-  `[N]` or `[N, 1]`. `propagate(transform, dist)` with a torch transform also takes a prediction back to the units of
-  the target, or a log flux to a magnitude, whose scale is negative, and counts and limits keep their probabilities
-  under it. With `transform.inv` it goes the other way, and a `Normal` stays one. A distribution of plain numbers, such
-  as `Normal(0.0, 0.5)`, takes the device and the dtype of the others.
+  component, and `convolve` takes several laws at once, such as a source, a sky and read noise. Draws need no
+  approximation either: `convolve` puts the noise around each of them, and `propagate` maps them one by one, through a
+  function too. Predictions and values per row of one target combine whether they have shape `[N]` or `[N, 1]`.
+  `propagate(transform, dist)` with a torch transform also takes a prediction back to the units of the target, or a log
+  flux to a magnitude, whose scale is negative, and counts and limits keep their probabilities under it. With
+  `transform.inv` it goes the other way, and a `Normal` stays one. A distribution of plain numbers, such as
+  `Normal(0.0, 0.5)`, takes the device and the dtype of the others.
 - **Your own distributions and transforms** work in every operator, metric and post-hoc step, like those of PyTorch, with
   nothing to register. A density and a CDF are enough: quantiles, intervals, draws, the mean and the variance come from
   them. The constructor keeps its arguments under their names, and `arg_constraints` lists the tensors. A class derived
@@ -55,6 +56,8 @@ one.
   the default: 0.05 to 0.95), and a `proper` flag on every loss. `NeuralRatioLoss` takes its negatives from the batch.
   `experimental.quantile` has the adaptive quantile loss of Rudenko et al. (2026).
   Targets may be in double precision, as NumPy makes them: losses and metrics keep the precision of the prediction.
+- **Arrays, lists, and pandas or polars frames** work like tensors in every metric, `fit` and call, with the digits that
+  NumPy gives them. One prediction scores any number of targets.
 - **Metrics**: `nll`, `crps`, `pinball`, `pit`, `hpd_level`, `coverage`, `interval_score` and the others take any
   distribution, with `mask=` and `weights=`; `report(pred, y)` returns all the scores that apply. `rmse`, `r2` and `bias`
   score the mean of a distribution, `mae` and `nmad` its median, for which they are least. `crps` needs no draws
@@ -439,6 +442,8 @@ The names stay, but the numbers differ from 0.5.0.
   Partly observed rows are scored by the exact marginal of what was observed.
 - `iteratively_reweighted_fit` takes the MAD about zero, as statsmodels does.
 - `simex` extrapolates in the reliability of the inputs instead of fitting a parabola to the added noise.
+- A missing target (`NaN`) without a `mask` gives `NaN` in every metric. The coverage of an interval counted it as a
+  miss.
 - `metrics.nll` is infinite for a target outside the support of its law, where it raised an error. The losses raise it.
 - The `k`-th smallest of `S` draws has the level `k / (S + 1)` in intervals, PIT values and recalibration. The 90%
   intervals from 20 draws of a right model cover 90% of the targets instead of 81%, and those from 100 draws 90% instead
@@ -489,7 +494,9 @@ The names stay, but the numbers differ from 0.5.0.
 
 Repeat the run if you used one of these in 0.5.0.
 
-- A masked `NaN` target gave `NaN` gradients in most losses, although the loss was finite.
+- A masked `NaN` target gave `NaN` gradients in most losses, although the loss was finite. A batch without rows gave a
+  loss of `NaN`: it is now 0, with a gradient of 0.
+- `TeacherStudentTrainer` gave every parameter group of the optimizer the learning rate of the first one.
 - `SIMEX.predict` added noise to the inputs that it predicted at. On clean inputs it did no better than an uncorrected
   fit.
 - `RegressionCalibration` depended on the units of the features: with one of two correlated features in units a thousand
@@ -538,6 +545,8 @@ Repeat the run if you used one of these in 0.5.0.
 - The standard errors of `batched_iteratively_reweighted_fit` were too small with Student-t weights and other robust
   ones: by 14% for five degrees of freedom, so that 90% intervals covered 84%. They now follow from the curvature of the
   objective.
+- `profile_interval` did not reach the values beyond which the likelihood is zero: for one draw of a uniform law on
+  `[0, theta]` its lower end was up to 6% below the draw.
 - `GEVNLLLoss` gave no gradient to a shape of exactly 0, so that a network whose last layer starts at zero never learned
   it.
 - `EstimatingEquationPPI` with a covariate of 1e8 or more, such as a mass, gave an intercept of 0 with a standard error

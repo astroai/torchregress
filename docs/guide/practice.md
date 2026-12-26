@@ -76,7 +76,7 @@ and other fitted models join through
 
 | You see | It is often | Try |
 |:--|:--|:--|
-| `NaN` in the loss | targets with NaN and no mask, or a learning rate that is too high | `mask=y.isfinite()`, a lower rate, `torch.nn.utils.clip_grad_norm_` |
+| `NaN` in the loss | targets with NaN and no mask (a weight of 0 is not enough), or a learning rate that is too high | `mask=y.isfinite()`, a lower rate, `torch.nn.utils.clip_grad_norm_` |
 | `ValueError: … outside the support` | zeros under a `LogNormal`, negative counts | another family, or [`censor`][torchregress.distributions.censor] for limits |
 | `ValueError: target has shape …` | `[N]` against `[N, D]`, which would broadcast in plain PyTorch | give both the same shape; only `[N]` and `[N, 1]` match |
 | A mean that is worse than with squared error | the variance head explains large errors away | [`BetaNLLLoss`][torchregress.losses.BetaNLLLoss], or [`FaithfulGaussianLoss`][torchregress.losses.FaithfulGaussianLoss] with a spread head that sends [no gradient](../math/likelihood.md#eq-faithful) into the shared layers |
@@ -107,8 +107,7 @@ step(x[:256], y[:256], seen[:256]).backward()
   tensors of the loss, and the GPU waits for a copy of them at every step otherwise.
 - Under `torch.compile` and `torch.func.vmap`, and while a CUDA graph is captured, checks on tensor
   values are skipped. Run one batch without them first.
-- Not compiled: [`RankSimLoss`][torchregress.losses.RankSimLoss] and
-  [`NormalizingFlowLoss`][torchregress.losses.NormalizingFlowLoss].
+- Not compiled: [`NormalizingFlowLoss`][torchregress.losses.NormalizingFlowLoss].
 - Under `torch.autocast` the network runs in half precision and the losses in single precision.
 - Train an [ensemble](ensembles.md) as one batched network with `torch.func.vmap`, not in a loop:
   see [Compose predictions](compose.md#ensembles). `vmap(grad(loss))` gives the gradient of every row.

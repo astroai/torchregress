@@ -5,10 +5,10 @@ torchsky, torchregress). Newest first.
 
 ## 2026-12-26: candidates of 0.7.0
 
-`v0.7.0rc1` is tagged on `sfabbro/torchregress`, where a tag tests the package and
-publishes nothing. Reviews and repairs go on until the maintainer releases 0.7.0
-from `astroai/torchregress`. What comes now goes under `## [0.7.0]` in
-`CHANGELOG.md`, and a change of the library gets a new candidate.
+The candidates are commits of the main branch of `sfabbro/torchregress`; the version
+in `pyproject.toml` says which one (now `0.7.0rc2`). Reviews and repairs go on until
+the maintainer releases 0.7.0 from `astroai/torchregress`. What comes now goes under
+`## [0.7.0]` in `CHANGELOG.md`, and a change of the library gets a new candidate.
 
 ## 2026-12-26: several effects at once, and neighbours that are alike
 
