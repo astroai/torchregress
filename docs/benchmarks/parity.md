@@ -8,502 +8,711 @@ compact_tables: true
 Each pair runs a torchregress method and an external one on the same data and seeds,
 and compares the seed means of a few key metrics.
 
-!!! info "Run of 2026-10-13 to 2026-10-19 with torchregress 0.2.0+`b29d04d`"
-    Seeds 0, 1, 2, 60 epochs, one GPU per job on CANFAR. Method names are
-    benchmark labels and predate the 0.5 API. These tables will be regenerated
-    for 0.6.
+!!! info "Run of 2026-12-25 with torchregress 0.7.0rc1+`40e5fe7`"
+    Seeds 0, 1, 2, 60 epochs; `sbi`, `tabular` on cpu.
+    Method names are labels of the benchmark, not names of the API.
+    This is the CPU part of the run. The suites that need a GPU have not run with this version yet.
+    Each suite ran on the last commit that moves its numbers, 746f1c6 to c081257.
+    scikit-learn is held at 1.9.1, because EconML 0.17.1 does not work with 1.10.
 
 ## Verdicts
 
 | Kind | Suite | Exact | Close | Differs | n/a | Within noise | Pairs |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| deterministic | `bayesian_linear` | 3 | 0 | 0 | 0 | 0 | 3 |
-| deterministic | `calibration` | 4 | 0 | 0 | 0 | 0 | 4 |
-| deterministic | `conformal` | 0 | 30 | 0 | 0 | 0 | 30 |
-| deterministic | `image_conformal` | 0 | 2 | 0 | 1 | 0 | 3 |
-| deterministic | `likelihoods` | 0 | 6 | 0 | 0 | 0 | 6 |
-| deterministic | `robust_regression` | 0 | 6 | 0 | 0 | 0 | 6 |
-| deterministic | `sklearn_baselines` | 15 | 15 | 4 | 0 | 0 | 34 |
-| deterministic | `tweedie` | 0 | 4 | 0 | 0 | 0 | 4 |
-| deterministic | `uq_layer` | 181 | 0 | 0 | 9 | 0 | 190 |
-| **deterministic total** |  | **203** | **63** | **4** | **10** | **0** | **280** |
-| matched | `conformal` | 0 | 4 | 6 | 0 | 7 | 10 |
-| matched | `density_parity` | 0 | 2 | 33 | 0 | 22 | 35 |
-| matched | `image_density_parity` | 0 | 3 | 12 | 0 | 10 | 15 |
-| matched | `orthogonal_inference` | 0 | 2 | 0 | 0 | 2 | 2 |
-| matched | `sbi_parity` | 0 | 0 | 15 | 0 | 7 | 15 |
-| **matched total** |  | **0** | **11** | **66** | **0** | **48** | **77** |
-| method | `age_regression` | 0 | 0 | 6 | 0 | 4 | 6 |
-| method | `causal` | 0 | 0 | 2 | 0 | 2 | 2 |
+| deterministic | `bayesian_linear` | 0 | 3 | 0 | 0 | 0 | 3 |
+| deterministic | `causal` | 6 | 2 | 0 | 0 | 0 | 8 |
+| deterministic | `censored` | 1 | 1 | 0 | 0 | 0 | 2 |
+| deterministic | `classification_shift` | 0 | 1 | 0 | 0 | 0 | 1 |
+| deterministic | `eiv` | 1 | 6 | 0 | 0 | 0 | 7 |
+| deterministic | `likelihood_inference` | 7 | 1 | 0 | 0 | 0 | 8 |
+| deterministic | `likelihoods` | 1 | 5 | 0 | 0 | 0 | 6 |
+| deterministic | `ordinal` | 1 | 3 | 0 | 0 | 0 | 4 |
+| deterministic | `robust_regression` | 7 | 1 | 0 | 0 | 0 | 8 |
+| deterministic | `sklearn_baselines` | 2 | 13 | 0 | 0 | 0 | 15 |
+| deterministic | `tweedie` | 1 | 3 | 0 | 0 | 0 | 4 |
+| deterministic | `uq_layer` | 402 | 6 | 0 | 10 | 0 | 418 |
+| **deterministic total** |  | **429** | **45** | **0** | **10** | **0** | **484** |
+| matched | `causal` | 0 | 2 | 0 | 0 | 2 | 2 |
+| matched | `covariate_shift` | 0 | 5 | 1 | 0 | 6 | 6 |
+| matched | `density_parity` | 0 | 2 | 28 | 0 | 17 | 30 |
+| matched | `missing_data` | 0 | 3 | 0 | 0 | 2 | 3 |
+| matched | `robust_regression` | 0 | 4 | 0 | 0 | 2 | 4 |
+| matched | `sbi_parity` | 0 | 3 | 12 | 0 | 5 | 15 |
+| matched | `streaming` | 0 | 0 | 3 | 0 | 0 | 3 |
+| matched | `stress_matrix` | 0 | 0 | 2 | 0 | 1 | 2 |
+| **matched total** |  | **0** | **19** | **46** | **0** | **35** | **65** |
+| method | `causal` | 0 | 0 | 2 | 0 | 0 | 2 |
 | method | `censored` | 0 | 0 | 2 | 0 | 0 | 2 |
-| method | `censored_imaging` | 0 | 0 | 2 | 0 | 0 | 2 |
-| method | `density_parity` | 0 | 0 | 14 | 0 | 2 | 14 |
-| method | `ensembles` | 0 | 2 | 8 | 0 | 3 | 10 |
-| method | `image_ensembles_uq` | 0 | 0 | 1 | 0 | 0 | 1 |
-| method | `label_shift` | 0 | 0 | 3 | 0 | 0 | 3 |
-| method | `missing_data` | 0 | 1 | 2 | 0 | 2 | 3 |
+| method | `density_parity` | 0 | 0 | 12 | 0 | 3 | 12 |
+| method | `ensembles` | 0 | 1 | 9 | 0 | 1 | 10 |
+| method | `freia_parity` | 0 | 0 | 3 | 0 | 1 | 3 |
+| method | `joint_regression` | 0 | 0 | 19 | 1 | 3 | 20 |
+| method | `label_shift` | 0 | 0 | 3 | 0 | 1 | 3 |
+| method | `marginal_ratio` | 0 | 10 | 0 | 0 | 2 | 10 |
 | method | `ordinal` | 0 | 0 | 2 | 0 | 0 | 2 |
-| method | `ppi` | 0 | 3 | 3 | 0 | 5 | 6 |
-| method | `pzflow_parity` | 0 | 0 | 4 | 4 | 0 | 8 |
+| method | `ppi` | 0 | 2 | 7 | 0 | 2 | 9 |
 | method | `r2c_conformal` | 0 | 0 | 5 | 0 | 0 | 5 |
-| method | `robust_regression` | 0 | 0 | 3 | 0 | 0 | 3 |
 | method | `sbi_parity` | 0 | 0 | 5 | 0 | 1 | 5 |
-| method | `stress_matrix` | 0 | 0 | 1 | 0 | 0 | 1 |
-| **method total** |  | **0** | **6** | **63** | **4** | **19** | **73** |
+| method | `tweedie` | 0 | 0 | 2 | 0 | 0 | 2 |
+| **method total** |  | **0** | **13** | **71** | **1** | **14** | **85** |
 
 ## Deterministic pairs
 
 The same algorithm on the same fitted model or data. These should agree to numerical precision: *exact* is a relative difference of at most 1e-6, *close* at most 2%.
 
-??? abstract "All 280 deterministic pairs"
+??? abstract "All 484 deterministic pairs"
 
     | Suite | Dataset | torchregress | Comparator | Seeds | Key metrics: tr vs comp (rel. diff, z) | Within noise | Verdict |
     | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `bayesian_linear` | california_housing | `BLR_Linear` | `sklearn_BayesianRidge` | 3 | RMSE 1.0393 vs 1.0393 (2.0e-05%, z=0.0)<br>NLL 1.2377 vs 1.2377 (1.1e-05%, z=0.0)<br>CRPS 0.4605 vs 0.4605 (1.5e-05%, z=0.0) | - | exact |
-    | `bayesian_linear` | diabetes | `BLR_Linear` | `sklearn_BayesianRidge` | 3 | RMSE 56.4870 vs 56.4869 (3.1e-06%, z=0.0)<br>NLL 5.4670 vs 5.4670 (6.3e-07%, z=0.0)<br>CRPS 32.1853 vs 32.1853 (3.6e-06%, z=0.0) | - | exact |
-    | `bayesian_linear` | synthetic_sinusoidal | `BLR_Linear` | `sklearn_BayesianRidge` | 3 | RMSE 0.7638 vs 0.7638 (2.4e-07%, z=0.0)<br>NLL 1.1522 vs 1.1522 (1.8e-07%, z=0.0)<br>CRPS 0.4430 vs 0.4430 (2.1e-07%, z=0.0) | - | exact |
-    | `calibration` | california_housing | `IsotonicMeanCalibrator` | `sklearn_IsotonicRegression` | 3 | RMSE 0.6001 vs 0.6001 (2.2e-08%, z=0.0)<br>MAE 0.4022 vs 0.4022 (2.1e-07%, z=0.0) | - | exact |
-    | `calibration` | diabetes | `IsotonicMeanCalibrator` | `sklearn_IsotonicRegression` | 3 | RMSE 58.4691 vs 58.4691 (4.9e-09%, z=0.0)<br>MAE 46.0007 vs 46.0007 (1.4e-08%, z=0.0) | - | exact |
-    | `calibration` | synthetic_hetero | `IsotonicMeanCalibrator` | `sklearn_IsotonicRegression` | 3 | RMSE 0.3972 vs 0.3972 (1.2e-07%, z=0.0)<br>MAE 0.3070 vs 0.3070 (2.0e-07%, z=0.0) | - | exact |
-    | `calibration` | synthetic_outliers | `IsotonicMeanCalibrator` | `sklearn_IsotonicRegression` | 3 | RMSE 1.3095 vs 1.3095 (7.1e-08%, z=0.0)<br>MAE 0.7736 vs 0.7736 (7.2e-08%, z=0.0) | - | exact |
-    | `conformal` | california_housing | `Split+Linear(post-hoc)` | `MAPIE_Split+Linear` | 3 | IntervalScore 3.5668 vs 3.5667 (7.7e-04%, z=0.0)<br>Coverage 0.9051 vs 0.9051 (0, z=0.0)<br>Width 2.1499 vs 2.1499 (1.0e-03%, z=0.0) | - | close |
-    | `conformal` | california_housing | `Split+Linear(post-hoc)` | `crepes_Split+Linear` | 3 | IntervalScore 3.5668 vs 3.5667 (7.7e-04%, z=0.0)<br>Coverage 0.9051 vs 0.9051 (0, z=0.0)<br>Width 2.1499 vs 2.1499 (1.1e-03%, z=0.0) | - | close |
-    | `conformal` | california_housing | `Split+Linear(post-hoc)` | `torchcp_Split+Linear` | 3 | IntervalScore 3.5668 vs 3.5667 (7.7e-04%, z=0.0)<br>Coverage 0.9051 vs 0.9051 (0, z=0.0)<br>Width 2.1499 vs 2.1499 (1.1e-03%, z=0.0) | - | close |
-    | `conformal` | diabetes | `Split+Linear(post-hoc)` | `MAPIE_Split+Linear` | 3 | IntervalScore 222.5 vs 222.5 (2.0e-03%, z=0.0)<br>Coverage 0.9424 vs 0.9424 (0, z=0.0)<br>Width 198.2 vs 198.2 (4.2e-03%, z=0.0) | - | close |
-    | `conformal` | diabetes | `Split+Linear(post-hoc)` | `crepes_Split+Linear` | 3 | IntervalScore 222.5 vs 222.5 (2.0e-03%, z=0.0)<br>Coverage 0.9424 vs 0.9424 (0, z=0.0)<br>Width 198.2 vs 198.2 (4.1e-03%, z=0.0) | - | close |
-    | `conformal` | diabetes | `Split+Linear(post-hoc)` | `torchcp_Split+Linear` | 3 | IntervalScore 222.5 vs 222.5 (2.0e-03%, z=0.0)<br>Coverage 0.9424 vs 0.9424 (0, z=0.0)<br>Width 198.2 vs 198.2 (4.1e-03%, z=0.0) | - | close |
-    | `conformal` | house_sales | `Split+Linear(post-hoc)` | `MAPIE_Split+Linear` | 3 | IntervalScore 9.322e+05 vs 9.322e+05 (4.9e-04%, z=0.0)<br>Coverage 0.8913 vs 0.8913 (0, z=0.0)<br>Width 5.086e+05 vs 5.086e+05 (1.7e-03%, z=0.0) | - | close |
-    | `conformal` | house_sales | `Split+Linear(post-hoc)` | `crepes_Split+Linear` | 3 | IntervalScore 9.322e+05 vs 9.322e+05 (4.8e-04%, z=0.0)<br>Coverage 0.8913 vs 0.8913 (0, z=0.0)<br>Width 5.086e+05 vs 5.086e+05 (1.7e-03%, z=0.0) | - | close |
-    | `conformal` | house_sales | `Split+Linear(post-hoc)` | `torchcp_Split+Linear` | 3 | IntervalScore 9.322e+05 vs 9.322e+05 (4.8e-04%, z=0.0)<br>Coverage 0.8913 vs 0.8913 (0, z=0.0)<br>Width 5.086e+05 vs 5.086e+05 (1.7e-03%, z=0.0) | - | close |
-    | `conformal` | insurance_claims | `Split+Linear(post-hoc)` | `MAPIE_Split+Linear` | 3 | IntervalScore 1.1127 vs 1.1127 (7.2e-04%, z=0.0)<br>Coverage 0.8937 vs 0.8938 (0.01%, z=0.1)<br>Width 0.1819 vs 0.1820 (0.01%, z=0.0) | - | close |
-    | `conformal` | insurance_claims | `Split+Linear(post-hoc)` | `crepes_Split+Linear` | 3 | IntervalScore 1.1127 vs 1.1128 (9.6e-03%, z=0.1)<br>Coverage 0.8937 vs 0.8940 (0.04%, z=0.1)<br>Width 0.1819 vs 0.1821 (0.11%, z=0.0) | - | close |
-    | `conformal` | insurance_claims | `Split+Linear(post-hoc)` | `torchcp_Split+Linear` | 3 | IntervalScore 1.1127 vs 1.1128 (9.6e-03%, z=0.1)<br>Coverage 0.8937 vs 0.8940 (0.04%, z=0.1)<br>Width 0.1819 vs 0.1821 (0.11%, z=0.0) | - | close |
-    | `conformal` | openml_year | `Split+Linear(post-hoc)` | `MAPIE_Split+Linear` | 3 | IntervalScore 0.9256 vs 0.9256 (5.6e-04%, z=0.0)<br>Coverage 0.9046 vs 0.9046 (0, z=0.0)<br>Width 0.6830 vs 0.6829 (3.1e-03%, z=0.0) | - | close |
-    | `conformal` | openml_year | `Split+Linear(post-hoc)` | `crepes_Split+Linear` | 3 | IntervalScore 0.9256 vs 0.9256 (5.6e-04%, z=0.0)<br>Coverage 0.9046 vs 0.9046 (0, z=0.0)<br>Width 0.6830 vs 0.6829 (3.1e-03%, z=0.0) | - | close |
-    | `conformal` | openml_year | `Split+Linear(post-hoc)` | `torchcp_Split+Linear` | 3 | IntervalScore 0.9256 vs 0.9256 (5.6e-04%, z=0.0)<br>Coverage 0.9046 vs 0.9046 (0, z=0.0)<br>Width 0.6830 vs 0.6829 (3.1e-03%, z=0.0) | - | close |
-    | `conformal` | synthetic_hetero | `Split+Linear(post-hoc)` | `MAPIE_Split+Linear` | 3 | IntervalScore 1.6882 vs 1.6882 (2.9e-05%, z=0.0)<br>Coverage 0.9156 vs 0.9156 (0, z=0.0)<br>Width 1.3772 vs 1.3773 (1.8e-03%, z=0.0) | - | close |
-    | `conformal` | synthetic_hetero | `Split+Linear(post-hoc)` | `crepes_Split+Linear` | 3 | IntervalScore 1.6882 vs 1.6882 (3.1e-05%, z=0.0)<br>Coverage 0.9156 vs 0.9156 (0, z=0.0)<br>Width 1.3772 vs 1.3773 (1.9e-03%, z=0.0) | - | close |
-    | `conformal` | synthetic_hetero | `Split+Linear(post-hoc)` | `torchcp_Split+Linear` | 3 | IntervalScore 1.6882 vs 1.6882 (3.1e-05%, z=0.0)<br>Coverage 0.9156 vs 0.9156 (0, z=0.0)<br>Width 1.3772 vs 1.3773 (1.9e-03%, z=0.0) | - | close |
-    | `conformal` | tabred_cooking | `Split+Linear(post-hoc)` | `MAPIE_Split+Linear` | 3 | IntervalScore 2.0653 vs 2.0637 (0.08%, z=0.4)<br>Coverage 0.8979 vs 0.8979 (0, z=0.0)<br>Width 1.5745 vs 1.5725 (0.13%, z=0.1) | - | close |
-    | `conformal` | tabred_cooking | `Split+Linear(post-hoc)` | `crepes_Split+Linear` | 3 | IntervalScore 2.0653 vs 2.0637 (0.08%, z=0.4)<br>Coverage 0.8979 vs 0.8979 (0, z=0.0)<br>Width 1.5745 vs 1.5725 (0.13%, z=0.1) | - | close |
-    | `conformal` | tabred_cooking | `Split+Linear(post-hoc)` | `torchcp_Split+Linear` | 3 | IntervalScore 2.0653 vs 2.0637 (0.08%, z=0.4)<br>Coverage 0.8979 vs 0.8979 (0, z=0.0)<br>Width 1.5745 vs 1.5725 (0.13%, z=0.1) | - | close |
-    | `conformal` | tabred_delivery | `Split+Linear(post-hoc)` | `MAPIE_Split+Linear` | 3 | IntervalScore 2.3412 vs 2.3359 (0.23%, z=0.7)<br>Coverage 0.8910 vs 0.8879 (0.35%, z=1.7)<br>Width 1.7909 vs 1.7811 (0.55%, z=1.0) | - | close |
-    | `conformal` | tabred_delivery | `Split+Linear(post-hoc)` | `crepes_Split+Linear` | 3 | IntervalScore 2.3412 vs 2.3359 (0.23%, z=0.7)<br>Coverage 0.8910 vs 0.8879 (0.35%, z=1.7)<br>Width 1.7909 vs 1.7811 (0.55%, z=1.0) | - | close |
-    | `conformal` | tabred_delivery | `Split+Linear(post-hoc)` | `torchcp_Split+Linear` | 3 | IntervalScore 2.3412 vs 2.3359 (0.23%, z=0.7)<br>Coverage 0.8910 vs 0.8879 (0.35%, z=1.7)<br>Width 1.7909 vs 1.7811 (0.55%, z=1.0) | - | close |
-    | `conformal` | tabred_weather | `Split+Linear(post-hoc)` | `MAPIE_Split+Linear` | 3 | IntervalScore 7.8308 vs 7.8437 (0.16%, z=1.7)<br>Coverage 0.9069 vs 0.9047 (0.25%, z=0.3)<br>Width 5.6862 vs 5.6613 (0.44%, z=0.2) | - | close |
-    | `conformal` | tabred_weather | `Split+Linear(post-hoc)` | `crepes_Split+Linear` | 3 | IntervalScore 7.8308 vs 7.8437 (0.16%, z=1.7)<br>Coverage 0.9069 vs 0.9047 (0.25%, z=0.3)<br>Width 5.6862 vs 5.6612 (0.44%, z=0.2) | - | close |
-    | `conformal` | tabred_weather | `Split+Linear(post-hoc)` | `torchcp_Split+Linear` | 3 | IntervalScore 7.8308 vs 7.8437 (0.16%, z=1.7)<br>Coverage 0.9069 vs 0.9047 (0.25%, z=0.3)<br>Width 5.6862 vs 5.6612 (0.44%, z=0.2) | - | close |
-    | `conformal` | zurich_delays | `Split+Linear(post-hoc)` | `MAPIE_Split+Linear` | 3 | IntervalScore 476.4 vs 476.4 (8.3e-05%, z=0.0)<br>Coverage 0.9026 vs 0.9029 (0.03%, z=0.3)<br>Width 237.7 vs 237.9 (0.09%, z=0.2) | - | close |
-    | `conformal` | zurich_delays | `Split+Linear(post-hoc)` | `crepes_Split+Linear` | 3 | IntervalScore 476.4 vs 476.4 (2.1e-03%, z=0.0)<br>Coverage 0.9026 vs 0.9029 (0.03%, z=0.3)<br>Width 237.7 vs 237.8 (0.07%, z=0.2) | - | close |
-    | `conformal` | zurich_delays | `Split+Linear(post-hoc)` | `torchcp_Split+Linear` | 3 | IntervalScore 476.4 vs 476.4 (2.1e-03%, z=0.0)<br>Coverage 0.9026 vs 0.9029 (0.03%, z=0.3)<br>Width 237.7 vs 237.8 (0.07%, z=0.2) | - | close |
-    | `image_conformal` | synthetic_image_regression | `Split+CNN` | `MAPIE_Split+CNN` | 3 | IntervalScore 0.2483 vs 0.2483 (0.01%, z=0.0)<br>Coverage 0.8889 vs 0.8889 (0, z=0.0)<br>Width 0.1877 vs 0.1874 (0.13%, z=0.0) | - | close |
-    | `image_conformal` | synthetic_image_regression | `Split+CNN` | `crepes_Split+CNN` | 3 | IntervalScore 0.2483 vs 0.2483 (0.01%, z=0.0)<br>Coverage 0.8889 vs 0.8889 (0, z=0.0)<br>Width 0.1877 vs 0.1874 (0.13%, z=0.0) | - | close |
-    | `image_conformal` | synthetic_image_regression | `Split+CNN` | `torchcp_Split+CNN` | 0 | no common ok seeds | - | n/a |
-    | `likelihoods` | lik_beta | `tr_Linear` | `scipy_MLE_Linear` | 3 | NLL -0.3354 vs -0.3354 (2.5e-04%, z=0.0)<br>LocRMSE 0.0070 vs 0.0070 (0.03%, z=0.0)<br>ScaleRMSE 0.1290 vs 0.1291 (0.08%, z=0.0) | - | close |
-    | `likelihoods` | lik_gev | `tr_Linear` | `scipy_MLE_Linear` | 3 | NLL 1.0364 vs 1.0364 (1.0e-04%, z=0.0)<br>LocRMSE 0.0264 vs 0.0264 (0.01%, z=0.0)<br>ScaleRMSE 0.0203 vs 0.0203 (0.03%, z=0.0) | - | close |
-    | `likelihoods` | lik_johnsonsu | `tr_Linear` | `scipy_MLE_Linear` | 3 | NLL 0.7621 vs 0.7621 (3.8e-04%, z=0.0)<br>LocRMSE 0.0843 vs 0.0843 (0.06%, z=0.0)<br>ScaleRMSE 0.0620 vs 0.0620 (0.05%, z=0.0) | - | close |
-    | `likelihoods` | lik_sinharcsinh | `tr_Linear` | `scipy_MLE_Linear` | 3 | NLL 0.5759 vs 0.5759 (1.6e-04%, z=0.0)<br>LocRMSE 0.0438 vs 0.0437 (0.29%, z=0.0)<br>ScaleRMSE 0.0661 vs 0.0659 (0.21%, z=0.0) | - | close |
-    | `likelihoods` | lik_skewnormal | `tr_Linear` | `scipy_MLE_Linear` | 3 | NLL 0.2947 vs 0.2947 (1.8e-03%, z=0.0)<br>LocRMSE 0.0157 vs 0.0158 (0.40%, z=0.0)<br>ScaleRMSE 0.0193 vs 0.0193 (0.32%, z=0.0) | - | close |
-    | `likelihoods` | lik_skewt | `tr_Linear` | `scipy_MLE_Linear` | 3 | NLL 0.5651 vs 0.5651 (1.2e-03%, z=0.0)<br>LocRMSE 0.0296 vs 0.0297 (0.12%, z=0.0)<br>ScaleRMSE 0.0414 vs 0.0414 (0.14%, z=0.0) | - | close |
-    | `robust_regression` | california_housing | `Huber_Linear` | `statsmodels_RLM` | 3 | RMSE 0.8248 vs 0.8260 (0.14%, z=50.4)<br>MAE 0.5176 vs 0.5127 (0.94%, z=3589.4) | - | close |
-    | `robust_regression` | california_housing | `Quantile_Linear` | `sklearn_QuantileRegressor` | 3 | RMSE 0.8249 vs 0.8243 (0.08%, z=1.5)<br>MAE 0.5084 vs 0.5084 (5.1e-03%, z=2.2) | - | close |
-    | `robust_regression` | synthetic_outliers | `Huber_Linear` | `statsmodels_RLM` | 3 | RMSE 1.3855 vs 1.3873 (0.13%, z=2028.3)<br>MAE 0.8519 vs 0.8415 (1.22%, z=11813.9) | - | close |
-    | `robust_regression` | synthetic_outliers | `Quantile_Linear` | `sklearn_QuantileRegressor` | 3 | RMSE 1.3974 vs 1.3975 (9.8e-03%, z=3.9)<br>MAE 0.8439 vs 0.8440 (0.02%, z=2.8) | - | close |
-    | `robust_regression` | zurich_delays | `Huber_Linear` | `statsmodels_RLM` | 3 | RMSE 118.5 vs 119.7 (1.00%, z=2892.7)<br>MAE 60.5592 vs 59.4249 (1.87%, z=896.9) | - | close |
-    | `robust_regression` | zurich_delays | `Quantile_Linear` | `sklearn_QuantileRegressor` | 3 | RMSE 121.1 vs 121.1 (9.2e-03%, z=1.7)<br>MAE 59.0513 vs 59.0482 (5.3e-03%, z=2.0) | - | close |
-    | `sklearn_baselines` | california_housing | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 0.7984 vs 0.7984 (4.5e-04%, z=0.6)<br>MAE 0.5357 vs 0.5357 (2.0e-04%, z=2.1) | - | close |
-    | `sklearn_baselines` | california_housing | `OLS` | `sklearn_LinearRegression` | 3 | RMSE 0.7984 vs 0.7984 (3.9e-05%, z=33.2)<br>MAE 0.5357 vs 0.5357 (1.3e-05%, z=102.2) | - | exact |
-    | `sklearn_baselines` | diabetes | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 53.1200 vs 53.1202 (2.1e-04%, z=0.5)<br>MAE 41.9194 vs 41.9194 (5.0e-05%, z=0.2) | - | close |
-    | `sklearn_baselines` | diabetes | `OLS` | `sklearn_LinearRegression` | 3 | RMSE 53.1202 vs 53.1202 (2.2e-06%, z=93.8)<br>MAE 41.9194 vs 41.9194 (1.4e-06%, z=10.8) | - | exact |
-    | `sklearn_baselines` | house_sales | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 2.075e+05 vs 2.075e+05 (6.0e-05%, z=1.3)<br>MAE 1.282e+05 vs 1.282e+05 (2.3e-04%, z=1.1) | - | close |
-    | `sklearn_baselines` | house_sales | `OLS` | `sklearn_LinearRegression` | 3 | RMSE 2.075e+05 vs 2.075e+05 (2.7e-06%, z=2.1)<br>MAE 1.282e+05 vs 1.282e+05 (3.1e-05%, z=7.6) | - | exact |
-    | `sklearn_baselines` | insurance_claims | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 0.2362 vs 0.2362 (9.7e-03%, z=78.1)<br>MAE 0.0983 vs 0.0983 (0.03%, z=883.4) | - | close |
-    | `sklearn_baselines` | insurance_claims | `OLS` | `sklearn_LinearRegression` | 3 | RMSE 0.2407 vs 0.2362 (1.85%, z=2.0)<br>MAE 0.0714 vs 0.0983 (27.39%, z=2.0) | - | **differs** |
-    | `sklearn_baselines` | make_regression_synthetic | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 14.9186 vs 14.9186 (7.0e-05%, z=0.6)<br>MAE 11.9373 vs 11.9373 (7.1e-05%, z=0.5) | - | exact |
-    | `sklearn_baselines` | make_regression_synthetic | `OLS` | `sklearn_LinearRegression` | 3 | RMSE 14.9186 vs 14.9186 (2.4e-05%, z=89.8)<br>MAE 11.9373 vs 11.9373 (3.3e-05%, z=43.6) | - | exact |
-    | `sklearn_baselines` | openml_year | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 0.2156 vs 0.2156 (5.0e-05%, z=0.9)<br>MAE 0.1670 vs 0.1670 (5.4e-05%, z=0.8) | - | exact |
-    | `sklearn_baselines` | openml_year | `OLS` | `sklearn_LinearRegression` | 3 | RMSE 0.2156 vs 0.2156 (6.8e-07%, z=5.5)<br>MAE 0.1670 vs 0.1670 (9.6e-06%, z=4.8) | - | exact |
-    | `sklearn_baselines` | synthetic_censored | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 0.3787 vs 0.3787 (1.6e-04%, z=0.8)<br>MAE 0.2998 vs 0.2998 (1.6e-04%, z=0.8) | - | close |
-    | `sklearn_baselines` | synthetic_censored | `OLS` | `sklearn_LinearRegression` | 3 | RMSE 0.3787 vs 0.3787 (5.2e-06%)<br>MAE 0.2998 vs 0.2998 (0, z=0.0) | - | exact |
-    | `sklearn_baselines` | synthetic_eiv | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 0.2322 vs 0.2322 (9.7e-05%, z=0.3)<br>MAE 0.1850 vs 0.1850 (2.9e-04%, z=0.5) | - | close |
-    | `sklearn_baselines` | synthetic_eiv | `OLS` | `sklearn_LinearRegression` | 3 | RMSE 0.2322 vs 0.2322 (1.5e-06%, z=0.6)<br>MAE 0.1850 vs 0.1850 (1.1e-05%, z=2.2) | - | exact |
-    | `sklearn_baselines` | synthetic_hetero | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 0.3850 vs 0.3850 (3.8e-06%, z=0.3)<br>MAE 0.2959 vs 0.2959 (1.5e-07%, z=0.0) | - | exact |
-    | `sklearn_baselines` | synthetic_hetero | `OLS` | `sklearn_LinearRegression` | 3 | RMSE 0.3850 vs 0.3850 (3.7e-06%)<br>MAE 0.2959 vs 0.2959 (3.1e-08%) | - | exact |
-    | `sklearn_baselines` | synthetic_outliers | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 1.3885 vs 1.3885 (2.0e-04%, z=1.0)<br>MAE 0.8542 vs 0.8542 (4.1e-04%, z=1.0) | - | close |
-    | `sklearn_baselines` | synthetic_outliers | `OLS` | `sklearn_LinearRegression` | 3 | RMSE 1.3885 vs 1.3885 (2.0e-07%, z=0.2)<br>MAE 0.8542 vs 0.8542 (1.4e-06%, z=0.4) | - | exact |
-    | `sklearn_baselines` | synthetic_sinusoidal | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 0.7437 vs 0.7437 (3.1e-06%, z=0.2)<br>MAE 0.6393 vs 0.6393 (2.8e-05%, z=0.2) | - | exact |
-    | `sklearn_baselines` | synthetic_sinusoidal | `OLS` | `sklearn_LinearRegression` | 3 | RMSE 0.7437 vs 0.7437 (3.6e-07%, z=5.0)<br>MAE 0.6393 vs 0.6393 (5.3e-07%, z=4.9) | - | exact |
-    | `sklearn_baselines` | synthetic_tweedie | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 1.2697 vs 1.2697 (6.8e-05%, z=0.5)<br>MAE 0.8529 vs 0.8529 (1.2e-04%, z=1.6) | - | close |
-    | `sklearn_baselines` | synthetic_tweedie | `OLS` | `sklearn_LinearRegression` | 3 | RMSE 1.2697 vs 1.2697 (3.7e-06%, z=1.7)<br>MAE 0.8529 vs 0.8529 (2.3e-06%, z=1.0) | - | exact |
-    | `sklearn_baselines` | tabred_cooking | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 0.4766 vs 0.4763 (0.07%, z=194.5)<br>MAE 0.3711 vs 0.3709 (0.06%, z=102.9) | - | close |
-    | `sklearn_baselines` | tabred_cooking | `OLS` | `sklearn_LinearRegression` | 3 | RMSE 0.4824 vs 0.4763 (1.25%, z=2.1)<br>MAE 0.3758 vs 0.3709 (1.31%, z=2.0) | - | close |
-    | `sklearn_baselines` | tabred_delivery | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 0.5624 vs 0.5626 (0.05%, z=9.6)<br>MAE 0.4494 vs 0.4500 (0.13%, z=23.7) | - | close |
-    | `sklearn_baselines` | tabred_delivery | `OLS` | `sklearn_LinearRegression` | 3 | RMSE 0.6570 vs 0.5626 (14.36%, z=6.1)<br>MAE 0.5188 vs 0.4500 (13.25%, z=3.9) | - | **differs** |
-    | `sklearn_baselines` | tabred_maps | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 0.1649 vs 0.1652 (0.19%, z=146.4)<br>MAE 0.1247 vs 0.1249 (0.19%, z=129.4) | - | close |
-    | `sklearn_baselines` | tabred_maps | `OLS` | `sklearn_LinearRegression` | 3 | RMSE 0.1830 vs 0.1652 (9.73%, z=65.2)<br>MAE 0.1400 vs 0.1249 (10.76%, z=62.1) | - | **differs** |
-    | `sklearn_baselines` | tabred_weather | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 1.7631 vs 1.7666 (0.20%, z=183.6)<br>MAE 1.3120 vs 1.3157 (0.28%, z=392.9) | - | close |
-    | `sklearn_baselines` | tabred_weather | `OLS` | `sklearn_LinearRegression` | 3 | RMSE 2.0389 vs 1.7666 (13.36%, z=2.7)<br>MAE 1.5367 vs 1.3157 (14.38%, z=3.0) | - | **differs** |
-    | `sklearn_baselines` | zurich_delays | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 117.6 vs 117.6 (1.5e-04%, z=0.8)<br>MAE 63.3154 vs 63.3105 (7.9e-03%, z=8.4) | - | close |
-    | `sklearn_baselines` | zurich_delays | `OLS` | `sklearn_LinearRegression` | 3 | RMSE 118.8 vs 117.6 (1.02%, z=1.0)<br>MAE 64.2471 vs 63.3105 (1.46%, z=1.0) | - | close |
-    | `tweedie` | insurance_claims | `CompoundPoisson_Linear` | `statsmodels_GLM` | 3 | TweedieDeviance 1.4131 vs 1.4133 (0.01%, z=38.2)<br>RMSE 0.2361 vs 0.2361 (4.5e-03%, z=54.3)<br>R2 0.0072 vs 0.0071 (1.24%, z=53.5) | - | close |
-    | `tweedie` | insurance_claims | `Tweedie_Linear` | `statsmodels_GLM` | 3 | TweedieDeviance 1.4131 vs 1.4133 (0.01%, z=38.2)<br>RMSE 0.2361 vs 0.2361 (4.5e-03%, z=54.3)<br>R2 0.0072 vs 0.0071 (1.24%, z=53.5) | - | close |
-    | `tweedie` | synthetic_tweedie | `CompoundPoisson_Linear` | `statsmodels_GLM` | 3 | TweedieDeviance 0.7174 vs 0.7174 (1.6e-05%, z=0.9)<br>RMSE 1.1060 vs 1.1060 (7.6e-05%, z=0.9)<br>R2 0.5489 vs 0.5489 (1.3e-04%, z=0.9) | - | close |
-    | `tweedie` | synthetic_tweedie | `Tweedie_Linear` | `statsmodels_GLM` | 3 | TweedieDeviance 0.7174 vs 0.7174 (1.6e-05%, z=0.9)<br>RMSE 1.1060 vs 1.1060 (7.6e-05%, z=0.9)<br>R2 0.5489 vs 0.5489 (1.3e-04%, z=0.9) | - | close |
-    | `uq_layer` | california_housing | `tr_CQR+DeepEnsK5` | `MAPIE_CQR+DeepEnsK5` | 3 | IntervalScore 2.4059 vs 2.4059 (0, z=0.0)<br>Coverage 0.9124 vs 0.9124 (0, z=0.0)<br>Width 1.6535 vs 1.6535 (0, z=0.0) | - | exact |
-    | `uq_layer` | california_housing | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 2.4918 vs 2.4918 (0, z=0.0)<br>Coverage 0.9049 vs 0.9049 (0, z=0.0)<br>Width 1.7488 vs 1.7488 (0, z=0.0) | - | exact |
-    | `uq_layer` | california_housing | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 2.3999 vs 2.3999 (0, z=0.0)<br>Coverage 0.9098 vs 0.9098 (0, z=0.0)<br>Width 1.6373 vs 1.6373 (0, z=0.0) | - | exact |
-    | `uq_layer` | california_housing | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 2.3323 vs 2.3323 (0, z=0.0)<br>Coverage 0.9098 vs 0.9098 (0, z=0.0)<br>Width 1.5819 vs 1.5819 (0, z=0.0) | - | exact |
-    | `uq_layer` | california_housing | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 2.4956 vs 2.4956 (0, z=0.0)<br>Coverage 0.9111 vs 0.9111 (0, z=0.0)<br>Width 1.5881 vs 1.5881 (0, z=0.0) | - | exact |
-    | `uq_layer` | california_housing | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 2.7675 vs 2.7675 (0, z=0.0)<br>Coverage 0.9104 vs 0.9104 (0, z=0.0)<br>Width 1.8197 vs 1.8197 (0, z=0.0) | - | exact |
+    | `bayesian_linear` | california_housing | `BLR_Linear` | `sklearn_BayesianRidge` | 3 | RMSE 1.0393 vs 1.0393 (1.7e-05%, z=0.0)<br>NLL 1.2355 vs 1.2377 (0.18%, z=0.0)<br>CRPS 0.4604 vs 0.4605 (0.01%, z=0.0) | - | close |
+    | `bayesian_linear` | diabetes | `BLR_Linear` | `sklearn_BayesianRidge` | 3 | RMSE 56.4870 vs 56.4869 (2.4e-06%, z=0.0)<br>NLL 5.4676 vs 5.4670 (0.01%, z=0.0)<br>CRPS 32.1920 vs 32.1852 (0.02%, z=0.0) | - | close |
+    | `bayesian_linear` | synthetic_sinusoidal | `BLR_Linear` | `sklearn_BayesianRidge` | 3 | RMSE 0.7638 vs 0.7638 (2.4e-07%, z=0.0)<br>NLL 1.1530 vs 1.1522 (0.07%, z=0.3)<br>CRPS 0.4428 vs 0.4430 (0.03%, z=0.0) | - | close |
+    | `causal` | housing_effects | `DoublyRobust` | `DoubleML_IRM` | 3 | Bias 0.0081 vs 0.0081 (0.01%, z=0.0)<br>RMSE 0.0825 vs 0.0825 (1.4e-04%, z=0.0)<br>CIWidth 0.3235 vs 0.3235 (4.5e-05%, z=0.0)<br>PEHE 0.5741 vs 0.5741 (1.2e-07%, z=0.0) | - | close |
+    | `causal` | ihdp | `DoublyRobust` | `DoubleML_IRM` | 3 | Bias -0.0675 vs -0.0675 (8.1e-04%, z=443066.1)<br>RMSE 0.1677 vs 0.1677 (1.2e-04%, z=640852.5)<br>CIWidth 1.0782 vs 1.0782 (3.1e-06%, z=5596.8)<br>PEHE 2.1210 vs 2.1210 (1.6e-06%, z=9062.3) | - | close |
+    | `causal` | plr_ccddhnr | `PartiallyLinear_Cubic` | `DoubleML_PLR_Cubic` | 3 | Bias -0.0028 vs -0.0028 (3.3e-13%, z=0.0)<br>RMSE 0.0579 vs 0.0579 (1.2e-14%, z=0.0)<br>CIWidth 0.1791 vs 0.1791 (0, z=0.0) | - | exact |
+    | `causal` | plr_ccddhnr | `PartiallyLinear_Lasso` | `DoubleML_PLR_Lasso` | 3 | Bias 8.389e-04 vs 8.389e-04 (7.8e-14%, z=0.0)<br>RMSE 0.0468 vs 0.0468 (1.5e-14%, z=0.0)<br>CIWidth 0.1757 vs 0.1757 (0, z=0.0) | - | exact |
+    | `causal` | plr_ccddhnr | `PartiallyLinear_RandomForest` | `DoubleML_PLR_RandomForest` | 3 | Bias -0.0101 vs -0.0101 (0, z=0.0)<br>RMSE 0.0519 vs 0.0519 (0, z=0.0)<br>CIWidth 0.1758 vs 0.1758 (0, z=0.0) | - | exact |
+    | `causal` | plr_cubic | `PartiallyLinear_Cubic` | `DoubleML_PLR_Cubic` | 3 | Bias -0.0013 vs -0.0013 (6.3e-13%, z=0.0)<br>RMSE 0.0464 vs 0.0464 (0, z=0.0)<br>CIWidth 0.1757 vs 0.1757 (1.6e-14%, z=0.0) | - | exact |
+    | `causal` | plr_cubic | `PartiallyLinear_Lasso` | `DoubleML_PLR_Lasso` | 3 | Bias 0.4846 vs 0.4846 (0, z=0.0)<br>RMSE 0.4965 vs 0.4965 (2.2e-14%, z=0.0)<br>CIWidth 0.3959 vs 0.3959 (0, z=0.0) | - | exact |
+    | `causal` | plr_cubic | `PartiallyLinear_RandomForest` | `DoubleML_PLR_RandomForest` | 3 | Bias 0.2060 vs 0.2060 (2.7e-14%, z=0.0)<br>RMSE 0.2237 vs 0.2237 (0, z=0.0)<br>CIWidth 0.3248 vs 0.3248 (0, z=0.0) | - | exact |
+    | `censored` | survset_hdfail | `AFT_Linear` | `lifelines_LogNormalAFT` | 3 | NLL_Censored 0.4763 vs 0.4763 (1.0e-04%)<br>Concordance 0.8944 vs 0.8944 (0, z=0.0) | - | close |
+    | `censored` | synthetic_censored | `AFT_Linear` | `lifelines_LogNormalAFT` | 3 | NLL_Censored -0.5923 vs -0.5923 (3.0e-05%)<br>Concordance 0.9566 vs 0.9566 (0, z=0.0) | - | exact |
+    | `classification_shift` | folktables_acs_income | `LabelShift` | `abstention_EM` | 3 | LogLoss 0.4019 vs 0.4019 (1.6e-07%, z=0.0)<br>Accuracy 0.8216 vs 0.8216 (0, z=0.0)<br>TargetPriorL1 0.0078 vs 0.0078 (0.01%, z=0.0) | - | close |
+    | `eiv` | synthetic_eiv | `ODR` | `odrpack_ODR` | 3 | RMSE_clean 0.1014 vs 0.1014 (4.4e-05%, z=5.5)<br>Attenuation_clean 0.9826 vs 0.9826 (2.3e-05%, z=1.0) | - | exact |
+    | `eiv` | synthetic_eiv_bimodal | `ODR` | `odrpack_ODR` | 3 | RMSE_clean 0.1631 vs 0.1631 (1.2e-04%, z=1.8)<br>Attenuation_clean 0.9844 vs 0.9844 (2.6e-04%, z=1.6) | - | close |
+    | `eiv` | synthetic_eiv_highnoise | `ODR` | `odrpack_ODR` | 3 | RMSE_clean 0.1458 vs 0.1458 (0.03%, z=28.5)<br>Attenuation_clean 0.9640 vs 0.9639 (2.4e-04%, z=1.6) | - | close |
+    | `eiv` | synthetic_eiv_nonlinear | `ODR` | `odrpack_ODR` | 3 | RMSE_clean 0.6627 vs 0.6627 (1.3e-04%, z=24.9)<br>Attenuation_clean 0.4256 vs 0.4256 (3.6e-03%, z=53.2) | - | close |
+    | `eiv` | synthetic_eiv_nonlinear_highnoise | `ODR` | `odrpack_ODR` | 3 | RMSE_clean 0.6669 vs 0.6669 (4.8e-04%, z=132.0)<br>Attenuation_clean 0.4193 vs 0.4193 (5.2e-03%, z=29.0) | - | close |
+    | `eiv` | synthetic_eiv_nonlinear_veryhighnoise | `ODR` | `odrpack_ODR` | 3 | RMSE_clean 0.6847 vs 0.6846 (9.0e-03%, z=246.3)<br>Attenuation_clean 0.4022 vs 0.4022 (6.2e-04%, z=2.9) | - | close |
+    | `eiv` | synthetic_eiv_veryhighnoise | `ODR` | `odrpack_ODR` | 3 | RMSE_clean 0.2685 vs 0.2685 (0.02%, z=4.6)<br>Attenuation_clean 0.9362 vs 0.9362 (3.3e-04%, z=1.1) | - | close |
+    | `likelihood_inference` | lik_bivariate_mean | `tr_MaximizeScore_Profile` | `iminuit_MIGRAD_MINOS` | 3 | RMSE 0.0868 vs 0.0868 (1.3e-04%, z=0.0)<br>Coverage68 0.6767 vs 0.6767 (0, z=0.0)<br>Width68 0.1707 vs 0.1707 (2.4e-08%, z=29.9) | - | close |
+    | `likelihood_inference` | lik_bivariate_mean | `tr_MaximizeScore_Profile` | `scipy_optimize` | 3 | RMSE 0.0868 vs 0.0868 (1.7e-07%, z=0.0)<br>Coverage68 0.6767 vs 0.6767 (0, z=0.0)<br>Width68 0.1707 vs 0.1707 (7.5e-12%, z=7.6) | - | exact |
+    | `likelihood_inference` | lik_exponential_small_n | `tr_MaximizeScore_Profile` | `iminuit_MIGRAD_MINOS` | 3 | RMSE 0.4420 vs 0.4420 (6.0e-05%, z=0.0)<br>Coverage68 0.6917 vs 0.6917 (0, z=0.0)<br>Width68 0.9052 vs 0.9052 (7.3e-05%, z=0.0) | - | exact |
+    | `likelihood_inference` | lik_exponential_small_n | `tr_MaximizeScore_Profile` | `scipy_optimize` | 3 | RMSE 0.4420 vs 0.4420 (3.5e-07%, z=0.0)<br>Coverage68 0.6917 vs 0.6917 (0, z=0.0)<br>Width68 0.9052 vs 0.9052 (1.5e-07%, z=0.0) | - | exact |
+    | `likelihood_inference` | lik_gaussian_mu_sigma | `tr_MaximizeScore_Profile` | `iminuit_MIGRAD_MINOS` | 3 | RMSE 0.0534 vs 0.0534 (4.6e-05%, z=0.0)<br>Coverage68 0.6950 vs 0.6950 (0, z=0.0)<br>Width68 0.1079 vs 0.1079 (2.7e-05%, z=0.0) | - | exact |
+    | `likelihood_inference` | lik_gaussian_mu_sigma | `tr_MaximizeScore_Profile` | `scipy_optimize` | 3 | RMSE 0.0534 vs 0.0534 (4.1e-06%, z=0.0)<br>Coverage68 0.6950 vs 0.6950 (0, z=0.0)<br>Width68 0.1079 vs 0.1079 (1.4e-07%, z=0.0) | - | exact |
+    | `likelihood_inference` | lik_hetero_line_masked | `tr_MaximizeScore_Profile` | `iminuit_MIGRAD_MINOS` | 3 | RMSE 0.1154 vs 0.1154 (2.8e-05%, z=0.0)<br>Coverage68 0.6775 vs 0.6775 (0, z=0.0)<br>Width68 0.2195 vs 0.2195 (4.5e-10%, z=0.0) | - | exact |
+    | `likelihood_inference` | lik_hetero_line_masked | `tr_MaximizeScore_Profile` | `scipy_optimize` | 3 | RMSE 0.1154 vs 0.1154 (5.0e-06%, z=0.0)<br>Coverage68 0.6775 vs 0.6775 (0, z=0.0)<br>Width68 0.2195 vs 0.2195 (2.1e-11%, z=0.0) | - | exact |
+    | `likelihoods` | lik_beta | `Linear` | `scipy_Linear` | 3 | NLL -0.2085 vs -0.2085 (6.9e-07%, z=0.0)<br>LocRMSE 0.1396 vs 0.1396 (2.1e-05%, z=0.0)<br>ScaleRMSE 0.1194 vs 0.1194 (6.9e-06%, z=0.0) | - | exact |
+    | `likelihoods` | lik_gev | `Linear` | `scipy_Linear` | 3 | NLL 1.0364 vs 1.0364 (2.2e-04%, z=0.0)<br>LocRMSE 0.0264 vs 0.0264 (0.02%, z=0.0)<br>ScaleRMSE 0.0202 vs 0.0203 (0.23%, z=0.0) | - | close |
+    | `likelihoods` | lik_johnsonsu | `Linear` | `scipy_Linear` | 3 | NLL 0.7621 vs 0.7621 (7.8e-05%, z=0.0)<br>LocRMSE 0.0842 vs 0.0842 (0.06%, z=0.0)<br>ScaleRMSE 0.0621 vs 0.0620 (0.07%, z=0.0) | - | close |
+    | `likelihoods` | lik_sinharcsinh | `Linear` | `scipy_Linear` | 3 | NLL 0.5759 vs 0.5759 (3.6e-05%, z=0.0)<br>LocRMSE 0.0439 vs 0.0438 (0.26%, z=0.0)<br>ScaleRMSE 0.0662 vs 0.0661 (0.06%, z=0.0) | - | close |
+    | `likelihoods` | lik_skewnormal | `Linear` | `scipy_Linear` | 3 | NLL 0.2947 vs 0.2947 (1.8e-04%, z=0.0)<br>LocRMSE 0.0157 vs 0.0157 (0.09%, z=0.0)<br>ScaleRMSE 0.0193 vs 0.0193 (0.03%, z=0.0) | - | close |
+    | `likelihoods` | lik_skewt | `Linear` | `scipy_Linear` | 3 | NLL 0.5651 vs 0.5651 (4.8e-04%, z=0.0)<br>LocRMSE 0.0296 vs 0.0296 (0.20%, z=0.0)<br>ScaleRMSE 0.0413 vs 0.0414 (0.19%, z=0.0) | - | close |
+    | `ordinal` | folktables_decile | `AllThreshold_Linear` | `mord_LogisticAT` | 3 | LogLoss 1.8992 vs 1.8999 (0.04%, z=5.5)<br>RPS 1.0349 vs 1.0349 (6.8e-04%, z=12.2) | - | close |
+    | `ordinal` | folktables_decile | `ProportionalOdds_Linear` | `statsmodels_OrderedModel` | 3 | LogLoss 1.8968 vs 1.8966 (0.02%, z=0.9)<br>RPS 1.0325 vs 1.0325 (9.2e-04%, z=1.7) | - | close |
+    | `ordinal` | synthetic_ordinal | `AllThreshold_Linear` | `mord_LogisticAT` | 3 | LogLoss 0.5926 vs 0.5926 (4.2e-04%, z=3.5)<br>RPS 0.1887 vs 0.1887 (6.9e-04%, z=3.9) | - | close |
+    | `ordinal` | synthetic_ordinal | `ProportionalOdds_Linear` | `statsmodels_OrderedModel` | 3 | LogLoss 0.5927 vs 0.5927 (6.5e-05%, z=0.4)<br>RPS 0.1887 vs 0.1887 (6.5e-06%, z=0.0) | - | exact |
+    | `robust_regression` | california_housing | `IRLS` | `statsmodels_RLM` | 3 | RMSE 0.8260 vs 0.8260 (8.7e-05%)<br>MAE 0.5127 vs 0.5127 (3.1e-05%) | - | exact |
+    | `robust_regression` | california_housing | `IRLS_HuberTukey` | `statsmodels_RLM_HuberTukey` | 3 | RMSE 0.8299 vs 0.8299 (2.9e-05%)<br>MAE 0.5077 vs 0.5077 (4.6e-06%) | - | exact |
+    | `robust_regression` | housing_outliers | `IRLS` | `statsmodels_RLM` | 3 | RMSE 0.8220 vs 0.8220 (8.8e-05%, z=0.0)<br>MAE 0.5350 vs 0.5350 (3.6e-05%, z=0.0) | - | exact |
+    | `robust_regression` | housing_outliers | `IRLS_HuberTukey` | `statsmodels_RLM_HuberTukey` | 3 | RMSE 0.8446 vs 0.8446 (1.2e-04%, z=0.0)<br>MAE 0.5087 vs 0.5087 (1.4e-05%, z=0.0) | - | close |
+    | `robust_regression` | synthetic_outliers | `IRLS` | `statsmodels_RLM` | 3 | RMSE 0.7435 vs 0.7435 (1.6e-05%)<br>MAE 0.5118 vs 0.5118 (1.4e-06%) | - | exact |
+    | `robust_regression` | synthetic_outliers | `IRLS_HuberTukey` | `statsmodels_RLM_HuberTukey` | 3 | RMSE 0.7429 vs 0.7429 (2.3e-05%)<br>MAE 0.5088 vs 0.5088 (3.5e-06%) | - | exact |
+    | `robust_regression` | zurich_delays | `IRLS` | `statsmodels_RLM` | 3 | RMSE 119.7 vs 119.7 (3.0e-06%, z=757437438.0)<br>MAE 59.4249 vs 59.4249 (3.5e-06%) | - | exact |
+    | `robust_regression` | zurich_delays | `IRLS_HuberTukey` | `statsmodels_RLM_HuberTukey` | 3 | RMSE 121.2 vs 121.2 (2.7e-06%)<br>MAE 59.1348 vs 59.1348 (1.6e-06%) | - | exact |
+    | `sklearn_baselines` | california_housing | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 0.7984 vs 0.7984 (1.6e-03%, z=1.6)<br>MAE 0.5357 vs 0.5357 (2.8e-04%, z=1.1) | - | close |
+    | `sklearn_baselines` | diabetes | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 53.1196 vs 53.1202 (1.1e-03%, z=1.8)<br>MAE 41.9192 vs 41.9194 (4.6e-04%, z=1.4) | - | close |
+    | `sklearn_baselines` | house_sales | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 2.075e+05 vs 2.075e+05 (1.0e-04%, z=0.7)<br>MAE 1.282e+05 vs 1.282e+05 (7.0e-04%, z=1.4) | - | close |
+    | `sklearn_baselines` | insurance_claims | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 0.2362 vs 0.2362 (0.01%, z=282.3)<br>MAE 0.0983 vs 0.0985 (0.18%, z=894.8) | - | close |
+    | `sklearn_baselines` | make_regression_synthetic | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 14.9186 vs 14.9186 (2.2e-04%, z=1.0)<br>MAE 11.9373 vs 11.9373 (1.4e-04%, z=1.0) | - | close |
+    | `sklearn_baselines` | openml_year | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 9.6167 vs 9.6165 (1.7e-03%, z=2.6)<br>MAE 6.7850 vs 6.7848 (2.5e-03%, z=3.4) | - | close |
+    | `sklearn_baselines` | synthetic_censored | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 0.2917 vs 0.2917 (7.9e-05%, z=2.9)<br>MAE 0.2396 vs 0.2396 (1.2e-04%, z=2.3) | - | close |
+    | `sklearn_baselines` | synthetic_eiv | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 0.2322 vs 0.2322 (9.1e-05%, z=1.8)<br>MAE 0.1850 vs 0.1850 (1.4e-04%, z=1.8) | - | close |
+    | `sklearn_baselines` | synthetic_hetero | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 0.3850 vs 0.3850 (4.0e-05%, z=0.9)<br>MAE 0.2959 vs 0.2959 (1.5e-05%, z=1.4) | - | exact |
+    | `sklearn_baselines` | synthetic_outliers | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 1.3885 vs 1.3885 (1.3e-04%, z=0.4)<br>MAE 0.8542 vs 0.8542 (2.0e-04%, z=0.4) | - | close |
+    | `sklearn_baselines` | synthetic_sinusoidal | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 0.7437 vs 0.7437 (1.2e-04%, z=1.1)<br>MAE 0.6393 vs 0.6393 (4.0e-04%, z=1.0) | - | close |
+    | `sklearn_baselines` | synthetic_tweedie | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 1.2697 vs 1.2697 (2.6e-05%, z=0.4)<br>MAE 0.8529 vs 0.8529 (4.3e-05%, z=0.4) | - | exact |
+    | `sklearn_baselines` | tabred_cooking | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 0.4768 vs 0.4763 (0.09%, z=10.6)<br>MAE 0.3712 vs 0.3709 (0.08%, z=14.3) | - | close |
+    | `sklearn_baselines` | tabred_delivery | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 0.5623 vs 0.5626 (0.05%, z=41.9)<br>MAE 0.4486 vs 0.4500 (0.32%, z=117.2) | - | close |
+    | `sklearn_baselines` | tabred_weather | `GaussianNLL_Linear` | `sklearn_LinearRegression` | 3 | RMSE 1.7630 vs 1.7666 (0.20%, z=53.0)<br>MAE 1.3118 vs 1.3157 (0.30%, z=30.6) | - | close |
+    | `tweedie` | insurance_claims | `Tweedie_Linear` | `sklearn_TweedieRegressor` | 3 | TweedieDeviance 0.3143 vs 0.3143 (1.8e-04%)<br>RMSE 0.2347 vs 0.2347 (6.4e-05%)<br>R2 0.0191 vs 0.0191 (6.6e-03%) | - | close |
+    | `tweedie` | insurance_claims | `Tweedie_Linear` | `statsmodels_GLM` | 3 | TweedieDeviance 0.3143 vs 0.3143 (1.9e-04%, z=32184805809.0)<br>RMSE 0.2347 vs 0.2347 (7.4e-06%)<br>R2 0.0191 vs 0.0191 (7.6e-04%) | - | close |
+    | `tweedie` | synthetic_tweedie | `Tweedie_Linear` | `sklearn_TweedieRegressor` | 3 | TweedieDeviance 0.7174 vs 0.7174 (5.0e-05%)<br>RMSE 1.1060 vs 1.1060 (1.3e-04%)<br>R2 0.5489 vs 0.5489 (2.1e-04%) | - | close |
+    | `tweedie` | synthetic_tweedie | `Tweedie_Linear` | `statsmodels_GLM` | 3 | TweedieDeviance 0.7174 vs 0.7174 (2.0e-05%)<br>RMSE 1.1060 vs 1.1060 (1.5e-05%)<br>R2 0.5489 vs 0.5489 (2.4e-05%) | - | exact |
+    | `uq_layer` | california_housing | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 2.4529 vs 2.4529 (0, z=0.0)<br>Coverage 0.8987 vs 0.8987 (0, z=0.0)<br>Width 1.7035 vs 1.7035 (6.5e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_CQR+LightGBM` | `puncc_CQR+LightGBM` | 3 | IntervalScore 2.4529 vs 2.4529 (0, z=0.0)<br>Coverage 0.8987 vs 0.8987 (0, z=0.0)<br>Width 1.7035 vs 1.7035 (6.5e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_CQR+LightGBM` | `torchcp_CQR+LightGBM` | 3 | IntervalScore 2.4529 vs 2.4529 (1.8e-07%, z=0.0)<br>Coverage 0.8987 vs 0.8987 (0, z=0.0)<br>Width 1.7035 vs 1.7035 (2.1e-06%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 2.3957 vs 2.3957 (0, z=0.0)<br>Coverage 0.9089 vs 0.9089 (0, z=0.0)<br>Width 1.6425 vs 1.6425 (6.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_CQR+RF` | `puncc_CQR+RF` | 3 | IntervalScore 2.3957 vs 2.3957 (0, z=0.0)<br>Coverage 0.9089 vs 0.9089 (0, z=0.0)<br>Width 1.6425 vs 1.6425 (6.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_CQR+RF` | `torchcp_CQR+RF` | 3 | IntervalScore 2.3957 vs 2.3957 (1.1e-07%, z=0.0)<br>Coverage 0.9089 vs 0.9089 (0, z=0.0)<br>Width 1.6425 vs 1.6425 (4.6e-06%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 2.3124 vs 2.3124 (0, z=0.0)<br>Coverage 0.9122 vs 0.9122 (0, z=0.0)<br>Width 1.6050 vs 1.6050 (6.9e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_CQR+TabularMLP` | `puncc_CQR+TabularMLP` | 3 | IntervalScore 2.3124 vs 2.3124 (0, z=0.0)<br>Coverage 0.9122 vs 0.9122 (0, z=0.0)<br>Width 1.6050 vs 1.6050 (6.9e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_CQR+TabularMLP` | `torchcp_CQR+TabularMLP` | 3 | IntervalScore 2.3124 vs 2.3124 (2.0e-07%, z=0.0)<br>Coverage 0.9122 vs 0.9122 (0, z=0.0)<br>Width 1.6050 vs 1.6050 (1.2e-07%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 2.4956 vs 2.4956 (0, z=0.0)<br>Coverage 0.9111 vs 0.9111 (0, z=0.0)<br>Width 1.5881 vs 1.5881 (9.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 2.7675 vs 2.7675 (0, z=0.0)<br>Coverage 0.9104 vs 0.9104 (0, z=0.0)<br>Width 1.8197 vs 1.8197 (9.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_CVPlusCQR+LightGBM` | `MAPIE_CVPlusCQR+LightGBM` | 3 | IntervalScore 2.4315 vs 2.4315 (1.8e-14%, z=0.0)<br>Coverage 0.9236 vs 0.9236 (0, z=0.0)<br>Width 1.8016 vs 1.8016 (7.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_IsoMean+LightGBM` | `sklearn_IsoMean+LightGBM` | 3 | RMSE 0.5713 vs 0.5713 (0, z=0.0)<br>MAE 0.3756 vs 0.3756 (0, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_IsoMean+RF` | `sklearn_IsoMean+RF` | 3 | RMSE 0.6064 vs 0.6064 (0, z=0.0)<br>MAE 0.4086 vs 0.4086 (0, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_IsoMean+TabularMLP` | `sklearn_IsoMean+TabularMLP` | 3 | RMSE 0.5826 vs 0.5826 (0, z=0.0)<br>MAE 0.3858 vs 0.3858 (0, z=0.0) | - | exact |
     | `uq_layer` | california_housing | `tr_JackknifePlus+LightGBM` | `MAPIE_JackknifePlus+LightGBM` | 0 | no common ok seeds | - | n/a |
-    | `uq_layer` | california_housing | `tr_Normalized+DeepEnsK5` | `crepes_Normalized+DeepEnsK5` | 3 | IntervalScore 2.4076 vs 2.4076 (0, z=0.0)<br>Coverage 0.9122 vs 0.9122 (0, z=0.0)<br>Width 1.6432 vs 1.6432 (0, z=0.0) | - | exact |
-    | `uq_layer` | california_housing | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 2.3359 vs 2.3359 (0, z=0.0)<br>Coverage 0.9102 vs 0.9102 (0, z=0.0)<br>Width 1.5377 vs 1.5377 (0, z=0.0) | - | exact |
-    | `uq_layer` | california_housing | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 2.4500 vs 2.4500 (0, z=0.0)<br>Coverage 0.9053 vs 0.9053 (0, z=0.0)<br>Width 1.5950 vs 1.5950 (0, z=0.0) | - | exact |
-    | `uq_layer` | california_housing | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 2.3355 vs 2.3355 (0, z=0.0)<br>Coverage 0.9122 vs 0.9122 (0, z=0.0)<br>Width 1.5789 vs 1.5789 (0, z=0.0) | - | exact |
-    | `uq_layer` | california_housing | `tr_Split+DeepEnsK5` | `MAPIE_Split+DeepEnsK5` | 3 | IntervalScore 2.8208 vs 2.8208 (0, z=0.0)<br>Coverage 0.9138 vs 0.9138 (0, z=0.0)<br>Width 1.8909 vs 1.8909 (0, z=0.0) | - | exact |
-    | `uq_layer` | california_housing | `tr_Split+DeepEnsK5` | `crepes_Split+DeepEnsK5` | 3 | IntervalScore 2.8208 vs 2.8208 (0, z=0.0)<br>Coverage 0.9138 vs 0.9138 (0, z=0.0)<br>Width 1.8909 vs 1.8909 (0, z=0.0) | - | exact |
-    | `uq_layer` | california_housing | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 2.5854 vs 2.5854 (0, z=0.0)<br>Coverage 0.9036 vs 0.9036 (0, z=0.0)<br>Width 1.6116 vs 1.6116 (0, z=0.0) | - | exact |
-    | `uq_layer` | california_housing | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 2.5854 vs 2.5854 (0, z=0.0)<br>Coverage 0.9036 vs 0.9036 (0, z=0.0)<br>Width 1.6116 vs 1.6116 (0, z=0.0) | - | exact |
-    | `uq_layer` | california_housing | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 2.8344 vs 2.8344 (0, z=0.0)<br>Coverage 0.9093 vs 0.9093 (0, z=0.0)<br>Width 1.8372 vs 1.8372 (0, z=0.0) | - | exact |
-    | `uq_layer` | california_housing | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 2.8344 vs 2.8344 (0, z=0.0)<br>Coverage 0.9093 vs 0.9093 (0, z=0.0)<br>Width 1.8372 vs 1.8372 (0, z=0.0) | - | exact |
-    | `uq_layer` | california_housing | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 2.8026 vs 2.8026 (0, z=0.0)<br>Coverage 0.9029 vs 0.9029 (0, z=0.0)<br>Width 1.7687 vs 1.7687 (0, z=0.0) | - | exact |
-    | `uq_layer` | california_housing | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 2.8026 vs 2.8026 (0, z=0.0)<br>Coverage 0.9029 vs 0.9029 (0, z=0.0)<br>Width 1.7687 vs 1.7687 (0, z=0.0) | - | exact |
-    | `uq_layer` | diabetes | `tr_CQR+DeepEnsK5` | `MAPIE_CQR+DeepEnsK5` | 3 | IntervalScore 211.1 vs 211.1 (0, z=0.0)<br>Coverage 0.9524 vs 0.9524 (0, z=0.0)<br>Width 200.3 vs 200.3 (0, z=0.0) | - | exact |
-    | `uq_layer` | diabetes | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 220.4 vs 220.4 (0, z=0.0)<br>Coverage 0.9424 vs 0.9424 (0, z=0.0)<br>Width 200.8 vs 200.8 (0, z=0.0) | - | exact |
-    | `uq_layer` | diabetes | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 215.9 vs 215.9 (0, z=0.0)<br>Coverage 0.9524 vs 0.9524 (0, z=0.0)<br>Width 198.9 vs 198.9 (0, z=0.0) | - | exact |
-    | `uq_layer` | diabetes | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 215.6 vs 215.6 (0, z=0.0)<br>Coverage 0.9449 vs 0.9449 (0, z=0.0)<br>Width 192.6 vs 192.6 (0, z=0.0) | - | exact |
-    | `uq_layer` | diabetes | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 250.3 vs 250.3 (0, z=0.0)<br>Coverage 0.9499 vs 0.9499 (0, z=0.0)<br>Width 222.3 vs 222.3 (0, z=0.0) | - | exact |
-    | `uq_layer` | diabetes | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 219.6 vs 219.6 (0, z=0.0)<br>Coverage 0.9524 vs 0.9524 (0, z=0.0)<br>Width 195.1 vs 195.1 (0, z=0.0) | - | exact |
-    | `uq_layer` | diabetes | `tr_JackknifePlus+LightGBM` | `MAPIE_JackknifePlus+LightGBM` | 3 | IntervalScore 251.9 vs 251.9 (0, z=0.0)<br>Coverage 0.9398 vs 0.9398 (0, z=0.0)<br>Width 216.1 vs 216.1 (0, z=0.0) | - | exact |
-    | `uq_layer` | diabetes | `tr_Normalized+DeepEnsK5` | `crepes_Normalized+DeepEnsK5` | 3 | IntervalScore 210.1 vs 210.1 (0, z=0.0)<br>Coverage 0.9474 vs 0.9474 (0, z=0.0)<br>Width 198.8 vs 198.8 (0, z=0.0) | - | exact |
-    | `uq_layer` | diabetes | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 270.1 vs 270.1 (0, z=0.0)<br>Coverage 0.9749 vs 0.9749 (0, z=0.0)<br>Width 259.4 vs 259.4 (0, z=0.0) | - | exact |
-    | `uq_layer` | diabetes | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 220.8 vs 220.8 (0, z=0.0)<br>Coverage 0.9323 vs 0.9323 (0, z=0.0)<br>Width 192.7 vs 192.7 (0, z=0.0) | - | exact |
-    | `uq_layer` | diabetes | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 214.9 vs 214.9 (0, z=0.0)<br>Coverage 0.9449 vs 0.9449 (0, z=0.0)<br>Width 191.8 vs 191.8 (0, z=0.0) | - | exact |
-    | `uq_layer` | diabetes | `tr_Split+DeepEnsK5` | `MAPIE_Split+DeepEnsK5` | 3 | IntervalScore 227.4 vs 227.4 (0, z=0.0)<br>Coverage 0.9549 vs 0.9549 (0, z=0.0)<br>Width 208.4 vs 208.4 (0, z=0.0) | - | exact |
-    | `uq_layer` | diabetes | `tr_Split+DeepEnsK5` | `crepes_Split+DeepEnsK5` | 3 | IntervalScore 227.4 vs 227.4 (0, z=0.0)<br>Coverage 0.9549 vs 0.9549 (0, z=0.0)<br>Width 208.4 vs 208.4 (0, z=0.0) | - | exact |
-    | `uq_layer` | diabetes | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 259.5 vs 259.5 (0, z=0.0)<br>Coverage 0.9549 vs 0.9549 (0, z=0.0)<br>Width 234.4 vs 234.4 (0, z=0.0) | - | exact |
-    | `uq_layer` | diabetes | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 259.5 vs 259.5 (0, z=0.0)<br>Coverage 0.9549 vs 0.9549 (0, z=0.0)<br>Width 234.4 vs 234.4 (0, z=0.0) | - | exact |
-    | `uq_layer` | diabetes | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 233.2 vs 233.2 (0, z=0.0)<br>Coverage 0.9524 vs 0.9524 (0, z=0.0)<br>Width 213.0 vs 213.0 (0, z=0.0) | - | exact |
-    | `uq_layer` | diabetes | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 233.2 vs 233.2 (0, z=0.0)<br>Coverage 0.9524 vs 0.9524 (0, z=0.0)<br>Width 213.0 vs 213.0 (0, z=0.0) | - | exact |
-    | `uq_layer` | diabetes | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 229.6 vs 229.6 (0, z=0.0)<br>Coverage 0.9624 vs 0.9624 (0, z=0.0)<br>Width 210.3 vs 210.3 (0, z=0.0) | - | exact |
-    | `uq_layer` | diabetes | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 229.6 vs 229.6 (0, z=0.0)<br>Coverage 0.9624 vs 0.9624 (0, z=0.0)<br>Width 210.3 vs 210.3 (0, z=0.0) | - | exact |
-    | `uq_layer` | house_sales | `tr_CQR+DeepEnsK5` | `MAPIE_CQR+DeepEnsK5` | 3 | IntervalScore 3.945e+05 vs 3.945e+05 (0, z=0.0)<br>Coverage 0.9024 vs 0.9024 (0, z=0.0)<br>Width 2.679e+05 vs 2.679e+05 (0, z=0.0) | - | exact |
-    | `uq_layer` | house_sales | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 4.291e+05 vs 4.291e+05 (0, z=0.0)<br>Coverage 0.8984 vs 0.8984 (0, z=0.0)<br>Width 3.022e+05 vs 3.022e+05 (0, z=0.0) | - | exact |
-    | `uq_layer` | house_sales | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 4.306e+05 vs 4.306e+05 (0, z=0.0)<br>Coverage 0.8963 vs 0.8963 (0, z=0.0)<br>Width 3.066e+05 vs 3.066e+05 (0, z=0.0) | - | exact |
-    | `uq_layer` | house_sales | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 3.691e+05 vs 3.691e+05 (0, z=0.0)<br>Coverage 0.8975 vs 0.8975 (0, z=0.0)<br>Width 2.648e+05 vs 2.648e+05 (0, z=0.0) | - | exact |
-    | `uq_layer` | house_sales | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 5.235e+05 vs 5.235e+05 (0, z=0.0)<br>Coverage 0.9108 vs 0.9108 (0, z=0.0)<br>Width 3.072e+05 vs 3.072e+05 (0, z=0.0) | - | exact |
-    | `uq_layer` | house_sales | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 5.968e+05 vs 5.968e+05 (0, z=0.0)<br>Coverage 0.9129 vs 0.9129 (0, z=0.0)<br>Width 3.293e+05 vs 3.293e+05 (0, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Mondrian+LightGBM` | `crepes_Mondrian+LightGBM` | 3 | IntervalScore 2.3626 vs 2.3626 (1.9e-14%, z=0.0)<br>Coverage 0.9091 vs 0.9091 (0, z=0.0)<br>Width 1.4997 vs 1.4997 (8.9e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Mondrian+RF` | `crepes_Mondrian+RF` | 3 | IntervalScore 2.6324 vs 2.6324 (1.7e-14%, z=0.0)<br>Coverage 0.9116 vs 0.9116 (0, z=0.0)<br>Width 1.7645 vs 1.7645 (8.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Mondrian+TabularMLP` | `crepes_Mondrian+TabularMLP` | 3 | IntervalScore 2.5332 vs 2.5332 (0, z=0.0)<br>Coverage 0.9102 vs 0.9102 (0, z=0.0)<br>Width 1.6390 vs 1.6390 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 2.4876 vs 2.4876 (0, z=0.0)<br>Coverage 0.9036 vs 0.9036 (0, z=0.0)<br>Width 1.5371 vs 1.5371 (1.2e-13%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Normalized+LightGBM` | `puncc_Normalized+LightGBM` | 3 | IntervalScore 2.4876 vs 2.4876 (2.2e-12%, z=0.0)<br>Coverage 0.9036 vs 0.9036 (0, z=0.0)<br>Width 1.5371 vs 1.5371 (3.5e-12%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 2.4500 vs 2.4500 (0, z=0.0)<br>Coverage 0.9053 vs 0.9053 (0, z=0.0)<br>Width 1.5950 vs 1.5950 (9.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Normalized+RF` | `puncc_Normalized+RF` | 3 | IntervalScore 2.4500 vs 2.4500 (5.8e-11%, z=0.0)<br>Coverage 0.9053 vs 0.9053 (0, z=0.0)<br>Width 1.5950 vs 1.5950 (2.6e-10%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 2.3206 vs 2.3206 (0, z=0.0)<br>Coverage 0.9140 vs 0.9140 (0, z=0.0)<br>Width 1.5902 vs 1.5902 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Normalized+TabularMLP` | `puncc_Normalized+TabularMLP` | 3 | IntervalScore 2.3206 vs 2.3206 (2.1e-11%, z=0.0)<br>Coverage 0.9140 vs 0.9140 (0, z=0.0)<br>Width 1.5902 vs 1.5902 (1.8e-10%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_OutOfBag+RF` | `crepes_OutOfBag+RF` | 3 | IntervalScore 2.7764 vs 2.7764 (0, z=0.0)<br>Coverage 0.9042 vs 0.9042 (0, z=0.0)<br>Width 1.7569 vs 1.7569 (6.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 2.5854 vs 2.5854 (0, z=0.0)<br>Coverage 0.9036 vs 0.9036 (0, z=0.0)<br>Width 1.6116 vs 1.6116 (9.6e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 2.5854 vs 2.5854 (0, z=0.0)<br>Coverage 0.9036 vs 0.9036 (0, z=0.0)<br>Width 1.6116 vs 1.6116 (9.6e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Split+LightGBM` | `puncc_Split+LightGBM` | 3 | IntervalScore 2.5854 vs 2.5854 (0, z=0.0)<br>Coverage 0.9036 vs 0.9036 (0, z=0.0)<br>Width 1.6116 vs 1.6116 (9.6e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Split+LightGBM` | `torchcp_Split+LightGBM` | 3 | IntervalScore 2.5854 vs 2.5854 (8.9e-08%, z=0.0)<br>Coverage 0.9036 vs 0.9036 (0, z=0.0)<br>Width 1.6116 vs 1.6116 (2.6e-07%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 2.8344 vs 2.8344 (3.1e-14%, z=0.0)<br>Coverage 0.9093 vs 0.9093 (0, z=0.0)<br>Width 1.8372 vs 1.8372 (7.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 2.8344 vs 2.8344 (3.1e-14%, z=0.0)<br>Coverage 0.9093 vs 0.9093 (0, z=0.0)<br>Width 1.8372 vs 1.8372 (7.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Split+RF` | `puncc_Split+RF` | 3 | IntervalScore 2.8344 vs 2.8344 (3.1e-14%, z=0.0)<br>Coverage 0.9093 vs 0.9093 (0, z=0.0)<br>Width 1.8372 vs 1.8372 (7.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Split+RF` | `torchcp_Split+RF` | 3 | IntervalScore 2.8344 vs 2.8344 (6.3e-08%, z=0.0)<br>Coverage 0.9093 vs 0.9093 (0, z=0.0)<br>Width 1.8372 vs 1.8372 (7.5e-07%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 2.7934 vs 2.7934 (1.6e-14%, z=0.0)<br>Coverage 0.9033 vs 0.9033 (0, z=0.0)<br>Width 1.7825 vs 1.7825 (8.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 2.7934 vs 2.7934 (1.6e-14%, z=0.0)<br>Coverage 0.9033 vs 0.9033 (0, z=0.0)<br>Width 1.7825 vs 1.7825 (8.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Split+TabularMLP` | `puncc_Split+TabularMLP` | 3 | IntervalScore 2.7934 vs 2.7934 (1.6e-14%, z=0.0)<br>Coverage 0.9033 vs 0.9033 (0, z=0.0)<br>Width 1.7825 vs 1.7825 (8.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | california_housing | `tr_Split+TabularMLP` | `torchcp_Split+TabularMLP` | 3 | IntervalScore 2.7934 vs 2.7934 (1.6e-08%, z=0.0)<br>Coverage 0.9033 vs 0.9033 (0, z=0.0)<br>Width 1.7825 vs 1.7825 (3.4e-07%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 217.9 vs 217.9 (3.9e-14%, z=0.0)<br>Coverage 0.9474 vs 0.9474 (0, z=0.0)<br>Width 198.9 vs 198.9 (4.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_CQR+LightGBM` | `puncc_CQR+LightGBM` | 3 | IntervalScore 217.9 vs 217.9 (3.9e-14%, z=0.0)<br>Coverage 0.9474 vs 0.9474 (0, z=0.0)<br>Width 198.9 vs 198.9 (4.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_CQR+LightGBM` | `torchcp_CQR+LightGBM` | 3 | IntervalScore 217.9 vs 217.9 (5.7e-08%, z=0.0)<br>Coverage 0.9474 vs 0.9474 (0, z=0.0)<br>Width 198.9 vs 198.9 (1.6e-07%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 215.8 vs 215.8 (4.0e-14%, z=0.0)<br>Coverage 0.9549 vs 0.9549 (0, z=0.0)<br>Width 199.2 vs 199.2 (5.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_CQR+RF` | `puncc_CQR+RF` | 3 | IntervalScore 215.8 vs 215.8 (4.0e-14%, z=0.0)<br>Coverage 0.9549 vs 0.9549 (0, z=0.0)<br>Width 199.2 vs 199.2 (5.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_CQR+RF` | `torchcp_CQR+RF` | 3 | IntervalScore 215.8 vs 215.8 (5.4e-07%, z=0.0)<br>Coverage 0.9549 vs 0.9549 (0, z=0.0)<br>Width 199.2 vs 199.2 (1.0e-06%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 215.0 vs 215.0 (5.3e-14%, z=0.0)<br>Coverage 0.9474 vs 0.9474 (0, z=0.0)<br>Width 192.5 vs 192.5 (5.9e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_CQR+TabularMLP` | `puncc_CQR+TabularMLP` | 3 | IntervalScore 215.0 vs 215.0 (5.3e-14%, z=0.0)<br>Coverage 0.9474 vs 0.9474 (0, z=0.0)<br>Width 192.5 vs 192.5 (5.9e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_CQR+TabularMLP` | `torchcp_CQR+TabularMLP` | 3 | IntervalScore 215.0 vs 215.0 (3.4e-07%, z=0.0)<br>Coverage 0.9474 vs 0.9474 (0, z=0.0)<br>Width 192.5 vs 192.5 (1.3e-06%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 250.3 vs 250.3 (3.4e-14%, z=0.0)<br>Coverage 0.9499 vs 0.9499 (0, z=0.0)<br>Width 222.3 vs 222.3 (5.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 219.6 vs 219.6 (5.2e-14%, z=0.0)<br>Coverage 0.9524 vs 0.9524 (0, z=0.0)<br>Width 195.1 vs 195.1 (4.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_CVPlusCQR+LightGBM` | `MAPIE_CVPlusCQR+LightGBM` | 3 | IntervalScore 208.2 vs 208.2 (4.1e-14%, z=0.0)<br>Coverage 0.9398 vs 0.9398 (0, z=0.0)<br>Width 190.2 vs 190.2 (7.5e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_IsoMean+LightGBM` | `sklearn_IsoMean+LightGBM` | 3 | RMSE 56.7196 vs 56.7196 (0, z=0.0)<br>MAE 44.5580 vs 44.5580 (0, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_IsoMean+RF` | `sklearn_IsoMean+RF` | 3 | RMSE 56.6722 vs 56.6722 (0, z=0.0)<br>MAE 44.6425 vs 44.6425 (0, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_IsoMean+TabularMLP` | `sklearn_IsoMean+TabularMLP` | 3 | RMSE 57.3678 vs 57.3678 (0, z=0.0)<br>MAE 44.4348 vs 44.4348 (0, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_JackknifePlus+LightGBM` | `MAPIE_JackknifePlus+LightGBM` | 3 | IntervalScore 251.9 vs 251.9 (2.3e-14%)<br>Coverage 0.9398 vs 0.9398 (0, z=0.0)<br>Width 216.1 vs 216.1 (5.3e-14%) | - | exact |
+    | `uq_layer` | diabetes | `tr_Mondrian+LightGBM` | `crepes_Mondrian+LightGBM` | 3 | IntervalScore 291.6 vs 291.6 (1.9e-14%, z=0.0)<br>Coverage 0.9524 vs 0.9524 (0, z=0.0)<br>Width 258.1 vs 258.1 (6.6e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_Mondrian+RF` | `crepes_Mondrian+RF` | 3 | IntervalScore 256.5 vs 256.5 (4.4e-14%, z=0.0)<br>Coverage 0.9724 vs 0.9724 (0, z=0.0)<br>Width 244.6 vs 244.6 (5.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_Mondrian+TabularMLP` | `crepes_Mondrian+TabularMLP` | 3 | IntervalScore 231.9 vs 231.9 (4.9e-14%, z=0.0)<br>Coverage 0.9674 vs 0.9674 (0, z=0.0)<br>Width 215.3 vs 215.3 (6.6e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 253.2 vs 253.2 (2.2e-14%, z=0.0)<br>Coverage 0.9574 vs 0.9574 (0, z=0.0)<br>Width 235.6 vs 235.6 (8.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_Normalized+LightGBM` | `puncc_Normalized+LightGBM` | 3 | IntervalScore 253.2 vs 253.2 (9.9e-12%, z=0.0)<br>Coverage 0.9574 vs 0.9574 (0, z=0.0)<br>Width 235.6 vs 235.6 (1.6e-11%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 220.8 vs 220.8 (3.9e-14%, z=0.0)<br>Coverage 0.9323 vs 0.9323 (0, z=0.0)<br>Width 192.7 vs 192.7 (8.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_Normalized+RF` | `puncc_Normalized+RF` | 3 | IntervalScore 220.8 vs 220.8 (6.4e-12%, z=0.0)<br>Coverage 0.9323 vs 0.9323 (0, z=0.0)<br>Width 192.7 vs 192.7 (3.3e-11%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 214.9 vs 214.9 (2.6e-14%, z=0.0)<br>Coverage 0.9449 vs 0.9449 (0, z=0.0)<br>Width 191.9 vs 191.9 (5.9e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_Normalized+TabularMLP` | `puncc_Normalized+TabularMLP` | 3 | IntervalScore 214.9 vs 214.9 (7.8e-13%, z=0.0)<br>Coverage 0.9449 vs 0.9449 (0, z=0.0)<br>Width 191.9 vs 191.9 (3.1e-12%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_OutOfBag+RF` | `crepes_OutOfBag+RF` | 3 | IntervalScore 220.6 vs 221.2 (0.25%, z=0.6)<br>Coverage 0.9474 vs 0.9524 (0.53%, z=1.0)<br>Width 192.8 vs 193.9 (0.56%, z=0.8) | - | close |
+    | `uq_layer` | diabetes | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 259.5 vs 259.5 (4.4e-14%, z=0.0)<br>Coverage 0.9549 vs 0.9549 (0, z=0.0)<br>Width 234.4 vs 234.4 (7.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 259.5 vs 259.5 (4.4e-14%, z=0.0)<br>Coverage 0.9549 vs 0.9549 (0, z=0.0)<br>Width 234.4 vs 234.4 (7.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_Split+LightGBM` | `puncc_Split+LightGBM` | 3 | IntervalScore 259.5 vs 259.5 (4.4e-14%, z=0.0)<br>Coverage 0.9549 vs 0.9549 (0, z=0.0)<br>Width 234.4 vs 234.4 (7.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_Split+LightGBM` | `torchcp_Split+LightGBM` | 3 | IntervalScore 259.5 vs 259.5 (7.2e-07%, z=0.0)<br>Coverage 0.9549 vs 0.9549 (0, z=0.0)<br>Width 234.4 vs 234.4 (1.3e-06%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 233.2 vs 233.2 (1.2e-14%, z=0.0)<br>Coverage 0.9524 vs 0.9524 (0, z=0.0)<br>Width 213.0 vs 213.0 (2.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 233.2 vs 233.2 (1.2e-14%, z=0.0)<br>Coverage 0.9524 vs 0.9524 (0, z=0.0)<br>Width 213.0 vs 213.0 (2.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_Split+RF` | `puncc_Split+RF` | 3 | IntervalScore 233.2 vs 233.2 (1.2e-14%, z=0.0)<br>Coverage 0.9524 vs 0.9524 (0, z=0.0)<br>Width 213.0 vs 213.0 (2.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_Split+RF` | `torchcp_Split+RF` | 3 | IntervalScore 233.2 vs 233.2 (3.6e-07%, z=0.0)<br>Coverage 0.9524 vs 0.9524 (0, z=0.0)<br>Width 213.0 vs 213.0 (5.7e-07%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 229.7 vs 229.7 (4.9e-14%, z=0.0)<br>Coverage 0.9624 vs 0.9624 (0, z=0.0)<br>Width 210.5 vs 210.5 (8.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 229.7 vs 229.7 (4.9e-14%, z=0.0)<br>Coverage 0.9624 vs 0.9624 (0, z=0.0)<br>Width 210.5 vs 210.5 (8.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_Split+TabularMLP` | `puncc_Split+TabularMLP` | 3 | IntervalScore 229.7 vs 229.7 (4.9e-14%, z=0.0)<br>Coverage 0.9624 vs 0.9624 (0, z=0.0)<br>Width 210.5 vs 210.5 (8.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | diabetes | `tr_Split+TabularMLP` | `torchcp_Split+TabularMLP` | 3 | IntervalScore 229.7 vs 229.7 (9.0e-08%, z=0.0)<br>Coverage 0.9624 vs 0.9624 (0, z=0.0)<br>Width 210.5 vs 210.5 (1.9e-08%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 4.376e+05 vs 4.376e+05 (2.7e-14%, z=0.0)<br>Coverage 0.8972 vs 0.8972 (0, z=0.0)<br>Width 2.984e+05 vs 2.984e+05 (1.2e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_CQR+LightGBM` | `puncc_CQR+LightGBM` | 3 | IntervalScore 4.376e+05 vs 4.376e+05 (2.7e-14%, z=0.0)<br>Coverage 0.8972 vs 0.8972 (0, z=0.0)<br>Width 2.984e+05 vs 2.984e+05 (1.2e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_CQR+LightGBM` | `torchcp_CQR+LightGBM` | 3 | IntervalScore 4.376e+05 vs 4.376e+05 (1.5e-08%, z=0.0)<br>Coverage 0.8972 vs 0.8972 (0, z=0.0)<br>Width 2.984e+05 vs 2.984e+05 (1.5e-06%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 4.308e+05 vs 4.308e+05 (0, z=0.0)<br>Coverage 0.8966 vs 0.8966 (0, z=0.0)<br>Width 3.095e+05 vs 3.095e+05 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_CQR+RF` | `puncc_CQR+RF` | 3 | IntervalScore 4.308e+05 vs 4.308e+05 (0, z=0.0)<br>Coverage 0.8966 vs 0.8966 (0, z=0.0)<br>Width 3.095e+05 vs 3.095e+05 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_CQR+RF` | `torchcp_CQR+RF` | 3 | IntervalScore 4.308e+05 vs 4.308e+05 (2.5e-09%, z=0.0)<br>Coverage 0.8966 vs 0.8966 (0, z=0.0)<br>Width 3.095e+05 vs 3.095e+05 (7.5e-07%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 3.671e+05 vs 3.671e+05 (0, z=0.0)<br>Coverage 0.8967 vs 0.8967 (0, z=0.0)<br>Width 2.625e+05 vs 2.625e+05 (1.3e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_CQR+TabularMLP` | `puncc_CQR+TabularMLP` | 3 | IntervalScore 3.671e+05 vs 3.671e+05 (0, z=0.0)<br>Coverage 0.8967 vs 0.8967 (0, z=0.0)<br>Width 2.625e+05 vs 2.625e+05 (1.3e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_CQR+TabularMLP` | `torchcp_CQR+TabularMLP` | 3 | IntervalScore 3.671e+05 vs 3.671e+05 (1.5e-08%, z=0.0)<br>Coverage 0.8967 vs 0.8967 (0, z=0.0)<br>Width 2.625e+05 vs 2.625e+05 (2.2e-06%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 5.235e+05 vs 5.235e+05 (4.4e-14%, z=0.0)<br>Coverage 0.9108 vs 0.9108 (0, z=0.0)<br>Width 3.072e+05 vs 3.072e+05 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 5.968e+05 vs 5.968e+05 (2.0e-14%, z=0.0)<br>Coverage 0.9129 vs 0.9129 (0, z=0.0)<br>Width 3.293e+05 vs 3.293e+05 (8.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_CVPlusCQR+LightGBM` | `MAPIE_CVPlusCQR+LightGBM` | 3 | IntervalScore 4.146e+05 vs 4.146e+05 (0, z=0.0)<br>Coverage 0.9086 vs 0.9086 (0, z=0.0)<br>Width 3.127e+05 vs 3.127e+05 (1.3e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_IsoMean+LightGBM` | `sklearn_IsoMean+LightGBM` | 3 | RMSE 1.238e+05 vs 1.238e+05 (0, z=0.0)<br>MAE 69409.5 vs 69409.5 (0, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_IsoMean+RF` | `sklearn_IsoMean+RF` | 3 | RMSE 1.429e+05 vs 1.429e+05 (0, z=0.0)<br>MAE 73763.9 vs 73763.9 (0, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_IsoMean+TabularMLP` | `sklearn_IsoMean+TabularMLP` | 3 | RMSE 1.191e+05 vs 1.191e+05 (0, z=0.0)<br>MAE 64900.9 vs 64900.9 (0, z=0.0) | - | exact |
     | `uq_layer` | house_sales | `tr_JackknifePlus+LightGBM` | `MAPIE_JackknifePlus+LightGBM` | 0 | no common ok seeds | - | n/a |
-    | `uq_layer` | house_sales | `tr_Normalized+DeepEnsK5` | `crepes_Normalized+DeepEnsK5` | 3 | IntervalScore 3.947e+05 vs 3.947e+05 (0, z=0.0)<br>Coverage 0.9025 vs 0.9025 (0, z=0.0)<br>Width 2.677e+05 vs 2.677e+05 (0, z=0.0) | - | exact |
-    | `uq_layer` | house_sales | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 3.957e+05 vs 3.957e+05 (0, z=0.0)<br>Coverage 0.9041 vs 0.9041 (0, z=0.0)<br>Width 2.985e+05 vs 2.985e+05 (0, z=0.0) | - | exact |
-    | `uq_layer` | house_sales | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 4.323e+05 vs 4.323e+05 (0, z=0.0)<br>Coverage 0.8973 vs 0.8973 (0, z=0.0)<br>Width 3.158e+05 vs 3.158e+05 (0, z=0.0) | - | exact |
-    | `uq_layer` | house_sales | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 3.692e+05 vs 3.692e+05 (0, z=0.0)<br>Coverage 0.8976 vs 0.8976 (0, z=0.0)<br>Width 2.610e+05 vs 2.610e+05 (0, z=0.0) | - | exact |
-    | `uq_layer` | house_sales | `tr_Split+DeepEnsK5` | `MAPIE_Split+DeepEnsK5` | 3 | IntervalScore 5.624e+05 vs 5.624e+05 (0, z=0.0)<br>Coverage 0.8982 vs 0.8982 (0, z=0.0)<br>Width 2.923e+05 vs 2.923e+05 (0, z=0.0) | - | exact |
-    | `uq_layer` | house_sales | `tr_Split+DeepEnsK5` | `crepes_Split+DeepEnsK5` | 3 | IntervalScore 5.624e+05 vs 5.624e+05 (0, z=0.0)<br>Coverage 0.8982 vs 0.8982 (0, z=0.0)<br>Width 2.923e+05 vs 2.923e+05 (0, z=0.0) | - | exact |
-    | `uq_layer` | house_sales | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 5.693e+05 vs 5.693e+05 (0, z=0.0)<br>Coverage 0.9003 vs 0.9003 (0, z=0.0)<br>Width 2.983e+05 vs 2.983e+05 (0, z=0.0) | - | exact |
-    | `uq_layer` | house_sales | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 5.693e+05 vs 5.693e+05 (0, z=0.0)<br>Coverage 0.9003 vs 0.9003 (0, z=0.0)<br>Width 2.983e+05 vs 2.983e+05 (0, z=0.0) | - | exact |
-    | `uq_layer` | house_sales | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 6.415e+05 vs 6.415e+05 (0, z=0.0)<br>Coverage 0.9005 vs 0.9005 (0, z=0.0)<br>Width 3.139e+05 vs 3.139e+05 (0, z=0.0) | - | exact |
-    | `uq_layer` | house_sales | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 6.415e+05 vs 6.415e+05 (0, z=0.0)<br>Coverage 0.9005 vs 0.9005 (0, z=0.0)<br>Width 3.139e+05 vs 3.139e+05 (0, z=0.0) | - | exact |
-    | `uq_layer` | house_sales | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 5.375e+05 vs 5.375e+05 (0, z=0.0)<br>Coverage 0.8979 vs 0.8979 (0, z=0.0)<br>Width 2.777e+05 vs 2.777e+05 (0, z=0.0) | - | exact |
-    | `uq_layer` | house_sales | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 5.375e+05 vs 5.375e+05 (0, z=0.0)<br>Coverage 0.8979 vs 0.8979 (0, z=0.0)<br>Width 2.777e+05 vs 2.777e+05 (0, z=0.0) | - | exact |
-    | `uq_layer` | insurance_claims | `tr_CQR+DeepEnsK5` | `MAPIE_CQR+DeepEnsK5` | 3 | IntervalScore 1.2177 vs 1.2177 (0, z=0.0)<br>Coverage 0.8995 vs 0.8995 (0, z=0.0)<br>Width 0.4412 vs 0.4412 (0, z=0.0) | - | exact |
-    | `uq_layer` | insurance_claims | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 0.9492 vs 0.9492 (0, z=0.0)<br>Coverage 0.9494 vs 0.9494 (0, z=0.0)<br>Width 0.2410 vs 0.2410 (0, z=0.0) | - | exact |
-    | `uq_layer` | insurance_claims | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 0.9917 vs 0.9917 (0, z=0.0)<br>Coverage 0.9498 vs 0.9498 (0, z=0.0)<br>Width 0.3096 vs 0.3096 (0, z=0.0) | - | exact |
-    | `uq_layer` | insurance_claims | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 1.0941 vs 1.0941 (0, z=0.0)<br>Coverage 0.8986 vs 0.8986 (0, z=0.0)<br>Width 0.1799 vs 0.1799 (0, z=0.0) | - | exact |
-    | `uq_layer` | insurance_claims | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 1.1480 vs 1.1480 (0, z=0.0)<br>Coverage 0.9302 vs 0.9302 (0, z=0.0)<br>Width 0.2803 vs 0.2803 (0, z=0.0) | - | exact |
-    | `uq_layer` | insurance_claims | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 1.1561 vs 1.1561 (0, z=0.0)<br>Coverage 0.9219 vs 0.9219 (0, z=0.0)<br>Width 0.2992 vs 0.2992 (0, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Mondrian+LightGBM` | `crepes_Mondrian+LightGBM` | 3 | IntervalScore 4.674e+05 vs 4.674e+05 (3.7e-14%, z=0.0)<br>Coverage 0.8992 vs 0.8992 (0, z=0.0)<br>Width 2.966e+05 vs 2.966e+05 (1.2e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Mondrian+RF` | `crepes_Mondrian+RF` | 3 | IntervalScore 5.251e+05 vs 5.251e+05 (0, z=0.0)<br>Coverage 0.9004 vs 0.9004 (0, z=0.0)<br>Width 3.265e+05 vs 3.265e+05 (1.2e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Mondrian+TabularMLP` | `crepes_Mondrian+TabularMLP` | 3 | IntervalScore 4.419e+05 vs 4.419e+05 (4.0e-14%, z=0.0)<br>Coverage 0.9034 vs 0.9034 (0, z=0.0)<br>Width 2.818e+05 vs 2.818e+05 (1.4e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 4.034e+05 vs 4.034e+05 (0, z=0.0)<br>Coverage 0.8994 vs 0.8994 (0, z=0.0)<br>Width 2.726e+05 vs 2.726e+05 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Normalized+LightGBM` | `puncc_Normalized+LightGBM` | 3 | IntervalScore 4.034e+05 vs 4.034e+05 (5.3e-11%, z=0.0)<br>Coverage 0.8994 vs 0.8994 (0, z=0.0)<br>Width 2.726e+05 vs 2.726e+05 (1.0e-10%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 4.323e+05 vs 4.323e+05 (0, z=0.0)<br>Coverage 0.8973 vs 0.8973 (0, z=0.0)<br>Width 3.158e+05 vs 3.158e+05 (9.2e-14%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Normalized+RF` | `puncc_Normalized+RF` | 3 | IntervalScore 4.323e+05 vs 4.323e+05 (5.6e-11%, z=0.0)<br>Coverage 0.8973 vs 0.8973 (0, z=0.0)<br>Width 3.158e+05 vs 3.158e+05 (2.6e-10%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 3.686e+05 vs 3.686e+05 (1.6e-14%, z=0.0)<br>Coverage 0.8968 vs 0.8968 (0, z=0.0)<br>Width 2.581e+05 vs 2.581e+05 (1.2e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Normalized+TabularMLP` | `puncc_Normalized+TabularMLP` | 3 | IntervalScore 3.686e+05 vs 3.686e+05 (2.7e-11%, z=0.0)<br>Coverage 0.8968 vs 0.8968 (0, z=0.0)<br>Width 2.581e+05 vs 2.581e+05 (4.0e-10%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_OutOfBag+RF` | `crepes_OutOfBag+RF` | 3 | IntervalScore 6.160e+05 vs 6.160e+05 (3.8e-14%, z=0.0)<br>Coverage 0.9049 vs 0.9049 (0, z=0.0)<br>Width 3.189e+05 vs 3.189e+05 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 5.693e+05 vs 5.693e+05 (4.1e-14%, z=0.0)<br>Coverage 0.9003 vs 0.9003 (0, z=0.0)<br>Width 2.983e+05 vs 2.983e+05 (1.2e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 5.693e+05 vs 5.693e+05 (4.1e-14%, z=0.0)<br>Coverage 0.9003 vs 0.9003 (0, z=0.0)<br>Width 2.983e+05 vs 2.983e+05 (1.2e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Split+LightGBM` | `puncc_Split+LightGBM` | 3 | IntervalScore 5.693e+05 vs 5.693e+05 (4.1e-14%, z=0.0)<br>Coverage 0.9003 vs 0.9003 (0, z=0.0)<br>Width 2.983e+05 vs 2.983e+05 (1.2e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Split+LightGBM` | `torchcp_Split+LightGBM` | 3 | IntervalScore 5.693e+05 vs 5.693e+05 (1.1e-08%, z=0.0)<br>Coverage 0.9003 vs 0.9003 (0, z=0.0)<br>Width 2.983e+05 vs 2.983e+05 (9.7e-07%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 6.415e+05 vs 6.415e+05 (3.6e-14%, z=0.0)<br>Coverage 0.9005 vs 0.9005 (0, z=0.0)<br>Width 3.139e+05 vs 3.139e+05 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 6.415e+05 vs 6.415e+05 (3.6e-14%, z=0.0)<br>Coverage 0.9005 vs 0.9005 (0, z=0.0)<br>Width 3.139e+05 vs 3.139e+05 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Split+RF` | `puncc_Split+RF` | 3 | IntervalScore 6.415e+05 vs 6.415e+05 (3.6e-14%, z=0.0)<br>Coverage 0.9005 vs 0.9005 (0, z=0.0)<br>Width 3.139e+05 vs 3.139e+05 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Split+RF` | `torchcp_Split+RF` | 3 | IntervalScore 6.415e+05 vs 6.415e+05 (8.9e-08%, z=0.0)<br>Coverage 0.9005 vs 0.9005 (0, z=0.0)<br>Width 3.139e+05 vs 3.139e+05 (8.1e-06%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 5.351e+05 vs 5.351e+05 (4.4e-14%, z=0.0)<br>Coverage 0.8982 vs 0.8982 (0, z=0.0)<br>Width 2.752e+05 vs 2.752e+05 (1.3e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 5.351e+05 vs 5.351e+05 (4.4e-14%, z=0.0)<br>Coverage 0.8982 vs 0.8982 (0, z=0.0)<br>Width 2.752e+05 vs 2.752e+05 (1.3e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Split+TabularMLP` | `puncc_Split+TabularMLP` | 3 | IntervalScore 5.351e+05 vs 5.351e+05 (4.4e-14%, z=0.0)<br>Coverage 0.8982 vs 0.8982 (0, z=0.0)<br>Width 2.752e+05 vs 2.752e+05 (1.3e-13%, z=0.0) | - | exact |
+    | `uq_layer` | house_sales | `tr_Split+TabularMLP` | `torchcp_Split+TabularMLP` | 3 | IntervalScore 5.351e+05 vs 5.351e+05 (6.3e-09%, z=0.0)<br>Coverage 0.8982 vs 0.8982 (0, z=0.0)<br>Width 2.752e+05 vs 2.752e+05 (7.3e-07%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 0.9471 vs 0.9471 (0, z=0.0)<br>Coverage 0.9494 vs 0.9494 (0, z=0.0)<br>Width 0.2333 vs 0.2333 (8.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_CQR+LightGBM` | `puncc_CQR+LightGBM` | 3 | IntervalScore 0.9471 vs 0.9471 (0, z=0.0)<br>Coverage 0.9494 vs 0.9494 (0, z=0.0)<br>Width 0.2333 vs 0.2333 (8.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_CQR+LightGBM` | `torchcp_CQR+LightGBM` | 3 | IntervalScore 0.9471 vs 0.9471 (0, z=0.0)<br>Coverage 0.9494 vs 0.9494 (0, z=0.0)<br>Width 0.2333 vs 0.2333 (8.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 0.9915 vs 0.9915 (0, z=0.0)<br>Coverage 0.9498 vs 0.9498 (0, z=0.0)<br>Width 0.3252 vs 0.3252 (1.0e-13%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_CQR+RF` | `puncc_CQR+RF` | 3 | IntervalScore 0.9915 vs 0.9915 (0, z=0.0)<br>Coverage 0.9498 vs 0.9498 (0, z=0.0)<br>Width 0.3252 vs 0.3252 (1.0e-13%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_CQR+RF` | `torchcp_CQR+RF` | 3 | IntervalScore 0.9915 vs 0.9915 (0, z=0.0)<br>Coverage 0.9498 vs 0.9498 (0, z=0.0)<br>Width 0.3252 vs 0.3252 (1.0e-13%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 1.0938 vs 1.0940 (0.02%, z=0.0)<br>Coverage 0.9017 vs 0.9017 (0, z=0.0)<br>Width 0.1874 vs 0.1874 (0.01%, z=0.0) | - | close |
+    | `uq_layer` | insurance_claims | `tr_CQR+TabularMLP` | `puncc_CQR+TabularMLP` | 3 | IntervalScore 1.0938 vs 1.0940 (0.02%, z=0.0)<br>Coverage 0.9017 vs 0.9017 (0, z=0.0)<br>Width 0.1874 vs 0.1874 (0.01%, z=0.0) | - | close |
+    | `uq_layer` | insurance_claims | `tr_CQR+TabularMLP` | `torchcp_CQR+TabularMLP` | 3 | IntervalScore 1.0938 vs 1.0940 (0.02%, z=0.0)<br>Coverage 0.9017 vs 0.9017 (6.2e-03%, z=0.0)<br>Width 0.1874 vs 0.1874 (0.01%, z=0.0) | - | close |
+    | `uq_layer` | insurance_claims | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 1.1480 vs 1.1480 (1.9e-14%, z=0.0)<br>Coverage 0.9302 vs 0.9302 (0, z=0.0)<br>Width 0.2803 vs 0.2803 (7.9e-14%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 1.1561 vs 1.1561 (1.9e-14%, z=0.0)<br>Coverage 0.9219 vs 0.9219 (0, z=0.0)<br>Width 0.2992 vs 0.2992 (3.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_CVPlusCQR+LightGBM` | `MAPIE_CVPlusCQR+LightGBM` | 3 | IntervalScore 0.9570 vs 0.9570 (1.7e-03%, z=0.0)<br>Coverage 0.9544 vs 0.9544 (0, z=0.0)<br>Width 0.4530 vs 0.4530 (3.5e-03%, z=0.0) | - | close |
+    | `uq_layer` | insurance_claims | `tr_IsoMean+LightGBM` | `sklearn_IsoMean+LightGBM` | 3 | RMSE 0.2363 vs 0.2363 (0, z=0.0)<br>MAE 0.0992 vs 0.0992 (0, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_IsoMean+RF` | `sklearn_IsoMean+RF` | 3 | RMSE 0.2369 vs 0.2369 (0, z=0.0)<br>MAE 0.0992 vs 0.0992 (0, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_IsoMean+TabularMLP` | `sklearn_IsoMean+TabularMLP` | 3 | RMSE 0.2363 vs 0.2363 (0, z=0.0)<br>MAE 0.0993 vs 0.0993 (0, z=0.0) | - | exact |
     | `uq_layer` | insurance_claims | `tr_JackknifePlus+LightGBM` | `MAPIE_JackknifePlus+LightGBM` | 0 | no common ok seeds | - | n/a |
-    | `uq_layer` | insurance_claims | `tr_Normalized+DeepEnsK5` | `crepes_Normalized+DeepEnsK5` | 3 | IntervalScore 1.1005 vs 1.1005 (0, z=0.0)<br>Coverage 0.9002 vs 0.9002 (0, z=0.0)<br>Width 0.1428 vs 0.1428 (0, z=0.0) | - | exact |
-    | `uq_layer` | insurance_claims | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 35976.8 vs 35976.8 (0, z=0.0)<br>Coverage 0.9033 vs 0.9033 (0, z=0.0)<br>Width 35976.2 vs 35976.2 (0, z=0.0) | - | exact |
-    | `uq_layer` | insurance_claims | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 1.0930 vs 1.0930 (0, z=0.0)<br>Coverage 0.8927 vs 0.8927 (0, z=0.0)<br>Width 0.1619 vs 0.1619 (0, z=0.0) | - | exact |
-    | `uq_layer` | insurance_claims | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 1.0718 vs 1.0718 (0, z=0.0)<br>Coverage 0.8958 vs 0.8958 (0, z=0.0)<br>Width 0.1180 vs 0.1180 (0, z=0.0) | - | exact |
-    | `uq_layer` | insurance_claims | `tr_Split+DeepEnsK5` | `MAPIE_Split+DeepEnsK5` | 3 | IntervalScore 1.1902 vs 1.1902 (0, z=0.0)<br>Coverage 0.8985 vs 0.8985 (0, z=0.0)<br>Width 0.1855 vs 0.1855 (0, z=0.0) | - | exact |
-    | `uq_layer` | insurance_claims | `tr_Split+DeepEnsK5` | `crepes_Split+DeepEnsK5` | 3 | IntervalScore 1.1902 vs 1.1902 (0, z=0.0)<br>Coverage 0.8985 vs 0.8985 (0, z=0.0)<br>Width 0.1855 vs 0.1855 (0, z=0.0) | - | exact |
-    | `uq_layer` | insurance_claims | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 1.2004 vs 1.2004 (0, z=0.0)<br>Coverage 0.8977 vs 0.8977 (0, z=0.0)<br>Width 0.2646 vs 0.2646 (0, z=0.0) | - | exact |
-    | `uq_layer` | insurance_claims | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 1.2004 vs 1.2004 (0, z=0.0)<br>Coverage 0.8977 vs 0.8977 (0, z=0.0)<br>Width 0.2646 vs 0.2646 (0, z=0.0) | - | exact |
-    | `uq_layer` | insurance_claims | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 1.1936 vs 1.1936 (0, z=0.0)<br>Coverage 0.8932 vs 0.8932 (0, z=0.0)<br>Width 0.2828 vs 0.2828 (0, z=0.0) | - | exact |
-    | `uq_layer` | insurance_claims | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 1.1936 vs 1.1936 (0, z=0.0)<br>Coverage 0.8932 vs 0.8932 (0, z=0.0)<br>Width 0.2828 vs 0.2828 (0, z=0.0) | - | exact |
-    | `uq_layer` | insurance_claims | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 1.0870 vs 1.0870 (0, z=0.0)<br>Coverage 0.8963 vs 0.8963 (0, z=0.0)<br>Width 0.1370 vs 0.1370 (0, z=0.0) | - | exact |
-    | `uq_layer` | insurance_claims | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 1.0870 vs 1.0870 (0, z=0.0)<br>Coverage 0.8963 vs 0.8963 (0, z=0.0)<br>Width 0.1370 vs 0.1370 (0, z=0.0) | - | exact |
-    | `uq_layer` | openml_year | `tr_CQR+DeepEnsK5` | `MAPIE_CQR+DeepEnsK5` | 3 | IntervalScore 0.6754 vs 0.6754 (0, z=0.0)<br>Coverage 0.9074 vs 0.9074 (0, z=0.0)<br>Width 0.4963 vs 0.4963 (0, z=0.0) | - | exact |
-    | `uq_layer` | openml_year | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 0.6902 vs 0.6902 (0, z=0.0)<br>Coverage 0.9124 vs 0.9124 (0, z=0.0)<br>Width 0.5563 vs 0.5563 (0, z=0.0) | - | exact |
-    | `uq_layer` | openml_year | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 0.6651 vs 0.6651 (0, z=0.0)<br>Coverage 0.9134 vs 0.9134 (0, z=0.0)<br>Width 0.5000 vs 0.5000 (0, z=0.0) | - | exact |
-    | `uq_layer` | openml_year | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 0.6451 vs 0.6451 (0, z=0.0)<br>Coverage 0.9036 vs 0.9036 (0, z=0.0)<br>Width 0.4742 vs 0.4742 (0, z=0.0) | - | exact |
-    | `uq_layer` | openml_year | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 0.6467 vs 0.6467 (0, z=0.0)<br>Coverage 0.9133 vs 0.9133 (0, z=0.0)<br>Width 0.4608 vs 0.4608 (0, z=0.0) | - | exact |
-    | `uq_layer` | openml_year | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 0.7159 vs 0.7159 (0, z=0.0)<br>Coverage 0.9158 vs 0.9158 (0, z=0.0)<br>Width 0.5139 vs 0.5139 (0, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Mondrian+LightGBM` | `crepes_Mondrian+LightGBM` | 3 | IntervalScore 1.0676 vs 1.0676 (0, z=0.0)<br>Coverage 0.9048 vs 0.9048 (0, z=0.0)<br>Width 0.1867 vs 0.1867 (1.0e-13%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Mondrian+RF` | `crepes_Mondrian+RF` | 3 | IntervalScore 1.0633 vs 1.0633 (2.1e-14%, z=0.0)<br>Coverage 0.9016 vs 0.9016 (0, z=0.0)<br>Width 0.1902 vs 0.1902 (1.0e-13%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Mondrian+TabularMLP` | `crepes_Mondrian+TabularMLP` | 3 | IntervalScore 1.0635 vs 1.0635 (2.1e-14%, z=0.0)<br>Coverage 0.8946 vs 0.8946 (0, z=0.0)<br>Width 0.1145 vs 0.1145 (8.5e-14%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 1.1702 vs 1.1702 (3.8e-14%, z=0.0)<br>Coverage 0.8999 vs 0.8999 (0, z=0.0)<br>Width 0.2499 vs 0.2499 (1.7e-13%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Normalized+LightGBM` | `puncc_Normalized+LightGBM` | 3 | IntervalScore 1.1702 vs 1.1702 (7.8e-12%, z=0.0)<br>Coverage 0.8999 vs 0.8999 (0, z=0.0)<br>Width 0.2499 vs 0.2499 (2.5e-11%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 1.0930 vs 1.0930 (2.0e-14%, z=0.0)<br>Coverage 0.8927 vs 0.8927 (0, z=0.0)<br>Width 0.1619 vs 0.1619 (1.5e-13%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Normalized+RF` | `puncc_Normalized+RF` | 3 | IntervalScore 1.0930 vs 1.0930 (4.2e-11%, z=0.0)<br>Coverage 0.8927 vs 0.8927 (0, z=0.0)<br>Width 0.1619 vs 0.1619 (3.2e-10%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 1.0723 vs 1.0723 (0, z=0.0)<br>Coverage 0.8962 vs 0.8962 (0, z=0.0)<br>Width 0.1177 vs 0.1177 (3.3e-13%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Normalized+TabularMLP` | `puncc_Normalized+TabularMLP` | 3 | IntervalScore 1.0723 vs 1.0723 (4.1e-12%, z=0.0)<br>Coverage 0.8962 vs 0.8962 (0, z=0.0)<br>Width 0.1177 vs 0.1177 (3.6e-11%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_OutOfBag+RF` | `crepes_OutOfBag+RF` | 3 | IntervalScore 1.1903 vs 1.1903 (0, z=0.0)<br>Coverage 0.8992 vs 0.8992 (0, z=0.0)<br>Width 0.2974 vs 0.2974 (7.5e-14%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 1.2004 vs 1.2004 (0, z=0.0)<br>Coverage 0.8977 vs 0.8977 (0, z=0.0)<br>Width 0.2646 vs 0.2646 (8.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 1.2004 vs 1.2004 (0, z=0.0)<br>Coverage 0.8977 vs 0.8977 (0, z=0.0)<br>Width 0.2646 vs 0.2646 (8.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Split+LightGBM` | `puncc_Split+LightGBM` | 3 | IntervalScore 1.2004 vs 1.2004 (0, z=0.0)<br>Coverage 0.8977 vs 0.8977 (0, z=0.0)<br>Width 0.2646 vs 0.2646 (8.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Split+LightGBM` | `torchcp_Split+LightGBM` | 3 | IntervalScore 1.2004 vs 1.2004 (2.0e-08%, z=0.0)<br>Coverage 0.8977 vs 0.8977 (0, z=0.0)<br>Width 0.2646 vs 0.2646 (1.1e-06%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 1.1936 vs 1.1936 (0, z=0.0)<br>Coverage 0.8932 vs 0.8932 (0, z=0.0)<br>Width 0.2828 vs 0.2828 (9.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 1.1936 vs 1.1936 (0, z=0.0)<br>Coverage 0.8932 vs 0.8932 (0, z=0.0)<br>Width 0.2828 vs 0.2828 (9.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Split+RF` | `puncc_Split+RF` | 3 | IntervalScore 1.1936 vs 1.1936 (0, z=0.0)<br>Coverage 0.8932 vs 0.8932 (0, z=0.0)<br>Width 0.2828 vs 0.2828 (9.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Split+RF` | `torchcp_Split+RF` | 3 | IntervalScore 1.1936 vs 1.1936 (3.2e-09%, z=0.0)<br>Coverage 0.8932 vs 0.8932 (0, z=0.0)<br>Width 0.2828 vs 0.2828 (1.9e-06%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 1.0884 vs 1.0884 (2.0e-14%, z=0.0)<br>Coverage 0.8969 vs 0.8969 (0, z=0.0)<br>Width 0.1376 vs 0.1376 (8.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 1.0884 vs 1.0884 (2.0e-14%, z=0.0)<br>Coverage 0.8969 vs 0.8969 (0, z=0.0)<br>Width 0.1376 vs 0.1376 (8.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Split+TabularMLP` | `puncc_Split+TabularMLP` | 3 | IntervalScore 1.0884 vs 1.0884 (2.0e-14%, z=0.0)<br>Coverage 0.8969 vs 0.8969 (0, z=0.0)<br>Width 0.1376 vs 0.1376 (8.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | insurance_claims | `tr_Split+TabularMLP` | `torchcp_Split+TabularMLP` | 3 | IntervalScore 1.0884 vs 1.0884 (1.2e-08%, z=0.0)<br>Coverage 0.8969 vs 0.8969 (0, z=0.0)<br>Width 0.1376 vs 0.1376 (2.9e-06%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 39.7052 vs 39.7052 (1.8e-14%, z=0.0)<br>Coverage 0.9023 vs 0.9023 (0, z=0.0)<br>Width 27.0018 vs 27.0018 (5.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_CQR+LightGBM` | `puncc_CQR+LightGBM` | 3 | IntervalScore 39.7052 vs 39.7052 (1.8e-14%, z=0.0)<br>Coverage 0.9023 vs 0.9023 (0, z=0.0)<br>Width 27.0018 vs 27.0018 (5.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_CQR+LightGBM` | `torchcp_CQR+LightGBM` | 3 | IntervalScore 39.7052 vs 39.7052 (6.1e-08%, z=0.0)<br>Coverage 0.9023 vs 0.9023 (0, z=0.0)<br>Width 27.0018 vs 27.0018 (1.2e-06%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 36.9466 vs 36.9466 (0, z=0.0)<br>Coverage 0.8983 vs 0.8983 (0, z=0.0)<br>Width 27.6809 vs 27.6809 (7.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_CQR+RF` | `puncc_CQR+RF` | 3 | IntervalScore 36.9466 vs 36.9466 (0, z=0.0)<br>Coverage 0.8983 vs 0.8983 (0, z=0.0)<br>Width 27.6809 vs 27.6809 (7.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_CQR+RF` | `torchcp_CQR+RF` | 3 | IntervalScore 36.9466 vs 36.9466 (1.7e-08%, z=0.0)<br>Coverage 0.8983 vs 0.8983 (0, z=0.0)<br>Width 27.6809 vs 27.6809 (1.4e-06%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 39.1221 vs 39.1221 (0, z=0.0)<br>Coverage 0.9009 vs 0.9009 (0, z=0.0)<br>Width 25.1483 vs 25.1483 (7.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_CQR+TabularMLP` | `puncc_CQR+TabularMLP` | 3 | IntervalScore 39.1221 vs 39.1221 (0, z=0.0)<br>Coverage 0.9009 vs 0.9009 (0, z=0.0)<br>Width 25.1483 vs 25.1483 (7.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_CQR+TabularMLP` | `torchcp_CQR+TabularMLP` | 3 | IntervalScore 39.1221 vs 39.1221 (2.0e-08%, z=0.0)<br>Coverage 0.9009 vs 0.9009 (0, z=0.0)<br>Width 25.1483 vs 25.1483 (1.7e-06%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 44.5842 vs 44.5842 (0, z=0.0)<br>Coverage 0.9100 vs 0.9100 (0, z=0.0)<br>Width 30.0553 vs 30.0553 (4.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 45.7241 vs 45.7241 (0, z=0.0)<br>Coverage 0.9108 vs 0.9108 (0, z=0.0)<br>Width 30.2181 vs 30.2181 (7.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_CVPlusCQR+LightGBM` | `MAPIE_CVPlusCQR+LightGBM` | 3 | IntervalScore 38.9479 vs 38.9479 (0, z=0.0)<br>Coverage 0.9087 vs 0.9087 (0, z=0.0)<br>Width 27.7205 vs 27.7205 (5.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_IsoMean+LightGBM` | `sklearn_IsoMean+LightGBM` | 3 | RMSE 9.3428 vs 9.3428 (0, z=0.0)<br>MAE 6.4330 vs 6.4330 (0, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_IsoMean+RF` | `sklearn_IsoMean+RF` | 3 | RMSE 9.6136 vs 9.6136 (0, z=0.0)<br>MAE 6.7044 vs 6.7044 (0, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_IsoMean+TabularMLP` | `sklearn_IsoMean+TabularMLP` | 3 | RMSE 9.4802 vs 9.4802 (0, z=0.0)<br>MAE 6.6421 vs 6.6421 (0, z=0.0) | - | exact |
     | `uq_layer` | openml_year | `tr_JackknifePlus+LightGBM` | `MAPIE_JackknifePlus+LightGBM` | 0 | no common ok seeds | - | n/a |
-    | `uq_layer` | openml_year | `tr_Normalized+DeepEnsK5` | `crepes_Normalized+DeepEnsK5` | 3 | IntervalScore 0.6750 vs 0.6750 (0, z=0.0)<br>Coverage 0.9082 vs 0.9082 (0, z=0.0)<br>Width 0.4936 vs 0.4936 (0, z=0.0) | - | exact |
-    | `uq_layer` | openml_year | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 0.6425 vs 0.6425 (0, z=0.0)<br>Coverage 0.9020 vs 0.9020 (0, z=0.0)<br>Width 0.4612 vs 0.4612 (0, z=0.0) | - | exact |
-    | `uq_layer` | openml_year | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 0.6641 vs 0.6641 (0, z=0.0)<br>Coverage 0.9120 vs 0.9120 (0, z=0.0)<br>Width 0.4810 vs 0.4810 (0, z=0.0) | - | exact |
-    | `uq_layer` | openml_year | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 0.6447 vs 0.6447 (0, z=0.0)<br>Coverage 0.9028 vs 0.9028 (0, z=0.0)<br>Width 0.4718 vs 0.4718 (0, z=0.0) | - | exact |
-    | `uq_layer` | openml_year | `tr_Split+DeepEnsK5` | `MAPIE_Split+DeepEnsK5` | 3 | IntervalScore 0.7320 vs 0.7320 (0, z=0.0)<br>Coverage 0.9064 vs 0.9064 (0, z=0.0)<br>Width 0.5143 vs 0.5143 (0, z=0.0) | - | exact |
-    | `uq_layer` | openml_year | `tr_Split+DeepEnsK5` | `crepes_Split+DeepEnsK5` | 3 | IntervalScore 0.7320 vs 0.7320 (0, z=0.0)<br>Coverage 0.9064 vs 0.9064 (0, z=0.0)<br>Width 0.5143 vs 0.5143 (0, z=0.0) | - | exact |
-    | `uq_layer` | openml_year | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 0.6693 vs 0.6693 (0, z=0.0)<br>Coverage 0.9044 vs 0.9044 (0, z=0.0)<br>Width 0.4565 vs 0.4565 (0, z=0.0) | - | exact |
-    | `uq_layer` | openml_year | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 0.6693 vs 0.6693 (0, z=0.0)<br>Coverage 0.9044 vs 0.9044 (0, z=0.0)<br>Width 0.4565 vs 0.4565 (0, z=0.0) | - | exact |
-    | `uq_layer` | openml_year | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 0.7343 vs 0.7343 (0, z=0.0)<br>Coverage 0.9132 vs 0.9132 (0, z=0.0)<br>Width 0.5213 vs 0.5213 (0, z=0.0) | - | exact |
-    | `uq_layer` | openml_year | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 0.7343 vs 0.7343 (0, z=0.0)<br>Coverage 0.9132 vs 0.9132 (0, z=0.0)<br>Width 0.5213 vs 0.5213 (0, z=0.0) | - | exact |
-    | `uq_layer` | openml_year | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 0.7202 vs 0.7202 (0, z=0.0)<br>Coverage 0.9088 vs 0.9088 (0, z=0.0)<br>Width 0.5042 vs 0.5042 (0, z=0.0) | - | exact |
-    | `uq_layer` | openml_year | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 0.7202 vs 0.7202 (0, z=0.0)<br>Coverage 0.9088 vs 0.9088 (0, z=0.0)<br>Width 0.5042 vs 0.5042 (0, z=0.0) | - | exact |
-    | `uq_layer` | synthetic_hetero | `tr_CQR+DeepEnsK5` | `MAPIE_CQR+DeepEnsK5` | 3 | IntervalScore 1.5803 vs 1.5803 (0, z=0.0)<br>Coverage 0.9222 vs 0.9222 (0, z=0.0)<br>Width 1.2960 vs 1.2960 (0, z=0.0) | - | exact |
-    | `uq_layer` | synthetic_hetero | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 1.7357 vs 1.7357 (0, z=0.0)<br>Coverage 0.9067 vs 0.9067 (0, z=0.0)<br>Width 1.4217 vs 1.4217 (0, z=0.0) | - | exact |
-    | `uq_layer` | synthetic_hetero | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 1.7054 vs 1.7054 (0, z=0.0)<br>Coverage 0.9167 vs 0.9167 (0, z=0.0)<br>Width 1.4047 vs 1.4047 (0, z=0.0) | - | exact |
-    | `uq_layer` | synthetic_hetero | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 1.4205 vs 1.4205 (0, z=0.0)<br>Coverage 0.9267 vs 0.9267 (0, z=0.0)<br>Width 1.2139 vs 1.2139 (0, z=0.0) | - | exact |
-    | `uq_layer` | synthetic_hetero | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 1.6963 vs 1.6963 (0, z=0.0)<br>Coverage 0.9256 vs 0.9256 (0, z=0.0)<br>Width 1.3964 vs 1.3964 (0, z=0.0) | - | exact |
-    | `uq_layer` | synthetic_hetero | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 1.7566 vs 1.7566 (0, z=0.0)<br>Coverage 0.9294 vs 0.9294 (0, z=0.0)<br>Width 1.4189 vs 1.4189 (0, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Mondrian+LightGBM` | `crepes_Mondrian+LightGBM` | 3 | IntervalScore 40.4517 vs 40.4517 (0, z=0.0)<br>Coverage 0.9002 vs 0.9002 (0, z=0.0)<br>Width 24.3468 vs 24.3468 (7.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Mondrian+RF` | `crepes_Mondrian+RF` | 3 | IntervalScore 41.6520 vs 41.6520 (0, z=0.0)<br>Coverage 0.8963 vs 0.8963 (0, z=0.0)<br>Width 25.1900 vs 25.1900 (7.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Mondrian+TabularMLP` | `crepes_Mondrian+TabularMLP` | 3 | IntervalScore 40.1156 vs 40.1156 (1.8e-14%, z=0.0)<br>Coverage 0.9052 vs 0.9052 (0, z=0.0)<br>Width 26.1481 vs 26.1481 (6.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 42.3969 vs 42.3969 (0, z=0.0)<br>Coverage 0.8987 vs 0.8987 (0, z=0.0)<br>Width 26.1052 vs 26.1052 (5.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Normalized+LightGBM` | `puncc_Normalized+LightGBM` | 3 | IntervalScore 42.3969 vs 42.3969 (6.5e-12%, z=0.0)<br>Coverage 0.8987 vs 0.8987 (0, z=0.0)<br>Width 26.1052 vs 26.1052 (1.7e-11%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 41.2753 vs 41.2753 (0, z=0.0)<br>Coverage 0.9051 vs 0.9051 (0, z=0.0)<br>Width 24.8730 vs 24.8730 (7.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Normalized+RF` | `puncc_Normalized+RF` | 3 | IntervalScore 41.2753 vs 41.2753 (8.6e-12%, z=0.0)<br>Coverage 0.9051 vs 0.9051 (0, z=0.0)<br>Width 24.8730 vs 24.8730 (1.0e-11%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 39.9366 vs 39.9366 (1.8e-14%, z=0.0)<br>Coverage 0.9008 vs 0.9008 (0, z=0.0)<br>Width 24.0026 vs 24.0026 (5.9e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Normalized+TabularMLP` | `puncc_Normalized+TabularMLP` | 3 | IntervalScore 39.9366 vs 39.9366 (7.3e-12%, z=0.0)<br>Coverage 0.9008 vs 0.9008 (0, z=0.0)<br>Width 24.0026 vs 24.0026 (4.9e-11%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_OutOfBag+RF` | `crepes_OutOfBag+RF` | 3 | IntervalScore 45.7252 vs 45.7252 (0, z=0.0)<br>Coverage 0.9086 vs 0.9086 (0, z=0.0)<br>Width 30.1854 vs 30.1854 (7.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 45.5569 vs 45.5569 (0, z=0.0)<br>Coverage 0.8993 vs 0.8993 (0, z=0.0)<br>Width 29.0305 vs 29.0305 (4.9e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 45.5569 vs 45.5569 (0, z=0.0)<br>Coverage 0.8993 vs 0.8993 (0, z=0.0)<br>Width 29.0305 vs 29.0305 (4.9e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Split+LightGBM` | `puncc_Split+LightGBM` | 3 | IntervalScore 45.5569 vs 45.5569 (0, z=0.0)<br>Coverage 0.8993 vs 0.8993 (0, z=0.0)<br>Width 29.0305 vs 29.0305 (4.9e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Split+LightGBM` | `torchcp_Split+LightGBM` | 3 | IntervalScore 45.5569 vs 45.5569 (2.1e-08%, z=0.0)<br>Coverage 0.8993 vs 0.8993 (0, z=0.0)<br>Width 29.0305 vs 29.0305 (1.7e-06%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 45.9735 vs 45.9735 (3.1e-14%, z=0.0)<br>Coverage 0.9052 vs 0.9052 (0, z=0.0)<br>Width 29.8928 vs 29.8928 (4.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 45.9735 vs 45.9735 (3.1e-14%, z=0.0)<br>Coverage 0.9052 vs 0.9052 (0, z=0.0)<br>Width 29.8928 vs 29.8928 (4.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Split+RF` | `puncc_Split+RF` | 3 | IntervalScore 45.9735 vs 45.9735 (3.1e-14%, z=0.0)<br>Coverage 0.9052 vs 0.9052 (0, z=0.0)<br>Width 29.8928 vs 29.8928 (4.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Split+RF` | `torchcp_Split+RF` | 3 | IntervalScore 45.9735 vs 45.9735 (1.3e-08%, z=0.0)<br>Coverage 0.9052 vs 0.9052 (0, z=0.0)<br>Width 29.8928 vs 29.8928 (1.2e-07%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 45.8982 vs 45.8982 (3.1e-14%, z=0.0)<br>Coverage 0.9026 vs 0.9026 (0, z=0.0)<br>Width 29.8050 vs 29.8050 (7.2e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 45.8982 vs 45.8982 (3.1e-14%, z=0.0)<br>Coverage 0.9026 vs 0.9026 (0, z=0.0)<br>Width 29.8050 vs 29.8050 (7.2e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Split+TabularMLP` | `puncc_Split+TabularMLP` | 3 | IntervalScore 45.8982 vs 45.8982 (3.1e-14%, z=0.0)<br>Coverage 0.9026 vs 0.9026 (0, z=0.0)<br>Width 29.8050 vs 29.8050 (7.2e-14%, z=0.0) | - | exact |
+    | `uq_layer` | openml_year | `tr_Split+TabularMLP` | `torchcp_Split+TabularMLP` | 3 | IntervalScore 45.8982 vs 45.8982 (1.2e-08%, z=0.0)<br>Coverage 0.9026 vs 0.9026 (0, z=0.0)<br>Width 29.8050 vs 29.8050 (1.3e-06%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 1.7197 vs 1.7197 (1.3e-14%, z=0.0)<br>Coverage 0.9144 vs 0.9144 (0, z=0.0)<br>Width 1.4309 vs 1.4309 (7.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_CQR+LightGBM` | `puncc_CQR+LightGBM` | 3 | IntervalScore 1.7197 vs 1.7197 (1.3e-14%, z=0.0)<br>Coverage 0.9144 vs 0.9144 (0, z=0.0)<br>Width 1.4309 vs 1.4309 (7.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_CQR+LightGBM` | `torchcp_CQR+LightGBM` | 3 | IntervalScore 1.7197 vs 1.7197 (7.6e-08%, z=0.0)<br>Coverage 0.9144 vs 0.9144 (0, z=0.0)<br>Width 1.4309 vs 1.4309 (1.6e-07%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 1.7034 vs 1.7034 (0, z=0.0)<br>Coverage 0.9150 vs 0.9150 (0, z=0.0)<br>Width 1.3909 vs 1.3909 (9.6e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_CQR+RF` | `puncc_CQR+RF` | 3 | IntervalScore 1.7034 vs 1.7034 (0, z=0.0)<br>Coverage 0.9150 vs 0.9150 (0, z=0.0)<br>Width 1.3909 vs 1.3909 (9.6e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_CQR+RF` | `torchcp_CQR+RF` | 3 | IntervalScore 1.7034 vs 1.7034 (3.8e-08%, z=0.0)<br>Coverage 0.9150 vs 0.9150 (0, z=0.0)<br>Width 1.3909 vs 1.3909 (1.3e-06%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 1.4211 vs 1.4211 (1.6e-14%, z=0.0)<br>Coverage 0.9222 vs 0.9222 (0, z=0.0)<br>Width 1.2073 vs 1.2073 (9.2e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_CQR+TabularMLP` | `puncc_CQR+TabularMLP` | 3 | IntervalScore 1.4211 vs 1.4211 (1.6e-14%, z=0.0)<br>Coverage 0.9222 vs 0.9222 (0, z=0.0)<br>Width 1.2073 vs 1.2073 (9.2e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_CQR+TabularMLP` | `torchcp_CQR+TabularMLP` | 3 | IntervalScore 1.4211 vs 1.4211 (5.1e-07%, z=0.0)<br>Coverage 0.9222 vs 0.9222 (0, z=0.0)<br>Width 1.2073 vs 1.2073 (2.9e-06%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 1.6963 vs 1.6963 (1.3e-14%, z=0.0)<br>Coverage 0.9256 vs 0.9256 (0, z=0.0)<br>Width 1.3964 vs 1.3964 (8.0e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 1.7566 vs 1.7566 (3.8e-14%, z=0.0)<br>Coverage 0.9294 vs 0.9294 (0, z=0.0)<br>Width 1.4189 vs 1.4189 (9.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_CVPlusCQR+LightGBM` | `MAPIE_CVPlusCQR+LightGBM` | 3 | IntervalScore 1.7017 vs 1.7017 (1.3e-14%, z=0.0)<br>Coverage 0.9194 vs 0.9194 (0, z=0.0)<br>Width 1.4528 vs 1.4528 (9.2e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_IsoMean+LightGBM` | `sklearn_IsoMean+LightGBM` | 3 | RMSE 0.3891 vs 0.3891 (0, z=0.0)<br>MAE 0.2966 vs 0.2966 (0, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_IsoMean+RF` | `sklearn_IsoMean+RF` | 3 | RMSE 0.4134 vs 0.4134 (0, z=0.0)<br>MAE 0.3130 vs 0.3130 (0, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_IsoMean+TabularMLP` | `sklearn_IsoMean+TabularMLP` | 3 | RMSE 0.3747 vs 0.3747 (0, z=0.0)<br>MAE 0.2861 vs 0.2861 (0, z=0.0) | - | exact |
     | `uq_layer` | synthetic_hetero | `tr_JackknifePlus+LightGBM` | `MAPIE_JackknifePlus+LightGBM` | 0 | no common ok seeds | - | n/a |
-    | `uq_layer` | synthetic_hetero | `tr_Normalized+DeepEnsK5` | `crepes_Normalized+DeepEnsK5` | 3 | IntervalScore 1.5817 vs 1.5817 (0, z=0.0)<br>Coverage 0.9189 vs 0.9189 (0, z=0.0)<br>Width 1.2932 vs 1.2932 (0, z=0.0) | - | exact |
-    | `uq_layer` | synthetic_hetero | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 1.7236 vs 1.7236 (0, z=0.0)<br>Coverage 0.8933 vs 0.8933 (0, z=0.0)<br>Width 1.3770 vs 1.3770 (0, z=0.0) | - | exact |
-    | `uq_layer` | synthetic_hetero | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 1.7063 vs 1.7063 (0, z=0.0)<br>Coverage 0.9183 vs 0.9183 (0, z=0.0)<br>Width 1.4095 vs 1.4095 (0, z=0.0) | - | exact |
-    | `uq_layer` | synthetic_hetero | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 1.4250 vs 1.4250 (0, z=0.0)<br>Coverage 0.9244 vs 0.9244 (0, z=0.0)<br>Width 1.2217 vs 1.2217 (0, z=0.0) | - | exact |
-    | `uq_layer` | synthetic_hetero | `tr_Split+DeepEnsK5` | `MAPIE_Split+DeepEnsK5` | 3 | IntervalScore 1.6622 vs 1.6622 (0, z=0.0)<br>Coverage 0.9206 vs 0.9206 (0, z=0.0)<br>Width 1.3324 vs 1.3324 (0, z=0.0) | - | exact |
-    | `uq_layer` | synthetic_hetero | `tr_Split+DeepEnsK5` | `crepes_Split+DeepEnsK5` | 3 | IntervalScore 1.6622 vs 1.6622 (0, z=0.0)<br>Coverage 0.9206 vs 0.9206 (0, z=0.0)<br>Width 1.3324 vs 1.3324 (0, z=0.0) | - | exact |
-    | `uq_layer` | synthetic_hetero | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 1.7697 vs 1.7697 (0, z=0.0)<br>Coverage 0.9039 vs 0.9039 (0, z=0.0)<br>Width 1.3281 vs 1.3281 (0, z=0.0) | - | exact |
-    | `uq_layer` | synthetic_hetero | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 1.7697 vs 1.7697 (0, z=0.0)<br>Coverage 0.9039 vs 0.9039 (0, z=0.0)<br>Width 1.3281 vs 1.3281 (0, z=0.0) | - | exact |
-    | `uq_layer` | synthetic_hetero | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 1.8105 vs 1.8105 (0, z=0.0)<br>Coverage 0.9233 vs 0.9233 (0, z=0.0)<br>Width 1.4446 vs 1.4446 (0, z=0.0) | - | exact |
-    | `uq_layer` | synthetic_hetero | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 1.8105 vs 1.8105 (0, z=0.0)<br>Coverage 0.9233 vs 0.9233 (0, z=0.0)<br>Width 1.4446 vs 1.4446 (0, z=0.0) | - | exact |
-    | `uq_layer` | synthetic_hetero | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 1.6243 vs 1.6243 (0, z=0.0)<br>Coverage 0.9283 vs 0.9283 (0, z=0.0)<br>Width 1.3021 vs 1.3021 (0, z=0.0) | - | exact |
-    | `uq_layer` | synthetic_hetero | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 1.6243 vs 1.6243 (0, z=0.0)<br>Coverage 0.9283 vs 0.9283 (0, z=0.0)<br>Width 1.3021 vs 1.3021 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_cooking | `tr_CQR+DeepEnsK5` | `MAPIE_CQR+DeepEnsK5` | 3 | IntervalScore 2.2589 vs 2.2589 (0, z=0.0)<br>Coverage 0.8961 vs 0.8961 (0, z=0.0)<br>Width 1.7427 vs 1.7427 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_cooking | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 1.9922 vs 1.9922 (0, z=0.0)<br>Coverage 0.8947 vs 0.8947 (0, z=0.0)<br>Width 1.5566 vs 1.5566 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_cooking | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 1.9659 vs 1.9659 (0, z=0.0)<br>Coverage 0.9004 vs 0.9004 (0, z=0.0)<br>Width 1.5481 vs 1.5481 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_cooking | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 1.9871 vs 1.9871 (0, z=0.0)<br>Coverage 0.8922 vs 0.8922 (0, z=0.0)<br>Width 1.5189 vs 1.5189 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_cooking | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 2.0325 vs 2.0325 (0, z=0.0)<br>Coverage 0.8979 vs 0.8979 (0, z=0.0)<br>Width 1.5519 vs 1.5519 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_cooking | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 2.0462 vs 2.0462 (0, z=0.0)<br>Coverage 0.8994 vs 0.8994 (0, z=0.0)<br>Width 1.5541 vs 1.5541 (0, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Mondrian+LightGBM` | `crepes_Mondrian+LightGBM` | 3 | IntervalScore 1.7727 vs 1.7727 (0, z=0.0)<br>Coverage 0.8889 vs 0.8889 (0, z=0.0)<br>Width 1.2908 vs 1.2908 (8.6e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Mondrian+RF` | `crepes_Mondrian+RF` | 3 | IntervalScore 1.7709 vs 1.7709 (2.5e-14%, z=0.0)<br>Coverage 0.9122 vs 0.9122 (0, z=0.0)<br>Width 1.4035 vs 1.4035 (7.9e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Mondrian+TabularMLP` | `crepes_Mondrian+TabularMLP` | 3 | IntervalScore 1.5975 vs 1.5975 (1.4e-14%, z=0.0)<br>Coverage 0.9233 vs 0.9233 (0, z=0.0)<br>Width 1.3236 vs 1.3236 (1.0e-13%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 1.6727 vs 1.6727 (0, z=0.0)<br>Coverage 0.8928 vs 0.8928 (0, z=0.0)<br>Width 1.2933 vs 1.2933 (1.0e-13%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Normalized+LightGBM` | `puncc_Normalized+LightGBM` | 3 | IntervalScore 1.6727 vs 1.6727 (1.8e-12%, z=0.0)<br>Coverage 0.8928 vs 0.8928 (0, z=0.0)<br>Width 1.2933 vs 1.2933 (7.4e-11%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 1.7063 vs 1.7063 (1.3e-14%, z=0.0)<br>Coverage 0.9183 vs 0.9183 (0, z=0.0)<br>Width 1.4095 vs 1.4095 (9.5e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Normalized+RF` | `puncc_Normalized+RF` | 3 | IntervalScore 1.7063 vs 1.7063 (1.2e-12%, z=0.0)<br>Coverage 0.9183 vs 0.9183 (0, z=0.0)<br>Width 1.4095 vs 1.4095 (8.5e-11%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 1.4238 vs 1.4238 (1.6e-14%, z=0.0)<br>Coverage 0.9233 vs 0.9233 (0, z=0.0)<br>Width 1.2151 vs 1.2151 (9.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Normalized+TabularMLP` | `puncc_Normalized+TabularMLP` | 3 | IntervalScore 1.4238 vs 1.4238 (1.1e-11%, z=0.0)<br>Coverage 0.9233 vs 0.9233 (0, z=0.0)<br>Width 1.2151 vs 1.2151 (3.1e-11%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_OutOfBag+RF` | `crepes_OutOfBag+RF` | 3 | IntervalScore 1.7676 vs 1.7676 (2.5e-14%, z=0.0)<br>Coverage 0.9194 vs 0.9194 (0, z=0.0)<br>Width 1.3843 vs 1.3843 (9.6e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 1.7697 vs 1.7697 (2.5e-14%, z=0.0)<br>Coverage 0.9039 vs 0.9039 (0, z=0.0)<br>Width 1.3281 vs 1.3281 (8.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 1.7697 vs 1.7697 (2.5e-14%, z=0.0)<br>Coverage 0.9039 vs 0.9039 (0, z=0.0)<br>Width 1.3281 vs 1.3281 (8.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Split+LightGBM` | `puncc_Split+LightGBM` | 3 | IntervalScore 1.7697 vs 1.7697 (2.5e-14%, z=0.0)<br>Coverage 0.9039 vs 0.9039 (0, z=0.0)<br>Width 1.3281 vs 1.3281 (8.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Split+LightGBM` | `torchcp_Split+LightGBM` | 3 | IntervalScore 1.7697 vs 1.7697 (5.3e-08%, z=0.0)<br>Coverage 0.9039 vs 0.9039 (0, z=0.0)<br>Width 1.3281 vs 1.3281 (8.5e-07%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 1.8105 vs 1.8105 (0, z=0.0)<br>Coverage 0.9233 vs 0.9233 (0, z=0.0)<br>Width 1.4446 vs 1.4446 (7.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 1.8105 vs 1.8105 (0, z=0.0)<br>Coverage 0.9233 vs 0.9233 (0, z=0.0)<br>Width 1.4446 vs 1.4446 (7.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Split+RF` | `puncc_Split+RF` | 3 | IntervalScore 1.8105 vs 1.8105 (0, z=0.0)<br>Coverage 0.9233 vs 0.9233 (0, z=0.0)<br>Width 1.4446 vs 1.4446 (7.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Split+RF` | `torchcp_Split+RF` | 3 | IntervalScore 1.8105 vs 1.8105 (7.6e-09%, z=0.0)<br>Coverage 0.9233 vs 0.9233 (0, z=0.0)<br>Width 1.4446 vs 1.4446 (7.3e-07%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 1.6197 vs 1.6197 (1.4e-14%, z=0.0)<br>Coverage 0.9300 vs 0.9300 (0, z=0.0)<br>Width 1.3106 vs 1.3106 (1.0e-13%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 1.6197 vs 1.6197 (1.4e-14%, z=0.0)<br>Coverage 0.9300 vs 0.9300 (0, z=0.0)<br>Width 1.3106 vs 1.3106 (1.0e-13%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Split+TabularMLP` | `puncc_Split+TabularMLP` | 3 | IntervalScore 1.6197 vs 1.6197 (1.4e-14%, z=0.0)<br>Coverage 0.9300 vs 0.9300 (0, z=0.0)<br>Width 1.3106 vs 1.3106 (1.0e-13%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_hetero | `tr_Split+TabularMLP` | `torchcp_Split+TabularMLP` | 3 | IntervalScore 1.6197 vs 1.6197 (2.4e-07%, z=0.0)<br>Coverage 0.9300 vs 0.9300 (0, z=0.0)<br>Width 1.3106 vs 1.3106 (1.5e-06%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 7.5606 vs 7.5606 (0, z=0.0)<br>Coverage 0.8978 vs 0.8978 (0, z=0.0)<br>Width 4.1655 vs 4.1655 (8.5e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_CQR+LightGBM` | `puncc_CQR+LightGBM` | 3 | IntervalScore 7.5606 vs 7.5606 (0, z=0.0)<br>Coverage 0.8978 vs 0.8978 (0, z=0.0)<br>Width 4.1655 vs 4.1655 (8.5e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_CQR+LightGBM` | `torchcp_CQR+LightGBM` | 3 | IntervalScore 7.5606 vs 7.5606 (3.3e-08%, z=0.0)<br>Coverage 0.8978 vs 0.8978 (0, z=0.0)<br>Width 4.1655 vs 4.1655 (1.2e-06%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 7.2798 vs 7.2798 (0, z=0.0)<br>Coverage 0.8917 vs 0.8917 (0, z=0.0)<br>Width 4.1056 vs 4.1056 (8.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_CQR+RF` | `puncc_CQR+RF` | 3 | IntervalScore 7.2798 vs 7.2798 (0, z=0.0)<br>Coverage 0.8917 vs 0.8917 (0, z=0.0)<br>Width 4.1056 vs 4.1056 (8.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_CQR+RF` | `torchcp_CQR+RF` | 3 | IntervalScore 7.2798 vs 7.2798 (5.8e-08%, z=0.0)<br>Coverage 0.8917 vs 0.8917 (0, z=0.0)<br>Width 4.1056 vs 4.1056 (9.8e-07%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 7.0976 vs 7.0976 (2.5e-14%, z=0.0)<br>Coverage 0.8950 vs 0.8950 (0, z=0.0)<br>Width 3.1604 vs 3.1604 (9.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_CQR+TabularMLP` | `puncc_CQR+TabularMLP` | 3 | IntervalScore 7.0976 vs 7.0976 (2.5e-14%, z=0.0)<br>Coverage 0.8950 vs 0.8950 (0, z=0.0)<br>Width 3.1604 vs 3.1604 (9.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_CQR+TabularMLP` | `torchcp_CQR+TabularMLP` | 3 | IntervalScore 7.0976 vs 7.0976 (1.8e-07%, z=0.0)<br>Coverage 0.8950 vs 0.8950 (0, z=0.0)<br>Width 3.1604 vs 3.1604 (4.6e-06%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 7.0013 vs 7.0013 (1.3e-14%, z=0.0)<br>Coverage 0.9039 vs 0.9039 (0, z=0.0)<br>Width 3.8259 vs 3.8259 (8.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 7.2719 vs 7.2719 (2.4e-14%, z=0.0)<br>Coverage 0.8878 vs 0.8878 (0, z=0.0)<br>Width 4.2368 vs 4.2368 (8.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_CVPlusCQR+LightGBM` | `MAPIE_CVPlusCQR+LightGBM` | 3 | IntervalScore 7.6067 vs 7.6067 (0, z=0.0)<br>Coverage 0.9044 vs 0.9044 (0, z=0.0)<br>Width 4.5865 vs 4.5865 (5.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_IsoMean+LightGBM` | `sklearn_IsoMean+LightGBM` | 3 | RMSE 1.2773 vs 1.2773 (0, z=0.0)<br>MAE 0.7599 vs 0.7599 (0, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_IsoMean+RF` | `sklearn_IsoMean+RF` | 3 | RMSE 1.3993 vs 1.3993 (0, z=0.0)<br>MAE 0.8956 vs 0.8956 (0, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_IsoMean+TabularMLP` | `sklearn_IsoMean+TabularMLP` | 3 | RMSE 1.2615 vs 1.2615 (0, z=0.0)<br>MAE 0.7246 vs 0.7246 (0, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_JackknifePlus+LightGBM` | `MAPIE_JackknifePlus+LightGBM` | 0 | no common ok seeds | - | n/a |
+    | `uq_layer` | synthetic_outliers | `tr_Mondrian+LightGBM` | `crepes_Mondrian+LightGBM` | 3 | IntervalScore 7.1689 vs 7.1689 (0, z=0.0)<br>Coverage 0.8917 vs 0.8917 (0, z=0.0)<br>Width 4.0613 vs 4.0613 (8.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Mondrian+RF` | `crepes_Mondrian+RF` | 3 | IntervalScore 7.5038 vs 7.5038 (0, z=0.0)<br>Coverage 0.8822 vs 0.8822 (0, z=0.0)<br>Width 4.2190 vs 4.2190 (8.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Mondrian+TabularMLP` | `crepes_Mondrian+TabularMLP` | 3 | IntervalScore 7.0529 vs 7.0529 (0, z=0.0)<br>Coverage 0.8933 vs 0.8933 (0, z=0.0)<br>Width 3.6791 vs 3.6791 (9.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 7.0919 vs 7.0919 (0, z=0.0)<br>Coverage 0.8856 vs 0.8856 (0, z=0.0)<br>Width 3.4672 vs 3.4672 (1.2e-13%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Normalized+LightGBM` | `puncc_Normalized+LightGBM` | 3 | IntervalScore 7.0919 vs 7.0919 (5.4e-12%, z=0.0)<br>Coverage 0.8856 vs 0.8856 (0, z=0.0)<br>Width 3.4672 vs 3.4672 (3.5e-11%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 7.2956 vs 7.2956 (0, z=0.0)<br>Coverage 0.8917 vs 0.8917 (0, z=0.0)<br>Width 3.9816 vs 3.9816 (1.0e-13%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Normalized+RF` | `puncc_Normalized+RF` | 3 | IntervalScore 7.2956 vs 7.2956 (2.8e-12%, z=0.0)<br>Coverage 0.8917 vs 0.8917 (0, z=0.0)<br>Width 3.9816 vs 3.9816 (1.5e-12%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 7.0694 vs 7.0694 (0, z=0.0)<br>Coverage 0.8956 vs 0.8956 (0, z=0.0)<br>Width 3.1569 vs 3.1569 (9.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Normalized+TabularMLP` | `puncc_Normalized+TabularMLP` | 3 | IntervalScore 7.0694 vs 7.0694 (7.4e-13%, z=0.0)<br>Coverage 0.8956 vs 0.8956 (0, z=0.0)<br>Width 3.1569 vs 3.1569 (4.1e-12%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_OutOfBag+RF` | `crepes_OutOfBag+RF` | 3 | IntervalScore 7.2558 vs 7.2558 (2.4e-14%, z=0.0)<br>Coverage 0.8900 vs 0.8900 (0, z=0.0)<br>Width 4.1749 vs 4.1749 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 7.0318 vs 7.0318 (0, z=0.0)<br>Coverage 0.8956 vs 0.8956 (0, z=0.0)<br>Width 3.7819 vs 3.7819 (5.9e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 7.0318 vs 7.0318 (0, z=0.0)<br>Coverage 0.8956 vs 0.8956 (0, z=0.0)<br>Width 3.7819 vs 3.7819 (5.9e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Split+LightGBM` | `puncc_Split+LightGBM` | 3 | IntervalScore 7.0318 vs 7.0318 (0, z=0.0)<br>Coverage 0.8956 vs 0.8956 (0, z=0.0)<br>Width 3.7819 vs 3.7819 (5.9e-14%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Split+LightGBM` | `torchcp_Split+LightGBM` | 3 | IntervalScore 7.0318 vs 7.0318 (2.4e-07%, z=0.0)<br>Coverage 0.8956 vs 0.8956 (0, z=0.0)<br>Width 3.7819 vs 3.7819 (2.3e-07%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 7.3313 vs 7.3313 (0, z=0.0)<br>Coverage 0.8889 vs 0.8889 (0, z=0.0)<br>Width 4.1382 vs 4.1382 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 7.3313 vs 7.3313 (0, z=0.0)<br>Coverage 0.8889 vs 0.8889 (0, z=0.0)<br>Width 4.1382 vs 4.1382 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Split+RF` | `puncc_Split+RF` | 3 | IntervalScore 7.3313 vs 7.3313 (0, z=0.0)<br>Coverage 0.8889 vs 0.8889 (0, z=0.0)<br>Width 4.1382 vs 4.1382 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Split+RF` | `torchcp_Split+RF` | 3 | IntervalScore 7.3313 vs 7.3313 (3.9e-09%, z=0.0)<br>Coverage 0.8889 vs 0.8889 (0, z=0.0)<br>Width 4.1382 vs 4.1382 (1.4e-06%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 7.0594 vs 7.0594 (0, z=0.0)<br>Coverage 0.8944 vs 0.8944 (0, z=0.0)<br>Width 3.2253 vs 3.2253 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 7.0594 vs 7.0594 (0, z=0.0)<br>Coverage 0.8944 vs 0.8944 (0, z=0.0)<br>Width 3.2253 vs 3.2253 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Split+TabularMLP` | `puncc_Split+TabularMLP` | 3 | IntervalScore 7.0594 vs 7.0594 (0, z=0.0)<br>Coverage 0.8944 vs 0.8944 (0, z=0.0)<br>Width 3.2253 vs 3.2253 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | synthetic_outliers | `tr_Split+TabularMLP` | `torchcp_Split+TabularMLP` | 3 | IntervalScore 7.0594 vs 7.0594 (3.9e-08%, z=0.0)<br>Coverage 0.8944 vs 0.8944 (0, z=0.0)<br>Width 3.2253 vs 3.2253 (2.6e-07%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 1.9913 vs 1.9913 (0, z=0.0)<br>Coverage 0.8952 vs 0.8952 (0, z=0.0)<br>Width 1.5576 vs 1.5576 (7.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_CQR+LightGBM` | `puncc_CQR+LightGBM` | 3 | IntervalScore 1.9913 vs 1.9913 (0, z=0.0)<br>Coverage 0.8952 vs 0.8952 (0, z=0.0)<br>Width 1.5576 vs 1.5576 (7.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_CQR+LightGBM` | `torchcp_CQR+LightGBM` | 3 | IntervalScore 1.9913 vs 1.9913 (2.3e-08%, z=0.0)<br>Coverage 0.8952 vs 0.8952 (0, z=0.0)<br>Width 1.5576 vs 1.5576 (8.5e-07%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 1.9663 vs 1.9663 (0, z=0.0)<br>Coverage 0.8996 vs 0.8996 (0, z=0.0)<br>Width 1.5449 vs 1.5449 (5.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_CQR+RF` | `puncc_CQR+RF` | 3 | IntervalScore 1.9663 vs 1.9663 (0, z=0.0)<br>Coverage 0.8996 vs 0.8996 (0, z=0.0)<br>Width 1.5449 vs 1.5449 (5.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_CQR+RF` | `torchcp_CQR+RF` | 3 | IntervalScore 1.9663 vs 1.9663 (1.2e-07%, z=0.0)<br>Coverage 0.8996 vs 0.8996 (0, z=0.0)<br>Width 1.5449 vs 1.5449 (5.5e-07%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 1.9836 vs 1.9836 (0, z=0.0)<br>Coverage 0.8934 vs 0.8934 (0, z=0.0)<br>Width 1.5218 vs 1.5218 (7.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_CQR+TabularMLP` | `puncc_CQR+TabularMLP` | 3 | IntervalScore 1.9836 vs 1.9836 (0, z=0.0)<br>Coverage 0.8934 vs 0.8934 (0, z=0.0)<br>Width 1.5218 vs 1.5218 (7.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_CQR+TabularMLP` | `torchcp_CQR+TabularMLP` | 3 | IntervalScore 1.9836 vs 1.9836 (1.5e-07%, z=0.0)<br>Coverage 0.8934 vs 0.8934 (0, z=0.0)<br>Width 1.5218 vs 1.5218 (2.7e-07%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 2.0325 vs 2.0325 (0, z=0.0)<br>Coverage 0.8979 vs 0.8979 (0, z=0.0)<br>Width 1.5519 vs 1.5519 (8.6e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 2.0462 vs 2.0462 (0, z=0.0)<br>Coverage 0.8994 vs 0.8994 (0, z=0.0)<br>Width 1.5541 vs 1.5541 (8.6e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_CVPlusCQR+LightGBM` | `MAPIE_CVPlusCQR+LightGBM` | 3 | IntervalScore 1.9784 vs 1.9784 (0, z=0.0)<br>Coverage 0.8990 vs 0.8990 (0, z=0.0)<br>Width 1.5651 vs 1.5651 (7.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_IsoMean+LightGBM` | `sklearn_IsoMean+LightGBM` | 3 | RMSE 0.4804 vs 0.4804 (0, z=0.0)<br>MAE 0.3757 vs 0.3757 (0, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_IsoMean+RF` | `sklearn_IsoMean+RF` | 3 | RMSE 0.4850 vs 0.4850 (0, z=0.0)<br>MAE 0.3807 vs 0.3807 (0, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_IsoMean+TabularMLP` | `sklearn_IsoMean+TabularMLP` | 3 | RMSE 0.4851 vs 0.4851 (0, z=0.0)<br>MAE 0.3793 vs 0.3793 (0, z=0.0) | - | exact |
     | `uq_layer` | tabred_cooking | `tr_JackknifePlus+LightGBM` | `MAPIE_JackknifePlus+LightGBM` | 0 | no common ok seeds | - | n/a |
-    | `uq_layer` | tabred_cooking | `tr_Normalized+DeepEnsK5` | `crepes_Normalized+DeepEnsK5` | 3 | IntervalScore 2.3223 vs 2.3223 (0, z=0.0)<br>Coverage 0.8969 vs 0.8969 (0, z=0.0)<br>Width 1.8128 vs 1.8128 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_cooking | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 1.9821 vs 1.9821 (0, z=0.0)<br>Coverage 0.8922 vs 0.8922 (0, z=0.0)<br>Width 1.5334 vs 1.5334 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_cooking | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 1.9732 vs 1.9732 (0, z=0.0)<br>Coverage 0.8969 vs 0.8969 (0, z=0.0)<br>Width 1.5304 vs 1.5304 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_cooking | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 1.9874 vs 1.9874 (0, z=0.0)<br>Coverage 0.8932 vs 0.8932 (0, z=0.0)<br>Width 1.5200 vs 1.5200 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_cooking | `tr_Split+DeepEnsK5` | `MAPIE_Split+DeepEnsK5` | 3 | IntervalScore 2.2758 vs 2.2758 (0, z=0.0)<br>Coverage 0.8939 vs 0.8939 (0, z=0.0)<br>Width 1.7177 vs 1.7177 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_cooking | `tr_Split+DeepEnsK5` | `crepes_Split+DeepEnsK5` | 3 | IntervalScore 2.2758 vs 2.2758 (0, z=0.0)<br>Coverage 0.8939 vs 0.8939 (0, z=0.0)<br>Width 1.7177 vs 1.7177 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_cooking | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 2.0585 vs 2.0585 (0, z=0.0)<br>Coverage 0.8950 vs 0.8950 (0, z=0.0)<br>Width 1.5623 vs 1.5623 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_cooking | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 2.0585 vs 2.0585 (0, z=0.0)<br>Coverage 0.8950 vs 0.8950 (0, z=0.0)<br>Width 1.5623 vs 1.5623 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_cooking | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 2.0642 vs 2.0642 (0, z=0.0)<br>Coverage 0.9034 vs 0.9034 (0, z=0.0)<br>Width 1.5862 vs 1.5862 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_cooking | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 2.0642 vs 2.0642 (0, z=0.0)<br>Coverage 0.9034 vs 0.9034 (0, z=0.0)<br>Width 1.5862 vs 1.5862 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_cooking | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 2.0662 vs 2.0662 (0, z=0.0)<br>Coverage 0.8963 vs 0.8963 (0, z=0.0)<br>Width 1.5750 vs 1.5750 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_cooking | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 2.0662 vs 2.0662 (0, z=0.0)<br>Coverage 0.8963 vs 0.8963 (0, z=0.0)<br>Width 1.5750 vs 1.5750 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_delivery | `tr_CQR+DeepEnsK5` | `MAPIE_CQR+DeepEnsK5` | 3 | IntervalScore 2.6244 vs 2.6244 (0, z=0.0)<br>Coverage 0.8897 vs 0.8897 (0, z=0.0)<br>Width 2.0021 vs 2.0021 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_delivery | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 2.2659 vs 2.2659 (0, z=0.0)<br>Coverage 0.9079 vs 0.9079 (0, z=0.0)<br>Width 1.9063 vs 1.9063 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_delivery | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 2.2637 vs 2.2637 (0, z=0.0)<br>Coverage 0.8881 vs 0.8881 (0, z=0.0)<br>Width 1.7619 vs 1.7619 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_delivery | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 2.2563 vs 2.2563 (0, z=0.0)<br>Coverage 0.8951 vs 0.8951 (0, z=0.0)<br>Width 1.7612 vs 1.7612 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_delivery | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 2.2827 vs 2.2827 (0, z=0.0)<br>Coverage 0.8974 vs 0.8974 (0, z=0.0)<br>Width 1.7879 vs 1.7879 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_delivery | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 2.3205 vs 2.3205 (0, z=0.0)<br>Coverage 0.8946 vs 0.8946 (0, z=0.0)<br>Width 1.7820 vs 1.7820 (0, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Mondrian+LightGBM` | `crepes_Mondrian+LightGBM` | 3 | IntervalScore 2.0299 vs 2.0299 (2.2e-14%, z=0.0)<br>Coverage 0.8938 vs 0.8938 (0, z=0.0)<br>Width 1.5507 vs 1.5507 (2.9e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Mondrian+RF` | `crepes_Mondrian+RF` | 3 | IntervalScore 2.0361 vs 2.0361 (0, z=0.0)<br>Coverage 0.8916 vs 0.8916 (0, z=0.0)<br>Width 1.5482 vs 1.5482 (5.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Mondrian+TabularMLP` | `crepes_Mondrian+TabularMLP` | 3 | IntervalScore 2.0398 vs 2.0398 (0, z=0.0)<br>Coverage 0.8907 vs 0.8907 (0, z=0.0)<br>Width 1.5551 vs 1.5551 (7.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 1.9753 vs 1.9753 (1.1e-14%, z=0.0)<br>Coverage 0.8952 vs 0.8952 (0, z=0.0)<br>Width 1.5254 vs 1.5254 (5.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Normalized+LightGBM` | `puncc_Normalized+LightGBM` | 3 | IntervalScore 1.9753 vs 1.9753 (5.4e-13%, z=0.0)<br>Coverage 0.8952 vs 0.8952 (0, z=0.0)<br>Width 1.5254 vs 1.5254 (1.5e-11%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 1.9732 vs 1.9732 (0, z=0.0)<br>Coverage 0.8969 vs 0.8969 (0, z=0.0)<br>Width 1.5304 vs 1.5304 (7.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Normalized+RF` | `puncc_Normalized+RF` | 3 | IntervalScore 1.9732 vs 1.9732 (7.4e-13%, z=0.0)<br>Coverage 0.8969 vs 0.8969 (0, z=0.0)<br>Width 1.5304 vs 1.5304 (1.4e-11%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 1.9845 vs 1.9845 (1.1e-14%, z=0.0)<br>Coverage 0.8932 vs 0.8932 (0, z=0.0)<br>Width 1.5192 vs 1.5192 (8.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Normalized+TabularMLP` | `puncc_Normalized+TabularMLP` | 3 | IntervalScore 1.9845 vs 1.9845 (2.1e-13%, z=0.0)<br>Coverage 0.8932 vs 0.8932 (0, z=0.0)<br>Width 1.5192 vs 1.5192 (2.2e-11%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_OutOfBag+RF` | `crepes_OutOfBag+RF` | 3 | IntervalScore 2.0563 vs 2.0563 (2.2e-14%, z=0.0)<br>Coverage 0.8976 vs 0.8976 (0, z=0.0)<br>Width 1.5536 vs 1.5536 (5.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 2.0585 vs 2.0585 (0, z=0.0)<br>Coverage 0.8950 vs 0.8950 (0, z=0.0)<br>Width 1.5623 vs 1.5623 (7.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 2.0585 vs 2.0585 (0, z=0.0)<br>Coverage 0.8950 vs 0.8950 (0, z=0.0)<br>Width 1.5623 vs 1.5623 (7.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Split+LightGBM` | `puncc_Split+LightGBM` | 3 | IntervalScore 2.0585 vs 2.0585 (0, z=0.0)<br>Coverage 0.8950 vs 0.8950 (0, z=0.0)<br>Width 1.5623 vs 1.5623 (7.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Split+LightGBM` | `torchcp_Split+LightGBM` | 3 | IntervalScore 2.0585 vs 2.0585 (6.8e-08%, z=0.0)<br>Coverage 0.8950 vs 0.8950 (0, z=0.0)<br>Width 1.5623 vs 1.5623 (9.2e-07%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 2.0642 vs 2.0642 (0, z=0.0)<br>Coverage 0.9034 vs 0.9034 (0, z=0.0)<br>Width 1.5862 vs 1.5862 (2.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 2.0642 vs 2.0642 (0, z=0.0)<br>Coverage 0.9034 vs 0.9034 (0, z=0.0)<br>Width 1.5862 vs 1.5862 (2.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Split+RF` | `puncc_Split+RF` | 3 | IntervalScore 2.0642 vs 2.0642 (0, z=0.0)<br>Coverage 0.9034 vs 0.9034 (0, z=0.0)<br>Width 1.5862 vs 1.5862 (2.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Split+RF` | `torchcp_Split+RF` | 3 | IntervalScore 2.0642 vs 2.0642 (1.2e-08%, z=0.0)<br>Coverage 0.9034 vs 0.9034 (0, z=0.0)<br>Width 1.5862 vs 1.5862 (4.4e-07%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 2.0632 vs 2.0632 (0, z=0.0)<br>Coverage 0.8958 vs 0.8958 (0, z=0.0)<br>Width 1.5704 vs 1.5704 (8.5e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 2.0632 vs 2.0632 (0, z=0.0)<br>Coverage 0.8958 vs 0.8958 (0, z=0.0)<br>Width 1.5704 vs 1.5704 (8.5e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Split+TabularMLP` | `puncc_Split+TabularMLP` | 3 | IntervalScore 2.0632 vs 2.0632 (0, z=0.0)<br>Coverage 0.8958 vs 0.8958 (0, z=0.0)<br>Width 1.5704 vs 1.5704 (8.5e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_cooking | `tr_Split+TabularMLP` | `torchcp_Split+TabularMLP` | 3 | IntervalScore 2.0632 vs 2.0632 (1.0e-08%, z=0.0)<br>Coverage 0.8958 vs 0.8958 (0, z=0.0)<br>Width 1.5704 vs 1.5704 (3.2e-07%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 2.2657 vs 2.2657 (0, z=0.0)<br>Coverage 0.9084 vs 0.9084 (0, z=0.0)<br>Width 1.9069 vs 1.9069 (7.0e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_CQR+LightGBM` | `puncc_CQR+LightGBM` | 3 | IntervalScore 2.2657 vs 2.2657 (0, z=0.0)<br>Coverage 0.9084 vs 0.9084 (0, z=0.0)<br>Width 1.9069 vs 1.9069 (7.0e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_CQR+LightGBM` | `torchcp_CQR+LightGBM` | 3 | IntervalScore 2.2657 vs 2.2657 (5.3e-08%, z=0.0)<br>Coverage 0.9084 vs 0.9084 (0, z=0.0)<br>Width 1.9069 vs 1.9069 (1.3e-07%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 2.2608 vs 2.2608 (0, z=0.0)<br>Coverage 0.8904 vs 0.8904 (0, z=0.0)<br>Width 1.7685 vs 1.7685 (7.5e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_CQR+RF` | `puncc_CQR+RF` | 3 | IntervalScore 2.2608 vs 2.2608 (0, z=0.0)<br>Coverage 0.8904 vs 0.8904 (0, z=0.0)<br>Width 1.7685 vs 1.7685 (7.5e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_CQR+RF` | `torchcp_CQR+RF` | 3 | IntervalScore 2.2608 vs 2.2608 (1.6e-07%, z=0.0)<br>Coverage 0.8904 vs 0.8904 (0, z=0.0)<br>Width 1.7685 vs 1.7685 (2.5e-06%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 2.2529 vs 2.2529 (2.0e-14%, z=0.0)<br>Coverage 0.8973 vs 0.8973 (0, z=0.0)<br>Width 1.7683 vs 1.7683 (6.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_CQR+TabularMLP` | `puncc_CQR+TabularMLP` | 3 | IntervalScore 2.2529 vs 2.2529 (2.0e-14%, z=0.0)<br>Coverage 0.8973 vs 0.8973 (0, z=0.0)<br>Width 1.7683 vs 1.7683 (6.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_CQR+TabularMLP` | `torchcp_CQR+TabularMLP` | 3 | IntervalScore 2.2529 vs 2.2529 (8.1e-08%, z=0.0)<br>Coverage 0.8973 vs 0.8973 (0, z=0.0)<br>Width 1.7683 vs 1.7683 (3.9e-06%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 2.2827 vs 2.2827 (1.9e-14%, z=0.0)<br>Coverage 0.8974 vs 0.8974 (0, z=0.0)<br>Width 1.7879 vs 1.7879 (6.2e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 2.3205 vs 2.3205 (1.9e-14%, z=0.0)<br>Coverage 0.8946 vs 0.8946 (0, z=0.0)<br>Width 1.7820 vs 1.7820 (6.2e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_CVPlusCQR+LightGBM` | `MAPIE_CVPlusCQR+LightGBM` | 3 | IntervalScore 2.2484 vs 2.2484 (0, z=0.0)<br>Coverage 0.9038 vs 0.9038 (0, z=0.0)<br>Width 1.8908 vs 1.8908 (7.0e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_IsoMean+LightGBM` | `sklearn_IsoMean+LightGBM` | 3 | RMSE 0.5610 vs 0.5610 (0, z=0.0)<br>MAE 0.4483 vs 0.4483 (0, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_IsoMean+RF` | `sklearn_IsoMean+RF` | 3 | RMSE 0.5646 vs 0.5646 (0, z=0.0)<br>MAE 0.4464 vs 0.4464 (0, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_IsoMean+TabularMLP` | `sklearn_IsoMean+TabularMLP` | 3 | RMSE 0.5638 vs 0.5638 (0, z=0.0)<br>MAE 0.4509 vs 0.4509 (0, z=0.0) | - | exact |
     | `uq_layer` | tabred_delivery | `tr_JackknifePlus+LightGBM` | `MAPIE_JackknifePlus+LightGBM` | 0 | no common ok seeds | - | n/a |
-    | `uq_layer` | tabred_delivery | `tr_Normalized+DeepEnsK5` | `crepes_Normalized+DeepEnsK5` | 3 | IntervalScore 2.7527 vs 2.7527 (0, z=0.0)<br>Coverage 0.8899 vs 0.8899 (0, z=0.0)<br>Width 2.1034 vs 2.1034 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_delivery | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 2.2773 vs 2.2773 (0, z=0.0)<br>Coverage 0.9009 vs 0.9009 (0, z=0.0)<br>Width 1.8198 vs 1.8198 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_delivery | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 2.3120 vs 2.3120 (0, z=0.0)<br>Coverage 0.8937 vs 0.8937 (0, z=0.0)<br>Width 1.7632 vs 1.7632 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_delivery | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 2.2544 vs 2.2544 (0, z=0.0)<br>Coverage 0.8946 vs 0.8946 (0, z=0.0)<br>Width 1.7581 vs 1.7581 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_delivery | `tr_Split+DeepEnsK5` | `MAPIE_Split+DeepEnsK5` | 3 | IntervalScore 2.5846 vs 2.5846 (0, z=0.0)<br>Coverage 0.8961 vs 0.8961 (0, z=0.0)<br>Width 2.0031 vs 2.0031 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_delivery | `tr_Split+DeepEnsK5` | `crepes_Split+DeepEnsK5` | 3 | IntervalScore 2.5846 vs 2.5846 (0, z=0.0)<br>Coverage 0.8961 vs 0.8961 (0, z=0.0)<br>Width 2.0031 vs 2.0031 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_delivery | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 2.3189 vs 2.3189 (0, z=0.0)<br>Coverage 0.8882 vs 0.8882 (0, z=0.0)<br>Width 1.7753 vs 1.7753 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_delivery | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 2.3189 vs 2.3189 (0, z=0.0)<br>Coverage 0.8882 vs 0.8882 (0, z=0.0)<br>Width 1.7753 vs 1.7753 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_delivery | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 2.3388 vs 2.3388 (0, z=0.0)<br>Coverage 0.8907 vs 0.8907 (0, z=0.0)<br>Width 1.7715 vs 1.7715 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_delivery | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 2.3388 vs 2.3388 (0, z=0.0)<br>Coverage 0.8907 vs 0.8907 (0, z=0.0)<br>Width 1.7715 vs 1.7715 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_delivery | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 2.2917 vs 2.2917 (0, z=0.0)<br>Coverage 0.8891 vs 0.8891 (0, z=0.0)<br>Width 1.7686 vs 1.7686 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_delivery | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 2.2917 vs 2.2917 (0, z=0.0)<br>Coverage 0.8891 vs 0.8891 (0, z=0.0)<br>Width 1.7686 vs 1.7686 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_weather | `tr_CQR+DeepEnsK5` | `MAPIE_CQR+DeepEnsK5` | 3 | IntervalScore 7.5074 vs 7.5074 (0, z=0.0)<br>Coverage 0.9089 vs 0.9089 (0, z=0.0)<br>Width 5.6204 vs 5.6204 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_weather | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 7.5487 vs 7.5487 (0, z=0.0)<br>Coverage 0.9092 vs 0.9092 (0, z=0.0)<br>Width 5.8276 vs 5.8276 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_weather | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 7.3896 vs 7.3896 (0, z=0.0)<br>Coverage 0.9028 vs 0.9028 (0, z=0.0)<br>Width 5.5364 vs 5.5364 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_weather | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 7.1083 vs 7.1083 (0, z=0.0)<br>Coverage 0.9082 vs 0.9082 (0, z=0.0)<br>Width 5.4131 vs 5.4131 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_weather | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 7.3757 vs 7.3757 (0, z=0.0)<br>Coverage 0.9127 vs 0.9127 (0, z=0.0)<br>Width 5.4030 vs 5.4030 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_weather | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 7.6916 vs 7.6916 (0, z=0.0)<br>Coverage 0.9042 vs 0.9042 (0, z=0.0)<br>Width 5.5701 vs 5.5701 (0, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Mondrian+LightGBM` | `crepes_Mondrian+LightGBM` | 3 | IntervalScore 2.3262 vs 2.3262 (0, z=0.0)<br>Coverage 0.8857 vs 0.8857 (0, z=0.0)<br>Width 1.7756 vs 1.7756 (6.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Mondrian+RF` | `crepes_Mondrian+RF` | 3 | IntervalScore 2.3423 vs 2.3423 (0, z=0.0)<br>Coverage 0.8816 vs 0.8816 (0, z=0.0)<br>Width 1.7647 vs 1.7647 (7.5e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Mondrian+TabularMLP` | `crepes_Mondrian+TabularMLP` | 3 | IntervalScore 2.2964 vs 2.2964 (0, z=0.0)<br>Coverage 0.8873 vs 0.8873 (0, z=0.0)<br>Width 1.7695 vs 1.7695 (8.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 2.2712 vs 2.2712 (0, z=0.0)<br>Coverage 0.8967 vs 0.8967 (0, z=0.0)<br>Width 1.7768 vs 1.7768 (5.0e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Normalized+LightGBM` | `puncc_Normalized+LightGBM` | 3 | IntervalScore 2.2712 vs 2.2712 (7.4e-13%, z=0.0)<br>Coverage 0.8967 vs 0.8967 (0, z=0.0)<br>Width 1.7768 vs 1.7768 (1.2e-11%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 2.3120 vs 2.3120 (0, z=0.0)<br>Coverage 0.8937 vs 0.8937 (0, z=0.0)<br>Width 1.7632 vs 1.7632 (6.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Normalized+RF` | `puncc_Normalized+RF` | 3 | IntervalScore 2.3120 vs 2.3120 (3.1e-12%, z=0.0)<br>Coverage 0.8937 vs 0.8937 (0, z=0.0)<br>Width 1.7632 vs 1.7632 (1.2e-11%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 2.2524 vs 2.2524 (0, z=0.0)<br>Coverage 0.8951 vs 0.8951 (0, z=0.0)<br>Width 1.7565 vs 1.7565 (6.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Normalized+TabularMLP` | `puncc_Normalized+TabularMLP` | 3 | IntervalScore 2.2524 vs 2.2524 (1.8e-12%, z=0.0)<br>Coverage 0.8951 vs 0.8951 (0, z=0.0)<br>Width 1.7565 vs 1.7565 (8.7e-12%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_OutOfBag+RF` | `crepes_OutOfBag+RF` | 3 | IntervalScore 2.3240 vs 2.3240 (1.9e-14%, z=0.0)<br>Coverage 0.8942 vs 0.8942 (0, z=0.0)<br>Width 1.7818 vs 1.7818 (5.0e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 2.3189 vs 2.3189 (0, z=0.0)<br>Coverage 0.8882 vs 0.8882 (0, z=0.0)<br>Width 1.7753 vs 1.7753 (6.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 2.3189 vs 2.3189 (0, z=0.0)<br>Coverage 0.8882 vs 0.8882 (0, z=0.0)<br>Width 1.7753 vs 1.7753 (6.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Split+LightGBM` | `puncc_Split+LightGBM` | 3 | IntervalScore 2.3189 vs 2.3189 (0, z=0.0)<br>Coverage 0.8882 vs 0.8882 (0, z=0.0)<br>Width 1.7753 vs 1.7753 (6.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Split+LightGBM` | `torchcp_Split+LightGBM` | 3 | IntervalScore 2.3189 vs 2.3189 (9.7e-09%, z=0.0)<br>Coverage 0.8882 vs 0.8882 (0, z=0.0)<br>Width 1.7753 vs 1.7753 (7.0e-08%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 2.3388 vs 2.3388 (0, z=0.0)<br>Coverage 0.8907 vs 0.8907 (0, z=0.0)<br>Width 1.7715 vs 1.7715 (6.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 2.3388 vs 2.3388 (0, z=0.0)<br>Coverage 0.8907 vs 0.8907 (0, z=0.0)<br>Width 1.7715 vs 1.7715 (6.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Split+RF` | `puncc_Split+RF` | 3 | IntervalScore 2.3388 vs 2.3388 (0, z=0.0)<br>Coverage 0.8907 vs 0.8907 (0, z=0.0)<br>Width 1.7715 vs 1.7715 (6.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Split+RF` | `torchcp_Split+RF` | 3 | IntervalScore 2.3388 vs 2.3388 (4.6e-08%, z=0.0)<br>Coverage 0.8907 vs 0.8907 (0, z=0.0)<br>Width 1.7715 vs 1.7715 (6.7e-07%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 2.2923 vs 2.2923 (1.9e-14%, z=0.0)<br>Coverage 0.8897 vs 0.8897 (0, z=0.0)<br>Width 1.7717 vs 1.7717 (3.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 2.2923 vs 2.2923 (1.9e-14%, z=0.0)<br>Coverage 0.8897 vs 0.8897 (0, z=0.0)<br>Width 1.7717 vs 1.7717 (3.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Split+TabularMLP` | `puncc_Split+TabularMLP` | 3 | IntervalScore 2.2923 vs 2.2923 (1.9e-14%, z=0.0)<br>Coverage 0.8897 vs 0.8897 (0, z=0.0)<br>Width 1.7717 vs 1.7717 (3.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_delivery | `tr_Split+TabularMLP` | `torchcp_Split+TabularMLP` | 3 | IntervalScore 2.2923 vs 2.2923 (3.9e-08%, z=0.0)<br>Coverage 0.8897 vs 0.8897 (0, z=0.0)<br>Width 1.7717 vs 1.7717 (5.7e-07%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 7.5197 vs 7.5197 (0, z=0.0)<br>Coverage 0.9102 vs 0.9102 (0, z=0.0)<br>Width 5.8273 vs 5.8273 (7.6e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_CQR+LightGBM` | `puncc_CQR+LightGBM` | 3 | IntervalScore 7.5197 vs 7.5197 (0, z=0.0)<br>Coverage 0.9102 vs 0.9102 (0, z=0.0)<br>Width 5.8273 vs 5.8273 (7.6e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_CQR+LightGBM` | `torchcp_CQR+LightGBM` | 3 | IntervalScore 7.5197 vs 7.5197 (1.3e-07%, z=0.0)<br>Coverage 0.9102 vs 0.9102 (0, z=0.0)<br>Width 5.8273 vs 5.8273 (1.2e-06%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 7.3917 vs 7.3917 (0, z=0.0)<br>Coverage 0.9036 vs 0.9036 (0, z=0.0)<br>Width 5.5591 vs 5.5591 (8.0e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_CQR+RF` | `puncc_CQR+RF` | 3 | IntervalScore 7.3917 vs 7.3917 (0, z=0.0)<br>Coverage 0.9036 vs 0.9036 (0, z=0.0)<br>Width 5.5591 vs 5.5591 (8.0e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_CQR+RF` | `torchcp_CQR+RF` | 3 | IntervalScore 7.3917 vs 7.3917 (4.1e-12%, z=0.0)<br>Coverage 0.9036 vs 0.9038 (0.02%, z=0.1)<br>Width 5.5591 vs 5.5591 (2.2e-06%, z=0.0) | - | close |
+    | `uq_layer` | tabred_weather | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 7.2045 vs 7.2045 (2.5e-14%, z=0.0)<br>Coverage 0.9072 vs 0.9072 (0, z=0.0)<br>Width 5.4568 vs 5.4568 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_CQR+TabularMLP` | `puncc_CQR+TabularMLP` | 3 | IntervalScore 7.2045 vs 7.2045 (2.5e-14%, z=0.0)<br>Coverage 0.9072 vs 0.9072 (0, z=0.0)<br>Width 5.4568 vs 5.4568 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_CQR+TabularMLP` | `torchcp_CQR+TabularMLP` | 3 | IntervalScore 7.2045 vs 7.2045 (2.5e-08%, z=0.0)<br>Coverage 0.9072 vs 0.9072 (0, z=0.0)<br>Width 5.4568 vs 5.4568 (9.9e-07%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 7.3757 vs 7.3757 (0, z=0.0)<br>Coverage 0.9127 vs 0.9127 (0, z=0.0)<br>Width 5.4030 vs 5.4030 (9.9e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 7.6916 vs 7.6916 (0, z=0.0)<br>Coverage 0.9042 vs 0.9042 (0, z=0.0)<br>Width 5.5701 vs 5.5701 (8.0e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_CVPlusCQR+LightGBM` | `MAPIE_CVPlusCQR+LightGBM` | 3 | IntervalScore 7.4454 vs 7.4454 (0, z=0.0)<br>Coverage 0.9141 vs 0.9141 (0, z=0.0)<br>Width 5.8053 vs 5.8053 (6.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_IsoMean+LightGBM` | `sklearn_IsoMean+LightGBM` | 3 | RMSE 1.6976 vs 1.6976 (0, z=0.0)<br>MAE 1.2519 vs 1.2519 (0, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_IsoMean+RF` | `sklearn_IsoMean+RF` | 3 | RMSE 1.7603 vs 1.7603 (0, z=0.0)<br>MAE 1.3055 vs 1.3055 (0, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_IsoMean+TabularMLP` | `sklearn_IsoMean+TabularMLP` | 3 | RMSE 1.7156 vs 1.7156 (0, z=0.0)<br>MAE 1.2807 vs 1.2807 (0, z=0.0) | - | exact |
     | `uq_layer` | tabred_weather | `tr_JackknifePlus+LightGBM` | `MAPIE_JackknifePlus+LightGBM` | 0 | no common ok seeds | - | n/a |
-    | `uq_layer` | tabred_weather | `tr_Normalized+DeepEnsK5` | `crepes_Normalized+DeepEnsK5` | 3 | IntervalScore 7.5652 vs 7.5652 (0, z=0.0)<br>Coverage 0.9059 vs 0.9059 (0, z=0.0)<br>Width 5.6958 vs 5.6958 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_weather | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 7.2129 vs 7.2129 (0, z=0.0)<br>Coverage 0.9099 vs 0.9099 (0, z=0.0)<br>Width 5.4530 vs 5.4530 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_weather | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 7.3362 vs 7.3362 (0, z=0.0)<br>Coverage 0.9070 vs 0.9070 (0, z=0.0)<br>Width 5.5231 vs 5.5231 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_weather | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 7.1016 vs 7.1016 (0, z=0.0)<br>Coverage 0.9091 vs 0.9091 (0, z=0.0)<br>Width 5.3846 vs 5.3846 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_weather | `tr_Split+DeepEnsK5` | `MAPIE_Split+DeepEnsK5` | 3 | IntervalScore 7.7778 vs 7.7778 (0, z=0.0)<br>Coverage 0.9078 vs 0.9078 (0, z=0.0)<br>Width 5.6137 vs 5.6137 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_weather | `tr_Split+DeepEnsK5` | `crepes_Split+DeepEnsK5` | 3 | IntervalScore 7.7778 vs 7.7778 (0, z=0.0)<br>Coverage 0.9078 vs 0.9078 (0, z=0.0)<br>Width 5.6137 vs 5.6137 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_weather | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 7.5120 vs 7.5120 (0, z=0.0)<br>Coverage 0.9072 vs 0.9072 (0, z=0.0)<br>Width 5.3710 vs 5.3710 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_weather | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 7.5120 vs 7.5120 (0, z=0.0)<br>Coverage 0.9072 vs 0.9072 (0, z=0.0)<br>Width 5.3710 vs 5.3710 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_weather | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 7.7544 vs 7.7544 (0, z=0.0)<br>Coverage 0.9040 vs 0.9040 (0, z=0.0)<br>Width 5.5929 vs 5.5929 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_weather | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 7.7544 vs 7.7544 (0, z=0.0)<br>Coverage 0.9040 vs 0.9040 (0, z=0.0)<br>Width 5.5929 vs 5.5929 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_weather | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 7.5293 vs 7.5293 (0, z=0.0)<br>Coverage 0.9071 vs 0.9071 (0, z=0.0)<br>Width 5.4590 vs 5.4590 (0, z=0.0) | - | exact |
-    | `uq_layer` | tabred_weather | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 7.5293 vs 7.5293 (0, z=0.0)<br>Coverage 0.9071 vs 0.9071 (0, z=0.0)<br>Width 5.4590 vs 5.4590 (0, z=0.0) | - | exact |
-    | `uq_layer` | zurich_delays | `tr_CQR+DeepEnsK5` | `MAPIE_CQR+DeepEnsK5` | 3 | IntervalScore 412.6 vs 412.6 (0, z=0.0)<br>Coverage 0.8992 vs 0.8992 (0, z=0.0)<br>Width 265.0 vs 265.0 (0, z=0.0) | - | exact |
-    | `uq_layer` | zurich_delays | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 365.3 vs 365.3 (0, z=0.0)<br>Coverage 0.9008 vs 0.9008 (0, z=0.0)<br>Width 231.7 vs 231.7 (0, z=0.0) | - | exact |
-    | `uq_layer` | zurich_delays | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 359.0 vs 359.0 (0, z=0.0)<br>Coverage 0.9008 vs 0.9008 (0, z=0.0)<br>Width 226.4 vs 226.4 (0, z=0.0) | - | exact |
-    | `uq_layer` | zurich_delays | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 387.6 vs 387.6 (0, z=0.0)<br>Coverage 0.8983 vs 0.8983 (0, z=0.0)<br>Width 258.0 vs 258.0 (0, z=0.0) | - | exact |
-    | `uq_layer` | zurich_delays | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 436.7 vs 436.7 (0, z=0.0)<br>Coverage 0.9080 vs 0.9080 (0, z=0.0)<br>Width 237.6 vs 237.6 (0, z=0.0) | - | exact |
-    | `uq_layer` | zurich_delays | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 427.0 vs 427.0 (0, z=0.0)<br>Coverage 0.9100 vs 0.9100 (0, z=0.0)<br>Width 240.8 vs 240.8 (0, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Mondrian+LightGBM` | `crepes_Mondrian+LightGBM` | 3 | IntervalScore 7.4828 vs 7.4828 (3.6e-14%, z=0.0)<br>Coverage 0.9124 vs 0.9124 (0, z=0.0)<br>Width 5.5131 vs 5.5131 (9.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Mondrian+RF` | `crepes_Mondrian+RF` | 3 | IntervalScore 7.7124 vs 7.7124 (0, z=0.0)<br>Coverage 0.9040 vs 0.9040 (0, z=0.0)<br>Width 5.6039 vs 5.6039 (1.1e-13%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Mondrian+TabularMLP` | `crepes_Mondrian+TabularMLP` | 3 | IntervalScore 7.5611 vs 7.5611 (0, z=0.0)<br>Coverage 0.9039 vs 0.9039 (0, z=0.0)<br>Width 5.4588 vs 5.4588 (8.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 7.1839 vs 7.1839 (0, z=0.0)<br>Coverage 0.9060 vs 0.9060 (0, z=0.0)<br>Width 5.3095 vs 5.3095 (1.0e-13%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Normalized+LightGBM` | `puncc_Normalized+LightGBM` | 3 | IntervalScore 7.1839 vs 7.1839 (2.1e-12%, z=0.0)<br>Coverage 0.9060 vs 0.9060 (0, z=0.0)<br>Width 5.3095 vs 5.3095 (2.1e-11%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 7.3362 vs 7.3362 (0, z=0.0)<br>Coverage 0.9070 vs 0.9070 (0, z=0.0)<br>Width 5.5231 vs 5.5231 (8.0e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Normalized+RF` | `puncc_Normalized+RF` | 3 | IntervalScore 7.3362 vs 7.3362 (2.1e-12%, z=0.0)<br>Coverage 0.9070 vs 0.9070 (0, z=0.0)<br>Width 5.5231 vs 5.5231 (3.6e-11%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 7.1933 vs 7.1933 (1.2e-14%, z=0.0)<br>Coverage 0.9078 vs 0.9078 (0, z=0.0)<br>Width 5.4144 vs 5.4144 (8.2e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Normalized+TabularMLP` | `puncc_Normalized+TabularMLP` | 3 | IntervalScore 7.1933 vs 7.1933 (1.8e-12%, z=0.0)<br>Coverage 0.9078 vs 0.9078 (0, z=0.0)<br>Width 5.4144 vs 5.4144 (1.3e-11%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_OutOfBag+RF` | `crepes_OutOfBag+RF` | 3 | IntervalScore 7.7140 vs 7.7140 (0, z=0.0)<br>Coverage 0.9011 vs 0.9011 (0, z=0.0)<br>Width 5.5334 vs 5.5334 (6.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 7.5120 vs 7.5120 (0, z=0.0)<br>Coverage 0.9072 vs 0.9072 (0, z=0.0)<br>Width 5.3710 vs 5.3710 (8.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 7.5120 vs 7.5120 (0, z=0.0)<br>Coverage 0.9072 vs 0.9072 (0, z=0.0)<br>Width 5.3710 vs 5.3710 (8.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Split+LightGBM` | `puncc_Split+LightGBM` | 3 | IntervalScore 7.5120 vs 7.5120 (0, z=0.0)<br>Coverage 0.9072 vs 0.9072 (0, z=0.0)<br>Width 5.3710 vs 5.3710 (8.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Split+LightGBM` | `torchcp_Split+LightGBM` | 3 | IntervalScore 7.5120 vs 7.5120 (1.2e-07%, z=0.0)<br>Coverage 0.9072 vs 0.9072 (0, z=0.0)<br>Width 5.3710 vs 5.3710 (1.3e-06%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 7.7544 vs 7.7544 (1.1e-14%, z=0.0)<br>Coverage 0.9040 vs 0.9040 (0, z=0.0)<br>Width 5.5929 vs 5.5929 (9.5e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 7.7544 vs 7.7544 (1.1e-14%, z=0.0)<br>Coverage 0.9040 vs 0.9040 (0, z=0.0)<br>Width 5.5929 vs 5.5929 (9.5e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Split+RF` | `puncc_Split+RF` | 3 | IntervalScore 7.7544 vs 7.7544 (1.1e-14%, z=0.0)<br>Coverage 0.9040 vs 0.9040 (0, z=0.0)<br>Width 5.5929 vs 5.5929 (9.5e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Split+RF` | `torchcp_Split+RF` | 3 | IntervalScore 7.7544 vs 7.7544 (1.5e-08%, z=0.0)<br>Coverage 0.9040 vs 0.9040 (0, z=0.0)<br>Width 5.5929 vs 5.5929 (1.3e-06%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 7.5740 vs 7.5740 (0, z=0.0)<br>Coverage 0.9067 vs 0.9067 (0, z=0.0)<br>Width 5.4608 vs 5.4608 (8.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 7.5740 vs 7.5740 (0, z=0.0)<br>Coverage 0.9067 vs 0.9067 (0, z=0.0)<br>Width 5.4608 vs 5.4608 (8.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Split+TabularMLP` | `puncc_Split+TabularMLP` | 3 | IntervalScore 7.5740 vs 7.5740 (0, z=0.0)<br>Coverage 0.9067 vs 0.9067 (0, z=0.0)<br>Width 5.4608 vs 5.4608 (8.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | tabred_weather | `tr_Split+TabularMLP` | `torchcp_Split+TabularMLP` | 3 | IntervalScore 7.5740 vs 7.5740 (3.3e-07%, z=0.0)<br>Coverage 0.9067 vs 0.9067 (0, z=0.0)<br>Width 5.4608 vs 5.4608 (3.7e-06%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_CQR+LightGBM` | `MAPIE_CQR+LightGBM` | 3 | IntervalScore 365.4 vs 365.4 (0, z=0.0)<br>Coverage 0.9008 vs 0.9008 (0, z=0.0)<br>Width 231.2 vs 231.2 (7.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_CQR+LightGBM` | `puncc_CQR+LightGBM` | 3 | IntervalScore 365.4 vs 365.4 (0, z=0.0)<br>Coverage 0.9008 vs 0.9008 (0, z=0.0)<br>Width 231.2 vs 231.2 (7.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_CQR+LightGBM` | `torchcp_CQR+LightGBM` | 3 | IntervalScore 365.4 vs 365.4 (8.4e-09%, z=0.0)<br>Coverage 0.9008 vs 0.9008 (0, z=0.0)<br>Width 231.2 vs 231.2 (1.8e-06%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_CQR+RF` | `MAPIE_CQR+RF` | 3 | IntervalScore 358.5 vs 358.5 (1.6e-14%, z=0.0)<br>Coverage 0.9008 vs 0.9008 (0, z=0.0)<br>Width 228.2 vs 228.2 (7.5e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_CQR+RF` | `puncc_CQR+RF` | 3 | IntervalScore 358.5 vs 358.5 (1.6e-14%, z=0.0)<br>Coverage 0.9008 vs 0.9008 (0, z=0.0)<br>Width 228.2 vs 228.2 (7.5e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_CQR+RF` | `torchcp_CQR+RF` | 3 | IntervalScore 358.5 vs 358.5 (7.7e-09%, z=0.0)<br>Coverage 0.9008 vs 0.9008 (0, z=0.0)<br>Width 228.2 vs 228.2 (1.2e-06%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_CQR+TabularMLP` | `MAPIE_CQR+TabularMLP` | 3 | IntervalScore 371.5 vs 371.5 (0, z=0.0)<br>Coverage 0.8989 vs 0.8989 (0, z=0.0)<br>Width 244.0 vs 244.0 (5.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_CQR+TabularMLP` | `puncc_CQR+TabularMLP` | 3 | IntervalScore 371.5 vs 371.5 (0, z=0.0)<br>Coverage 0.8989 vs 0.8989 (0, z=0.0)<br>Width 244.0 vs 244.0 (5.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_CQR+TabularMLP` | `torchcp_CQR+TabularMLP` | 3 | IntervalScore 371.5 vs 371.5 (1.6e-09%, z=0.0)<br>Coverage 0.8989 vs 0.8989 (0, z=0.0)<br>Width 244.0 vs 244.0 (9.1e-07%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_CVPlus+LightGBM` | `MAPIE_CVPlus+LightGBM` | 3 | IntervalScore 436.7 vs 436.7 (0, z=0.0)<br>Coverage 0.9080 vs 0.9080 (0, z=0.0)<br>Width 237.6 vs 237.6 (4.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_CVPlus+RF` | `MAPIE_CVPlus+RF` | 3 | IntervalScore 427.0 vs 427.0 (0, z=0.0)<br>Coverage 0.9100 vs 0.9100 (0, z=0.0)<br>Width 240.8 vs 240.8 (4.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_CVPlusCQR+LightGBM` | `MAPIE_CVPlusCQR+LightGBM` | 3 | IntervalScore 358.4 vs 358.4 (0, z=0.0)<br>Coverage 0.9047 vs 0.9047 (0, z=0.0)<br>Width 237.1 vs 237.1 (9.6e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_IsoMean+LightGBM` | `sklearn_IsoMean+LightGBM` | 3 | RMSE 116.3 vs 116.3 (0, z=0.0)<br>MAE 59.6738 vs 59.6738 (0, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_IsoMean+RF` | `sklearn_IsoMean+RF` | 3 | RMSE 108.9 vs 108.9 (0, z=0.0)<br>MAE 58.5180 vs 58.5180 (0, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_IsoMean+TabularMLP` | `sklearn_IsoMean+TabularMLP` | 3 | RMSE 107.7 vs 107.7 (0, z=0.0)<br>MAE 58.7639 vs 58.7639 (0, z=0.0) | - | exact |
     | `uq_layer` | zurich_delays | `tr_JackknifePlus+LightGBM` | `MAPIE_JackknifePlus+LightGBM` | 0 | no common ok seeds | - | n/a |
-    | `uq_layer` | zurich_delays | `tr_Normalized+DeepEnsK5` | `crepes_Normalized+DeepEnsK5` | 3 | IntervalScore 407.0 vs 407.0 (0, z=0.0)<br>Coverage 0.8996 vs 0.8996 (0, z=0.0)<br>Width 253.4 vs 253.4 (0, z=0.0) | - | exact |
-    | `uq_layer` | zurich_delays | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 394.1 vs 394.1 (0, z=0.0)<br>Coverage 0.9005 vs 0.9005 (0, z=0.0)<br>Width 224.3 vs 224.3 (0, z=0.0) | - | exact |
-    | `uq_layer` | zurich_delays | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 376.5 vs 376.5 (0, z=0.0)<br>Coverage 0.9003 vs 0.9003 (0, z=0.0)<br>Width 241.2 vs 241.2 (0, z=0.0) | - | exact |
-    | `uq_layer` | zurich_delays | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 382.2 vs 382.2 (0, z=0.0)<br>Coverage 0.8996 vs 0.8996 (0, z=0.0)<br>Width 245.3 vs 245.3 (0, z=0.0) | - | exact |
-    | `uq_layer` | zurich_delays | `tr_Split+DeepEnsK5` | `MAPIE_Split+DeepEnsK5` | 3 | IntervalScore 456.2 vs 456.2 (0, z=0.0)<br>Coverage 0.9014 vs 0.9014 (0, z=0.0)<br>Width 233.1 vs 233.1 (0, z=0.0) | - | exact |
-    | `uq_layer` | zurich_delays | `tr_Split+DeepEnsK5` | `crepes_Split+DeepEnsK5` | 3 | IntervalScore 456.2 vs 456.2 (0, z=0.0)<br>Coverage 0.9014 vs 0.9014 (0, z=0.0)<br>Width 233.1 vs 233.1 (0, z=0.0) | - | exact |
-    | `uq_layer` | zurich_delays | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 457.3 vs 457.3 (0, z=0.0)<br>Coverage 0.9008 vs 0.9008 (0, z=0.0)<br>Width 232.9 vs 232.9 (0, z=0.0) | - | exact |
-    | `uq_layer` | zurich_delays | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 457.3 vs 457.3 (0, z=0.0)<br>Coverage 0.9008 vs 0.9008 (0, z=0.0)<br>Width 232.9 vs 232.9 (0, z=0.0) | - | exact |
-    | `uq_layer` | zurich_delays | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 450.5 vs 450.5 (0, z=0.0)<br>Coverage 0.9018 vs 0.9018 (0, z=0.0)<br>Width 237.4 vs 237.4 (0, z=0.0) | - | exact |
-    | `uq_layer` | zurich_delays | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 450.5 vs 450.5 (0, z=0.0)<br>Coverage 0.9018 vs 0.9018 (0, z=0.0)<br>Width 237.4 vs 237.4 (0, z=0.0) | - | exact |
-    | `uq_layer` | zurich_delays | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 443.7 vs 443.7 (0, z=0.0)<br>Coverage 0.9028 vs 0.9028 (0, z=0.0)<br>Width 232.1 vs 232.1 (0, z=0.0) | - | exact |
-    | `uq_layer` | zurich_delays | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 443.7 vs 443.7 (0, z=0.0)<br>Coverage 0.9028 vs 0.9028 (0, z=0.0)<br>Width 232.1 vs 232.1 (0, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Mondrian+LightGBM` | `crepes_Mondrian+LightGBM` | 3 | IntervalScore 417.8 vs 417.8 (0, z=0.0)<br>Coverage 0.9009 vs 0.9009 (0, z=0.0)<br>Width 232.6 vs 232.6 (7.3e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Mondrian+RF` | `crepes_Mondrian+RF` | 3 | IntervalScore 406.3 vs 406.3 (0, z=0.0)<br>Coverage 0.9014 vs 0.9014 (0, z=0.0)<br>Width 231.1 vs 231.1 (6.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Mondrian+TabularMLP` | `crepes_Mondrian+TabularMLP` | 3 | IntervalScore 397.7 vs 397.7 (0, z=0.0)<br>Coverage 0.9026 vs 0.9026 (0, z=0.0)<br>Width 229.8 vs 229.8 (4.9e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Normalized+LightGBM` | `crepes_Normalized+LightGBM` | 3 | IntervalScore 397.2 vs 397.2 (0, z=0.0)<br>Coverage 0.8992 vs 0.8992 (0, z=0.0)<br>Width 221.3 vs 221.3 (6.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Normalized+LightGBM` | `puncc_Normalized+LightGBM` | 3 | IntervalScore 397.2 vs 397.2 (8.3e-12%, z=0.0)<br>Coverage 0.8992 vs 0.8992 (0, z=0.0)<br>Width 221.3 vs 221.3 (1.6e-11%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Normalized+RF` | `crepes_Normalized+RF` | 3 | IntervalScore 376.5 vs 376.5 (0, z=0.0)<br>Coverage 0.9003 vs 0.9003 (0, z=0.0)<br>Width 241.2 vs 241.2 (7.1e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Normalized+RF` | `puncc_Normalized+RF` | 3 | IntervalScore 376.5 vs 376.5 (2.4e-11%, z=0.0)<br>Coverage 0.9003 vs 0.9003 (0, z=0.0)<br>Width 241.2 vs 241.2 (1.4e-10%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Normalized+TabularMLP` | `crepes_Normalized+TabularMLP` | 3 | IntervalScore 371.2 vs 371.2 (0, z=0.0)<br>Coverage 0.9003 vs 0.9003 (0, z=0.0)<br>Width 232.7 vs 232.7 (4.9e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Normalized+TabularMLP` | `puncc_Normalized+TabularMLP` | 3 | IntervalScore 371.2 vs 371.2 (7.1e-12%, z=0.0)<br>Coverage 0.9003 vs 0.9003 (0, z=0.0)<br>Width 232.7 vs 232.7 (6.9e-11%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_OutOfBag+RF` | `crepes_OutOfBag+RF` | 3 | IntervalScore 448.7 vs 448.7 (3.8e-14%, z=0.0)<br>Coverage 0.9031 vs 0.9031 (0, z=0.0)<br>Width 235.5 vs 235.5 (1.2e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Split+LightGBM` | `MAPIE_Split+LightGBM` | 3 | IntervalScore 457.3 vs 457.3 (3.7e-14%, z=0.0)<br>Coverage 0.9008 vs 0.9008 (0, z=0.0)<br>Width 232.9 vs 232.9 (2.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Split+LightGBM` | `crepes_Split+LightGBM` | 3 | IntervalScore 457.3 vs 457.3 (3.7e-14%, z=0.0)<br>Coverage 0.9008 vs 0.9008 (0, z=0.0)<br>Width 232.9 vs 232.9 (2.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Split+LightGBM` | `puncc_Split+LightGBM` | 3 | IntervalScore 457.3 vs 457.3 (3.7e-14%, z=0.0)<br>Coverage 0.9008 vs 0.9008 (0, z=0.0)<br>Width 232.9 vs 232.9 (2.4e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Split+LightGBM` | `torchcp_Split+LightGBM` | 3 | IntervalScore 457.3 vs 457.3 (7.4e-10%, z=0.0)<br>Coverage 0.9008 vs 0.9008 (0, z=0.0)<br>Width 232.9 vs 232.9 (5.2e-07%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Split+RF` | `MAPIE_Split+RF` | 3 | IntervalScore 450.5 vs 450.5 (0, z=0.0)<br>Coverage 0.9018 vs 0.9018 (0, z=0.0)<br>Width 237.4 vs 237.4 (4.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Split+RF` | `crepes_Split+RF` | 3 | IntervalScore 450.5 vs 450.5 (0, z=0.0)<br>Coverage 0.9018 vs 0.9018 (0, z=0.0)<br>Width 237.4 vs 237.4 (4.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Split+RF` | `puncc_Split+RF` | 3 | IntervalScore 450.5 vs 450.5 (0, z=0.0)<br>Coverage 0.9018 vs 0.9018 (0, z=0.0)<br>Width 237.4 vs 237.4 (4.8e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Split+RF` | `torchcp_Split+RF` | 3 | IntervalScore 450.5 vs 450.5 (3.3e-09%, z=0.0)<br>Coverage 0.9018 vs 0.9018 (0, z=0.0)<br>Width 237.4 vs 237.4 (4.3e-07%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Split+TabularMLP` | `MAPIE_Split+TabularMLP` | 3 | IntervalScore 446.9 vs 446.9 (0, z=0.0)<br>Coverage 0.9021 vs 0.9021 (0, z=0.0)<br>Width 234.0 vs 234.0 (9.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Split+TabularMLP` | `crepes_Split+TabularMLP` | 3 | IntervalScore 446.9 vs 446.9 (0, z=0.0)<br>Coverage 0.9021 vs 0.9021 (0, z=0.0)<br>Width 234.0 vs 234.0 (9.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Split+TabularMLP` | `puncc_Split+TabularMLP` | 3 | IntervalScore 446.9 vs 446.9 (0, z=0.0)<br>Coverage 0.9021 vs 0.9021 (0, z=0.0)<br>Width 234.0 vs 234.0 (9.7e-14%, z=0.0) | - | exact |
+    | `uq_layer` | zurich_delays | `tr_Split+TabularMLP` | `torchcp_Split+TabularMLP` | 3 | IntervalScore 446.9 vs 446.9 (4.8e-09%, z=0.0)<br>Coverage 0.9021 vs 0.9021 (0, z=0.0)<br>Width 234.0 vs 234.0 (1.1e-07%, z=0.0) | - | exact |
 
 ## Matched pairs
 
 The same architecture and capacity, trained independently by each library. These should agree within seed noise (every key metric within 2 standard errors).
 
-??? abstract "All 77 matched pairs"
+??? abstract "All 65 matched pairs"
 
     | Suite | Dataset | torchregress | Comparator | Seeds | Key metrics: tr vs comp (rel. diff, z) | Within noise | Verdict |
     | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `conformal` | california_housing | `Split+MLP` | `MAPIE_Split+MLP` | 3 | IntervalScore 2.8665 vs 2.8677 (0.04%, z=0.0)<br>Coverage 0.9104 vs 0.9124 (0.22%, z=0.5)<br>Width 1.8583 vs 1.8759 (0.94%, z=0.4) | yes | close |
-    | `conformal` | diabetes | `Split+MLP` | `MAPIE_Split+MLP` | 3 | IntervalScore 234.8 vs 236.3 (0.61%, z=0.2)<br>Coverage 0.9524 vs 0.9549 (0.26%, z=0.2)<br>Width 213.6 vs 218.1 (2.09%, z=0.7) | yes | **differs** |
-    | `conformal` | house_sales | `Split+MLP` | `MAPIE_Split+MLP` | 3 | IntervalScore 6.137e+05 vs 6.410e+05 (4.26%, z=3.9)<br>Coverage 0.8964 vs 0.8987 (0.25%, z=0.4)<br>Width 3.179e+05 vs 3.407e+05 (6.71%, z=2.9) | no | **differs** |
-    | `conformal` | insurance_claims | `Split+MLP` | `MAPIE_Split+MLP` | 3 | IntervalScore 1.4887 vs 1.3978 (6.11%, z=8.4)<br>Coverage 0.8964 vs 0.8997 (0.36%, z=0.5)<br>Width 0.5489 vs 0.5432 (1.03%, z=0.2) | no | **differs** |
-    | `conformal` | openml_year | `Split+MLP` | `MAPIE_Split+MLP` | 3 | IntervalScore 0.7409 vs 0.7552 (1.89%, z=1.7)<br>Coverage 0.9089 vs 0.8974 (1.26%, z=1.9)<br>Width 0.5163 vs 0.5032 (2.54%, z=0.8) | yes | **differs** |
-    | `conformal` | synthetic_hetero | `Split+MLP` | `MAPIE_Split+MLP` | 3 | IntervalScore 1.7036 vs 1.7648 (3.47%, z=1.8)<br>Coverage 0.9211 vs 0.9156 (0.60%, z=0.5)<br>Width 1.3725 vs 1.4041 (2.25%, z=0.6) | yes | **differs** |
-    | `conformal` | tabred_cooking | `Split+MLP` | `MAPIE_Split+MLP` | 3 | IntervalScore 2.6804 vs 2.6848 (0.16%, z=0.2)<br>Coverage 0.9023 vs 0.9017 (0.07%, z=0.1)<br>Width 2.0541 vs 2.0816 (1.32%, z=1.4) | yes | close |
-    | `conformal` | tabred_delivery | `Split+MLP` | `MAPIE_Split+MLP` | 3 | IntervalScore 3.1124 vs 3.1283 (0.51%, z=0.4)<br>Coverage 0.9006 vs 0.8989 (0.19%, z=0.3)<br>Width 2.4113 vs 2.4362 (1.02%, z=1.4) | yes | close |
-    | `conformal` | tabred_weather | `Split+MLP` | `MAPIE_Split+MLP` | 3 | IntervalScore 9.0419 vs 9.5814 (5.63%, z=3.9)<br>Coverage 0.9050 vs 0.8959 (1.01%, z=6.7)<br>Width 6.6293 vs 6.9041 (3.98%, z=1.8) | no | **differs** |
-    | `conformal` | zurich_delays | `Split+MLP` | `MAPIE_Split+MLP` | 3 | IntervalScore 485.3 vs 480.5 (1.00%, z=0.8)<br>Coverage 0.9031 vs 0.9035 (0.05%, z=0.3)<br>Width 249.9 vs 251.0 (0.45%, z=0.6) | yes | close |
-    | `density_parity` | california_housing | `torchregress_MAF` | `sbi_MAF` | 3 | NLL 1.5171 vs 0.6135 (90.36%, z=1.1)<br>CRPS 0.2489 vs 0.2513 (0.95%, z=0.3)<br>Cov90_marg 0.9037 vs 0.8933 (1.14%, z=0.8) | yes | **differs** |
-    | `density_parity` | california_housing | `torchregress_MAF` | `sbi_zuko_MAF` | 3 | NLL 1.5171 vs 1.8541 (18.17%, z=0.2)<br>CRPS 0.2489 vs 0.2459 (1.19%, z=0.5)<br>Cov90_marg 0.9037 vs 0.8750 (3.17%, z=1.5) | yes | **differs** |
-    | `density_parity` | california_housing | `torchregress_MDN` | `sbi_MDN` | 3 | NLL 0.3228 vs 0.3103 (1.25%, z=0.7)<br>CRPS 0.2351 vs 0.2356 (0.25%, z=0.1)<br>Cov90_marg 0.8800 vs 0.8837 (0.41%, z=0.8) | yes | close |
-    | `density_parity` | california_housing | `torchregress_NSF` | `sbi_NSF` | 3 | NLL 0.2378 vs 0.1581 (7.97%, z=2.5)<br>CRPS 0.2369 vs 0.2358 (0.45%, z=0.1)<br>Cov90_marg 0.8767 vs 0.8800 (0.38%, z=0.4) | no | **differs** |
-    | `density_parity` | california_housing | `torchregress_NSF` | `sbi_zuko_NSF` | 3 | NLL 0.2378 vs 0.2313 (0.65%, z=0.2)<br>CRPS 0.2369 vs 0.2400 (1.32%, z=0.6)<br>Cov90_marg 0.8767 vs 0.8803 (0.42%, z=0.4) | yes | close |
-    | `density_parity` | energy_efficiency | `torchregress_MAF` | `sbi_MAF` | 3 | NLL -1.4311 vs -1.3077 (9.43%, z=1.0)<br>CRPS 0.1141 vs 0.1181 (3.41%, z=0.3)<br>Cov90_marg 0.8478 vs 0.9156 (7.41%, z=3.6) | no | **differs** |
-    | `density_parity` | energy_efficiency | `torchregress_MAF` | `sbi_zuko_MAF` | 3 | NLL -1.4311 vs -1.4867 (3.74%, z=0.6)<br>CRPS 0.1141 vs 0.1048 (8.14%, z=1.0)<br>Cov90_marg 0.8478 vs 0.8636 (1.84%, z=0.7) | yes | **differs** |
-    | `density_parity` | energy_efficiency | `torchregress_MDN` | `sbi_MDN` | 3 | NLL -0.7622 vs -1.3326 (42.81%, z=4.6)<br>CRPS 0.1543 vs 0.1531 (0.78%, z=0.1)<br>Cov90_marg 0.8997 vs 0.9300 (3.26%, z=2.0) | no | **differs** |
-    | `density_parity` | energy_efficiency | `torchregress_NSF` | `sbi_NSF` | 3 | NLL -1.3509 vs -1.3605 (0.70%, z=0.0)<br>CRPS 0.1397 vs 0.1528 (8.60%, z=1.4)<br>Cov90_marg 0.8853 vs 0.8838 (0.16%, z=0.1) | yes | **differs** |
-    | `density_parity` | energy_efficiency | `torchregress_NSF` | `sbi_zuko_NSF` | 3 | NLL -1.3509 vs -1.3614 (0.77%, z=0.0)<br>CRPS 0.1397 vs 0.1452 (3.80%, z=0.6)<br>Cov90_marg 0.8853 vs 0.8911 (0.65%, z=0.4) | yes | **differs** |
-    | `density_parity` | mt_enb | `torchregress_MAF` | `sbi_MAF` | 3 | NLL -1.7258 vs -1.2897 (33.81%, z=4.1)<br>CRPS 0.1027 vs 0.1242 (17.28%, z=2.4)<br>Cov90_marg 0.8788 vs 0.9026 (2.64%, z=1.2) | no | **differs** |
-    | `density_parity` | mt_enb | `torchregress_MAF` | `sbi_zuko_MAF` | 3 | NLL -1.7258 vs -1.7314 (0.33%, z=0.0)<br>CRPS 0.1027 vs 0.0959 (6.64%, z=1.0)<br>Cov90_marg 0.8788 vs 0.8647 (1.60%, z=0.6) | yes | **differs** |
-    | `density_parity` | mt_enb | `torchregress_MDN` | `sbi_MDN` | 3 | NLL -0.8535 vs -1.2402 (31.18%, z=1.1)<br>CRPS 0.1539 vs 0.1538 (0.04%, z=0.0)<br>Cov90_marg 0.9026 vs 0.9048 (0.24%, z=0.4) | yes | **differs** |
-    | `density_parity` | mt_enb | `torchregress_NSF` | `sbi_NSF` | 3 | NLL -1.7311 vs -1.5248 (13.53%, z=1.0)<br>CRPS 0.1224 vs 0.1501 (18.47%, z=3.3)<br>Cov90_marg 0.9069 vs 0.9058 (0.12%, z=0.1) | no | **differs** |
-    | `density_parity` | mt_enb | `torchregress_NSF` | `sbi_zuko_NSF` | 3 | NLL -1.7311 vs -1.4338 (20.73%, z=1.6)<br>CRPS 0.1224 vs 0.1447 (15.42%, z=3.5)<br>Cov90_marg 0.9069 vs 0.8929 (1.55%, z=0.6) | no | **differs** |
-    | `density_parity` | mt_jura | `torchregress_MAF` | `sbi_MAF` | 3 | NLL 2.0979 vs 2.0941 (0.18%, z=0.0)<br>CRPS 0.2860 vs 0.3190 (10.35%, z=1.1)<br>Cov90_marg 0.8750 vs 0.8951 (2.24%, z=0.9) | yes | **differs** |
-    | `density_parity` | mt_jura | `torchregress_MAF` | `sbi_zuko_MAF` | 3 | NLL 2.0979 vs 1.9892 (5.47%, z=0.6)<br>CRPS 0.2860 vs 0.2874 (0.48%, z=0.1)<br>Cov90_marg 0.8750 vs 0.8873 (1.39%, z=0.7) | yes | **differs** |
-    | `density_parity` | mt_jura | `torchregress_MDN` | `sbi_MDN` | 3 | NLL 1.9480 vs 1.9151 (1.72%, z=0.2)<br>CRPS 0.2917 vs 0.2802 (3.95%, z=0.9)<br>Cov90_marg 0.9059 vs 0.8611 (4.94%, z=2.9) | no | **differs** |
-    | `density_parity` | mt_jura | `torchregress_NSF` | `sbi_NSF` | 3 | NLL 1.6085 vs 1.7478 (7.97%, z=0.7)<br>CRPS 0.2670 vs 0.2802 (4.72%, z=0.7)<br>Cov90_marg 0.8519 vs 0.8580 (0.72%, z=0.5) | yes | **differs** |
-    | `density_parity` | mt_jura | `torchregress_NSF` | `sbi_zuko_NSF` | 3 | NLL 1.6085 vs 1.6576 (2.96%, z=0.4)<br>CRPS 0.2670 vs 0.2701 (1.15%, z=0.3)<br>Cov90_marg 0.8519 vs 0.8565 (0.54%, z=0.6) | yes | **differs** |
-    | `density_parity` | mt_rf1 | `torchregress_MAF` | `sbi_MAF` | 3 | NLL 35486.0 vs -7.1889 (493719.04%, z=1.0)<br>CRPS 0.1163 vs 0.1292 (9.99%, z=0.1)<br>Cov90_marg 0.8910 vs 0.9080 (1.87%, z=2.7) | no | **differs** |
-    | `density_parity` | mt_rf1 | `torchregress_MAF` | `sbi_zuko_MAF` | 3 | NLL 35486.0 vs 11116.2 (219.23%, z=0.7)<br>CRPS 0.1163 vs 0.1146 (1.42%, z=0.0)<br>Cov90_marg 0.8910 vs 0.9083 (1.90%, z=3.2) | no | **differs** |
-    | `density_parity` | mt_rf1 | `torchregress_MDN` | `sbi_MDN` | 3 | NLL 33.6979 vs 43.8466 (23.15%, z=0.3)<br>CRPS 0.1117 vs 0.1494 (25.22%, z=0.4)<br>Cov90_marg 0.9152 vs 0.9189 (0.40%, z=0.4) | yes | **differs** |
-    | `density_parity` | mt_rf1 | `torchregress_NSF` | `sbi_NSF` | 3 | NLL -15.0640 vs -13.8070 (9.10%, z=0.4)<br>CRPS 0.0385 vs 0.0522 (26.22%, z=0.5)<br>Cov90_marg 0.9013 vs 0.8859 (1.71%, z=1.7) | yes | **differs** |
-    | `density_parity` | mt_rf1 | `torchregress_NSF` | `sbi_zuko_NSF` | 3 | NLL -15.0640 vs -15.1936 (0.85%, z=0.1)<br>CRPS 0.0385 vs 0.0354 (8.04%, z=0.3)<br>Cov90_marg 0.9013 vs 0.9078 (0.72%, z=0.8) | yes | **differs** |
-    | `density_parity` | mt_scm20d | `torchregress_MAF` | `sbi_MAF` | 3 | NLL -1.4803 vs -1.5619 (5.23%, z=0.5)<br>CRPS 20043.6 vs 0.1909 (100.00%, z=1.7)<br>Cov90_marg 0.8690 vs 0.8581 (1.25%, z=2.4) | no | **differs** |
-    | `density_parity` | mt_scm20d | `torchregress_MAF` | `sbi_zuko_MAF` | 3 | NLL -1.4803 vs -0.9904 (48.99%, z=1.1)<br>CRPS 20043.6 vs 0.2018 (100.00%, z=1.7)<br>Cov90_marg 0.8690 vs 0.8645 (0.52%, z=0.6) | yes | **differs** |
-    | `density_parity` | mt_scm20d | `torchregress_MDN` | `sbi_MDN` | 3 | NLL 0.3321 vs -0.0138 (34.60%, z=1.1)<br>CRPS 0.2885 vs 0.2801 (2.92%, z=0.6)<br>Cov90_marg 0.8921 vs 0.8866 (0.62%, z=0.9) | yes | **differs** |
-    | `density_parity` | mt_scm20d | `torchregress_NSF` | `sbi_NSF` | 3 | NLL -2.5702 vs -2.2358 (14.96%, z=3.7)<br>CRPS 0.1925 vs 0.1797 (6.64%, z=3.3)<br>Cov90_marg 0.8669 vs 0.8459 (2.42%, z=2.3) | no | **differs** |
-    | `density_parity` | mt_scm20d | `torchregress_NSF` | `sbi_zuko_NSF` | 3 | NLL -2.5702 vs -2.2784 (12.81%, z=1.9)<br>CRPS 0.1925 vs 0.1877 (2.48%, z=1.0)<br>Cov90_marg 0.8669 vs 0.8590 (0.91%, z=1.6) | yes | **differs** |
-    | `density_parity` | pzflow_galaxies | `torchregress_MAF` | `sbi_MAF` | 3 | NLL -2.3702 vs -2.0366 (16.38%, z=2.7)<br>CRPS 0.0225 vs 0.0311 (27.62%, z=2.9)<br>Cov90_marg 0.9080 vs 0.9023 (0.62%, z=0.7) | no | **differs** |
-    | `density_parity` | pzflow_galaxies | `torchregress_MAF` | `sbi_zuko_MAF` | 3 | NLL -2.3702 vs -2.3600 (0.44%, z=0.1)<br>CRPS 0.0225 vs 0.0211 (6.22%, z=0.5)<br>Cov90_marg 0.9080 vs 0.9020 (0.66%, z=0.4) | yes | **differs** |
-    | `density_parity` | pzflow_galaxies | `torchregress_MDN` | `sbi_MDN` | 3 | NLL -2.4001 vs -2.1658 (10.82%, z=1.2)<br>CRPS 0.0237 vs 0.0312 (24.15%, z=1.1)<br>Cov90_marg 0.9323 vs 0.9323 (0, z=0.0) | yes | **differs** |
-    | `density_parity` | pzflow_galaxies | `torchregress_NSF` | `sbi_NSF` | 3 | NLL -2.6724 vs -2.7175 (1.66%, z=0.4)<br>CRPS 0.0167 vs 0.0235 (29.11%, z=3.1)<br>Cov90_marg 0.9090 vs 0.9097 (0.07%, z=0.1) | no | **differs** |
-    | `density_parity` | pzflow_galaxies | `torchregress_NSF` | `sbi_zuko_NSF` | 3 | NLL -2.6724 vs -2.6498 (0.85%, z=0.2)<br>CRPS 0.0167 vs 0.0190 (12.45%, z=0.8)<br>Cov90_marg 0.9090 vs 0.9233 (1.55%, z=1.8) | yes | **differs** |
-    | `image_density_parity` | ixi_brainage | `torchregress_MAF` | `sbi_MAF` | 3 | NLL 1.5087 vs 1.5196 (0.71%, z=1.0)<br>CRPS 0.6415 vs 0.6471 (0.87%, z=1.1)<br>Cov90_marg 0.9042 vs 0.8750 (3.23%, z=1.0) | yes | **differs** |
-    | `image_density_parity` | ixi_brainage | `torchregress_MAF` | `sbi_zuko_MAF` | 3 | NLL 1.5087 vs 1.4069 (7.24%, z=1.0)<br>CRPS 0.6415 vs 0.5787 (9.79%, z=0.9)<br>Cov90_marg 0.9042 vs 0.8750 (3.23%, z=1.0) | yes | **differs** |
-    | `image_density_parity` | ixi_brainage | `torchregress_MDN` | `sbi_MDN` | 3 | NLL 1.3932 vs 1.5082 (7.63%, z=18.8)<br>CRPS 0.6355 vs 0.6489 (2.06%, z=2.3)<br>Cov90_marg 0.8292 vs 0.9167 (9.55%, z=3.1) | no | **differs** |
-    | `image_density_parity` | ixi_brainage | `torchregress_NSF` | `sbi_NSF` | 3 | NLL 1.2656 vs 1.3963 (9.36%, z=0.8)<br>CRPS 0.5642 vs 0.6303 (10.48%, z=1.0)<br>Cov90_marg 0.8792 vs 0.9042 (2.76%, z=1.6) | yes | **differs** |
-    | `image_density_parity` | ixi_brainage | `torchregress_NSF` | `sbi_zuko_NSF` | 3 | NLL 1.2656 vs 1.2435 (1.78%, z=0.1)<br>CRPS 0.5642 vs 0.5480 (2.87%, z=0.2)<br>Cov90_marg 0.8792 vs 0.8750 (0.47%, z=0.1) | yes | **differs** |
-    | `image_density_parity` | synthetic_image_keypoint | `torchregress_MAF` | `sbi_MAF` | 3 | NLL 11.3877 vs 11.3783 (0.08%, z=1.9)<br>CRPS 0.5894 vs 0.5892 (0.04%, z=0.4)<br>Cov90_marg 0.9201 vs 0.9237 (0.39%, z=0.9) | yes | close |
-    | `image_density_parity` | synthetic_image_keypoint | `torchregress_MAF` | `sbi_zuko_MAF` | 3 | NLL 11.3877 vs 9.7852 (16.38%, z=1.0)<br>CRPS 0.5894 vs 0.5546 (5.91%, z=1.0)<br>Cov90_marg 0.9201 vs 0.9094 (1.16%, z=2.2) | no | **differs** |
-    | `image_density_parity` | synthetic_image_keypoint | `torchregress_MDN` | `sbi_MDN` | 3 | NLL 11.4285 vs 11.3806 (0.42%, z=4.6)<br>CRPS 0.5892 vs 0.5898 (0.11%, z=1.2)<br>Cov90_marg 0.9297 vs 0.9227 (0.76%, z=1.2) | no | close |
-    | `image_density_parity` | synthetic_image_keypoint | `torchregress_NSF` | `sbi_NSF` | 3 | NLL 9.1681 vs 10.5001 (12.69%, z=1.1)<br>CRPS 0.5553 vs 0.5817 (4.54%, z=0.9)<br>Cov90_marg 0.8826 vs 0.8914 (0.99%, z=2.4) | no | **differs** |
-    | `image_density_parity` | synthetic_image_keypoint | `torchregress_NSF` | `sbi_zuko_NSF` | 3 | NLL 9.1681 vs 8.9837 (2.05%, z=0.1)<br>CRPS 0.5553 vs 0.5513 (0.72%, z=0.1)<br>Cov90_marg 0.8826 vs 0.8753 (0.83%, z=0.5) | yes | **differs** |
-    | `image_density_parity` | udacity_steering | `torchregress_MAF` | `sbi_MAF` | 3 | NLL 9.4583 vs 1.2557 (653.22%, z=1.0)<br>CRPS 0.4676 vs 0.4899 (4.56%, z=0.8)<br>Cov90_marg 0.8708 vs 0.8733 (0.29%, z=0.1) | yes | **differs** |
-    | `image_density_parity` | udacity_steering | `torchregress_MAF` | `sbi_zuko_MAF` | 3 | NLL 9.4583 vs 104.0 (90.91%, z=1.8)<br>CRPS 0.4676 vs 0.4582 (2.01%, z=0.3)<br>Cov90_marg 0.8708 vs 0.8467 (2.78%, z=1.2) | yes | **differs** |
-    | `image_density_parity` | udacity_steering | `torchregress_MDN` | `sbi_MDN` | 3 | NLL 0.1382 vs 6.708e-04 (13.75%, z=0.7)<br>CRPS 0.4871 vs 0.4772 (2.03%, z=1.5)<br>Cov90_marg 0.8950 vs 0.9033 (0.92%, z=1.9) | yes | **differs** |
-    | `image_density_parity` | udacity_steering | `torchregress_NSF` | `sbi_NSF` | 3 | NLL -0.5144 vs -0.5954 (8.09%, z=0.2)<br>CRPS 0.4955 vs 0.5037 (1.63%, z=1.6)<br>Cov90_marg 0.8758 vs 0.7892 (9.90%, z=3.2) | no | **differs** |
-    | `image_density_parity` | udacity_steering | `torchregress_NSF` | `sbi_zuko_NSF` | 3 | NLL -0.5144 vs -0.4968 (1.76%, z=0.1)<br>CRPS 0.4955 vs 0.4942 (0.26%, z=0.5)<br>Cov90_marg 0.8758 vs 0.8667 (1.05%, z=0.7) | yes | close |
-    | `orthogonal_inference` | plr_ccddhnr | `tr_Orthogonal_Poly3` | `DoubleML_PLR_Poly3Ridge` | 3 | RMSE 0.0528 vs 0.0538 (1.91%, z=0.8)<br>Coverage95 0.9183 vs 0.9017 (1.81%, z=1.4)<br>CIWidth 0.1790 vs 0.1792 (0.12%, z=0.2) | yes | close |
-    | `orthogonal_inference` | plr_cubic | `tr_Orthogonal_Poly3` | `DoubleML_PLR_Poly3Ridge` | 3 | RMSE 0.0461 vs 0.0465 (0.93%, z=0.2)<br>Coverage95 0.9367 vs 0.9367 (0, z=0.0)<br>CIWidth 0.1753 vs 0.1757 (0.19%, z=0.9) | yes | close |
-    | `sbi_parity` | sbibm_bernoulli_glm | `torchregress_MAF` | `sbi_NPE_MAF` | 3 | C2ST 0.7240 vs 0.6641 (8.27%, z=3.2)<br>MeanRMSE 0.6605 vs 0.4392 (33.51%, z=2.6) | no | **differs** |
-    | `sbi_parity` | sbibm_bernoulli_glm | `torchregress_MDN` | `sbi_NPE_MDN` | 3 | C2ST 0.7866 vs 0.6992 (11.11%, z=4.3)<br>MeanRMSE 1.1267 vs 0.7588 (32.65%, z=4.8) | no | **differs** |
-    | `sbi_parity` | sbibm_bernoulli_glm | `torchregress_NSF` | `sbi_NPE` | 3 | C2ST 0.7493 vs 0.6750 (9.92%, z=7.6)<br>MeanRMSE 0.7053 vs 0.4756 (32.57%, z=3.9) | no | **differs** |
-    | `sbi_parity` | sbibm_gaussian_linear | `torchregress_MAF` | `sbi_NPE_MAF` | 3 | C2ST 0.5739 vs 0.5272 (8.14%, z=3.0)<br>MeanRMSE 0.1307 vs 0.0851 (34.93%, z=3.2) | no | **differs** |
-    | `sbi_parity` | sbibm_gaussian_linear | `torchregress_MDN` | `sbi_NPE_MDN` | 3 | C2ST 0.5483 vs 0.5568 (1.53%, z=0.5)<br>MeanRMSE 0.1005 vs 0.1140 (11.77%, z=1.0) | yes | **differs** |
-    | `sbi_parity` | sbibm_gaussian_linear | `torchregress_NSF` | `sbi_NPE` | 3 | C2ST 0.6285 vs 0.5335 (15.12%, z=7.4)<br>MeanRMSE 0.1991 vs 0.0691 (65.32%, z=12.0) | no | **differs** |
-    | `sbi_parity` | sbibm_gaussian_mixture | `torchregress_MAF` | `sbi_NPE_MAF` | 3 | C2ST 0.6927 vs 0.6519 (5.89%, z=1.2)<br>MeanRMSE 0.2389 vs 0.1861 (22.10%, z=1.3) | yes | **differs** |
-    | `sbi_parity` | sbibm_gaussian_mixture | `torchregress_MDN` | `sbi_NPE_MDN` | 3 | C2ST 0.5505 vs 0.5405 (1.82%, z=0.5)<br>MeanRMSE 0.1231 vs 0.1705 (27.78%, z=3.2) | no | **differs** |
-    | `sbi_parity` | sbibm_gaussian_mixture | `torchregress_NSF` | `sbi_NPE` | 3 | C2ST 0.6236 vs 0.5130 (17.74%, z=4.8)<br>MeanRMSE 0.1996 vs 0.0909 (54.45%, z=4.2) | no | **differs** |
-    | `sbi_parity` | sbibm_slcp | `torchregress_MAF` | `sbi_NPE_MAF` | 3 | C2ST 0.9223 vs 0.9292 (0.74%, z=0.3)<br>MeanRMSE 1.0425 vs 1.0748 (3.01%, z=0.2) | yes | **differs** |
-    | `sbi_parity` | sbibm_slcp | `torchregress_MDN` | `sbi_NPE_MDN` | 3 | C2ST 0.8947 vs 0.8716 (2.58%, z=0.7)<br>MeanRMSE 1.1837 vs 0.9831 (16.94%, z=0.8) | yes | **differs** |
-    | `sbi_parity` | sbibm_slcp | `torchregress_NSF` | `sbi_NPE` | 3 | C2ST 0.8231 vs 0.8514 (3.32%, z=1.0)<br>MeanRMSE 0.8784 vs 1.2247 (28.27%, z=3.0) | no | **differs** |
-    | `sbi_parity` | sbibm_twomoons | `torchregress_MAF` | `sbi_NPE_MAF` | 3 | C2ST 0.6375 vs 0.6285 (1.41%, z=0.1)<br>MeanRMSE 0.0288 vs 0.0241 (16.09%, z=0.4) | yes | **differs** |
-    | `sbi_parity` | sbibm_twomoons | `torchregress_MDN` | `sbi_NPE_MDN` | 3 | C2ST 0.6854 vs 0.5338 (22.13%, z=1.2)<br>MeanRMSE 0.0262 vs 0.0419 (37.44%, z=0.9) | yes | **differs** |
-    | `sbi_parity` | sbibm_twomoons | `torchregress_NSF` | `sbi_NPE` | 3 | C2ST 0.5731 vs 0.4982 (13.06%, z=1.7)<br>MeanRMSE 0.0161 vs 0.0187 (14.32%, z=0.9) | yes | **differs** |
+    | `causal` | plr_ccddhnr | `PartiallyLinear_Lasso` | `EconML_LinearDML_Lasso` | 3 | Bias 8.389e-04 vs 8.230e-04 (1.89%, z=0.0)<br>RMSE 0.0468 vs 0.0469 (0.17%, z=0.0)<br>CIWidth 0.1757 vs 0.1759 (0.11%, z=0.4) | yes | close |
+    | `causal` | plr_cubic | `PartiallyLinear_Lasso` | `EconML_LinearDML_Lasso` | 3 | Bias 0.4846 vs 0.4837 (0.19%, z=0.1)<br>RMSE 0.4965 vs 0.4960 (0.11%, z=0.1)<br>CIWidth 0.3959 vs 0.3959 (0.01%, z=0.0) | yes | close |
+    | `covariate_shift` | california_housing | `WeightedConformal` | `puncc_WeightedSplitCP` | 3 | Coverage 0.9020 vs 0.9002 (0.20%, z=0.2)<br>IntervalScore 2.8118 vs 2.8923 (2.78%, z=1.3) | yes | **differs** |
+    | `covariate_shift` | california_housing | `WeightedConformal` | `sklearn_Classifier` | 3 | Coverage 0.9020 vs 0.9020 (0, z=0.0)<br>IntervalScore 2.8118 vs 2.8123 (0.02%, z=0.0) | yes | close |
+    | `covariate_shift` | diabetes | `WeightedConformal` | `puncc_WeightedSplitCP` | 3 | Coverage 0.9674 vs 0.9674 (0, z=0.0)<br>IntervalScore 249.6 vs 245.2 (1.76%, z=0.4) | yes | close |
+    | `covariate_shift` | diabetes | `WeightedConformal` | `sklearn_Classifier` | 3 | Coverage 0.9674 vs 0.9624 (0.52%, z=0.6)<br>IntervalScore 249.6 vs 251.5 (0.77%, z=0.2) | yes | close |
+    | `covariate_shift` | folktables_income | `WeightedConformal` | `puncc_WeightedSplitCP` | 3 | Coverage 0.9031 vs 0.9030 (0.01%, z=0.0)<br>IntervalScore 5.118e+05 vs 5.120e+05 (0.04%, z=0.0) | yes | close |
+    | `covariate_shift` | folktables_income | `WeightedConformal` | `sklearn_Classifier` | 3 | Coverage 0.9031 vs 0.9033 (0.02%, z=0.0)<br>IntervalScore 5.118e+05 vs 5.118e+05 (0.01%, z=0.0) | yes | close |
+    | `density_parity` | california_housing | `torchregress_MAF` | `sbi_MAF` | 3 | NLL 0.6240 vs 0.6281 (0.41%, z=0.1)<br>CRPS 0.2464 vs 0.2528 (2.51%, z=0.9)<br>Coverage 0.9103 vs 0.9253 (1.62%, z=0.9) | yes | **differs** |
+    | `density_parity` | california_housing | `torchregress_MAF` | `sbi_zuko_MAF` | 3 | NLL 0.6240 vs 0.5777 (4.63%, z=0.7)<br>CRPS 0.2464 vs 0.2446 (0.75%, z=0.3)<br>Coverage 0.9103 vs 0.9067 (0.40%, z=0.2) | yes | **differs** |
+    | `density_parity` | california_housing | `torchregress_MDN` | `sbi_MDN` | 3 | NLL 0.3139 vs 0.3083 (0.56%, z=0.2)<br>CRPS 0.2357 vs 0.2347 (0.45%, z=0.5)<br>Coverage 0.8913 vs 0.8937 (0.26%, z=0.2) | yes | close |
+    | `density_parity` | california_housing | `torchregress_NSF` | `sbi_NSF` | 3 | NLL 0.2658 vs 0.1496 (11.62%, z=3.7)<br>CRPS 0.2335 vs 0.2314 (0.86%, z=0.3)<br>Coverage 0.8840 vs 0.8987 (1.63%, z=1.5) | no | **differs** |
+    | `density_parity` | california_housing | `torchregress_NSF` | `sbi_zuko_NSF` | 3 | NLL 0.2658 vs 0.2180 (4.77%, z=1.4)<br>CRPS 0.2335 vs 0.2341 (0.26%, z=0.1)<br>Coverage 0.8840 vs 0.8767 (0.83%, z=0.5) | yes | **differs** |
+    | `density_parity` | energy_efficiency | `torchregress_MAF` | `sbi_MAF` | 3 | NLL -1.1971 vs -1.9074 (37.24%, z=3.4)<br>CRPS 0.1213 vs 0.0802 (33.87%, z=3.0)<br>Coverage 0.8766 vs 0.8824 (0.65%, z=0.8) | no | **differs** |
+    | `density_parity` | energy_efficiency | `torchregress_MAF` | `sbi_zuko_MAF` | 3 | NLL -1.1971 vs -1.3270 (9.79%, z=0.6)<br>CRPS 0.1213 vs 0.1138 (6.16%, z=0.7)<br>Coverage 0.8766 vs 0.8911 (1.62%, z=2.1) | no | **differs** |
+    | `density_parity` | energy_efficiency | `torchregress_MDN` | `sbi_MDN` | 3 | NLL -1.2269 vs -1.0810 (13.49%, z=0.9)<br>CRPS 0.1524 vs 0.1510 (0.93%, z=0.2)<br>Coverage 0.8918 vs 0.9156 (2.60%, z=1.2) | yes | **differs** |
+    | `density_parity` | energy_efficiency | `torchregress_NSF` | `sbi_NSF` | 3 | NLL -1.5374 vs -1.4640 (5.01%, z=0.3)<br>CRPS 0.1341 vs 0.1538 (12.76%, z=2.0)<br>Coverage 0.9004 vs 0.8831 (1.92%, z=1.0) | no | **differs** |
+    | `density_parity` | energy_efficiency | `torchregress_NSF` | `sbi_zuko_NSF` | 3 | NLL -1.5374 vs -1.3925 (10.41%, z=0.7)<br>CRPS 0.1341 vs 0.1473 (8.95%, z=1.4)<br>Coverage 0.9004 vs 0.8975 (0.32%, z=0.2) | yes | **differs** |
+    | `density_parity` | mt_enb | `torchregress_MAF` | `sbi_MAF` | 3 | NLL -1.8014 vs -1.8795 (4.16%, z=0.5)<br>CRPS 0.0866 vs 0.0839 (3.06%, z=0.4)<br>Coverage 0.8874 vs 0.8885 (0.12%, z=0.2) | yes | **differs** |
+    | `density_parity` | mt_enb | `torchregress_MAF` | `sbi_zuko_MAF` | 3 | NLL -1.8014 vs -1.8754 (3.95%, z=0.4)<br>CRPS 0.0866 vs 0.0891 (2.86%, z=0.2)<br>Coverage 0.8874 vs 0.9058 (2.03%, z=1.3) | yes | **differs** |
+    | `density_parity` | mt_enb | `torchregress_MDN` | `sbi_MDN` | 3 | NLL -1.2321 vs -1.3223 (6.83%, z=0.4)<br>CRPS 0.1532 vs 0.1496 (2.33%, z=0.6)<br>Coverage 0.8766 vs 0.9188 (4.59%, z=3.5) | no | **differs** |
+    | `density_parity` | mt_enb | `torchregress_NSF` | `sbi_NSF` | 3 | NLL -1.8102 vs -1.6682 (8.51%, z=0.5)<br>CRPS 0.1152 vs 0.1502 (23.30%, z=1.9)<br>Coverage 0.8723 vs 0.9221 (5.40%, z=2.6) | no | **differs** |
+    | `density_parity` | mt_enb | `torchregress_NSF` | `sbi_zuko_NSF` | 3 | NLL -1.8102 vs -1.6629 (8.86%, z=0.5)<br>CRPS 0.1152 vs 0.1372 (16.04%, z=1.2)<br>Coverage 0.8723 vs 0.8950 (2.54%, z=1.0) | yes | **differs** |
+    | `density_parity` | mt_jura | `torchregress_MAF` | `sbi_MAF` | 3 | NLL 1.8441 vs 1.8248 (1.06%, z=0.1)<br>CRPS 0.2715 vs 0.2787 (2.58%, z=0.5)<br>Coverage 0.8904 vs 0.8935 (0.35%, z=0.1) | yes | **differs** |
+    | `density_parity` | mt_jura | `torchregress_MAF` | `sbi_zuko_MAF` | 3 | NLL 1.8441 vs 1.9014 (3.01%, z=0.3)<br>CRPS 0.2715 vs 0.2651 (2.36%, z=0.4)<br>Coverage 0.8904 vs 0.8642 (2.95%, z=2.8) | no | **differs** |
+    | `density_parity` | mt_jura | `torchregress_MDN` | `sbi_MDN` | 3 | NLL 1.7917 vs 1.8372 (2.48%, z=0.4)<br>CRPS 0.2843 vs 0.2829 (0.51%, z=0.2)<br>Coverage 0.8981 vs 0.9028 (0.51%, z=0.3) | yes | **differs** |
+    | `density_parity` | mt_jura | `torchregress_NSF` | `sbi_NSF` | 3 | NLL 1.6867 vs 1.7568 (3.99%, z=0.6)<br>CRPS 0.2646 vs 0.2667 (0.80%, z=0.4)<br>Coverage 0.8302 vs 0.8194 (1.30%, z=0.5) | yes | **differs** |
+    | `density_parity` | mt_jura | `torchregress_NSF` | `sbi_zuko_NSF` | 3 | NLL 1.6867 vs 1.6731 (0.81%, z=0.1)<br>CRPS 0.2646 vs 0.2587 (2.24%, z=1.3)<br>Coverage 0.8302 vs 0.8272 (0.37%, z=0.1) | yes | **differs** |
+    | `density_parity` | mt_rf1 | `torchregress_MAF` | `sbi_MAF` | 3 | NLL -14.1784 vs -13.4306 (5.57%, z=0.4)<br>CRPS 0.0324 vs 0.0379 (14.55%, z=0.6)<br>Coverage 0.9065 vs 0.9145 (0.87%, z=2.8) | no | **differs** |
+    | `density_parity` | mt_rf1 | `torchregress_MAF` | `sbi_zuko_MAF` | 3 | NLL -14.1784 vs -14.4136 (1.63%, z=0.6)<br>CRPS 0.0324 vs 0.0316 (2.40%, z=0.4)<br>Coverage 0.9065 vs 0.9100 (0.38%, z=0.9) | yes | **differs** |
+    | `density_parity` | mt_rf1 | `torchregress_MDN` | `sbi_MDN` | 3 | NLL -13.2003 vs -13.4057 (1.53%, z=0.6)<br>CRPS 0.0581 vs 0.0459 (20.95%, z=2.6)<br>Coverage 0.9259 vs 0.9316 (0.62%, z=1.0) | no | **differs** |
+    | `density_parity` | mt_rf1 | `torchregress_NSF` | `sbi_NSF` | 3 | NLL -16.1951 vs -18.1436 (10.74%, z=2.3)<br>CRPS 0.0312 vs 0.0231 (25.97%, z=2.0)<br>Coverage 0.9144 vs 0.9116 (0.31%, z=0.3) | no | **differs** |
+    | `density_parity` | mt_rf1 | `torchregress_NSF` | `sbi_zuko_NSF` | 3 | NLL -16.1951 vs -14.5930 (10.98%, z=1.6)<br>CRPS 0.0312 vs 0.0390 (19.95%, z=1.2)<br>Coverage 0.9144 vs 0.9063 (0.88%, z=0.9) | yes | **differs** |
+    | `density_parity` | mt_scm20d | `torchregress_MAF` | `sbi_MAF` | 3 | NLL -1.6260 vs -1.6556 (1.79%, z=0.1)<br>CRPS 0.1988 vs 0.1906 (4.13%, z=1.0)<br>Coverage 0.8771 vs 0.8706 (0.74%, z=0.5) | yes | **differs** |
+    | `density_parity` | mt_scm20d | `torchregress_MAF` | `sbi_zuko_MAF` | 3 | NLL -1.6260 vs -1.5976 (1.77%, z=0.1)<br>CRPS 0.1988 vs 11378.0 (100.00%, z=1.0)<br>Coverage 0.8771 vs 0.8772 (0.01%, z=0.0) | yes | **differs** |
+    | `density_parity` | mt_scm20d | `torchregress_MDN` | `sbi_MDN` | 3 | NLL -0.7980 vs -0.2820 (51.60%, z=3.6)<br>CRPS 0.2483 vs 0.2624 (5.36%, z=2.0)<br>Coverage 0.8903 vs 0.8982 (0.89%, z=1.1) | no | **differs** |
+    | `density_parity` | mt_scm20d | `torchregress_NSF` | `sbi_NSF` | 3 | NLL -2.5269 vs -2.1533 (17.35%, z=2.3)<br>CRPS 0.1916 vs 0.1849 (3.51%, z=1.8)<br>Coverage 0.8620 vs 0.8594 (0.30%, z=0.5) | no | **differs** |
+    | `density_parity` | mt_scm20d | `torchregress_NSF` | `sbi_zuko_NSF` | 3 | NLL -2.5269 vs -2.4809 (1.85%, z=0.2)<br>CRPS 0.1916 vs 0.1906 (0.52%, z=0.2)<br>Coverage 0.8620 vs 0.8708 (1.02%, z=2.9) | no | close |
+    | `missing_data` | california_housing | `Linear_PropensityWeighted` | `sklearn_IPW` | 3 | RMSE 0.8028 vs 0.8029 (4.8e-03%, z=0.0) | yes | close |
+    | `missing_data` | diabetes | `Linear_PropensityWeighted` | `sklearn_IPW` | 3 | RMSE 54.3471 vs 54.2739 (0.13%, z=0.1) | yes | close |
+    | `missing_data` | folktables_income | `Linear_PropensityWeighted` | `sklearn_IPW` | 3 | RMSE 74768.4 vs 74295.5 (0.63%, z=2.2) | no | close |
+    | `robust_regression` | california_housing | `MAE_Linear` | `sklearn_QuantileRegressor` | 3 | RMSE 0.8248 vs 0.8243 (0.06%, z=1.8)<br>MAE 0.5084 vs 0.5084 (0.01%, z=3.2) | no | close |
+    | `robust_regression` | housing_outliers | `MAE_Linear` | `sklearn_QuantileRegressor` | 3 | RMSE 0.8261 vs 0.8273 (0.14%, z=0.1)<br>MAE 0.5142 vs 0.5143 (0.01%, z=0.0) | yes | close |
+    | `robust_regression` | synthetic_outliers | `MAE_Linear` | `sklearn_QuantileRegressor` | 3 | RMSE 0.7607 vs 0.7612 (0.07%, z=11.6)<br>MAE 0.5105 vs 0.5106 (0.03%, z=9.8) | no | close |
+    | `robust_regression` | zurich_delays | `MAE_Linear` | `sklearn_QuantileRegressor` | 3 | RMSE 121.1 vs 121.1 (9.2e-03%, z=1.7)<br>MAE 59.0513 vs 59.0482 (5.3e-03%, z=2.0) | yes | close |
+    | `sbi_parity` | sbibm_bernoulli_glm | `torchregress_MAF` | `sbi_NPE_MAF` | 3 | C2ST 0.6204 vs 0.5984 (3.54%, z=3.0)<br>NLL 2.3063 vs 2.2376 (3.07%, z=1.6) | no | **differs** |
+    | `sbi_parity` | sbibm_bernoulli_glm | `torchregress_MDN` | `sbi_NPE_MDN` | 3 | C2ST 0.6525 vs 0.6540 (0.22%, z=0.1)<br>NLL 2.5280 vs 2.5348 (0.27%, z=0.1) | yes | close |
+    | `sbi_parity` | sbibm_bernoulli_glm | `torchregress_NSF` | `sbi_NPE` | 3 | C2ST 0.6665 vs 0.6450 (3.23%, z=2.0)<br>NLL 2.5404 vs 2.4952 (1.81%, z=5.0) | no | **differs** |
+    | `sbi_parity` | sbibm_gaussian_linear | `torchregress_MAF` | `sbi_NPE_MAF` | 3 | C2ST 0.5342 vs 0.5277 (1.22%, z=1.1)<br>NLL -0.7214 vs -0.7260 (0.46%, z=0.4) | yes | close |
+    | `sbi_parity` | sbibm_gaussian_linear | `torchregress_MDN` | `sbi_NPE_MDN` | 3 | C2ST 0.5448 vs 0.5544 (1.72%, z=1.4)<br>NLL -0.6321 vs -0.5934 (3.87%, z=1.8) | yes | **differs** |
+    | `sbi_parity` | sbibm_gaussian_linear | `torchregress_NSF` | `sbi_NPE` | 3 | C2ST 0.5395 vs 0.5312 (1.53%, z=1.8)<br>NLL -0.6262 vs -0.5159 (11.03%, z=9.0) | no | **differs** |
+    | `sbi_parity` | sbibm_gaussian_mixture | `torchregress_MAF` | `sbi_NPE_MAF` | 3 | C2ST 0.7362 vs 0.7336 (0.35%, z=0.7)<br>NLL 1.8026 vs 1.7400 (3.60%, z=6.2) | no | **differs** |
+    | `sbi_parity` | sbibm_gaussian_mixture | `torchregress_MDN` | `sbi_NPE_MDN` | 3 | C2ST 0.5689 vs 0.6006 (5.29%, z=4.5)<br>NLL 1.0027 vs 1.0259 (2.26%, z=0.8) | no | **differs** |
+    | `sbi_parity` | sbibm_gaussian_mixture | `torchregress_NSF` | `sbi_NPE` | 3 | C2ST 0.5759 vs 0.5843 (1.44%, z=0.6)<br>NLL 1.0174 vs 1.0597 (3.99%, z=2.6) | no | **differs** |
+    | `sbi_parity` | sbibm_slcp | `torchregress_MAF` | `sbi_NPE_MAF` | 3 | C2ST 0.9159 vs 0.9364 (2.18%, z=1.1)<br>NLL 5.6750 vs 5.9485 (4.60%, z=2.1) | no | **differs** |
+    | `sbi_parity` | sbibm_slcp | `torchregress_MDN` | `sbi_NPE_MDN` | 3 | C2ST 0.9290 vs 0.8665 (6.72%, z=2.3)<br>NLL 5.7807 vs 5.1292 (12.70%, z=3.5) | no | **differs** |
+    | `sbi_parity` | sbibm_slcp | `torchregress_NSF` | `sbi_NPE` | 3 | C2ST 0.8478 vs 0.8535 (0.67%, z=0.5)<br>NLL 4.9015 vs 4.5723 (7.20%, z=5.1) | no | **differs** |
+    | `sbi_parity` | sbibm_twomoons | `torchregress_MAF` | `sbi_NPE_MAF` | 3 | C2ST 0.5560 vs 0.6823 (18.50%, z=1.5)<br>NLL -3.2947 vs -2.7856 (18.27%, z=1.5) | yes | **differs** |
+    | `sbi_parity` | sbibm_twomoons | `torchregress_MDN` | `sbi_NPE_MDN` | 3 | C2ST 0.5844 vs 0.6316 (7.47%, z=0.9)<br>NLL -3.2029 vs -2.7931 (14.67%, z=2.0) | no | **differs** |
+    | `sbi_parity` | sbibm_twomoons | `torchregress_NSF` | `sbi_NPE` | 3 | C2ST 0.5259 vs 0.5245 (0.27%, z=0.2)<br>NLL -3.5691 vs -3.5393 (0.84%, z=0.7) | yes | close |
+    | `streaming` | california_housing | `BayesianLinearHead` | `river_BayesianLinearRegression` | 3 | RMSE 0.4530 vs 0.4544 (0.32%, z=1.1)<br>NLL 0.6011 vs 0.9374 (33.63%, z=109.0)<br>Coverage 0.9224 vs 0.9847 (6.32%, z=24.0) | no | **differs** |
+    | `streaming` | diabetes | `BayesianLinearHead` | `river_BayesianLinearRegression` | 3 | RMSE 47.8594 vs 49.8827 (4.06%, z=5.6)<br>NLL 5.3285 vs 5.5496 (3.98%, z=36.3)<br>Coverage 0.8697 vs 0.9348 (6.97%, z=6.9) | no | **differs** |
+    | `streaming` | folktables_income | `BayesianLinearHead` | `river_BayesianLinearRegression` | 3 | RMSE 56639.7 vs 56699.0 (0.10%, z=0.4)<br>NLL 12.2714 vs 12.6079 (2.67%, z=85.7)<br>Coverage 0.9483 vs 0.9850 (3.73%, z=53.3) | no | **differs** |
+    | `stress_matrix` | stress_ood | `stress_ood/GaussianNLL` | `stress_ood/luqbox_GaussianNLL` | 3 | RMSE 0.4367 vs 0.4717 (7.42%, z=2.0)<br>NLL 9.5852 vs 7.7742 (23.30%, z=0.4) | no | **differs** |
+    | `stress_matrix` | stress_ood | `stress_ood/MC_Dropout` | `stress_ood/luqbox_MCDropout` | 3 | RMSE 0.5470 vs 0.5423 (0.86%, z=0.1)<br>NLL 1.3214 vs 1.0944 (20.74%, z=0.8) | yes | **differs** |
 
 ## Method pairs
 
 The same method with each library's own model or training recipe. A difference is not a defect by itself.
 
-??? abstract "All 73 method pairs"
+??? abstract "All 85 method pairs"
 
     | Suite | Dataset | torchregress | Comparator | Seeds | Key metrics: tr vs comp (rel. diff, z) | Within noise | Verdict |
     | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `age_regression` | ixi_brainage | `CNN+GaussianNLL` | `torch_uncertainty` | 3 | RMSE 16.8909 vs 21.9184 (22.94%, z=1.5)<br>NLL 4.2584 vs 4.5153 (5.69%, z=1.7) | yes | **differs** |
-    | `age_regression` | ixi_brainage | `ResNet+GaussianNLL` | `timm_resnet18+GaussianNLL` | 3 | RMSE 11.5590 vs 11.9945 (3.63%, z=1.7)<br>NLL 18.1356 vs 14.8417 (22.19%, z=0.4) | yes | **differs** |
-    | `age_regression` | synthetic_image_regression | `CNN+GaussianNLL` | `torch_uncertainty` | 3 | RMSE 0.0572 vs 0.2333 (75.50%, z=85.2)<br>NLL -1.4404 vs -0.0365 (140.39%, z=50.7) | no | **differs** |
-    | `age_regression` | synthetic_image_regression | `ResNet+GaussianNLL` | `timm_resnet18+GaussianNLL` | 3 | RMSE 0.0779 vs 0.0679 (12.87%, z=0.9)<br>NLL -1.1572 vs -1.0695 (8.20%, z=0.9) | yes | **differs** |
-    | `age_regression` | udacity_steering | `CNN+GaussianNLL` | `torch_uncertainty` | 3 | RMSE 0.3268 vs 0.3447 (5.21%, z=3.6)<br>NLL 0.0473 vs 0.3505 (30.32%, z=3.1) | no | **differs** |
-    | `age_regression` | udacity_steering | `ResNet+GaussianNLL` | `timm_resnet18+GaussianNLL` | 3 | RMSE 0.2408 vs 0.2442 (1.39%, z=0.4)<br>NLL 0.3541 vs 2.1897 (83.83%, z=1.6) | yes | **differs** |
-    | `causal` | folktables_causal | `DR` | `EconML_DRLearner` | 3 | ATEErr 0.5473 vs 0.5349 (2.27%, z=0.4)<br>PEHE 1.1839 vs 1.1256 (4.93%, z=0.2) | yes | **differs** |
-    | `causal` | ihdp | `DR` | `EconML_DRLearner` | 3 | ATEErr 2.1759 vs 2.0880 (4.04%, z=1.8)<br>PEHE 2.3460 vs 2.2465 (4.24%, z=1.6) | yes | **differs** |
-    | `censored` | survset_hdfail | `AFT` | `lifelines_LogNormalAFT` | 3 | RMSE 849.9 vs 6353.3 (86.62%, z=17553.9)<br>Concordance 0.8913 vs 0.8943 (0.34%, z=3.6) | no | **differs** |
-    | `censored` | synthetic_censored | `AFT` | `lifelines_LogNormalAFT` | 3 | RMSE 3.6900 vs 1.1939 (67.64%, z=8.6)<br>Concordance 0.8498 vs 0.9567 (11.18%, z=4.9) | no | **differs** |
-    | `censored_imaging` | bbbc_censored | `AFT` | `lifelines_LogNormalAFT` | 3 | RMSE 47.0337 vs 101.8 (53.79%, z=102.7) | no | **differs** |
-    | `censored_imaging` | tcga_survival | `AFT` | `lifelines_LogNormalAFT` | 3 | RMSE 796.8 vs 4727.3 (83.14%, z=117.2) | no | **differs** |
-    | `density_parity` | california_housing | `torchregress_NSF` | `pzflow_NSF` | 3 | NLL 0.2378 vs 0.3155 (7.78%, z=2.0)<br>CRPS 0.2369 vs 0.2349 (0.81%, z=0.4)<br>Cov90_marg 0.8767 vs 0.8607 (1.83%, z=0.7) | no | **differs** |
-    | `density_parity` | california_housing | `torchregress_NSF` | `sbi_NPE_NSF` | 3 | NLL 0.2378 vs 0.2516 (1.39%, z=0.7)<br>CRPS 0.2369 vs 0.2414 (1.90%, z=0.8)<br>Cov90_marg 0.8767 vs 0.8947 (2.01%, z=1.4) | yes | **differs** |
-    | `density_parity` | energy_efficiency | `torchregress_NSF` | `pzflow_NSF` | 3 | NLL -1.3509 vs -2.1681 (37.69%, z=2.9)<br>CRPS 0.1397 vs 0.1152 (17.55%, z=3.0)<br>Cov90_marg 0.8853 vs 0.8752 (1.14%, z=0.7) | no | **differs** |
-    | `density_parity` | energy_efficiency | `torchregress_NSF` | `sbi_NPE_NSF` | 3 | NLL -1.3509 vs -1.5914 (15.11%, z=1.1)<br>CRPS 0.1397 vs 0.1455 (4.03%, z=0.8)<br>Cov90_marg 0.8853 vs 0.8997 (1.60%, z=0.9) | yes | **differs** |
-    | `density_parity` | mt_enb | `torchregress_NSF` | `pzflow_NSF` | 3 | NLL -1.7311 vs -2.2723 (23.82%, z=3.2)<br>CRPS 0.1224 vs 0.1101 (10.07%, z=2.0)<br>Cov90_marg 0.9069 vs 0.8680 (4.30%, z=5.4) | no | **differs** |
-    | `density_parity` | mt_enb | `torchregress_NSF` | `sbi_NPE_NSF` | 3 | NLL -1.7311 vs -1.6486 (5.01%, z=0.7)<br>CRPS 0.1224 vs 0.1411 (13.24%, z=3.3)<br>Cov90_marg 0.9069 vs 0.9167 (1.06%, z=0.6) | no | **differs** |
-    | `density_parity` | mt_jura | `torchregress_NSF` | `pzflow_NSF` | 3 | NLL 1.6085 vs 2.6439 (39.16%, z=9.6)<br>CRPS 0.2670 vs 0.2495 (6.55%, z=2.3)<br>Cov90_marg 0.8519 vs 0.7284 (14.49%, z=25.3) | no | **differs** |
-    | `density_parity` | mt_jura | `torchregress_NSF` | `sbi_NPE_NSF` | 3 | NLL 1.6085 vs 1.8902 (14.91%, z=2.8)<br>CRPS 0.2670 vs 0.2759 (3.23%, z=0.8)<br>Cov90_marg 0.8519 vs 0.8858 (3.83%, z=1.8) | no | **differs** |
-    | `density_parity` | mt_rf1 | `torchregress_NSF` | `pzflow_NSF` | 3 | NLL -15.0640 vs -3.3006 (356.40%, z=6.0)<br>CRPS 0.0385 vs nan (n/a)<br>Cov90_marg 0.9013 vs 0.8961 (0.58%, z=0.5) | - | **differs** |
-    | `density_parity` | mt_rf1 | `torchregress_NSF` | `sbi_NPE_NSF` | 3 | NLL -15.0640 vs -10.4751 (43.81%, z=2.6)<br>CRPS 0.0385 vs 0.0873 (55.85%, z=2.7)<br>Cov90_marg 0.9013 vs 0.8978 (0.39%, z=0.3) | no | **differs** |
-    | `density_parity` | mt_scm20d | `torchregress_NSF` | `pzflow_NSF` | 3 | NLL -2.5702 vs -1.3180 (95.01%, z=8.9)<br>CRPS 0.1925 vs 0.1570 (18.42%, z=11.1)<br>Cov90_marg 0.8669 vs 0.8141 (6.09%, z=8.2) | no | **differs** |
-    | `density_parity` | mt_scm20d | `torchregress_NSF` | `sbi_NPE_NSF` | 3 | NLL -2.5702 vs -0.3514 (221.88%, z=16.9)<br>CRPS 0.1925 vs 0.2526 (23.81%, z=21.9)<br>Cov90_marg 0.8669 vs 0.8798 (1.47%, z=3.1) | no | **differs** |
-    | `density_parity` | pzflow_galaxies | `torchregress_NSF` | `pzflow_NSF` | 3 | NLL -2.6724 vs -2.9965 (10.81%, z=8.0)<br>CRPS 0.0167 vs 0.0121 (27.43%, z=9.9)<br>Cov90_marg 0.9090 vs 0.9143 (0.58%, z=0.5) | no | **differs** |
-    | `density_parity` | pzflow_galaxies | `torchregress_NSF` | `sbi_NPE_NSF` | 3 | NLL -2.6724 vs -2.8234 (5.35%, z=3.9)<br>CRPS 0.0167 vs 0.0282 (40.85%, z=5.5)<br>Cov90_marg 0.9090 vs 0.8890 (2.20%, z=2.0) | no | **differs** |
-    | `ensembles` | california_housing | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 0.5882 vs 0.5695 (3.18%, z=5.4) | no | **differs** |
-    | `ensembles` | diabetes | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 59.7686 vs 51.6778 (13.54%, z=2.6) | no | **differs** |
-    | `ensembles` | make_regression_synthetic | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 15.7502 vs 14.9234 (5.25%, z=7.3) | no | **differs** |
-    | `ensembles` | synthetic_hetero | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 0.3814 vs 0.3736 (2.04%, z=1.3) | yes | **differs** |
-    | `ensembles` | synthetic_outliers | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 1.2522 vs 1.2553 (0.25%, z=1.7) | yes | close |
-    | `ensembles` | tabred_cooking | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 0.5551 vs 0.4743 (14.54%, z=23.1) | no | **differs** |
-    | `ensembles` | tabred_delivery | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 0.6517 vs 0.5545 (14.91%, z=35.0) | no | **differs** |
-    | `ensembles` | tabred_maps | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 0.1831 vs 0.1611 (12.04%, z=14.7) | no | **differs** |
-    | `ensembles` | tabred_weather | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 1.8358 vs 1.6762 (8.69%, z=23.3) | no | **differs** |
-    | `ensembles` | zurich_delays | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 111.5 vs 111.1 (0.30%, z=0.2) | yes | close |
-    | `image_ensembles_uq` | synthetic_image_regression | `MC_Dropout` | `luqbox_MCDropout` | 3 | RMSE 0.0567 vs 0.0787 (27.98%, z=2.7)<br>NLL -0.1096 vs -0.8788 (76.92%, z=3.6) | no | **differs** |
-    | `label_shift` | california_housing | `LibDomainClassifier` | `DomainClassifier` | 3 | WeightRMSE 0.4592 vs 0.8611 (46.67%, z=9.3)<br>RMSE 0.5822 vs 0.5822 (0, z=0.0) | no | **differs** |
-    | `label_shift` | diabetes | `LibDomainClassifier` | `DomainClassifier` | 3 | WeightRMSE 0.4745 vs 0.5654 (16.07%, z=4.5)<br>RMSE 53.1711 vs 53.1711 (0, z=0.0) | no | **differs** |
-    | `label_shift` | folktables_income | `LibDomainClassifier` | `DomainClassifier` | 3 | WeightRMSE 0.4135 vs 5.9586 (93.06%, z=3.9)<br>RMSE 80119.7 vs 80119.7 (0, z=0.0) | no | **differs** |
-    | `missing_data` | california_housing | `PropensityWeighted` | `sklearn_IPW` | 3 | RMSE 0.7527 vs 0.8029 (6.25%, z=0.4) | yes | **differs** |
-    | `missing_data` | diabetes | `PropensityWeighted` | `sklearn_IPW` | 3 | RMSE 54.8692 vs 54.2739 (1.08%, z=1.6) | yes | close |
-    | `missing_data` | folktables_income | `PropensityWeighted` | `sklearn_IPW` | 3 | RMSE 82628.1 vs 74295.5 (10.08%, z=6.6) | no | **differs** |
-    | `ordinal` | folktables_decile | `CumulativeLink` | `statsmodels_OrderedModel` | 3 | MAE 1.4660 vs 1.5238 (3.80%, z=16.8)<br>QWK 0.7224 vs 0.7300 (1.04%, z=25.6) | no | **differs** |
-    | `ordinal` | synthetic_ordinal | `CumulativeLink` | `statsmodels_OrderedModel` | 3 | MAE 0.2692 vs 0.2500 (7.12%, z=3.3)<br>QWK 0.9298 vs 0.9357 (0.64%, z=3.4) | no | **differs** |
-    | `ppi` | california_housing | `PPI_Mean` | `PPI_py_Mean` | 3 | Estimate 1.9805 vs 1.9806 (7.8e-03%, z=0.0)<br>CIWidth 0.2082 vs 0.2102 (0.94%, z=0.2) | yes | close |
-    | `ppi` | california_housing | `PPI_Quantile` | `PPI_py_Quantile` | 3 | Estimate 1.7457 vs 1.7574 (0.67%, z=0.2)<br>CIWidth 0.4767 vs 0.4751 (0.35%, z=0.0) | yes | close |
-    | `ppi` | diabetes | `PPI_Mean` | `PPI_py_Mean` | 3 | Estimate 150.6 vs 150.6 (0.02%, z=0.0)<br>CIWidth 31.3126 vs 27.1887 (13.17%, z=2.3) | no | **differs** |
-    | `ppi` | diabetes | `PPI_Quantile` | `PPI_py_Quantile` | 3 | Estimate 129.2 vs 142.6 (9.34%, z=0.8)<br>CIWidth 76.2911 vs 76.7340 (0.58%, z=0.0) | yes | **differs** |
-    | `ppi` | folktables_income | `PPI_Mean` | `PPI_py_Mean` | 3 | Estimate 68391.6 vs 67143.0 (1.83%, z=0.3)<br>CIWidth 30454.0 vs 31298.5 (2.70%, z=0.3) | yes | **differs** |
-    | `ppi` | folktables_income | `PPI_Quantile` | `PPI_py_Quantile` | 3 | Estimate 39529.2 vs 39977.3 (1.12%, z=0.1)<br>CIWidth 24257.0 vs 23974.6 (1.16%, z=0.0) | yes | close |
-    | `pzflow_parity` | energy_efficiency | `torchregress_NSF` | `normflows_NSF` | 0 | no common ok seeds | - | n/a |
-    | `pzflow_parity` | energy_efficiency | `torchregress_NSF` | `pzflow_NSF` | 3 | NLL 2.6066 vs 2.4945 (4.49%, z=0.8)<br>IntervalScore 7.9387 vs 32.5117 (75.58%, z=59.2)<br>Coverage 0.9278 vs 0.8939 (3.65%, z=3.3) | no | **differs** |
-    | `pzflow_parity` | pzflow_galaxies | `torchregress_NSF` | `normflows_NSF` | 0 | no common ok seeds | - | n/a |
-    | `pzflow_parity` | pzflow_galaxies | `torchregress_NSF` | `pzflow_NSF` | 3 | NLL 11.3800 vs 21.0829 (46.02%, z=26.9)<br>IntervalScore 0.0818 vs 2.0272 (95.96%, z=793.4)<br>Coverage 0.8887 vs 0.8971 (0.94%, z=0.5) | no | **differs** |
-    | `pzflow_parity` | synthetic_cond_gaussian | `torchregress_NSF` | `normflows_NSF` | 0 | no common ok seeds | - | n/a |
-    | `pzflow_parity` | synthetic_cond_gaussian | `torchregress_NSF` | `pzflow_NSF` | 3 | NLL 5.9795 vs 7.1500 (16.37%, z=4.0)<br>IntervalScore 1.4719 vs 11.6726 (87.39%, z=283.8)<br>Coverage 0.8306 vs 0.9000 (7.72%, z=5.9) | no | **differs** |
-    | `pzflow_parity` | synthetic_cond_nongaussian | `torchregress_NSF` | `normflows_NSF` | 0 | no common ok seeds | - | n/a |
-    | `pzflow_parity` | synthetic_cond_nongaussian | `torchregress_NSF` | `pzflow_NSF` | 3 | NLL 4.0895 vs 4.7856 (14.55%, z=5.7)<br>IntervalScore 3.4259 vs 12.5392 (72.68%, z=153.8)<br>Coverage 0.8150 vs 0.8928 (8.71%, z=2.4) | no | **differs** |
-    | `r2c_conformal` | california_housing | `R2C+Softmax` | `torchcp_R2C` | 3 | IntervalScore 2.6816 vs 5.6522 (52.56%, z=49.2)<br>Coverage 0.9582 vs 0.9542 (0.42%, z=0.1)<br>Width 2.1722 vs 5.1647 (57.94%, z=5.6) | no | **differs** |
-    | `r2c_conformal` | diabetes | `R2C+Softmax` | `torchcp_R2C` | 3 | IntervalScore 288.8 vs 352.9 (18.16%, z=3.5)<br>Coverage 0.9950 vs 1.0000 (0.50%, z=2.0)<br>Width 288.8 vs 352.9 (18.17%, z=3.5) | no | **differs** |
-    | `r2c_conformal` | house_sales | `R2C+Softmax` | `torchcp_R2C` | 3 | IntervalScore 6.751e+05 vs 4.697e+06 (85.63%, z=806.8)<br>Coverage 0.9917 vs 0.0000 (100.00%, z=2248.9)<br>Width 6.499e+05 vs 0.0000 (100.00%, z=116.0) | no | **differs** |
-    | `r2c_conformal` | openml_year | `R2C+Softmax` | `torchcp_R2C` | 3 | IntervalScore 0.7881 vs 3.0270 (73.96%, z=3.1)<br>Coverage 0.9471 vs 0.6020 (36.44%, z=2.1)<br>Width 0.6418 vs 0.9639 (33.42%, z=1.5) | no | **differs** |
-    | `r2c_conformal` | synthetic_hetero | `R2C+Softmax` | `torchcp_R2C` | 3 | IntervalScore 2.0193 vs 8.6797 (76.74%, z=15.2)<br>Coverage 0.9633 vs 0.9917 (2.86%, z=3.3)<br>Width 1.8779 vs 8.4732 (77.84%, z=10.6) | no | **differs** |
-    | `robust_regression` | california_housing | `IRLS` | `statsmodels_RLM` | 3 | RMSE 1.3286 vs 0.8260 (37.83%, z=3.9)<br>MAE 0.9870 vs 0.5127 (48.06%, z=9.0) | no | **differs** |
-    | `robust_regression` | synthetic_outliers | `IRLS` | `statsmodels_RLM` | 3 | RMSE 2.8930 vs 1.3873 (52.05%, z=6.0)<br>MAE 2.3157 vs 0.8415 (63.66%, z=7.1) | no | **differs** |
-    | `robust_regression` | zurich_delays | `IRLS` | `statsmodels_RLM` | 3 | RMSE 152.3 vs 119.7 (21.41%, z=11.1)<br>MAE 98.8364 vs 59.4249 (39.88%, z=12.8) | no | **differs** |
-    | `sbi_parity` | sbibm_bernoulli_glm | `torchregress_NSF` | `pzflow_NSF` | 3 | C2ST 0.7493 vs 0.8006 (6.41%, z=6.2)<br>MeanRMSE 0.7053 vs 0.5768 (18.22%, z=2.3) | no | **differs** |
-    | `sbi_parity` | sbibm_gaussian_linear | `torchregress_NSF` | `pzflow_NSF` | 3 | C2ST 0.6285 vs 0.7928 (20.73%, z=11.9)<br>MeanRMSE 0.1991 vs 0.2056 (3.14%, z=0.6) | no | **differs** |
-    | `sbi_parity` | sbibm_gaussian_mixture | `torchregress_NSF` | `pzflow_NSF` | 3 | C2ST 0.6236 vs 0.5546 (11.06%, z=2.9)<br>MeanRMSE 0.1996 vs 0.1068 (46.48%, z=3.2) | no | **differs** |
-    | `sbi_parity` | sbibm_slcp | `torchregress_NSF` | `pzflow_NSF` | 3 | C2ST 0.8231 vs 0.8591 (4.19%, z=1.3)<br>MeanRMSE 0.8784 vs 1.0855 (19.08%, z=1.4) | yes | **differs** |
-    | `sbi_parity` | sbibm_twomoons | `torchregress_NSF` | `pzflow_NSF` | 3 | C2ST 0.5731 vs 0.5167 (9.84%, z=1.2)<br>MeanRMSE 0.0161 vs 0.0425 (62.20%, z=2.7) | no | **differs** |
-    | `stress_matrix` | stress_ood | `stress_ood/MC_Dropout` | `stress_ood/luqbox_MCDropout` | 3 | RMSE 0.6794 vs 0.7663 (11.34%, z=1.5)<br>NLL 1.8226 vs 1.1330 (60.86%, z=6.0) | no | **differs** |
+    | `causal` | housing_effects | `DoublyRobust` | `EconML_LinearDRLearner` | 3 | Bias 0.0081 vs 0.0034 (58.29%, z=2.0)<br>RMSE 0.0825 vs 0.0886 (6.84%, z=0.6)<br>CIWidth 0.3235 vs 0.3381 (4.32%, z=3.0)<br>PEHE 0.5741 vs 0.5758 (0.30%, z=0.3) | no | **differs** |
+    | `causal` | ihdp | `DoublyRobust` | `EconML_LinearDRLearner` | 3 | Bias -0.0675 vs -0.1658 (59.28%, z=256993018215.0)<br>RMSE 0.1677 vs 0.3989 (57.96%, z=4364621396644.5)<br>CIWidth 1.0782 vs 1.0044 (6.84%, z=35596009345.2)<br>PEHE 2.1210 vs 2.2688 (6.52%, z=117824923682.1) | no | **differs** |
+    | `censored` | survset_hdfail | `AFT` | `ngboost_LogNormal` | 3 | NLL_Censored 0.4597 vs 0.4859 (2.63%, z=9.3)<br>Concordance 0.8849 vs 0.8610 (2.70%, z=8.8) | no | **differs** |
+    | `censored` | synthetic_censored | `AFT` | `ngboost_LogNormal` | 3 | NLL_Censored -0.4292 vs -0.3772 (5.20%, z=4.6)<br>Concordance 0.9503 vs 0.9466 (0.40%, z=3.3) | no | **differs** |
+    | `density_parity` | california_housing | `torchregress_NSF` | `pzflow_NSF` | 3 | NLL 0.2658 vs 0.3045 (3.88%, z=1.1)<br>CRPS 0.2335 vs 0.2317 (0.74%, z=0.3)<br>Coverage 0.8840 vs 0.8827 (0.15%, z=0.1) | yes | **differs** |
+    | `density_parity` | california_housing | `torchregress_NSF` | `sbi_NPE_NSF` | 3 | NLL 0.2658 vs 0.3027 (3.69%, z=1.2)<br>CRPS 0.2335 vs 0.2490 (6.25%, z=2.8)<br>Coverage 0.8840 vs 0.9003 (1.81%, z=1.3) | no | **differs** |
+    | `density_parity` | energy_efficiency | `torchregress_NSF` | `pzflow_NSF` | 3 | NLL -1.5374 vs -1.9332 (20.48%, z=1.9)<br>CRPS 0.1341 vs 0.1105 (17.64%, z=2.6)<br>Coverage 0.9004 vs 0.8759 (2.72%, z=0.9) | no | **differs** |
+    | `density_parity` | energy_efficiency | `torchregress_NSF` | `sbi_NPE_NSF` | 3 | NLL -1.5374 vs -1.5558 (1.18%, z=0.1)<br>CRPS 0.1341 vs 0.1458 (7.97%, z=1.3)<br>Coverage 0.9004 vs 0.9062 (0.64%, z=0.6) | yes | **differs** |
+    | `density_parity` | mt_enb | `torchregress_NSF` | `pzflow_NSF` | 3 | NLL -1.8102 vs -2.0777 (12.88%, z=0.8)<br>CRPS 0.1152 vs 0.1051 (8.77%, z=0.5)<br>Coverage 0.8723 vs 0.8593 (1.49%, z=0.4) | yes | **differs** |
+    | `density_parity` | mt_enb | `torchregress_NSF` | `sbi_NPE_NSF` | 3 | NLL -1.8102 vs -1.7699 (2.28%, z=0.1)<br>CRPS 0.1152 vs 0.1412 (18.42%, z=1.4)<br>Coverage 0.8723 vs 0.9188 (5.06%, z=2.3) | no | **differs** |
+    | `density_parity` | mt_jura | `torchregress_NSF` | `pzflow_NSF` | 3 | NLL 1.6867 vs 2.0037 (15.82%, z=2.0)<br>CRPS 0.2646 vs 0.2560 (3.26%, z=1.0)<br>Coverage 0.8302 vs 0.8627 (3.76%, z=1.2) | no | **differs** |
+    | `density_parity` | mt_jura | `torchregress_NSF` | `sbi_NPE_NSF` | 3 | NLL 1.6867 vs 2.1185 (20.38%, z=1.8)<br>CRPS 0.2646 vs 0.2992 (11.55%, z=2.2)<br>Coverage 0.8302 vs 0.9182 (9.58%, z=3.5) | no | **differs** |
+    | `density_parity` | mt_rf1 | `torchregress_NSF` | `pzflow_NSF` | 3 | NLL -16.1951 vs -5.4036 (199.71%, z=6.1)<br>CRPS 0.0312 vs 0.1152 (72.88%, z=4.3)<br>Coverage 0.9144 vs 0.9101 (0.47%, z=0.4) | no | **differs** |
+    | `density_parity` | mt_rf1 | `torchregress_NSF` | `sbi_NPE_NSF` | 3 | NLL -16.1951 vs -13.3623 (21.20%, z=2.7)<br>CRPS 0.0312 vs 0.0654 (52.23%, z=5.0)<br>Coverage 0.9144 vs 0.9114 (0.32%, z=0.4) | no | **differs** |
+    | `density_parity` | mt_scm20d | `torchregress_NSF` | `pzflow_NSF` | 3 | NLL -2.5269 vs -1.2186 (107.36%, z=6.2)<br>CRPS 0.1916 vs 0.1731 (9.65%, z=6.2)<br>Coverage 0.8620 vs 0.8396 (2.60%, z=3.0) | no | **differs** |
+    | `density_parity` | mt_scm20d | `torchregress_NSF` | `sbi_NPE_NSF` | 3 | NLL -2.5269 vs 0.9290 (345.60%, z=12.3)<br>CRPS 0.1916 vs 0.2987 (35.84%, z=12.3)<br>Coverage 0.8620 vs 0.8945 (3.64%, z=14.9) | no | **differs** |
+    | `ensembles` | california_housing | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 0.5831 vs 0.5695 (2.34%, z=5.3) | no | **differs** |
+    | `ensembles` | diabetes | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 52.7763 vs 51.6778 (2.08%, z=1.3) | yes | **differs** |
+    | `ensembles` | make_regression_synthetic | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 16.3823 vs 14.9234 (8.91%, z=6.9) | no | **differs** |
+    | `ensembles` | synthetic_hetero | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 0.3869 vs 0.3736 (3.43%, z=4.9) | no | **differs** |
+    | `ensembles` | synthetic_outliers | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 1.2374 vs 1.2553 (1.42%, z=4.0) | no | close |
+    | `ensembles` | tabred_cooking | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 0.5126 vs 0.4743 (7.46%, z=17.8) | no | **differs** |
+    | `ensembles` | tabred_delivery | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 0.6012 vs 0.5545 (7.77%, z=14.0) | no | **differs** |
+    | `ensembles` | tabred_maps | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 0.1745 vs 0.1611 (7.67%, z=15.6) | no | **differs** |
+    | `ensembles` | tabred_weather | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 1.7293 vs 1.6762 (3.07%, z=11.0) | no | **differs** |
+    | `ensembles` | zurich_delays | `Stacking` | `sklearn_StackingRegressor` | 3 | RMSE 108.3 vs 111.1 (2.52%, z=2.0) | no | **differs** |
+    | `freia_parity` | california_housing | `NSF` | `FrEIA_cINN` | 3 | NLL 0.4387 vs 0.5495 (11.08%, z=3.0)<br>CRPS 0.2707 vs 0.2791 (3.01%, z=1.0)<br>Coverage 0.8436 vs 0.8876 (4.96%, z=3.3) | no | **differs** |
+    | `freia_parity` | diabetes | `NSF` | `FrEIA_cINN` | 3 | NLL 5.6466 vs 5.4474 (3.66%, z=1.6)<br>CRPS 30.4854 vs 29.6321 (2.80%, z=1.1)<br>Coverage 0.8070 vs 0.8120 (0.62%, z=0.2) | yes | **differs** |
+    | `freia_parity` | openml_year | `NSF` | `FrEIA_cINN` | 3 | NLL 5.5797 vs 10.7798 (48.24%, z=6.5)<br>CRPS 6.2807 vs 6.2704 (0.16%, z=0.2)<br>Coverage 0.3897 vs 0.4228 (7.83%, z=2.2) | no | **differs** |
+    | `joint_regression` | joint_gauss_xcorr | `JointRegressor_Gaussian` | `ngboost_MVN` | 3 | NLL 0.9747 vs 1.8489 (47.28%, z=26.4)<br>EnergyScore 0.4535 vs 0.5614 (19.22%, z=12.6) | no | **differs** |
+    | `joint_regression` | joint_gauss_xcorr | `MixtureCopula+QuantileNet` | `VineCopula+QuantileNet` | 3 | NLL 1.1266 vs 1.2730 (11.50%, z=3.8)<br>EnergyScore 0.4576 vs 0.4595 (0.41%, z=0.2) | no | **differs** |
+    | `joint_regression` | joint_heavy_tail | `JointRegressor_Gaussian` | `ngboost_MVN` | 3 | NLL 3.4952 vs 4.0582 (13.87%, z=5.5)<br>EnergyScore 0.7866 vs 37.8309 (97.92%, z=1.0) | no | **differs** |
+    | `joint_regression` | joint_heavy_tail | `MixtureCopula+QuantileNet` | `VineCopula+QuantileNet` | 3 | NLL 2.5217 vs 2.4510 (2.88%, z=1.2)<br>EnergyScore 0.7395 vs 0.7382 (0.18%, z=0.1) | yes | **differs** |
+    | `joint_regression` | joint_missing | `JointRegressor_Gaussian` | `ngboost_MVN` | 3 | NLL 1.0187 vs 2.0128 (49.39%, z=31.7)<br>EnergyScore 0.4567 vs 0.5734 (20.35%, z=11.6) | no | **differs** |
+    | `joint_regression` | joint_missing | `MixtureCopula+QuantileNet` | `VineCopula+QuantileNet` | 3 | NLL 1.3386 vs 1.4319 (6.52%, z=2.8)<br>EnergyScore 0.4746 vs 0.4728 (0.37%, z=0.2) | no | **differs** |
+    | `joint_regression` | joint_nongauss | `JointRegressor_Gaussian` | `ngboost_MVN` | 3 | NLL 2.5859 vs 2.9773 (13.14%, z=7.9)<br>EnergyScore 0.6595 vs 0.7319 (9.89%, z=7.0) | no | **differs** |
+    | `joint_regression` | joint_nongauss | `MixtureCopula+QuantileNet` | `VineCopula+QuantileNet` | 3 | NLL 2.2913 vs 2.4516 (6.54%, z=2.2)<br>EnergyScore 0.6573 vs 0.6568 (0.08%, z=0.0) | no | **differs** |
+    | `joint_regression` | joint_nuisance_d32 | `JointRegressor_Gaussian` | `ngboost_MVN` | 0 | no common ok seeds | - | n/a |
+    | `joint_regression` | joint_nuisance_d32 | `MixtureCopula+QuantileNet` | `VineCopula+QuantileNet` | 3 | NLL 13.9777 vs -6.2983 (321.93%, z=86.4)<br>EnergyScore 2.1461 vs 2.1117 (1.60%, z=1.4) | no | **differs** |
+    | `joint_regression` | joint_nuisance_d8 | `JointRegressor_Gaussian` | `ngboost_MVN` | 3 | NLL -1.0385 vs 5.8539 (117.74%, z=154.0)<br>EnergyScore 0.9445 vs 1.3675 (30.93%, z=47.9) | no | **differs** |
+    | `joint_regression` | joint_nuisance_d8 | `MixtureCopula+QuantileNet` | `VineCopula+QuantileNet` | 3 | NLL 0.0675 vs 0.1561 (8.86%, z=3.2)<br>EnergyScore 0.9574 vs 0.9561 (0.14%, z=0.2) | no | **differs** |
+    | `joint_regression` | mt_enb | `JointRegressor_Gaussian` | `ngboost_MVN` | 3 | NLL -2.7418 vs -1.5489 (77.02%, z=8.3)<br>EnergyScore 0.0868 vs 0.1258 (30.97%, z=6.4) | no | **differs** |
+    | `joint_regression` | mt_enb | `MixtureCopula+QuantileNet` | `VineCopula+QuantileNet` | 3 | NLL -2.9930 vs -2.9336 (2.03%, z=0.5)<br>EnergyScore 0.0558 vs 0.0553 (0.98%, z=0.2) | yes | **differs** |
+    | `joint_regression` | mt_jura | `JointRegressor_Gaussian` | `ngboost_MVN` | 3 | NLL 1.6909 vs 5.5640 (69.61%, z=7.1)<br>EnergyScore 0.5539 vs 0.6002 (7.71%, z=5.4) | no | **differs** |
+    | `joint_regression` | mt_jura | `MixtureCopula+QuantileNet` | `VineCopula+QuantileNet` | 3 | NLL 1.8859 vs 1.7489 (7.83%, z=2.0)<br>EnergyScore 0.5596 vs 0.5305 (5.20%, z=3.1) | no | **differs** |
+    | `joint_regression` | mt_rf1 | `JointRegressor_Gaussian` | `ngboost_MVN` | 3 | NLL -18.1492 vs -2.9788 (509.28%, z=15.2)<br>EnergyScore 0.1041 vs 903.2 (99.99%, z=1.1) | no | **differs** |
+    | `joint_regression` | mt_rf1 | `MixtureCopula+QuantileNet` | `VineCopula+QuantileNet` | 3 | NLL -16.1645 vs -15.5443 (3.99%, z=0.4)<br>EnergyScore 0.0800 vs 0.0828 (3.34%, z=0.2) | yes | **differs** |
+    | `joint_regression` | mt_scm20d | `JointRegressor_Gaussian` | `ngboost_MVN` | 3 | NLL -1.6837 vs 7.9598 (121.15%, z=25.4)<br>EnergyScore 1.0201 vs 2.1039 (51.51%, z=9.9) | no | **differs** |
+    | `joint_regression` | mt_scm20d | `MixtureCopula+QuantileNet` | `VineCopula+QuantileNet` | 3 | NLL 2.1321 vs 0.5924 (153.97%, z=4.0)<br>EnergyScore 0.8298 vs 0.8157 (1.70%, z=0.9) | no | **differs** |
+    | `label_shift` | california_housing | `LabelShift` | `abstention_EM` | 3 | RatioRMSE 0.0801 vs 0.2160 (62.90%, z=14.9)<br>NLL 1.2379 vs 1.2534 (1.23%, z=0.5)<br>CRPS 0.3651 vs 0.3656 (0.12%, z=0.1) | no | **differs** |
+    | `label_shift` | diabetes | `LabelShift` | `abstention_EM` | 3 | RatioRMSE 1.1262 vs 0.5763 (48.83%, z=1.7)<br>NLL 5.5011 vs 6.0796 (9.52%, z=1.2)<br>CRPS 31.1204 vs 31.4045 (0.90%, z=0.4) | yes | **differs** |
+    | `label_shift` | folktables_income | `LabelShift` | `abstention_EM` | 3 | RatioRMSE 0.0951 vs 0.2104 (54.80%, z=4.9)<br>NLL 21.1456 vs 21.1319 (0.06%, z=0.0)<br>CRPS 41073.6 vs 40517.6 (1.35%, z=1.0) | no | **differs** |
+    | `marginal_ratio` | mr_linear_p16 | `JointRegressor` | `sbi_NPE` | 3 | KL 0.0021 vs 0.0150 (1.29%, z=2.7)<br>NLL 1.9409 vs 1.9538 (0.66%, z=0.9) | no | close |
+    | `marginal_ratio` | mr_linear_p16 | `MarginalRatio_Multiclass` | `sbi_NRE_C` | 3 | KL 5.591e-04 vs 0.0070 (0.65%, z=1.5)<br>NLL 1.9394 vs 1.9459 (0.33%, z=0.3) | yes | close |
+    | `marginal_ratio` | mr_linear_p256 | `JointRegressor` | `sbi_NPE` | 3 | KL 0.0010 vs 0.0103 (0.92%, z=2.4)<br>NLL 2.0848 vs 2.0940 (0.44%, z=1.0) | no | close |
+    | `marginal_ratio` | mr_linear_p256 | `MarginalRatio_Multiclass` | `sbi_NRE_C` | 3 | KL -3.674e-06 vs 0.0049 (0.49%, z=1.8)<br>NLL 2.0837 vs 2.0886 (0.23%, z=0.4) | yes | close |
+    | `marginal_ratio` | mr_linear_p4 | `JointRegressor` | `sbi_NPE` | 3 | KL 0.0015 vs 0.0076 (0.61%, z=3.5)<br>NLL 1.1965 vs 1.2026 (0.51%, z=0.2) | no | close |
+    | `marginal_ratio` | mr_linear_p4 | `MarginalRatio_Multiclass` | `sbi_NRE_C` | 3 | KL -6.349e-04 vs 0.0109 (1.15%, z=4.0)<br>NLL 1.1943 vs 1.2059 (0.95%, z=0.4) | no | close |
+    | `marginal_ratio` | mr_linear_p64 | `JointRegressor` | `sbi_NPE` | 3 | KL 0.0012 vs 0.0181 (1.68%, z=8.1)<br>NLL 2.0239 vs 2.0408 (0.83%, z=0.5) | no | close |
+    | `marginal_ratio` | mr_linear_p64 | `MarginalRatio_Multiclass` | `sbi_NRE_C` | 3 | KL 8.062e-04 vs 0.0074 (0.65%, z=2.2)<br>NLL 2.0235 vs 2.0301 (0.32%, z=0.2) | no | close |
+    | `marginal_ratio` | mr_nonlinear_p16 | `JointRegressor` | `sbi_NPE` | 3 | KL 0.0101 vs 0.0212 (1.11%, z=3.2)<br>NLL 1.9172 vs 1.9283 (0.58%, z=0.6) | no | close |
+    | `marginal_ratio` | mr_nonlinear_p16 | `MarginalRatio_Multiclass` | `sbi_NRE_C` | 3 | KL 0.0021 vs 0.0166 (1.44%, z=4.7)<br>NLL 1.9092 vs 1.9236 (0.75%, z=0.8) | no | close |
+    | `ordinal` | folktables_decile | `CORAL` | `CORN` | 3 | LogLoss 1.8726 vs 1.8336 (2.12%, z=21.7)<br>RPS 0.9938 vs 0.9832 (1.07%, z=3.9) | no | **differs** |
+    | `ordinal` | synthetic_ordinal | `CORAL` | `CORN` | 3 | LogLoss 0.6134 vs 0.6276 (1.43%, z=2.1)<br>RPS 0.1947 vs 0.1999 (2.60%, z=1.8) | no | **differs** |
+    | `ppi` | california_housing | `PPI_Mean` | `PPI_py_Mean` | 3 | Coverage 0.9000 vs 0.8850 (1.67%, z=0.9)<br>CIWidth 0.2049 vs 0.2033 (0.79%, z=2.2) | no | close |
+    | `ppi` | california_housing | `PPI_OLS` | `PPI_py_OLS` | 3 | Coverage 0.8470 vs 0.6856 (19.06%, z=14.6)<br>CIWidth 0.5641 vs 0.5309 (5.88%, z=5.5) | no | **differs** |
+    | `ppi` | california_housing | `PPI_Quantile` | `PPI_py_Quantile` | 3 | Coverage 0.9217 vs 0.9417 (2.12%, z=2.1)<br>CIWidth 0.2930 vs 0.3499 (16.26%, z=6.9) | no | **differs** |
+    | `ppi` | diabetes | `PPI_Mean` | `PPI_py_Mean` | 3 | Coverage 0.8900 vs 0.8800 (1.12%, z=0.9)<br>CIWidth 17.8505 vs 17.5380 (1.75%, z=1.4) | yes | close |
+    | `ppi` | diabetes | `PPI_OLS` | `PPI_py_OLS` | 3 | Coverage 0.8947 vs 0.8227 (8.04%, z=9.3)<br>CIWidth 62.9644 vs 55.2852 (12.20%, z=17.9) | no | **differs** |
+    | `ppi` | diabetes | `PPI_Quantile` | `PPI_py_Quantile` | 3 | Coverage 0.9233 vs 0.9400 (1.77%, z=1.1)<br>CIWidth 39.1244 vs 47.7071 (17.99%, z=7.4) | no | **differs** |
+    | `ppi` | folktables_income | `PPI_Mean` | `PPI_py_Mean` | 3 | Coverage 0.8383 vs 0.8200 (2.19%, z=1.6)<br>CIWidth 24139.2 vs 24131.5 (0.03%, z=0.0) | yes | **differs** |
+    | `ppi` | folktables_income | `PPI_OLS` | `PPI_py_OLS` | 3 | Coverage 0.8730 vs 0.8357 (4.28%, z=3.8)<br>CIWidth 23764.4 vs 23351.8 (1.74%, z=1.2) | no | **differs** |
+    | `ppi` | folktables_income | `PPI_Quantile` | `PPI_py_Quantile` | 3 | Coverage 0.9350 vs 0.8933 (4.46%, z=3.1)<br>CIWidth 15605.8 vs 19307.4 (19.17%, z=10.8) | no | **differs** |
+    | `r2c_conformal` | california_housing | `R2C+Softmax` | `torchcp_R2C` | 3 | IntervalScore 2.5705 vs 2.6737 (3.86%, z=1.9)<br>Coverage 0.9449 vs 0.9169 (2.96%, z=4.5)<br>Width 1.9628 vs 1.7254 (12.10%, z=5.9) | no | **differs** |
+    | `r2c_conformal` | diabetes | `R2C+Softmax` | `torchcp_R2C` | 3 | IntervalScore 277.3 vs 222.2 (19.87%, z=3.6)<br>Coverage 0.9975 vs 0.9474 (5.03%, z=4.3)<br>Width 277.3 vs 200.4 (27.74%, z=4.9) | no | **differs** |
+    | `r2c_conformal` | house_sales | `R2C+Softmax` | `torchcp_R2C` | 3 | IntervalScore 5.699e+05 vs 6.589e+05 (13.51%, z=12.4)<br>Coverage 0.9111 vs 0.8999 (1.23%, z=2.5)<br>Width 3.549e+05 vs 3.175e+05 (10.55%, z=5.9) | no | **differs** |
+    | `r2c_conformal` | openml_year | `R2C+Softmax` | `torchcp_R2C` | 3 | IntervalScore 39.6561 vs 48.6532 (18.49%, z=17.6)<br>Coverage 0.9597 vs 0.9006 (6.16%, z=35.9)<br>Width 34.7977 vs 30.7754 (11.56%, z=7.2) | no | **differs** |
+    | `r2c_conformal` | synthetic_hetero | `R2C+Softmax` | `torchcp_R2C` | 3 | IntervalScore 1.9105 vs 1.8083 (5.35%, z=3.2)<br>Coverage 0.9389 vs 0.9228 (1.72%, z=1.7)<br>Width 1.6453 vs 1.4769 (10.23%, z=3.2) | no | **differs** |
+    | `sbi_parity` | sbibm_bernoulli_glm | `torchregress_NSF` | `pzflow_NSF` | 3 | C2ST 0.6665 vs 0.7294 (8.62%, z=5.5)<br>NLL 2.5404 vs 3.2678 (22.26%, z=24.2) | no | **differs** |
+    | `sbi_parity` | sbibm_gaussian_linear | `torchregress_NSF` | `pzflow_NSF` | 3 | C2ST 0.5395 vs 0.6061 (10.98%, z=5.4)<br>NLL -0.6262 vs -0.0976 (52.85%, z=12.6) | no | **differs** |
+    | `sbi_parity` | sbibm_gaussian_mixture | `torchregress_NSF` | `pzflow_NSF` | 3 | C2ST 0.5759 vs 0.5873 (1.95%, z=0.8)<br>NLL 1.0174 vs 1.0487 (2.98%, z=1.8) | yes | **differs** |
+    | `sbi_parity` | sbibm_slcp | `torchregress_NSF` | `pzflow_NSF` | 3 | C2ST 0.8478 vs 0.8177 (3.55%, z=2.2)<br>NLL 4.9015 vs 4.9772 (1.52%, z=0.8) | no | **differs** |
+    | `sbi_parity` | sbibm_twomoons | `torchregress_NSF` | `pzflow_NSF` | 3 | C2ST 0.5259 vs 0.5327 (1.28%, z=0.6)<br>NLL -3.5691 vs -3.4566 (3.26%, z=4.3) | no | **differs** |
+    | `tweedie` | insurance_claims | `Tweedie` | `lightgbm_Tweedie` | 3 | TweedieDeviance 0.3179 vs 0.3055 (3.90%, z=6.9)<br>RMSE 0.2355 vs 0.2355 (0.02%, z=0.3) | no | **differs** |
+    | `tweedie` | synthetic_tweedie | `Tweedie` | `lightgbm_Tweedie` | 3 | TweedieDeviance 0.7439 vs 0.7639 (2.61%, z=2.6)<br>RMSE 1.1752 vs 1.2022 (2.24%, z=3.0) | no | **differs** |
