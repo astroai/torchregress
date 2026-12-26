@@ -55,6 +55,6 @@ ax.set_title(f"90% regions of four patients (coverage of all 102: {covered:.2f})
 ![Tilted 90% regions of four patients with their true values](../assets/gallery/joint-targets.png)
 
 - The regions tilt with the learned correlation: a patient with a high body-mass index tends to have a high progression.
-- They hold both targets for 90% of the test patients. One interval per target would not promise that.
+- They hold both targets for 91% of the test patients. One interval per target would not promise that.
 
 **Used here:** [`MultivariateGaussianLoss`][torchregress.losses.MultivariateGaussianLoss], [`JointConformal`][torchregress.joint.JointConformal], [several targets](../guide/several-targets.md).

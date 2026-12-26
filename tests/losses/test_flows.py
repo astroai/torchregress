@@ -128,6 +128,25 @@ def test_a_flow_in_blocks_gives_what_it_gives_at_once(monkeypatch, batch, value,
             torch.testing.assert_close(a, b.detach())
 
 
+@pytest.mark.parametrize("flow_type", ["nsf", "maf", "bpf", "tarflow", "matching"])
+@pytest.mark.parametrize(
+    "batch, value", [((0,), (0,)), ((0,), (3, 0)), ((), (0,)), ((4,), (0, 4)), ((2, 0), ())]
+)
+def test_a_flow_without_rows(batch, value, flow_type) -> None:
+    matching = flow_type == "matching"
+    loss = FlowMatchingLoss(_Straight(), 2) if matching else _flow_loss(2, flow_type=flow_type)
+    context = torch.randn(*batch, 4, requires_grad=True)
+    dist = loss.distribution(context)
+    shape = torch.broadcast_shapes(batch, value)
+    y = torch.zeros(*value, 2)
+    log_prob = dist.log_prob(y)
+    assert log_prob.shape == shape
+    log_prob.sum().backward()
+    assert not context.grad.any()
+    assert dist._to_base(y).shape == dist._from_base(y).shape == (*shape, 2)
+    assert dist.sample((3,)).shape == (3, *batch, 2) and dist.sample((0,)).shape == (0, *batch, 2)
+
+
 @pytest.mark.parametrize("enabled", [True, False])
 def test_collecting_the_cycles_restores_the_collector(enabled) -> None:
     was_enabled = gc.isenabled()

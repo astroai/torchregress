@@ -12,7 +12,7 @@ import torch.nn.functional as F
 from torch import Tensor
 
 from ..utils.numerics import as_like
-from ..utils.reduction import effective_weights
+from ..utils.reduction import by_row, effective_weights
 from ..utils.validation import validate_positive
 from .base import BaseLoss, WeightedMSELoss
 
@@ -172,8 +172,8 @@ class TukeyBiweightLoss(BaseLoss):
         self.c = float(validate_positive(c, "c"))
 
     def elementwise(self, y_pred: Tensor, target: Tensor) -> Tensor:
-        inside = 1.0 - ((y_pred - target) / self.c).square().clamp_max(1.0)
-        return self.c**2 / 6.0 * (1.0 - inside**3)
+        u = ((y_pred - target) / self.c).square().clamp_max(1.0)
+        return self.c**2 / 6.0 * u * (3.0 - u * (3.0 - u))  # 1 - (1 - u)^3 without cancellation
 
 
 def _unreduced(base_loss: Optional[BaseLoss]) -> BaseLoss:
@@ -190,13 +190,13 @@ def _row_losses(
     mask: Optional[Tensor],
     weights: Optional[Tensor],
 ) -> tuple[Tensor, Tensor]:
-    """The loss of each row, averaged over its observed targets, and the weight of the row."""
-    entries = loss(y_pred, target, mask=mask)
-    if entries.dim() == 1:
-        return entries, effective_weights(entries, mask, weights)
-    count = effective_weights(entries, mask).flatten(1).sum(-1)
-    rows = entries.flatten(1).sum(-1) / count.clamp_min(1.0)
-    return rows, effective_weights(rows, count > 0, weights)
+    """The loss of each row, averaged over its observed targets, and the weight of the row: 0 if
+    it has none. A joint loss gives one value for the observed targets of a row."""
+    rows = loss(y_pred, target, mask=mask)
+    if rows.dim() > 1:
+        count = effective_weights(rows, mask).flatten(1).sum(-1)
+        rows = rows.flatten(1).sum(-1) / count.clamp_min(1.0)
+    return rows, effective_weights(rows, *by_row(rows, mask, weights))
 
 
 class CVaRLoss(BaseLoss):

@@ -20,11 +20,11 @@ import torch
 from torch import Tensor
 
 from .._parameters import Shown
-from .numerics import to_f64
+from .numerics import to_f64, to_tensor
 
 
 def _sorted_1d(values: Tensor, name: str, min_len: int) -> Tensor:
-    v = torch.as_tensor(values)
+    v = to_tensor(values)
     if v.dim() != 1 or v.numel() < min_len:
         raise ValueError(f"{name} must be a 1-D tensor with at least {min_len} entries")
     if not v.is_floating_point():

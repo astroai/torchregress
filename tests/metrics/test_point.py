@@ -55,16 +55,30 @@ def test_matches_sklearn_with_row_weights_and_masks(metric, reference, shape):
 
 
 def test_row_shapes_match_only_up_to_one_trailing_axis():
-    """[N, 1] predictions against [N] targets score row by row, not every pair."""
+    """[N, 1] predictions against [N] targets score row by row, not every pair. A single
+    prediction for all rows is in tests/test_rows.py."""
     p, y = (t(v) for v in _data())
     for metric in (M.mse, M.rmse, M.mae, M.r2, M.bias, M.nmad):
         want = metric(p, y)
         assert torch.equal(metric(p[:, None], y), want), metric.__name__
         assert torch.equal(metric(p, y[:, None]), want), metric.__name__
         with pytest.raises(ValueError, match="shape"):
-            metric(p[:1], y)
+            metric(p[:2], y)
         with pytest.raises(ValueError, match="shape"):
             metric(p[None], y[:, None])
+
+
+def test_no_rows_are_no_score():
+    """Not 0, which would be perfect. A target without rows does not count among several."""
+    p, y = (t(v) for v in _data((20, 2)))
+    none = torch.zeros(20, dtype=torch.bool)
+    for metric in (M.mse, M.rmse, M.mae, M.r2, M.bias, M.nmad):
+        assert bool(metric(p, y, mask=none).isnan()), metric.__name__
+        assert bool(metric(p[:0], y[:0]).isnan()), metric.__name__
+    seen = torch.tensor([True, False]).expand(20, 2)
+    assert float(M.r2(p, y, mask=seen)) == pytest.approx(float(M.r2(p[:, 0], y[:, 0])))
+    flat = torch.full((10,), 0.1)  # whose mean is off by rounding
+    assert (float(M.r2(flat, flat)), float(M.r2(2 * flat, flat))) == (1.0, 0.0)
 
 
 def test_reductions():
@@ -75,7 +89,6 @@ def test_reductions():
     assert float(M.mse(t(p), t(y), weights=t(w), reduction="sum")) == pytest.approx(
         float(each.sum())
     )
-    assert float(M.mae(t(p), t(y), mask=torch.zeros(20, dtype=torch.bool))) == 0.0
     with pytest.raises(ValueError, match="reduction"):
         M.mse(t(p), t(y), reduction="median")
 

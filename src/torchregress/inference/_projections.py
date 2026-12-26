@@ -24,9 +24,8 @@ from typing import Optional
 import torch
 from torch import Tensor
 
-from ..utils.numerics import to_f64
+from ..utils.numerics import to_f64, to_tensor
 from ..utils.quadratic import simplex_program
-from ..utils.validation import to_tensor
 
 
 def project_simplex(x: Tensor, metric: Optional[Tensor] = None) -> Tensor:

@@ -9,6 +9,7 @@ conformal predictor needs no ``alpha``. It has one level, that of its calibrated
 
 from __future__ import annotations
 
+import math
 from typing import Any, Optional
 
 import torch
@@ -17,10 +18,11 @@ from torch.distributions import Distribution
 
 from torchregress.distributions.intervals import _level, contains, interval
 from torchregress.distributions.pytree import _reference_tensor
-from torchregress.utils.numerics import as_like, traced
+from torchregress.utils.numerics import as_float, as_like, to_tensor, traced
+from torchregress.utils.reduction import align
 from torchregress.utils.validation import carrier
 
-from ._common import as_float, reduce_scores
+from ._common import reduce_scores
 
 __all__ = ["coverage", "interval_score", "interval_width"]
 
@@ -125,6 +127,8 @@ def coverage(
         lo, hi = _bounds(pred, alpha)
         y = _targets(y_true, lo)
         inside = ((y >= lo) & (y <= hi)).to(lo.dtype)
+    seen = align(~to_tensor(y_true).isnan(), inside, "y_true")  # NaN as in the other scores
+    inside = torch.where(seen, inside, math.nan)
     return reduce_scores(inside, mask=mask, weights=weights, reduction=reduction)
 
 

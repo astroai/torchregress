@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from contextlib import nullcontext
 from typing import Optional, Union
 
 import torch
 import torch.nn.functional as F
 from torch import Tensor
 
+from ..utils.numerics import seeded
 from ..utils.validation import match_shape, validate_positive
 from .base import BaseLoss
 
@@ -92,9 +94,10 @@ class NeuralRatioLoss(BaseLoss):
         ``[N]``.
 
         ``negatives`` is their number ``K`` (8 by default): the parameters of ``K`` other rows
-        of the batch, chosen at random. This needs rows that are independent draws of
-        :math:`(\theta, x)`, and costs ``K + 1`` scores per row. Or draws of the prior,
-        ``[N, K, C]``, or ``[1, K, C]`` for the same ones in every row.
+        of the batch, chosen at random, and the same at every call in ``eval()`` mode. This
+        needs rows that are independent draws of :math:`(\theta, x)`, and costs ``K + 1``
+        scores per row. Or draws of the prior, ``[N, K, C]``, or ``[1, K, C]`` for the same
+        ones in every row.
 
     Example:
         >>> import torch
@@ -153,15 +156,16 @@ class NeuralRatioLoss(BaseLoss):
         if isinstance(negatives, int):
             if n < 2 or negatives < 1:
                 raise ValueError(f"cannot take {negatives} negatives from a batch of {n} rows")
-            negatives = theta[_other_rows(n, min(negatives, n - 1), mask, theta.device)]
+            with nullcontext() if self.training else seeded(0):
+                others = _other_rows(n, min(negatives, n - 1), mask, theta.device)
+            negatives = theta[others]
         elif negatives.dim() != 3 or negatives.shape[-1] != c:
             raise ValueError(f"negatives must be [N, K, {c}], got {tuple(negatives.shape)}")
         negatives = negatives.expand(n, -1, -1)
         k = negatives.shape[1]
         positive = self.score(theta, x)
-        negative = self.score(
-            negatives.reshape(n * k, c), x.unsqueeze(1).expand(-1, k, -1).reshape(n * k, -1)
-        )
+        repeated = x.unsqueeze(1).expand(-1, k, -1).flatten(0, 1)
+        negative = self.score(negatives.flatten(0, 1), repeated)
         return self._reduce(self._classify(positive, negative.reshape(n, k)), mask, weights)
 
     def _classify(self, positive: Tensor, negative: Tensor) -> Tensor:

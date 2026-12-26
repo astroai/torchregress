@@ -39,9 +39,11 @@ from ..conformal._thresholds import rank
 from ..joint._common import train
 from ..models._residual import ResidualNetwork
 from ..utils.numerics import (
+    as_float,
     inverse_softplus,
     nearest_rows,
     pinball,
+    read,
     row_blocks,
     seeded,
     to_f64,
@@ -170,9 +172,8 @@ class CriticalValueRegressor(Shown):
             statistic: The statistic of each pair at its own parameter ``[n]``.
             x: The data ``[n, ...]``, needed with ``statistic_fn`` only.
         """
-        theta = theta.detach()
+        theta, statistic, x = as_float(theta).detach(), as_float(statistic).detach(), read(x)
         theta = theta.unsqueeze(-1) if theta.dim() == 1 else theta
-        statistic = statistic.detach()
         if theta.dim() != 2 or statistic.shape != theta.shape[:1] or len(theta) < 10:
             raise ValueError(
                 "theta needs shape [n, P] and statistic [n] with n >= 10, got "
@@ -194,7 +195,7 @@ class CriticalValueRegressor(Shown):
         """Critical values at ``theta``."""
         if self._predict is None:
             raise not_fitted(self, "fit(theta, statistic)")
-        n_params = len(self._loc)
+        theta, n_params = as_float(theta), len(self._loc)
         if n_params == 1 and (theta.dim() == 0 or theta.shape[-1] != 1):
             theta = theta.unsqueeze(-1)
         if theta.shape[-1] != n_params:

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from typing import Any, Optional, Union, cast
 
+import numpy as np
 import torch
 from torch import Tensor
 
@@ -12,7 +14,7 @@ from .._predictions import target_like
 from .._rows import mark, not_fitted, records_fit, row_keys
 from .._state import _Saved
 from ..distributions import Histogram
-from ..utils.numerics import lbfgs, to_f64, traced
+from ..utils.numerics import lbfgs, to_f64, to_tensor, traced
 
 __all__ = ["DirichletCalibrator"]
 
@@ -33,13 +35,15 @@ class DirichletCalibrator(_Saved):
     prediction is corrected, which no map of the PIT values can do. With :math:`W = 0` only the
     frequencies of the bins change. A mass below 0.0001 counts as 0.0001.
 
-    The fit maximizes the log-likelihood less :math:`\lambda (\lVert W \rVert^2 + \lVert b
-    \rVert^2)`, so that bins with few targets keep their masses.
+    The fit maximizes the log-likelihood less :math:`\lambda (\lVert W - \bar w I \rVert^2 +
+    \lVert b \rVert^2)`, so that bins with few targets keep their masses. The mean :math:`\bar w`
+    of the diagonal of :math:`W` is free: with a large :math:`\lambda` it alone is left, which is
+    temperature scaling (Guo et al. 2017) and needs few rows.
 
     Args:
-        penalty: The :math:`\lambda`. Of several numbers, the one that predicts the left-out half
-            of the rows best is taken. The halves are every other row: shuffle rows that come in
-            some order.
+        penalty: The :math:`\lambda`. Of several numbers, tried from the largest down, the last
+            one that predicts the left-out half of the rows better than the one before. The
+            halves are every other row: shuffle rows that come in some order.
 
     Attributes:
         weight_: The fitted :math:`W`, shape ``[K, K]``.
@@ -62,12 +66,17 @@ class DirichletCalibrator(_Saved):
         tensor([0.7200, 0.0000, 0.2800])
 
     References:
+        Guo, Pleiss, Sun & Weinberger (2017). On Calibration of Modern Neural Networks. *ICML*.
+        https://arxiv.org/abs/1706.04599
+
         Kull, Perello-Nieto, Kängsepp, Silva Filho, Song & Flach (2019). Beyond temperature
         scaling: Obtaining well-calibrated multiclass probabilities with Dirichlet calibration.
         *NeurIPS*. https://arxiv.org/abs/1910.12656
     """
 
-    def __init__(self, penalty: Union[float, Sequence[float]] = 1.0) -> None:
+    def __init__(
+        self, penalty: Union[float, Sequence[float]] = (1e4, 1e3, 100.0, 10.0, 1.0, 0.1)
+    ) -> None:
         self.penalty = penalty
         self.weight_: Optional[Tensor] = None
         self.bias_: Optional[Tensor] = None
@@ -109,7 +118,7 @@ class DirichletCalibrator(_Saved):
         k = torch.searchsorted(to_f64(edges)[1:-1], target, right=True)
         data = [to_f64(_logs(pred.probs.detach().expand(*shape, -1)[seen])), k]
         if inlier_prob is not None:
-            trust = torch.as_tensor(inlier_prob, device=device)
+            trust = to_tensor(inlier_prob, device=device)
             trust = (
                 trust.expand(shape) if not trust.dim() else target_like(trust, shape, device, who)
             )
@@ -118,19 +127,22 @@ class DirichletCalibrator(_Saved):
                 raise ValueError("inlier_prob out of range")
             often = torch.bincount(k, minlength=len(edges) - 1) + 1.0
             data += [trust.log(), torch.log1p(-trust) + (often / often.sum()).log()[k]]
-        choices = [self.penalty] if isinstance(self.penalty, (int, float)) else [*self.penalty]
-        if not choices or not min(choices) > 0:
+        choices = sorted(np.atleast_1d(self.penalty).astype(float).tolist(), reverse=True)
+        if not choices or not all(c > 0 for c in choices):
             raise ValueError("penalty must be positive")
+        taken, lowest = choices[0], math.inf
         if len(choices) > 1:
             halves = [[t[i::2] for t in data] for i in (0, 1)]
-            left_out = [
-                sum(float(_nll(_solve(a, c), *b).sum()) for a, b in (halves, halves[::-1]))
-                for c in choices
-            ]
-            choices = [choices[left_out.index(min(left_out))]]
-        theta = _solve(data, choices[0])
+            for c in choices:
+                left_out = sum(
+                    float(_nll(_solve(a, c), *b).sum()) for a, b in (halves, halves[::-1])
+                )
+                if not left_out < lowest:
+                    break
+                taken, lowest = c, left_out
+        theta = _solve(data, taken)
         self.weight_, self.bias_ = theta[:, 1:].clone(), theta[:, 0].clone()
-        self.edges_, self.penalty_ = edges.detach().clone(), float(choices[0])
+        self.edges_, self.penalty_ = edges.detach().clone(), taken
         self._rows = row_keys(pred, y, rows)
         return self
 
@@ -179,7 +191,8 @@ def _solve(data: Sequence[Tensor], penalty: float) -> Tensor:
     n, bins = logs.shape
 
     def loss(theta: Tensor) -> Tensor:
-        total: Tensor = _nll(theta, *data).sum() + penalty * theta.square().sum()
+        size = theta.square().sum() - theta[:, 1:].trace().square() / bins
+        total: Tensor = _nll(theta, *data).sum() + penalty * size
         return total / n
 
     start = logs.new_zeros(bins, bins + 1)

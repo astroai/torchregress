@@ -8,6 +8,8 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
+from ..utils.numerics import as_float, read
+
 #: Default KKT tolerance of the non-negative solve. A constrained variable at its
 #: bound is freed only while its multiplier ``μ_j`` on the Jacobi-scaled equations
 #: exceeds ``kkt_tol · (1 + |g_s|_∞)``: a mixed absolute/relative threshold, in
@@ -151,6 +153,8 @@ def solve_normal_equations(
         >>> sol.solution[0]
         tensor([1., 0.], dtype=torch.float64)
     """
+    normal, rhs = as_float(normal), as_float(rhs)
+    nonnegative, start = read(nonnegative), read(start)
     _validate(normal, rhs, ridge, kkt_tol)
     if not (math.isfinite(rank_tol) and rank_tol >= 0.0):
         raise ValueError("rank_tol must be finite and >= 0")
@@ -223,8 +227,6 @@ def _host_any(mask: Tensor) -> bool:
 
 
 def _validate(normal: Tensor, rhs: Tensor, ridge: float, kkt_tol: float) -> None:
-    if not (normal.is_floating_point() and rhs.is_floating_point()):
-        raise TypeError("normal and rhs must be floating point")
     if normal.dtype != rhs.dtype or normal.device != rhs.device:
         raise ValueError("normal and rhs must share dtype and device")
     if rhs.ndim < 1 or rhs.shape[-1] == 0:

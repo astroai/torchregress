@@ -392,7 +392,7 @@ def test_self_agreement_trainer_runs_tiny_fit_loop() -> None:
     assert all(0.0 < v <= 1.0 for v in history["mean_weight"])
 
 
-def test_self_agreement_trainer_cosine_lr_schedule_runs() -> None:
+def test_self_agreement_trainer_cosine_lr_schedule() -> None:
     torch.manual_seed(0)
     x_labeled = torch.linspace(-1.0, 1.0, 16).unsqueeze(-1)
     y_labeled = (0.7 * x_labeled + 0.2).sin()
@@ -406,11 +406,18 @@ def test_self_agreement_trainer_cosine_lr_schedule_runs() -> None:
         torch.nn.Tanh(),
         torch.nn.Linear(12, 2),
     )
-    optimizer = torch.optim.Adam(model.parameters(), lr=5e-3)
+    optimizer = torch.optim.Adam(
+        [
+            {"params": model[0].parameters(), "lr": 5e-3},
+            {"params": model[2].parameters(), "lr": 2e-2},
+        ]
+    )
+    rates: list[tuple[float, float]] = []
 
     def supervised_loss_fn(
         model_: torch.nn.Module, x: torch.Tensor, y: torch.Tensor
     ) -> torch.Tensor:
+        rates.append((optimizer.param_groups[0]["lr"], optimizer.param_groups[1]["lr"]))
         raw = model_(x)
         mean = raw[:, :1]
         std = torch.nn.functional.softplus(raw[:, 1:2]) + 1e-3
@@ -442,6 +449,15 @@ def test_self_agreement_trainer_cosine_lr_schedule_runs() -> None:
     )
     assert len(history["total_loss"]) == epochs * len(labeled_loader)
     assert all(math.isfinite(v) for v in history["total_loss"])
+    # Each group from its own rate to the smallest one, and back at the end.
+    assert rates[::2] == [
+        pytest.approx((5e-3, 2e-2)),
+        pytest.approx((2.5e-3, 1e-2)),
+        pytest.approx((1e-5, 1e-5)),
+    ]
+    assert [g["lr"] for g in optimizer.param_groups] == [5e-3, 2e-2]
+    with pytest.raises(ValueError, match="must not be empty"):
+        trainer.fit(model, [], unlabeled_loader)
 
 
 def test_predictive_agreement_score_requires_multiple_views() -> None:

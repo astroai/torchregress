@@ -30,6 +30,7 @@ from torch.distributions import (
     Normal,
 )
 
+from .._predictions import rows2d
 from ..distributions import (
     Empirical,
     Histogram,
@@ -46,7 +47,14 @@ from ..distributions._univariate import _quantile
 from ..distributions.operators import _in_layout, _root
 from ..distributions.pytree import _expanded, _reference_tensor
 from ..losses.base import BaseLoss
-from ..utils.numerics import as_like, full_precision, inverse_softplus, traced
+from ..utils.numerics import (
+    as_float,
+    as_like,
+    full_precision,
+    inverse_softplus,
+    to_tensor,
+    traced,
+)
 
 __all__ = [
     "ForwardComponents",
@@ -130,7 +138,7 @@ def _slices(law: Distribution) -> Histogram:
 
 def _relevant(laws: _Normals) -> _Normals:
     """``laws`` without the components that weigh less than 1e-20 of the largest of their row."""
-    if traced():
+    if traced() or not len(laws.log_w):
         return laws
     least = laws.log_w.detach().amax(1, keepdim=True) + math.log(1e-20)
     keep = max(1, int((laws.log_w > least).sum(1).amax()))
@@ -188,8 +196,7 @@ def _read(
         log_w, loc, root = _relevant(laws or cast(_Normals, _normals(_slices(law))))
         tied = bool(law.event_shape) and not is_a(law, Independent, Empirical)
     else:  # exact values
-        loc = torch.as_tensor(label)
-        loc = loc.reshape(len(loc), 1, -1)
+        loc = rows2d(as_float(label))[:, None]
         log_w, root = torch.zeros_like(loc[..., 0]), torch.zeros_like(loc).diag_embed()
     if (len(loc), loc.shape[2]) != shape:
         raise ValueError(
@@ -376,7 +383,7 @@ class LabelSource(nn.Module):
         like = _reference_tensor(law)
         bias, slope, var = self._calibration(context, like)
         noise = as_like(noise_std, like)
-        std = (var + (noise.reshape(len(noise), -1) if noise.dim() else noise).square()).sqrt()
+        std = (var + (rows2d(noise) if noise.dim() else noise).square()).sqrt()
         if one:
             bias, slope, std = bias[:, 0], slope[0], std[..., 0]
         law = propagate(AffineTransform(bias, slope), law)
@@ -600,6 +607,7 @@ class LatentLabelLoss(BaseLoss):
         this choice, with the mean and the covariance that go with it."""
         log_w, loc, root = laws
         d = loc.shape[2]
+        root = root if root.shape[3] == d else _lower_factor(root)
         nodes, weights = (loc.new_tensor(t) for t in self._rule)
         z = torch.cartesian_prod(*[nodes] * d).reshape(-1, d)  # [Q, D]
         log_p = torch.cartesian_prod(*[weights] * d).reshape(-1, d).sum(1)  # to [N, H, Q]
@@ -616,7 +624,7 @@ class LatentLabelLoss(BaseLoss):
             logit = cast(Callable, source.selection)(y).reshape(shape)
             log_s = F.logsigmoid(torch.where(has[:, None, None], logit, -logit))
             if name in in_parent:
-                could = torch.as_tensor(in_parent[name], device=has.device).reshape(-1).bool()
+                could = to_tensor(in_parent[name], device=has.device).reshape(-1).bool()
                 if not traced() and bool((has & ~could).any()):
                     raise ValueError(f"source {name!r} has labels outside of its parent sample")
                 log_s = torch.where(could[:, None, None], log_s, 0.0)

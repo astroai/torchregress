@@ -25,7 +25,9 @@ from torch.distributions import (
     Independent,
     IndependentTransform,
     Kumaraswamy,
+    LowRankMultivariateNormal,
     MixtureSameFamily,
+    MultivariateNormal,
     Transform,
     TransformedDistribution,
     Weibull,
@@ -350,12 +352,13 @@ def into_support(
 ) -> tuple[Tensor, Optional[Tensor]]:
     """``y`` with the values outside the bounds of ``constraint`` moved to a point between them,
     and where each was: -1 below, 1 above, 0 inside. ``None`` if there are no bounds, which
-    themselves count as outside unless ``ends``; so do the values that ``out`` marks."""
+    themselves count as outside unless ``ends``; so do the values that ``out`` marks, and an
+    infinite one."""
     low, high = _bounds(constraint)
     if low is None and high is None:
         return y, None
     point = as_like(_between(low, high, constraint.is_discrete), y)
-    inside = constraint.check(y) | y.isnan()  # NaN stays NaN
+    inside = constraint.check(y) & ~y.isinf() | y.isnan()  # NaN stays NaN
     for end in () if ends else (low, high):
         inside = inside if end is None else inside & (y != end)
     inside = inside if out is None else inside & ~out
@@ -599,6 +602,8 @@ def density(dist: Distribution, y: Tensor) -> Density:
         return _sum(lp, event) - log_det, _all(ok, inside, event)
     y, side = into_support(_constraint(dist), y)
     lp = _elementary.log_density(dist, y)
+    if lp is None and not y.numel() and is_a(dist, MultivariateNormal, LowRankMultivariateNormal):
+        lp = (y - dist.loc).sum(-1)  # torch divides by the number of rows
     return dist.log_prob(y) if lp is None else lp, None if side is None else side == 0
 
 

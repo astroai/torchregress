@@ -6,8 +6,10 @@ import copy
 
 import numpy as np
 import pandas as pd
+import polars as pl
 import pytest
 import torch
+from scipy.sparse import csr_array
 from sklearn.base import clone, is_regressor
 from sklearn.compose import make_column_transformer
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
@@ -228,6 +230,21 @@ def test_data_frames_and_several_targets(split, cv):
     np.testing.assert_allclose(-2 * lower[:, 0], upper[:, 1], atol=1e-9)
     same = ConformalRegressor(LinearRegression(), SplitConformal(0.2), cv=cv).fit(X, y)
     np.testing.assert_allclose(lower[:, 0], same.predict_interval(Xt)[0], atol=1e-9)
+
+
+@pytest.mark.parametrize("cv", [None, 4])
+@pytest.mark.parametrize("make", [csr_array, pl.DataFrame, torch.tensor, np.ndarray.tolist])
+def test_the_model_gets_rows_of_the_kind_that_was_given(split, make, cv):
+    (X, y), _, Xt = split
+
+    class Checked(LinearRegression):
+        def fit(self, X, y):
+            assert isinstance(X, np.ndarray if make is np.ndarray.tolist else type(make(Xt)))
+            return super().fit(X, y)
+
+    lower, _ = ConformalRegressor(Checked(), cv=cv).fit(make(X), y).predict_interval(make(Xt))
+    want, _ = ConformalRegressor(LinearRegression(), cv=cv).fit(X, y).predict_interval(Xt)
+    np.testing.assert_allclose(lower, want, atol=1e-9)
 
 
 def test_point_predictions_are_the_means(split):

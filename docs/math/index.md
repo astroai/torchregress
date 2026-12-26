@@ -60,7 +60,8 @@ $$
 \tag{N1}
 $$
 
-A masked entry contributes exactly zero, even when \(y_i\) is NaN. A mask or weight of shape
+A masked entry contributes exactly zero, even when \(y_i\) is NaN. Where nothing counts, the mean
+of a loss is 0, without a gradient, and that of a metric is NaN. A mask or weight of shape
 `[n]` applies to the whole row of an `[n, d]` target. A Gaussian or a mixture over several
 targets scores a partly observed row by the marginal of its observed entries
 ([J1](joint.md#eq-joint-conditional)).

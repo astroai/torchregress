@@ -53,8 +53,10 @@ class CumulativeLinkLoss(BaseLoss):
 
     def elementwise(self, y_pred: Tensor, target: Tensor) -> Tensor:
         levels = y_pred.shape[-1]
-        if not traced() and bool(((target < 0) | (target > levels)).any()):
-            raise ValueError(f"targets must be class indices 0 to {levels} for {levels} logits")
+        if not traced():
+            index = (target >= 0) & (target <= levels) & (target == target.round())
+            if not bool(index.all()):  # nor is NaN one
+                raise ValueError(f"targets must be class indices 0 to {levels} for {levels} logits")
         above = target.unsqueeze(-1) > torch.arange(levels, device=target.device)
         return F.binary_cross_entropy_with_logits(y_pred, above.to(y_pred), reduction="none").mean(
             -1

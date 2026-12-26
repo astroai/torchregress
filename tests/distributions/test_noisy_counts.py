@@ -204,7 +204,7 @@ def test_a_rate_of_zero_can_grow() -> None:
     torch.testing.assert_close(rate.grad, (e.log_prob(y - 1.0) - e.log_prob(y)).exp() - 1.0)
 
 
-@pytest.mark.parametrize("pair", [(D.Poisson(3.0), D.Poisson(1.0)), (D.Poisson(3.0), None)])
+@pytest.mark.parametrize("pair", [(D.Poisson(3.0), D.Geometric(0.4)), (D.Poisson(3.0), None)])
 def test_counts_need_a_noise_with_a_density(pair) -> None:
     counts, noise = pair
     noise = censor(D.Normal(0.0, 1.0), low=0.0) if noise is None else noise

@@ -47,6 +47,8 @@ from typing import Optional
 import torch
 from torch import Tensor
 
+from ..utils.numerics import to_f64
+
 __all__ = ["MixtureFractionEstimate", "WifiRatioEnsemble"]
 
 
@@ -87,8 +89,7 @@ class MixtureFractionEstimate:
 
 
 def _as_features(features: Tensor, name: str, n_members: Optional[int] = None) -> Tensor:
-    if not isinstance(features, Tensor):
-        raise TypeError(f"{name} must be a torch.Tensor, got {type(features)}")
+    features = to_f64(features).detach()
     if features.dim() == 1:
         features = features.unsqueeze(-1)
     if features.dim() != 2:
@@ -97,7 +98,6 @@ def _as_features(features: Tensor, name: str, n_members: Optional[int] = None) -
         raise ValueError(f"{name} must contain at least one row")
     if n_members is not None and features.shape[1] != n_members:
         raise ValueError(f"{name} must have {n_members} member columns, got {features.shape[1]}")
-    features = features.detach().to(torch.float64)
     if not torch.isfinite(features).all():
         raise ValueError(f"{name} must be finite")
     return features
@@ -168,7 +168,7 @@ class WifiRatioEnsemble:
         if len(members) < 1:
             raise ValueError("members must contain at least one estimator")
         with torch.no_grad():
-            columns = [member(*inputs).reshape(-1).to(torch.float64) for member in members]
+            columns = [to_f64(member(*inputs)).reshape(-1) for member in members]
         lengths = {column.shape[0] for column in columns}
         if len(lengths) != 1:
             raise ValueError(f"members returned different numbers of rows: {sorted(lengths)}")

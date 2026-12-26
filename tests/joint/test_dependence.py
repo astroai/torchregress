@@ -14,12 +14,16 @@ from torch.distributions import (
     Independent,
     MultivariateNormal,
     Normal,
+    Poisson,
     StudentT,
 )
 
 from torchregress.distributions import (
     Empirical,
     QuantileDistribution,
+    cdf,
+    censor,
+    contains,
     marginal,
     mixture,
     tree_map,
@@ -30,12 +34,14 @@ from torchregress.joint import (
     FlowDependence,
     GaussianCopula,
     IndependenceDependence,
+    JointConformal,
     MixtureDependence,
     SchaakeShuffle,
     SklarJoint,
     as_joint,
 )
 from torchregress.joint.dependence import _select_dependence
+from torchregress.metrics import crps
 
 F64 = torch.float64
 D = 3
@@ -192,6 +198,40 @@ def test_scores_without_exact_marginals_or_without_a_density():
     assert not draws.has_density and draws.sample((10,)).shape == (10, 2, 2)
     with pytest.raises(NotImplementedError, match="no density"):
         draws.log_prob(y)
+
+
+_ATOMS = {
+    "counts": lambda n: Poisson(torch.tensor([0.7, 4.0], dtype=F64).expand(n, -1)),
+    "censored": lambda n: censor(Normal(torch.zeros(n, 2, dtype=F64), 1.0), low=-0.5),
+    "draws": lambda n: Empirical(torch.randn(500, 1, 2, dtype=F64).expand(-1, n, -1)),
+}
+
+
+@pytest.mark.parametrize("name", list(_ATOMS))
+def test_marginals_without_a_density_give_a_joint_that_only_draws(name: str) -> None:
+    """A count has a range of normal scores. The density at one of them sums to 1.15 over two
+    counts of rate 1 with a correlation of 0.5."""
+    torch.manual_seed(8)
+    n = 500
+    marginals = _ATOMS[name](n)
+    corr = torch.tensor([[1.0, 0.8], [0.8, 1.0]], dtype=F64)
+    joint = SklarJoint(marginals, MultivariateNormal(torch.zeros(n, 2, dtype=F64), corr))
+    assert not (joint.has_density or joint.has_latent or joint.exact_marginals)
+    y = joint.sample()
+    with pytest.raises(NotImplementedError, match="no density"):
+        joint.log_prob(y)
+    region = JointConformal(0.2).fit(joint, y)(joint)
+    assert contains(region, joint.sample()).double().mean() == pytest.approx(0.8, abs=0.07)
+    # The marginals stay exact, also when the scores drift.
+    drifted = MultivariateNormal(torch.tensor([0.5, -0.3], dtype=F64).expand(n, -1), 0.7 * corr)
+    for scores in (joint.scores, drifted):
+        joint = SklarJoint(marginals, scores)
+        draws = joint.sample((4000,))
+        for j in range(2):
+            below = (draws[..., j] <= y[:, j]).double().mean(0)
+            torch.testing.assert_close(cdf(marginal(joint, j), y[:, j]), below, atol=0.05, rtol=0.0)
+        exact, sampled = crps(joint, y), crps(Empirical(draws, event_dims=1), y)
+        assert float(exact) == pytest.approx(float(sampled), rel=0.03)
 
 
 # -- the ladder ----------------------------------------------------------------
@@ -481,6 +521,27 @@ def test_wrong_marginals_are_not_read_as_dependence(rho, loc, scale, name):
     if rho == 0.0:  # without the affine models, the flow is chosen for the marginals alone
         plain = [m for m in models if not getattr(m, "affine", False)]
         assert _select_dependence(plain, z_val)[0].name == "flow"
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        IndependenceDependence(affine=True),
+        GaussianCopula(affine=True),
+        ConditionalGaussianCopula(hidden_dim=8, max_epochs=2),
+        SchaakeShuffle(n_neighbors=5),
+    ],
+    ids=lambda m: m.name,
+)
+def test_rows_may_be_arrays(model: Dependence) -> None:
+    z, x = torch.randn(60, 2, generator=_generator(3)), torch.randn(60, 1, generator=_generator(4))
+    expected = model.fit(z, x).predictive(4, x[:4]).mean
+    found = model.fit(z.numpy(), x.numpy()).predictive(4, x[:4].numpy()).mean
+    torch.testing.assert_close(found, expected)
+    if model.has_density:
+        torch.testing.assert_close(model.log_prob(z.numpy(), x.numpy()), model.log_prob(z, x))
+        drift = model.marginal_drift(z.numpy(), x.numpy())
+        torch.testing.assert_close(drift, model.marginal_drift(z, x))
 
 
 def test_errors():

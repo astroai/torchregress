@@ -16,12 +16,12 @@ from .._predictions import continuous, mean_and_variance, target_like
 from .._rows import mark, not_fitted, records_fit, row_keys
 from .._state import _Saved
 from ..distributions._affine import scale_about, shift
-from ..distributions._support import _bounds, _constraint, is_a, log_density
+from ..distributions._support import is_a, log_density
 from ..distributions.empirical import Empirical, _LinearCDF
 from ..distributions.operators import _per_target
 from ..distributions.pytree import _map_params
 from ..metrics.distribution import crps
-from ..utils.numerics import lbfgs, median, to_f64
+from ..utils.numerics import lbfgs, median, to_f64, to_tensor
 
 __all__ = ["VarianceTemperatureScaler"]
 
@@ -30,11 +30,12 @@ _STEPS = (Empirical, _LinearCDF)
 _INSIDE = tuple(os.path.dirname(f) + os.sep for f in (os.path.dirname(__file__), torch.__file__))
 
 
-def _is_smooth(dist: Distribution) -> bool:
-    """Whether ``dist`` has a density without steps, on the whole line."""
+def _is_smooth(dist: Distribution, far: Tensor, seen: Tensor) -> bool:
+    """Whether the density of ``dist`` has no steps, and does not end within ``far`` of zero."""
     parts = tree_leaves(dist, is_leaf=lambda part: isinstance(part, _STEPS))
-    whole = _bounds(_constraint(dist)) == (None, None)
-    return whole and not any(isinstance(part, _STEPS) for part in parts)
+    if any(isinstance(part, _STEPS) for part in parts):
+        return False
+    return all(bool(log_density(dist, at)[seen].isfinite().all()) for at in (-far, far))
 
 
 def _alone(weight: Tensor) -> Tensor:
@@ -172,7 +173,7 @@ class VarianceTemperatureScaler(_Saved):
             raise ValueError(f"{who}: every predictive variance must be positive and finite")
 
         def per_target(value: Union[float, Tensor], name: str) -> Tensor:
-            t = torch.as_tensor(value, device=device)
+            t = to_tensor(value, device=device)
             t = t.expand(shape) if t.dim() == 0 else target_like(t, shape, device, f"{who} {name}")
             t = to_f64(t[seen])
             if not bool((t >= 0).all()) or (name == "inlier_prob" and not bool((t <= 1).all())):
@@ -182,8 +183,10 @@ class VarianceTemperatureScaler(_Saved):
         unit = float(median(v))  # numbers of order one for the optimizer, whatever the units
         r, log_v = residual / math.sqrt(unit), (v / unit).log()
         each, center = _map_params(_plain, _per_target(pred)), _plain(mean)
-        gaussian, smooth = type(each) is Normal, _is_smooth(each)
-        each, spot = scale_about(shift(each, -center), 0.0, unit**-0.5), seen.to(center.device)
+        gaussian, spot = type(each) is Normal, seen.to(center.device)
+        each = scale_about(shift(each, -center), 0.0, unit**-0.5)
+        far = torch.zeros_like(center).index_put((spot,), 30.0 * (0.5 * log_v).exp())
+        smooth = gaussian or _is_smooth(each, far, spot)
         noise = (
             v.new_zeros(()) if target_var is None else per_target(target_var, "target_var") / unit
         )

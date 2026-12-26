@@ -19,6 +19,7 @@ from torchregress.distributions import (
     convolve,
     marginal,
     mixture,
+    propagate,
     tree_map,
     truncate,
 )
@@ -122,6 +123,29 @@ def test_crps_of_awkward_shapes(name: str) -> None:
     y = _targets(d)
     got = torch.stack([crps(d, v, reduction="none") for v in y])
     torch.testing.assert_close(got, _integral(d, y), rtol=2e-3, atol=0)
+
+
+JUMPS = {
+    "limits": lambda: censor(D.Gumbel(0 * _ONE, 1.0), low=0.3, high=2.0),
+    "limits on another scale": lambda: propagate(
+        D.ExpTransform(), censor(D.Normal(0 * _ONE, 1.0), low=-1.0, high=2.0)
+    ),
+    "one of two with a limit": lambda: mixture(
+        [censor(D.Normal(0 * _ONE, 1.0), low=0.0), D.StudentT(4.0, _ONE, 0.5)]
+    ),
+    "a density that jumps": lambda: mixture(
+        [truncate(D.Normal(0 * _ONE, 1.0), low=0.3), D.Laplace(_ONE, 1.0)]
+    ),
+}
+
+
+@pytest.mark.parametrize("name", JUMPS)
+def test_crps_beside_a_jump(name: str) -> None:
+    d = JUMPS[name]()
+    y = _t(-1.0, 0.0, 0.3, 0.367, math.exp(-1.0), 2.0, 7.0)
+    y = torch.cat([y - 1e-3, y, y + 1e-3])[:, None]
+    got = crps(d.expand(y.shape), y, reduction="none")
+    torch.testing.assert_close(got, _integral(d, y), rtol=1e-4, atol=0)
 
 
 def test_crps_in_other_units() -> None:

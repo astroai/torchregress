@@ -52,6 +52,9 @@ def test_separable_samples_and_refusals():
     constant = torch.cat([source[:, None], torch.ones(20, 1)], 1)
     ratio = DensityRatio().fit(constant, constant.flip(0))
     torch.testing.assert_close(ratio(constant), torch.ones(20))
+    assert ratio(constant[:0]).shape == (0,)
+    with pytest.raises(ValueError, match="target needs at least one row"):
+        DensityRatio().fit(source, target[:0])
     with pytest.raises(RuntimeError, match="fit"):
         DensityRatio()(source)
     with pytest.raises(ValueError, match="features"):

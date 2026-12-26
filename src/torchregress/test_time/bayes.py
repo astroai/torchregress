@@ -11,7 +11,7 @@ from torch.distributions import Normal, StudentT
 
 from .._parameters import Shown
 from .._rows import not_fitted
-from ..utils.numerics import to_f64
+from ..utils.numerics import to_f64, to_tensor
 
 __all__ = ["BayesianLinearHead"]
 
@@ -121,8 +121,10 @@ class BayesianLinearHead(Shown):
         self, features: Tensor, y: Tensor, *, weights: Optional[Tensor] = None
     ) -> BayesianLinearHead:
         """Add rows to those seen so far, after forgetting some of these."""
-        phi, target = _rows(features), torch.as_tensor(y).detach()
+        phi, target = _rows(features), to_tensor(y).detach()
         n = len(phi)
+        if not n:
+            raise ValueError("BayesianLinearHead needs at least one row to learn from")
         if target.dim() not in (1, 2) or len(target) != n:
             raise ValueError(f"y must be [{n}] or [{n}, D], got {list(target.shape)}")
         z = torch.cat([phi, to_f64(target).to(phi).reshape(n, -1)], 1)
@@ -137,7 +139,7 @@ class BayesianLinearHead(Shown):
             )
         w = self.forgetting ** torch.arange(n - 1, -1, -1, dtype=z.dtype, device=z.device)
         if weights is not None:
-            given = to_f64(torch.as_tensor(weights)).to(z).reshape(-1)
+            given = to_f64(weights).to(z).reshape(-1)
             if len(given) != n or bool((given < 0).any()):
                 raise ValueError(f"weights must hold {n} non-negative values")
             w = w * given
@@ -160,7 +162,7 @@ class BayesianLinearHead(Shown):
         leverage = 1.0 / post["count"] + along.square() @ post["gain"]
         mean = post["mean"] + along @ post["coefficients"]
         scale = post["noise"] * (leverage + float(include_noise)).sqrt()
-        x = torch.as_tensor(features)
+        x = to_tensor(features)
         ref = torch.empty(
             0,
             dtype=x.dtype if x.is_floating_point() else torch.get_default_dtype(),
@@ -257,7 +259,7 @@ class BayesianLinearHead(Shown):
 
 
 def _rows(features: Tensor) -> Tensor:
-    phi = to_f64(torch.as_tensor(features).detach())
-    if phi.dim() != 2 or not len(phi):
-        raise ValueError(f"features must be [n, d] with at least one row, got {list(phi.shape)}")
+    phi = to_f64(features).detach()
+    if phi.dim() != 2:
+        raise ValueError(f"features must be [n, d], got {list(phi.shape)}")
     return phi

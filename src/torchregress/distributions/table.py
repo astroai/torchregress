@@ -112,8 +112,8 @@ def to_table(
     for name, value in columns.items():
         cell = value.shape[lead:]
         shapes[name] = list(cell)
-        flat_value = value.reshape((rows, -1)) if len(cell) > 1 else value.reshape((rows,) + cell)
-        out[name] = flat_value.detach().contiguous()
+        flat_cell = (cell.numel(),) if len(cell) > 1 else cell
+        out[name] = value.reshape((rows, *flat_cell)).detach().contiguous()
     info["columns"] = shapes
     meta = {"TRKIND": kind, "TRVERS": _VERSION, "TRMETA": json.dumps(info, separators=(",", ":"))}
     return out, meta

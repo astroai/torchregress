@@ -23,6 +23,7 @@ from torchregress.distributions import (
     AsymmetricLaplace,
     Empirical,
     QuantileDistribution,
+    SkewNormal,
     cdf,
     censor,
     convolve,
@@ -31,6 +32,7 @@ from torchregress.distributions import (
     quantile,
     truncate,
 )
+from torchregress.distributions.operators import Convolved
 from torchregress.metrics import crps, nll
 
 F64 = torch.float64
@@ -128,6 +130,79 @@ def test_counts_with_two_noises() -> None:
     ):
         _near(noisy.log_prob(y), want, 1e-5)
         _near(cdf(noisy, y), (D.Poisson(rate).log_prob(k).exp() * cdf(both, y - k)).sum(0), 1e-6)
+
+
+def test_the_counts_of_a_source_and_of_its_background() -> None:
+    """They are Poisson counts of the sum of the rates, whatever the order of the sums."""
+    rate, sky = torch.tensor([0.3, 2.0, 7.0, 40.0], dtype=F64), 3.0 * ONE
+    read, y = D.Normal(ZERO, 0.4), torch.tensor([2.8, 5.5, 8.1, 47.0], dtype=F64)
+    assert isinstance(convolve(D.Poisson(rate), D.Poisson(sky)), D.Poisson)
+    want = convolve(D.Poisson(rate + sky), read)
+    for noisy in (
+        convolve(D.Poisson(rate), convolve(D.Poisson(sky), read)),
+        convolve(convolve(read, D.Poisson(rate)), D.Poisson(sky)),
+        convolve(
+            convolve(D.Poisson(rate), D.Normal(ZERO, 0.24)),
+            convolve(D.Normal(ZERO, 0.32), D.Poisson(sky)),
+        ),
+    ):
+        _near(noisy.log_prob(y), want.log_prob(y), 1e-9)
+    gain = AffineTransform(10.0 * ONE, 2.0 * ONE)
+    noisy = convolve(propagate(gain, convolve(D.Poisson(rate), D.Poisson(sky))), read)
+    want = propagate(gain, convolve(D.Poisson(rate + sky), D.Normal(ZERO, 0.2)))
+    _near(noisy.log_prob(gain(y)), want.log_prob(gain(y)), 1e-9)
+
+
+def test_sums_of_sums() -> None:
+    """Two laws of counts and other units: each takes a sum of its own."""
+    one, two, noise = D.Poisson(3.0 * ONE), D.Binomial(5, 0.3 * ONE), D.Normal(ZERO, 0.4)
+    units = AffineTransform(ONE, -2.0 * ONE)
+    y = torch.tensor([-1.0, 0.8, 2.5, 6.0], dtype=F64)
+    j, k = torch.arange(30.0).double()[:, None, None], torch.arange(6.0).double()[:, None]
+    log_w = one.log_prob(j) + two.log_prob(k)
+    both, wide = D.Normal(ZERO, 0.4 * 2**0.5), D.Normal(ZERO, 0.4 * 5**0.5)
+    for noisy, around, at in (
+        (convolve(convolve(one, noise), convolve(two, noise)), both, y - j - k),
+        (convolve(convolve(two, noise), convolve(noise, one)), both, y - j - k),
+        (
+            convolve(convolve(one, noise), propagate(units, convolve(two, noise))),
+            wide,
+            y - 1.0 - j + 2.0 * k,
+        ),
+        (
+            convolve(propagate(units, convolve(one, noise)), convolve(two, noise)),
+            wide,
+            y - 1.0 - k + 2.0 * j,
+        ),
+    ):
+        _near(noisy.log_prob(y), (log_w + around.log_prob(at)).logsumexp((0, 1)), 1e-6)
+        _near(cdf(noisy, y), (log_w.exp() * around.cdf(at)).sum((0, 1)), 1e-6)
+    peaks = [convolve(D.Laplace(ZERO, ONE), D.Gamma(2.0 * ONE, s * ONE)) for s in (1.0, 3.0)]
+    in_turn = convolve(peaks[0], propagate(units, peaks[1]))
+    other = convolve(
+        convolve(peaks[0], propagate(units, D.Gamma(2.0 * ONE, 3.0 * ONE))),
+        D.Laplace(ONE * 0, 2.0 * ONE),
+    )
+    _near(cdf(in_turn, y), cdf(other, y), 1e-5)
+    _near(in_turn.mean, other.mean, 1e-9)
+
+
+def test_sums_that_stay_in_their_family() -> None:
+    """A skew-normal takes normal noise, also far from round; two Cauchy laws make one."""
+    y, alpha = torch.tensor([-1.0, 0.8, 2.5, 6.0], dtype=F64), torch.tensor([-3.0, 0.0, 1.0, 20.0])
+    peak, noise = SkewNormal(0.5 * ONE, ONE, alpha.double()), D.Normal(ZERO + 0.3, 0.7)
+    z = torch.linspace(-9.0, 9.0, 4001, dtype=F64).unsqueeze(-1)
+    log_w = (-0.5 * z.square()).log_softmax(0)
+    for closed in (convolve(peak, noise), convolve(noise, peak)):
+        assert isinstance(closed, SkewNormal)
+        want = (log_w + peak.log_prob(y - 0.3 - 0.7 * z)).logsumexp(0)
+        _near(closed.log_prob(y), want, 1e-9)
+        _near(closed.mean, peak.mean + noise.mean, 1e-12)
+        _near(closed.variance, peak.variance + noise.variance, 1e-12)
+    one, two = D.Cauchy(ONE, 0.5), D.Cauchy(ZERO, ONE)
+    closed = convolve(one, two)
+    assert isinstance(closed, D.Cauchy)
+    _near(closed.log_prob(y), Convolved(one, two).log_prob(y), 1e-3)
 
 
 # ------------------------------------------------------------------------------ draws

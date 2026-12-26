@@ -13,7 +13,7 @@ from torch.distributions import Distribution
 from ..distributions._support import log_density, with_moments
 from ..distributions.operators import _alike, _per_row, mixture
 from ..distributions.pytree import _expanded, _lean
-from ._common import as_float
+from ..utils.numerics import as_float
 
 __all__ = ["risk_coverage_curve", "uncertainty_decomposition"]
 
@@ -180,11 +180,13 @@ def risk_coverage_curve(
     if r.dim() == 2 and r.shape[1] == 1:
         r = r.squeeze(1)
     u = u.to(r.device).reshape(-1)
-    if r.dim() != 1 or r.shape != u.shape or r.numel() == 0:
+    if r.dim() != 1 or r.shape != u.shape:
         raise ValueError(
             f"risk and uncertainty need one value per row, got shapes {tuple(r.shape)} and "
             f"{tuple(u.shape)}; average the risk over targets first"
         )
+    if not r.numel():
+        raise ValueError("a risk-coverage curve needs at least one row")
     n = r.numel()
     u, order = u.sort()
     total = F.pad(r[order].cumsum(0), (1, 0))  # of the k most certain rows

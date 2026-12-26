@@ -10,9 +10,10 @@ from typing import Any, cast
 import torch
 from torch import Tensor, nn
 from torch.distributions import Distribution, Independent, constraints
+from torch.nn.functional import pad
 from zuko.distributions import NormalizingFlow  # type: ignore[import-untyped]
 
-from ..utils.numerics import normal_cdf, normal_icdf, row_blocks
+from ..utils.numerics import normal_cdf, normal_icdf, row_blocks, to_tensor
 from ._support import Integrated, is_a
 from ._univariate import _from_normal_scores, _normal_scores
 from .operators import _register_marginal
@@ -86,7 +87,7 @@ class FlowDistribution(Integrated, NormalizingFlow):  # type: ignore[misc]
     support = constraints.real_vector
 
     def __init__(self, flow: nn.Module, context: Tensor) -> None:
-        weight = _widest(flow.parameters())
+        weight, context = _widest(flow.parameters()), to_tensor(context)
         self._dtype = context.dtype if weight is None else weight.dtype
         self.flow, self.context = flow, context.to(self._dtype)
         # create_flow_model records the size of the context; an unconditional flow reads none.
@@ -105,8 +106,7 @@ class FlowDistribution(Integrated, NormalizingFlow):  # type: ignore[misc]
 
     def _in_blocks(self, n: int, fn: Callable[[FlowDistribution, slice, slice], Tensor]) -> Tensor:
         """``fn(law, draws, rows)`` for blocks of ``n`` draws and of rows, put together."""
-        context = self.context.flatten(0, -2) if self.batch_shape else self.context[None]
-        parts = []
+        context, parts = self.context[None].flatten(0, -2), []
         for rows in row_blocks(len(context), n * self._held):
             out = []
             for draws in row_blocks(n, self._held):
@@ -121,6 +121,10 @@ class FlowDistribution(Integrated, NormalizingFlow):  # type: ignore[misc]
         """``fn(self, value)``, in blocks if no gradient is recorded."""
         value = value.to(self._dtype)
         shape = torch.broadcast_shapes(value.shape[:-1], self.batch_shape)
+        if not shape.numel():  # torch cannot add up a determinant without rows: take one, drop it
+            context = pad(self.context[None].flatten(0, -2), (0, 0, 0, 1))[-1:]
+            one = fn(FlowDistribution(self.flow, context), value.new_zeros(1, value.shape[-1]))
+            return one[:0].reshape(shape + one.shape[1:])
         blocks = row_blocks(shape.numel(), self._held)
         if torch.is_grad_enabled() or len(blocks) < 2:
             return fn(self, value)

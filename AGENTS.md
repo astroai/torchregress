@@ -49,7 +49,8 @@ its parameters.
 - Breaking changes are welcome before 1.0, but **no aliases, shims or deprecation warnings**. Every name that goes
   gets a line in the changelog that says what replaces it.
 - Imports are direct. No `try: import x` with a flag: a missing package fails at the import.
-- Convert once, with `torch.as_tensor(value, dtype=..., device=...)`.
+- Whatever a user hands in goes through `to_tensor` of `utils/numerics.py` once: it reads tensors, arrays, lists,
+  frames and series, read-only ones too (`as_float` and `as_like` build on it).
 - An estimate from a formula with a rounding risk (weighted quantiles, cumulative sums) is computed in float64.
 - `utils/numerics.py` has the helpers that every module shares: `to_f64` and `work_dtype` (Apple GPUs have no double
   precision), `full_precision` (a function that must not run in half precision) and `seeded` (a block with its own

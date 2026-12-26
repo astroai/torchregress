@@ -50,7 +50,6 @@ def _assert_compiles(fn: Callable[..., Any], *args: Tensor, **kwargs: Any) -> No
 
 # Strict xfails, so that a loss that starts to compile leaves the table.
 NO_FULLGRAPH = {
-    "RankSimLoss": "averages the rows of equal targets, whose number depends on the batch",
     "NormalizingFlowLoss": "torch.compile does not trace the transforms of zuko",
 }
 

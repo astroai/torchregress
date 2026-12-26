@@ -59,7 +59,7 @@ class Parameters(Shown):
         a function ``(model, X, y)`` that returns ``-crps(model.predict(X), y)``, for example.
         """
         from .metrics import r2
-        from .utils.validation import to_tensor
+        from .utils.numerics import to_tensor
 
         pred, y = cast(Any, self).predict(X), to_tensor(y)
         return float(r2(pred, y, mask=~y.isnan(), weights=sample_weight))

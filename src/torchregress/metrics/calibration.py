@@ -42,12 +42,24 @@ from torchregress.distributions import Empirical, Histogram, QuantileDistributio
 from torchregress.distributions._support import is_a, log_density, with_moments
 from torchregress.distributions._univariate import _cdf_ends
 from torchregress.distributions.masking import match_target
-from torchregress.distributions.operators import _covariance, _diag_normal, _per_target
+from torchregress.distributions.operators import (
+    _covariance,
+    _diag_normal,
+    _draws_left,
+    _per_target,
+)
 from torchregress.distributions.pytree import _draw
-from torchregress.utils.numerics import as_like, row_blocks, traced, units_of, work_dtype
+from torchregress.utils.numerics import (
+    as_float,
+    as_like,
+    row_blocks,
+    traced,
+    units_of,
+    work_dtype,
+)
 from torchregress.utils.validation import as_dist
 
-from ._common import as_float, draws_of, reduce_scores
+from ._common import beside, draws_of, entry_weights, reduce_scores
 
 __all__ = [
     "calibration_error",
@@ -105,8 +117,8 @@ def pit(pred: Distribution, y_true: Any, /, *, seed: int = 0) -> Tensor:
         lo, hi = y < dist.values[..., 0], y > dist.values[..., -1]
         below = torch.where(lo, 0.0, torch.where(hi, dist.levels[..., -1], below))
         upto = torch.where(hi, 1.0, torch.where(lo, dist.levels[..., 0], upto))
-    elif isinstance(dist, Empirical):
-        s = dist.n_samples
+    elif (found := _draws_left(dist)) is not None:
+        s = found[1].sum(0)
         below, upto = below * s / (s + 1), (upto * s + 1) / (s + 1)
     if below is not upto:
         u = _uniform(upto.shape, _generator(seed)).to(upto)
@@ -125,26 +137,26 @@ def _uniform(shape: torch.Size, generator: torch.Generator) -> Tensor:
     return torch.rand(shape, generator=generator, dtype=torch.float64)
 
 
-def _refuse_nan(value: Tensor, draws: Tensor, what: str) -> None:
-    if not traced() and bool(value.isnan().any() | draws.isnan().any()):
-        raise ValueError(f"{what} hold NaN; score the complete rows only")
+def _rank_level(value: Tensor, draws: Tensor, slack: Union[Tensor, float] = 0.0) -> Tensor:
+    """Fraction of draws (axis 0) above ``value``; ties count half, and NaN gives NaN."""
+    draws = beside(draws, value)
+    above = (draws > value + slack).to(draws.dtype).mean(dim=0)
+    ties = ((draws <= value + slack) & (draws >= value - slack)).to(draws.dtype).mean(dim=0)
+    return torch.where(value.isnan() | draws.isnan().any(0), math.nan, above + 0.5 * ties)
 
 
-def _rank_level(value: Tensor, draws: Tensor, what: str) -> Tensor:
-    """Fraction of draws (axis 0) above ``value``; ties count half."""
-    _refuse_nan(value, draws, what)
-    above = (draws > value).to(draws.dtype).mean(dim=0)
-    ties = (draws == value).to(draws.dtype).mean(dim=0)
-    return above + 0.5 * ties
+def _rounding(log_p: Tensor) -> Tensor:
+    """What two equal log densities may differ by, computed in tensors of other shapes."""
+    return 4.0 * torch.finfo(log_p.dtype).eps * (1.0 + log_p.abs().clamp(max=1e3))
 
 
 def _exact_hpd_level(dist: Distribution, y: Tensor) -> Optional[Tensor]:
     if isinstance(dist, Histogram):
         log_p = dist.log_prob(y).unsqueeze(-1)
-        probs = dist.probs.expand(log_p.shape[:-1] + dist.probs.shape[-1:])
-        bins = dist.density.log().expand_as(probs)  # log_p is one of them, to the last bit
-        level = (probs * (bins > log_p)).sum(-1) + 0.5 * (probs * (bins == log_p)).sum(-1)
-        return level.clamp(0.0, 1.0)
+        bins, slack = dist.density.log(), 16.0 * _rounding(log_p)  # a width is a difference
+        above, ties = bins > log_p + slack, (bins <= log_p + slack) & (bins >= log_p - slack)
+        level = (dist.probs * above).sum(-1) + 0.5 * (dist.probs * ties).sum(-1)
+        return torch.where(y.isnan(), math.nan, level.clamp(0.0, 1.0))
     if is_a(dist, Normal):
         return torch.special.erf(((y - dist.loc) / dist.scale).abs() / math.sqrt(2.0))
     gaussian = is_a(dist, MultivariateNormal, LowRankMultivariateNormal)
@@ -190,7 +202,8 @@ def hpd_level(pred: Distribution, y_true: Any, /, *, n_samples: int = 256) -> Te
         )
     with torch.no_grad():
         draws = _draw(dist, n_samples, lambda x: log_density(dist, x))
-        return _rank_level(log_density(dist, y), draws, "log-densities")
+        log_p = log_density(dist, y)
+        return _rank_level(log_p, draws, _rounding(log_p))
 
 
 def tarp_level(pred: Distribution, y_true: Any, reference: Any, *, n_samples: int = 256) -> Tensor:
@@ -234,13 +247,11 @@ def tarp_level(pred: Distribution, y_true: Any, reference: Any, *, n_samples: in
         raise ValueError("tarp_level needs a vector event (event_shape [D])")
     y = match_target(dist, y_true)
     with torch.no_grad():  # ranks have no gradient
-        draws = draws_of(dist, n_samples)
+        draws = draws_of(dist, n_samples, y)
     ref = as_like(reference, y)
     distance = torch.linalg.vector_norm(y - ref, dim=-1)
     # The draws nearer to the reference are the ones above ``-distance``.
-    return _rank_level(
-        -distance, -torch.linalg.vector_norm(draws - ref, dim=-1), "targets, draws and references"
-    )
+    return _rank_level(-distance, -torch.linalg.vector_norm(draws - ref, dim=-1))
 
 
 # ---------------------------------------------------------------------------
@@ -250,8 +261,8 @@ def tarp_level(pred: Distribution, y_true: Any, reference: Any, *, n_samples: in
 
 def _sorted_levels(levels: Any) -> Tensor:
     u = as_float(levels).reshape(-1)
-    if u.numel() == 0 or (not traced() and not bool(((u >= 0) & (u <= 1)).all())):
-        raise ValueError("levels must be a nonempty set of values in [0, 1]")
+    if not traced() and not bool(((u >= 0) & (u <= 1)).all()):
+        raise ValueError("levels must be values in [0, 1]")
     return torch.sort(u).values
 
 
@@ -268,6 +279,8 @@ def pit_ks(levels: Any, /) -> Tensor:
     """
     u = _sorted_levels(levels)
     n = u.numel()
+    if n == 0:
+        return u.new_tensor(math.nan)
     rank = torch.arange(1, n + 1, device=u.device, dtype=u.dtype)
     return torch.maximum((rank / n - u).max(), (u - (rank - 1) / n).max())
 
@@ -292,7 +305,7 @@ def calibration_error(
 
     ``levels`` default to those of a
     :class:`~torchregress.distributions.QuantileDistribution`, else to 0.05, 0.1, ...,
-    0.95. A vector event gives the average of the errors of its targets.
+    0.95. A vector event gives the average of the errors of the targets that have a row.
 
     Example:
         >>> import torch
@@ -309,20 +322,16 @@ def calibration_error(
     if levels is None:
         base = pred.base_dist if is_a(pred, Independent) else pred
         shared = isinstance(base, QuantileDistribution) and base.levels.dim() == 1
-        levels = base.levels if shared else torch.linspace(0.05, 0.95, 19)
+        levels = base.levels if shared else torch.linspace(0.05, 0.95, 19, dtype=torch.float64)
     tau = _levels(levels, value)
     if not pred.event_shape:
         return (_share_below(value, tau, mask, weights) - tau).abs().mean()
 
-    def column(entry: Any, j: int) -> Any:  # per-target masks and weights; per-row ones stay
-        entry = None if entry is None else torch.as_tensor(entry)
-        return entry[..., j] if entry is not None and entry.shape == value.shape else entry
-
-    shares = [
-        _share_below(value[..., j], tau, column(mask, j), column(weights, j))
-        for j in range(value.shape[-1])
-    ]
-    return (torch.stack(shares) - tau).abs().mean()
+    w = entry_weights(value, mask, weights)
+    shares = [_share_below(value[..., j], tau, None, w[..., j]) for j in range(value.shape[-1])]
+    seen = (w > 0).flatten(0, -2).any(0)
+    error = (torch.stack(shares) - tau).abs().mean(-1)
+    return torch.where(seen, error, 0.0).sum() / seen.sum()
 
 
 def hpd_coverage(
@@ -366,15 +375,24 @@ def _levels(levels: Any, like: Tensor) -> Tensor:
 
 
 def _share_below(value: Tensor, tau: Tensor, mask: Any, weights: Any) -> Tensor:
-    """Weighted share of ``value`` at or below each ``tau``, shape ``[len(tau)]``."""
-    return torch.stack(
-        [reduce_scores((value <= t).to(value.dtype), mask=mask, weights=weights) for t in tau]
-    )
+    """Weighted share of ``value`` at or below each ``tau``, shape ``[len(tau)]``. It is NaN if a
+    value that counts is."""
+
+    def share(t: Tensor) -> Tensor:
+        below = torch.where(value.isnan(), value, (value <= t).to(value))
+        return reduce_scores(below, mask=mask, weights=weights)
+
+    return torch.stack([share(t) for t in tau])
 
 
 # ---------------------------------------------------------------------------
 # Ranks among draws
 # ---------------------------------------------------------------------------
+
+
+def _refuse_nan(value: Tensor, draws: Tensor) -> None:
+    if not traced() and bool(value.isnan().any() | draws.isnan().any()):
+        raise ValueError("targets and draws hold NaN; score the complete rows only")
 
 
 def _rank(value: Tensor, draws: Tensor, generator: torch.Generator) -> Tensor:
@@ -417,8 +435,8 @@ def sbc_ranks(pred: Distribution, y_true: Any, /, *, n_samples: int = 256, seed:
     dist = as_dist(pred, "sbc_ranks")
     y = match_target(dist, y_true)
     with torch.no_grad():  # ranks have no gradient
-        draws = draws_of(dist, n_samples)
-    _refuse_nan(y, draws, "targets and draws")
+        draws = draws_of(dist, n_samples, y)
+    _refuse_nan(y, draws)
     return _rank(y, draws, _generator(seed))
 
 
@@ -482,8 +500,8 @@ def multivariate_ranks(
         raise ValueError("multivariate_ranks needs a vector of targets; use sbc_ranks for one")
     y = match_target(dist, y_true)
     with torch.no_grad():  # ranks have no gradient
-        draws = draws_of(dist, n_samples)
-    _refuse_nan(y, draws, "targets and draws")
+        draws = draws_of(dist, n_samples, y)
+    _refuse_nan(y, draws)
     batch, d = y.shape[:-1], y.shape[-1]
     pool = torch.cat([y.unsqueeze(0), draws.expand(-1, *y.shape)]).to(work_dtype(y.device))
     pool = pool.reshape(len(pool), -1, d)  # [S + 1, N, D]
@@ -594,7 +612,7 @@ def dependence_error(
     y = match_target(dist, y_true)
     covariance = _covariance(dist)
     if covariance is None:
-        dist = Empirical(draws_of(dist, n_samples), event_dims=1)
+        dist = Empirical(_draw(dist, n_samples), event_dims=1)
         covariance = dist.covariance_matrix
     scale = covariance.diagonal(dim1=-2, dim2=-1).sqrt()
     correlation = covariance / (scale.unsqueeze(-1) * scale.unsqueeze(-2))

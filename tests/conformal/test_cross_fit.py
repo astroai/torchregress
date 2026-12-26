@@ -8,6 +8,7 @@ coverage on held-out rows, chains of steps, and the errors.
 
 from __future__ import annotations
 
+import copy
 import math
 import pickle
 
@@ -145,7 +146,7 @@ def test_partial_overlap_and_other_chains_raise():
         cp(vts(_model(x[300:])))
 
 
-def test_a_call_refits_nothing_and_a_pickled_pair_still_works(monkeypatch):
+def test_a_call_refits_nothing_and_a_copied_or_pickled_pair_still_works(monkeypatch):
     x, y = _rows(500, 10)
     vts = VarianceTemperatureScaler().fit(_model(x[:300]), y[:300])
     cp = SplitConformal(alpha=ALPHA).fit(vts(_model(x[:300])), y[:300], folds=5)
@@ -158,6 +159,8 @@ def test_a_call_refits_nothing_and_a_pickled_pair_still_works(monkeypatch):
     cp(vts(_model(x[300:])))
     assert not fits
     monkeypatch.undo()
+    copied_vts, copied_cp = copy.deepcopy((vts, cp))
+    torch.testing.assert_close(interval(copied_cp(copied_vts(_model(x[300:])))), interval(out))
     loaded_vts, loaded_cp = pickle.loads(pickle.dumps((vts, cp)))
     assert getattr(loaded_vts, _FIT) is None  # the calibration data is not saved
     torch.testing.assert_close(interval(loaded_cp(loaded_vts(_model(x[300:])))), interval(out))

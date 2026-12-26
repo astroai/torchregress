@@ -230,6 +230,19 @@ def test_vmapped_ensemble_returns_one_distribution() -> None:
     torch.testing.assert_close(dists.loc[0], first[:, 0])
 
 
+def test_rows_of_a_law_that_transforms_each_target_in_its_own_way() -> None:
+    """Its constants are those of all rows. Four rows and constants for four targets: a row's
+    index would also select a target."""
+    loc, scale = torch.arange(4.0), torch.arange(1.0, 5.0)
+    each = D.CatTransform([D.ExpTransform(), D.AffineTransform(loc, scale)], -1, [1, 4])
+    base = D.Independent(D.Normal(torch.randn(4, 5), torch.ones(4, 5)), 1)
+    d = D.TransformedDistribution(base, D.IndependentTransform(each, 1))
+    y, rows = d.sample(), torch.tensor([2, 0, 3, 1])
+    out = tree_map(lambda t: t[rows], d)
+    assert out.batch_shape == (4,) and out.event_shape == (5,)
+    torch.testing.assert_close(out.log_prob(y[rows]), d.log_prob(y)[rows])
+
+
 def test_quantile_levels_per_row() -> None:
     levels = torch.tensor([[0.1, 0.5, 0.9], [0.25, 0.5, 0.75]], dtype=torch.float64)
     values = torch.tensor([[-1.0, 0.0, 1.0], [-1.0, 0.0, 1.0]], dtype=torch.float64)

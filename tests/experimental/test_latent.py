@@ -11,6 +11,7 @@ import torch
 from torch import nn
 from torch.distributions import (
     Independent,
+    LowRankMultivariateNormal,
     MultivariateNormal,
     Normal,
     StudentT,
@@ -449,6 +450,36 @@ def test_layouts_masks_and_weights():
     torch.testing.assert_close(got, (rows * w)[mask].sum() / w[mask].sum())
     part = tree_map(lambda t: t[mask], labels)
     torch.testing.assert_close(loss_fn(Normal(loc[mask], 0.5), part), rows[mask].mean())
+
+
+def test_labels_as_arrays_and_no_rows():
+    torch.manual_seed(0)
+    loc, label = torch.randn(2, 6)
+    loss_fn = LatentLabelLoss({"a": exact(), "b": LabelSource(selection=nn.Linear(1, 1))})
+    pred, inside = Normal(loc, 0.5), torch.arange(6) != 2
+
+    def call(a, b, seen):
+        return loss_fn(pred, {"a": a, "b": b}, in_parent={"b": seen})
+
+    part = torch.where(inside, label, NAN)
+    want = call(label, part[:, None], inside)
+    assert call(label.numpy(), part.tolist(), inside.numpy()).item() == want.item()
+    none = {name: Normal(label[:0], 0.1) for name in loss_fn.sources}
+    empty = Normal(loc[:0].requires_grad_(), 0.5)
+    loss = loss_fn(empty, none)
+    loss.backward()
+    assert loss.item() == 0.0 and not any(p.grad.any() for p in loss_fn.parameters())
+    assert loss_fn.posterior(empty, none).mean.shape == (0,)
+
+
+def test_a_prediction_of_low_rank_with_a_source_that_chooses_its_rows():
+    torch.manual_seed(0)
+    loc, factor, diag = torch.randn(4, 2), torch.randn(4, 2, 1), 0.5 + torch.rand(4, 2)
+    low = LowRankMultivariateNormal(loc, factor, diag)
+    full = MultivariateNormal(loc, low.covariance_matrix)
+    loss_fn = LatentLabelLoss({"a": exact(targets=(0, 1), selection=nn.Linear(2, 1))})
+    labels = {"a": MultivariateNormal(loc + 0.2, 0.1 * torch.eye(2))}
+    torch.testing.assert_close(loss_fn(low, labels), loss_fn(full, labels))
 
 
 def test_draws_as_prediction_and_as_labels():

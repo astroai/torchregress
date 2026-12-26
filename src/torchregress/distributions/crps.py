@@ -33,7 +33,7 @@ from torch.distributions import (
     TransformedDistribution,
 )
 
-from ..utils.numerics import as_like, work_dtype
+from ..utils.numerics import as_like, row_blocks, work_dtype
 from ._quadrature import crps_by_quadrature
 from ._special import _lgamma_ratio, _student_t_log_cdf_vec, _t_log_density
 from ._support import (
@@ -85,6 +85,21 @@ def exact_crps(dist: Distribution, y: Tensor) -> Optional[Tensor]:
 def ensemble_crps(draws: Tensor, y: Tensor) -> Tensor:
     """Fair CRPS of draws ``[S, ...]``: ``E|X - y| - E|X - X'| / 2`` without a bias."""
     return _crps_empirical(Empirical(draws, validate_args=False), y)
+
+
+def beside(draws: Tensor, y: Tensor) -> Tensor:
+    """``draws [S, *shape]`` with axes of size one after the first where ``y`` has more axes than
+    ``shape``: each draw of one prediction meets each of its targets."""
+    more = max(0, y.dim() + 1 - draws.dim())
+    return draws.reshape(draws.shape[:1] + (1,) * more + draws.shape[1:])
+
+
+def mean_distance(draws: Tensor, y: Tensor, size: Callable[[Tensor], Tensor] = torch.abs) -> Tensor:
+    """``E|X - y|`` over ``draws [S, *shape]``, in blocks of them: one prediction for many targets
+    has more pairs than draws. ``size`` is that of a difference."""
+    x = beside(draws, y)
+    blocks = row_blocks(len(x), max(x[:1].numel(), y.numel()))
+    return cast(Tensor, sum(size(x[b] - y).sum(0) for b in blocks)) / len(x)
 
 
 def half_difference(d: Empirical) -> Tensor:
@@ -228,7 +243,7 @@ def _crps_affine(d: Any, y: Tensor) -> Optional[Tensor]:
 
 @closed_form(Empirical)
 def _crps_empirical(d: Any, y: Tensor) -> Tensor:
-    return (d.samples - y).abs().mean(dim=0) - half_difference(d)
+    return mean_distance(d.samples, y) - half_difference(d)
 
 
 @closed_form(_LinearCDF)

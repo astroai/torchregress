@@ -429,6 +429,23 @@ class TestCondition:
             cond.log_weights, torch.log_softmax(mix.log_weights + pred, -1), rtol=1e-12, atol=1e-12
         )
 
+    @pytest.mark.parametrize("width", [1e-2, 1e-4])
+    def test_a_precise_observation_in_single_precision(self, width):
+        """Two coordinates that differ by ``width``: its square is lost beside 1."""
+        tril = torch.tensor([[1.0, 0.0, 0.0], [1.0, width, 0.0], [0.5, 0.3, 0.7]], dtype=F64)
+
+        def spread(dtype):
+            mix = StudentTMixture(
+                torch.zeros(1, 1, dtype=dtype),
+                torch.zeros(1, 1, 3, dtype=dtype),
+                scale_tril=tril.to(dtype)[None, None],
+                df=5.0,
+            )
+            return mix.condition(1, torch.tensor([0.4]), torch.tensor([width**2 / 10]))
+
+        got, want = spread(torch.float32).component_scale, spread(F64).component_scale
+        torch.testing.assert_close(got.to(F64), want, rtol=1e-6, atol=0.0)
+
     def test_unconditioned_rows_unchanged(self):
         logits, loc, cov = _params(b=4)
         mix = _mixture(logits, loc, cov, 5.0, "scale_tril")

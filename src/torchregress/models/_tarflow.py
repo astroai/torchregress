@@ -149,7 +149,7 @@ class TransformerAutoregressiveTransform(LazyTransform):  # type: ignore[misc]
         values = self.value_embed(permuted[:, :-1].unsqueeze(-1))  # [N, D-1, H]
         tokens = torch.cat([self.start.expand(n, -1, -1), values], dim=1) + self.position
         if self.context_embed is not None and c is not None:
-            tokens = tokens + self.context_embed(c.reshape(n, -1)).unsqueeze(1)
+            tokens = tokens + self.context_embed(c.reshape(n, c.shape[-1])).unsqueeze(1)
         hidden = self.encoder(tokens, mask=self.causal_mask, is_causal=True)
         phi = self.head(self.norm(hidden))  # [N, D, total], permuted order
         phi = phi[:, self.inverse_order]

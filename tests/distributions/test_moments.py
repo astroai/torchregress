@@ -31,6 +31,7 @@ from torchregress.distributions import (
     FlowDistribution,
     SinhArcsinh,
     SkewNormal,
+    SkewT,
     _quadrature,
     censor,
     convolve,
@@ -176,6 +177,18 @@ def test_heavy_tails_count_to_the_end_or_are_infinite(name: str) -> None:
     law = make()
     torch.testing.assert_close(law.mean, _t(mean), rtol=2e-4, atol=1e-9)
     torch.testing.assert_close(law.variance, _t(variance), rtol=5e-4, atol=0.0)
+
+
+def test_the_mean_of_a_tail_that_is_almost_too_heavy() -> None:
+    """From the CDF alone, in panels that grow like the distance from the median."""
+    loc, scale, alpha = _t(-3.0, 0.0, 20.0), _t(0.5, 1.0, 3.0), _t(-2.0, 0.0, 2.0)
+    for law, off in (
+        (SkewT(loc, scale, alpha, _t(1.2)), 2e-3),
+        (SkewT(loc, scale, alpha, _t(2.5)), 1e-5),
+        (GEV(loc, scale, _t(0.7)), 4e-4),
+    ):
+        mean, _ = _quadrature.moments(law)
+        assert float(((mean - law.mean) / scale).abs().max()) < off
 
 
 def test_a_score_needs_no_moments(monkeypatch) -> None:

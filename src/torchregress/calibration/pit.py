@@ -359,7 +359,7 @@ class BinnedPITCalibrator(_Saved):
 
     @staticmethod
     def _columns(x: Tensor) -> Tensor:
-        c = to_f64(x.detach())
+        c = to_f64(x).detach()
         if c.ndim == 1:
             c = c[:, None]
         if c.ndim != 2:

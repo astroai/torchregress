@@ -40,10 +40,11 @@ def _checked_smoothing(value: float) -> float:
 def _bin_masses(target: Tensor, edges: Tensor, sigma: Optional[Tensor]) -> Tensor:
     """Mass of ``N(target, sigma^2)`` in each bin, ``[..., K]``; one-hot without ``sigma``.
 
-    The end bins hold everything beyond the edges.
+    The end bins hold everything beyond the edges. A NaN target has NaN masses.
     """
     index = torch.searchsorted(edges, target.contiguous(), right=True).clamp(1, len(edges) - 1)
     one_hot = (index[..., None] == torch.arange(1, len(edges), device=edges.device)).to(target)
+    one_hot = one_hot.masked_fill(target.isnan().unsqueeze(-1), torch.nan)
     if sigma is None:
         return one_hot
     noisy = sigma > 0

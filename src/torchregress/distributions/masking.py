@@ -18,7 +18,7 @@ from torch.distributions import (
 )
 
 from ..utils.numerics import as_like, traced
-from ..utils.validation import match_shape
+from ..utils.validation import match_rows, match_shape
 from ._special import _low_rank_terms, _observed_terms
 from ._support import (
     Density,
@@ -48,19 +48,11 @@ def match_target(dist: Distribution, target: Any) -> Tensor:
     """``target`` in the dtype, on the device and in the shape that ``dist`` scores.
 
     The shape is ``dist.batch_shape + dist.event_shape``. A trailing singleton axis is added
-    or dropped when that is the only difference (see
-    :func:`~torchregress.utils.validation.match_shape`), and a single parameter set (batch of
-    one) scores targets of any batch shape.
+    or dropped when that is the only difference, and one prediction, without an axis of rows or
+    with one of size one, scores the targets of any number of rows.
     """
     ref = dist.samples if isinstance(dist, Empirical) else _reference_tensor(dist)
-    target = as_like(target, ref)
-    try:
-        return match_shape(target, dist.batch_shape + dist.event_shape)
-    except ValueError:
-        event = target.shape[target.dim() - len(dist.event_shape) :]
-        if math.prod(dist.batch_shape) == 1 and event == dist.event_shape:
-            return target  # one parameter set scored on many targets (log_prob broadcasts)
-        raise
+    return match_rows(as_like(target, ref), dist.batch_shape + dist.event_shape)
 
 
 def fill_masked(dist: Distribution, target: Tensor, mask: Tensor) -> Tensor:

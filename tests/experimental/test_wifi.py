@@ -156,6 +156,14 @@ def test_member_features_stacks_callables() -> None:
         WifiRatioEnsemble.member_features([lambda x: x[:, 0], lambda x: x[:5, 0]], inputs)
 
 
+def test_members_as_arrays() -> None:
+    num, den = torch.randn(2, 50, 2, generator=torch.Generator().manual_seed(0))
+    want = WifiRatioEnsemble().fit(num, den)
+    got = WifiRatioEnsemble().fit(num.numpy(), den.tolist())
+    assert torch.equal(got.weights_, want.weights_)
+    assert torch.equal(got.log_ratio(den.numpy()), want.log_ratio(den))
+
+
 def test_validation_errors() -> None:
     wifi = WifiRatioEnsemble()
     with pytest.raises(RuntimeError, match="not fitted"):
@@ -164,8 +172,6 @@ def test_validation_errors() -> None:
         wifi.fit(torch.randn(5, 2), torch.randn(5, 3))
     with pytest.raises(ValueError, match="finite"):
         wifi.fit(torch.tensor([[float("nan")]]), torch.zeros(3, 1))
-    with pytest.raises(TypeError, match="torch.Tensor"):
-        wifi.fit(np.zeros((3, 1)), torch.zeros(3, 1))  # type: ignore[arg-type]
     for kwargs in ({"max_iter": 0}, {"tol": 0.0}, {"rcond": 1.0}):
         with pytest.raises(ValueError):
             WifiRatioEnsemble(**kwargs)  # type: ignore[arg-type]

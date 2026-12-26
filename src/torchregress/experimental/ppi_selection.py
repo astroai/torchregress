@@ -76,7 +76,7 @@ import torch
 from torch import Tensor
 
 from torchregress.inference.ppi_distribution import DistributionEstimate, DistributionPPI
-from torchregress.utils.numerics import row_blocks
+from torchregress.utils.numerics import row_blocks, to_tensor
 
 _DTYPE = torch.float64
 
@@ -90,7 +90,7 @@ __all__ = [
 
 
 def _probability(pi: Tensor, name: str = "selection_probability") -> Tensor:
-    pi = torch.as_tensor(pi, dtype=_DTYPE).reshape(-1)
+    pi = to_tensor(pi, dtype=_DTYPE).reshape(-1)
     if not bool(torch.isfinite(pi).all()) or bool(((pi <= 0) | (pi > 1)).any()):
         raise ValueError(f"{name} must lie in (0, 1]")
     return pi
@@ -99,7 +99,7 @@ def _probability(pi: Tensor, name: str = "selection_probability") -> Tensor:
 def _analysis(a: Tensor | None, n: int, like: Tensor) -> Tensor:
     if a is None:
         return torch.ones(n, dtype=_DTYPE, device=like.device)
-    a = torch.as_tensor(a, dtype=_DTYPE, device=like.device).reshape(-1)
+    a = to_tensor(a, dtype=_DTYPE, device=like.device).reshape(-1)
     if a.numel() != n:
         raise ValueError(f"analysis_weights must have {n} entries, got {a.numel()}")
     if not bool(torch.isfinite(a).all()) or bool((a < 0).any()):
@@ -166,8 +166,8 @@ def gold_weight_box(
 
 
 def _check_box(lower: Tensor, upper: Tensor, n: int) -> tuple[Tensor, Tensor]:
-    lower = torch.as_tensor(lower, dtype=_DTYPE).reshape(-1)
-    upper = torch.as_tensor(upper, dtype=_DTYPE).reshape(-1)
+    lower = to_tensor(lower, dtype=_DTYPE).reshape(-1)
+    upper = to_tensor(upper, dtype=_DTYPE).reshape(-1)
     if lower.numel() != n or upper.numel() != n:
         raise ValueError(f"weight box must have {n} entries per side")
     finite = torch.isfinite(lower).all() & torch.isfinite(upper).all()
@@ -207,7 +207,7 @@ def hajek_bounds(residuals: Tensor, lower: Tensor, upper: Tensor) -> tuple[Tenso
     Returns:
         ``(min, max)``, each ``[]`` or ``[Q]``.
     """
-    r = torch.as_tensor(residuals, dtype=_DTYPE)
+    r = to_tensor(residuals, dtype=_DTYPE)
     squeeze = r.dim() == 1
     if squeeze:
         r = r.unsqueeze(-1)
@@ -291,9 +291,9 @@ def ppi_selection_bounds(
     if n_boot < 0:
         raise ValueError("n_boot must be >= 0")
     ee = ppi.ee
-    h = torch.as_tensor(ee.labeled, dtype=_DTYPE)
-    mg = torch.as_tensor(ee.labeled_pred, dtype=_DTYPE)
-    mu = torch.as_tensor(ee.unlabeled_pred, dtype=_DTYPE)
+    h = to_tensor(ee.labeled, dtype=_DTYPE)
+    mg = to_tensor(ee.labeled_pred, dtype=_DTYPE)
+    mu = to_tensor(ee.unlabeled_pred, dtype=_DTYPE)
     dev = h.device
     p = ppi.p
     lam = _lam_vector(estimate.ppi.lam, p).to(dev)

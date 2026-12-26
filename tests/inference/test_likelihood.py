@@ -275,6 +275,32 @@ def test_default_interval_is_the_wilks_interval() -> None:
         profile_interval(score, x, theta_hat, s_max, 0, [[-9.0, 9.0]], alpha=1.0)
 
 
+def test_interval_stops_where_the_likelihood_becomes_zero() -> None:
+    """One draw of a uniform on (0, theta): the likelihood is 1 / theta above x and 0 below, so the
+    interval is [x, x e^c]. The score is minus infinity or NaN on the other side of an end."""
+    x = torch.tensor([[0.3], [1.2], [4.0]], dtype=F64)
+    c = chi2.isf(0.1, 1) / 2
+    for outside in (-math.inf, math.nan):
+
+        def score(theta: torch.Tensor, x: torch.Tensor, outside: float = outside) -> torch.Tensor:
+            return torch.where(theta[:, 0] > x[:, 0], -theta[:, 0].log(), outside)
+
+        theta_hat, s_max, _ = maximize_score(score, x, [[0.01, 40.0]])
+        torch.testing.assert_close(theta_hat, x, rtol=0.0, atol=1e-9)
+        out = profile_interval(score, x, theta_hat, s_max, 0, [[0.01, 40.0]], alpha=0.1)
+        torch.testing.assert_close(out.lower, x[:, 0], rtol=0.0, atol=1e-9)
+        torch.testing.assert_close(out.upper, x[:, 0] * math.exp(c), rtol=1e-7, atol=0.0)
+
+
+def test_counts_are_scored_in_double_precision() -> None:
+    def score(rate: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
+        return (x * rate.log() - rate).sum(-1)
+
+    counts = torch.tensor([[3], [17]])
+    theta, s_max, _ = maximize_score(score, counts, [[0.1, 40.0]])
+    torch.testing.assert_close(theta, counts.double(), rtol=1e-7, atol=0.0)
+
+
 def test_input_validation() -> None:
     score = _quadratic()
     x = torch.zeros(2, 1, dtype=F64)
@@ -282,8 +308,6 @@ def test_input_validation() -> None:
         maximize_score(score, x, [[1.0, 0.0]])
     with pytest.raises(ValueError, match="n_starts"):
         maximize_score(score, x, [[0.0, 1.0]], n_candidates=2, n_starts=3)
-    with pytest.raises(TypeError, match="floating"):
-        maximize_score(score, torch.zeros(2, 1, dtype=torch.long), [[0.0, 1.0]])
     with pytest.raises(ValueError, match="one value per row"):
         maximize_score(lambda t, x: t, torch.zeros(2, 2, dtype=F64), [[0.0, 1.0]] * 2)
     theta_hat, s_max, _ = maximize_score(score, x, [[-1.0, 1.0]])

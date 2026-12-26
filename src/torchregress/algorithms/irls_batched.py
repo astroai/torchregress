@@ -14,7 +14,7 @@ from torch.distributions import Distribution
 
 from ..distributions.operators import _covariance
 from ..losses.student_t import effective_precision, student_t_nll
-from ..utils.numerics import full_precision, row_blocks
+from ..utils.numerics import as_float, full_precision, read, row_blocks
 from .irls import RobustWeightName, WeightFunction, _parameters, _robust_rho, robust_weights
 from .normal_equations import solve_normal_equations
 
@@ -495,6 +495,8 @@ def batched_iteratively_reweighted_fit(
                 [1.0000, 2.0000]], dtype=torch.float64)
     """
     cfg = config or BatchedIRLSFitConfig()
+    initial_theta, target, precision = map(as_float, (initial_theta, target, precision))
+    mask, initial_weights = read(mask), read(initial_weights)
     _validate(initial_theta, target, precision, mask, initial_weights)
     dtype, device = target.dtype, target.device
     batch, n_par = initial_theta.shape
@@ -691,8 +693,6 @@ def _validate(
     mask: Tensor | None,
     initial_weights: Tensor | None,
 ) -> None:
-    if not target.is_floating_point():
-        raise TypeError("target must be floating point")
     if target.ndim != 2:
         raise ValueError("target must have shape [B, N]")
     if theta.ndim != 2 or theta.shape[0] != target.shape[0] or theta.shape[1] < 1:

@@ -14,8 +14,7 @@ from typing import Any, Optional, Union
 import torch
 from torch import Tensor
 
-from ..utils.numerics import row_blocks, traced, work_dtype
-from ..utils.validation import to_tensor
+from ..utils.numerics import row_blocks, to_tensor, traced, work_dtype
 
 __all__ = ["Calibration", "finite_sample_quantile", "rank", "rows_needed"]
 
@@ -257,7 +256,7 @@ class Calibration:
         return w
 
     def _groups(self, groups: Any, n: int) -> Tensor:
-        g = torch.as_tensor(groups, device=self.scores.device)
+        g = to_tensor(groups, device=self.scores.device)
         if g.numel() != n or g.is_floating_point():
             raise ValueError(
                 f"{self.who}: groups must be [{n}] integers, got {tuple(g.shape)} of {g.dtype}"

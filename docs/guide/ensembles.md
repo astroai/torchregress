@@ -60,7 +60,30 @@ print(parts["epistemic"].sqrt().T)  # their disagreement
 
 ## One network, many versions
 
-Five networks cost five trainings. These methods draw the versions from one:
+Five networks cost five trainings. These methods get their versions from one:
+
+=== "BatchEnsemble"
+
+    ```python
+    from torchregress.ensemble import BatchEnsembleLinear
+
+    torch.manual_seed(0)
+    bnet = torch.nn.Sequential(  # 32 networks that share their weights
+        BatchEnsembleLinear(1, 64, n_members=32), torch.nn.SiLU(),
+        BatchEnsembleLinear(64, 64, n_members=32), torch.nn.SiLU(),
+        BatchEnsembleLinear(64, 2, n_members=32),
+    )
+    opt = torch.optim.AdamW(bnet.parameters(), lr=5e-3, weight_decay=1e-2)
+    for _ in range(600):
+        rows = torch.randint(len(x), (100,))
+        opt.zero_grad()
+        loss_fn(bnet(x[rows]), y[rows, None].expand(-1, 32, -1)).backward()  # each fits y
+        opt.step()
+
+
+    def batch_pred(x_new):
+        return mixture(head(bnet(x_new)), dim=1)
+    ```
 
 === "Laplace"
 
@@ -165,8 +188,8 @@ def deep_pred(x_new):
 
 methods = {
     "one network": lambda x_new: head(nets[0](x_new)),
-    "deep ensemble": deep_pred, "Laplace": laplace_pred, "SWAG": swag_pred,
-    "IVON": ivon_pred, "MC dropout": dropout_pred, "snapshots": snapshot_pred,
+    "deep ensemble": deep_pred, "BatchEnsemble": batch_pred, "Laplace": laplace_pred,
+    "SWAG": swag_pred, "IVON": ivon_pred, "MC dropout": dropout_pred, "snapshots": snapshot_pred,
 }
 x_out = 1 + torch.rand(1000, 1)  # beyond the training inputs
 y_out = torch.sin(2 * x_out) + 0.2 * torch.randn_like(x_out)
@@ -181,6 +204,7 @@ for name, predict in methods.items():
 |:--|--:|--:|--:|
 | one network | −0.165 | 8.91 | 0.12, 0.09 |
 | deep ensemble | −0.178 | 4.66 | 0.34, 0.62 |
+| BatchEnsemble | −0.169 | 4.72 | 0.31, 0.67 |
 | Laplace | −0.167 | 1.84 | 0.60, 1.62 |
 | SWAG | −0.182 | 8.27 | 0.12, 0.09 |
 | IVON | −0.148 | 4.48 | 0.33, 0.43 |
@@ -194,17 +218,21 @@ where it knows the least.
 
 | Method | It costs | Use it |
 |:--|:--|:--|
-| Deep ensemble | five trainings | first; the most dependable |
-| Snapshots | one longer training | when five trainings are too many |
+| Deep ensemble | five trainings | when inputs may lie far from the data |
+| [`BatchEnsembleLinear`][torchregress.ensemble.BatchEnsembleLinear] | two trainings, and the memory of one network | first, for a table |
+| [`IVON`][torchregress.ensemble.IVON] | as much as Adam | for large networks with many rows |
+| Snapshots | one longer training | with any network and optimizer |
 | [`laplace`][torchregress.ensemble.laplace] | nothing but the last layer's Hessian | on a network that is already trained |
 | [`SWAG`][torchregress.ensemble.SWAG] | some more epochs | the same; its learning rate sets the width |
-| [`IVON`][torchregress.ensemble.IVON] | as much as Adam | for large networks with many rows |
-| [`BatchEnsembleLinear`][torchregress.ensemble.BatchEnsembleLinear] | the memory of one network | when the members would not fit |
 | [`VariationalLinear`][torchregress.ensemble.VariationalLinear] | twice the weights | for a small Bayesian network |
 | MC dropout | nothing, if the network has dropout | for a quick look |
 
-[`posterior_predictive`][torchregress.ensemble.posterior_predictive] draws the versions for all
-but the first two and `BatchEnsembleLinear`, whose members sit on an axis of the output.
+On the ten tables of our [benchmarks](../benchmarks/distributional.md#ensembles), 32 members in one
+`BatchEnsembleLinear` network had a better likelihood than five networks on nine, in half the time,
+and IVON on all ten, in a third of it.
+
+`mixture` pools networks, snapshots and the members of `BatchEnsembleLinear`;
+[`posterior_predictive`][torchregress.ensemble.posterior_predictive] draws the versions of the others.
 
 ## Weigh the members
 

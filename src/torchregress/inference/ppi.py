@@ -44,8 +44,7 @@ from torch.distributions import StudentT
 
 from ..distributions._univariate import _cdf
 from ..distributions.empirical import QuantileDistribution
-from ..metrics._common import as_float
-from ..utils.numerics import to_f64
+from ..utils.numerics import as_float, to_f64
 
 _MAX_POINTS = 4096
 # Levels at which the distribution of a quantile is stored: every half per cent, so that the

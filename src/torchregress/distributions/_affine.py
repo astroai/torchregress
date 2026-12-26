@@ -10,7 +10,7 @@ map to what they wrap, and any other distribution becomes an affine
 :class:`~torch.distributions.TransformedDistribution` that keeps ``mean`` and
 ``variance``. The post-hoc calibrators and the conformal predictors build their outputs
 with these. A map with negative factors (:func:`~torchregress.distributions.propagate`) keeps the
-families that are symmetric.
+families that are symmetric or have a shape for their skew.
 """
 
 from __future__ import annotations
@@ -84,13 +84,22 @@ class _Map:
 
 _Rule = Callable[[Any, _Map], Distribution]
 _RULES: dict[type, _Rule] = {}
-# The classes whose rule holds for k < 0 as well: symmetric ones, and wrappers that apply the map
-# to what they wrap.
+# The shape of a skewed family that changes its sign in a mirror; ``kappa`` becomes its inverse.
+_TURNS: dict[type, str] = {
+    SkewNormal: "alpha",
+    SkewT: "alpha",
+    JohnsonSU: "gamma",
+    SinhArcsinh: "skewness",
+    AsymmetricLaplace: "kappa",
+}
+# The classes whose rule holds for k < 0 as well: symmetric ones, those above, and wrappers that
+# apply the map to what they wrap.
 _FLIPS = {
     D.Normal,
     D.Laplace,
     D.Cauchy,
     D.StudentT,
+    D.Uniform,
     D.Independent,
     D.MultivariateNormal,
     D.LowRankMultivariateNormal,
@@ -99,6 +108,7 @@ _FLIPS = {
     StudentTMixture,
     Empirical,
     Transformed,
+    *_TURNS,
 }
 
 # Location-scale families, with their constructor arguments in order.
@@ -116,13 +126,14 @@ _LOC_SCALE: dict[type, Sequence[str]] = {
 
 
 def _loc_scale(d: Any, f: _Map) -> Distribution:
-    kwargs = {}
-    for name in _LOC_SCALE[type(d)]:
-        value = getattr(d, name)
-        kwargs[name] = (
-            f.loc(value) if name == "loc" else f.scale(value) if name == "scale" else value
-        )
-    return type(d)(**kwargs, validate_args=False)
+    values = {name: getattr(d, name) for name in _LOC_SCALE[type(d)]}
+    values |= {"loc": f.loc(values["loc"]), "scale": f.scale(values["scale"])}
+    turns = _TURNS.get(type(d)) if f.flips else None
+    if turns is not None:
+        shape = values[turns]
+        mirrored = 1.0 / shape if turns == "kappa" else -shape
+        values[turns] = torch.where(as_like(f.k, shape) < 0.0, mirrored, shape)
+    return type(d)(**values, validate_args=False)
 
 
 for _cls in _LOC_SCALE:
@@ -140,7 +151,10 @@ def _rule(*classes: type) -> Callable[[_Rule], _Rule]:
 
 @_rule(D.Uniform)
 def _uniform(d: D.Uniform, f: _Map) -> Distribution:
-    return D.Uniform(f.loc(d.low), f.loc(d.high), validate_args=False)
+    low, high = f.loc(d.low), f.loc(d.high)
+    if f.flips:
+        low, high = torch.minimum(low, high), torch.maximum(low, high)
+    return D.Uniform(low, high, validate_args=False)
 
 
 @_rule(D.Independent)

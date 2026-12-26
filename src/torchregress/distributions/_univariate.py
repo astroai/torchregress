@@ -564,7 +564,7 @@ def _search(
 
 
 @torch.no_grad()
-def landmarks(d: Distribution, like: Tensor) -> Tensor:
+def landmarks(d: Any, like: Tensor) -> Tensor:
     """A few values ``[L, *d.batch_shape]`` that enclose all but 1e-4 of the mass on either side
     and lie where most of it is: quantiles where they are cheap, else the ends of
     :func:`_bracket` and values up to three standard deviations from the mean."""
@@ -581,6 +581,8 @@ def landmarks(d: Distribution, like: Tensor) -> Tensor:
     mean, std = _centre_and_spread(d, like)
     inner = torch.minimum(torch.maximum(mean + at * std, a), b)
     out = torch.cat([a.unsqueeze(0), inner, b.unsqueeze(0)])
+    if hasattr(d, "_clamp"):  # no panel across a limit, where the density jumps
+        out = d._clamp(out)
     return out.round() if is_discrete(d) else out
 
 
@@ -627,7 +629,7 @@ def _ndtri_exp(log_p: Tensor) -> Tensor:
     info = torch.finfo(log_p.dtype)
     none = log_p < -info.max / 32  # -inf, or so far that the square of the score overflows
     log_p = torch.where(none, -1.0, log_p)
-    floor = math.log(info.tiny)
+    floor = math.log(2.0 * info.tiny)  # whose exponential is not rounded to 0 anywhere
     near = normal_icdf(log_p.clamp_min(floor).exp())
     if not traced() and not bool((none | (log_p < floor)).any()):
         return near  # no tail to solve

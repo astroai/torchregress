@@ -119,8 +119,8 @@ class ScaleRecalibrator(_Saved):
             seen = torch.ones_like(y, dtype=torch.bool)
         else:
             seen = joint._check_mask(y, mask, density=self.objective == "nll")
-            if not bool(seen.any(0).all()):
-                raise ValueError("every target needs at least one observed calibration value")
+        if not bool(seen.any(0).all()):
+            raise ValueError("every target needs at least one observed calibration value")
         with torch.no_grad():
             var = joint.variance if self.objective == "variance" else None
             centre = joint.center.detach()
@@ -182,8 +182,7 @@ class ScaleRecalibrator(_Saved):
         joint, d = as_joint(dist), len(self.scale_)
         if joint.event_dim != d:
             raise ValueError(f"dist has {joint.event_dim} targets, the fitted one had {d}")
-        with torch.no_grad():
-            centre = joint.center
+        centre = joint.center
         scale = self.scale_.to(centre)
         return mark(rescale(joint, (1.0 - scale) * centre, scale), dist, self)
 
@@ -221,7 +220,7 @@ class LatentRecalibratedJoint(JointPredictive):
     :math:`-d \log(l' / l) - \log g'(\log l)`.
     """
 
-    has_latent = True
+    has_latent = has_rsample = True
 
     def __init__(self, base: JointPredictive, spline: _Spline) -> None:
         self.base, self.spline = base, spline
@@ -233,10 +232,9 @@ class LatentRecalibratedJoint(JointPredictive):
         ratio = (self.spline(log_norm, inverse)[0] - log_norm).exp()
         return (to_f64(z) * ratio.unsqueeze(-1)).to(z)
 
-    def sample(self, sample_shape: _size = torch.Size()) -> Tensor:
-        z = torch.randn(self._extended_shape(sample_shape), device=self.device, dtype=self.dtype)
-        with torch.no_grad():
-            return self.from_latent(z)
+    def rsample(self, sample_shape: _size = torch.Size()) -> Tensor:
+        shape = self._extended_shape(sample_shape)
+        return self.from_latent(torch.randn(shape, device=self.device, dtype=self.dtype))
 
     def to_latent(self, y: Tensor) -> Tensor:
         return self._radial(self.base.to_latent(self._check(y)), inverse=True)

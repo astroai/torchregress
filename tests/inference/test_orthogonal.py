@@ -422,6 +422,8 @@ def test_wrong_inputs_are_refused() -> None:
         partially_linear_effect(y, t[:10], z)
     with pytest.raises(ValueError, match="finite"):
         partially_linear_effect(y, t, z * torch.nan)
+    with pytest.raises(ValueError, match="need rows"):
+        partially_linear_effect(y[:0], t[:0], z[:0])
     with pytest.raises(ValueError, match="those of a model"):
         partially_linear_effect(y, t, z, folds=5)
     with pytest.raises(ValueError, match="too few for 2 confounders"):

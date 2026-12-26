@@ -130,6 +130,15 @@ CASES: dict[str, Callable[[], D.Distribution]] = {
     "Transformed_stick_breaking": lambda: D.TransformedDistribution(
         D.Independent(D.Normal(_r(N, P - 1), _pos(N, P - 1)), 1), [T.StickBreakingTransform()]
     ),
+    # constants shared by all rows, one level further down
+    "Transformed_independent": lambda: D.TransformedDistribution(
+        D.Independent(D.Normal(_r(N, P), _pos(N, P)), 1),
+        [T.IndependentTransform(T.AffineTransform(_r(P), _pos(P)), 1)],
+    ),
+    "Transformed_cdf": lambda: D.TransformedDistribution(
+        D.Uniform(torch.zeros(N, dtype=torch.float64), _u(N)),
+        [T.CumulativeDistributionTransform(D.Normal(_r(1)[0], _pos(1)[0])).inv],
+    ),
     "Transformed_power": lambda: D.TransformedDistribution(
         D.Exponential(_pos(N)), [T.PowerTransform(torch.tensor(0.5, dtype=torch.float64))]
     ),

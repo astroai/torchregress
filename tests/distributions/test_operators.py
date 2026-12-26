@@ -623,7 +623,7 @@ def test_noise_does_not_depend_on_the_units(law, scale: float) -> None:
     torch.testing.assert_close(both.log_prob(units(y)) + math.log(2.0), own.log_prob(y))
     torch.testing.assert_close(both.cdf(units(y)), levels if scale > 0 else 1.0 - levels)
     score = M.crps(both, units(y), reduction="none")
-    torch.testing.assert_close(score, 2.0 * M.crps(own, y, reduction="none"))
+    torch.testing.assert_close(score, 2.0 * M.crps(own, y, reduction="none"), rtol=1e-6, atol=0)
 
 
 @pytest.mark.parametrize("count", [9, 19])
@@ -1138,7 +1138,7 @@ def test_operators_nest_when_one_part_has_more_batch_axes() -> None:
     normal, family = D.Normal(_r(4), _pos(4)), SkewNormal(_r(4), _pos(4), _r(4))
     inner = {
         Mixture: mixture([normal, family]),
-        Convolved: convolve(family, normal),
+        Convolved: convolve(family, D.Laplace(_r(4), 0.5)),
         Censored: censor(normal, low=-1.0),
         Truncated: truncate(family, high=2.0),
         AffineTransformed: propagate(D.AffineTransform(1.0, 2.0), D.Gamma(_pos(4), _pos(4))),

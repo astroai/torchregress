@@ -100,6 +100,14 @@ def test_negatives_are_distinct_other_rows(n: int, k: int) -> None:
     assert (counts[~torch.eye(n, dtype=torch.bool)] - expected).abs().max() < 6 * expected**0.5
 
 
+def test_validation_uses_the_same_negatives_at_every_call() -> None:
+    theta, x = torch.randn(2, 20, 1, dtype=F64)
+    loss = NeuralRatioLoss(_score)
+    assert loss(theta, x) != loss(theta, x)
+    loss.eval()
+    assert loss(theta, x) == loss(theta, x)
+
+
 def test_a_masked_row_is_no_negative() -> None:
     torch.manual_seed(0)
     theta, x = torch.randn(9, 1, dtype=F64), torch.randn(9, 1, dtype=F64)

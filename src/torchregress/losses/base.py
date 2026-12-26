@@ -7,7 +7,8 @@ Every loss is a module called as ``loss(y_pred, target, mask=None, weights=None)
   ``[N, 1]`` match; nothing else broadcasts.
 - ``mask`` is true where the target is observed. Masked targets may hold NaN: they change
   neither the value nor the gradient.
-- ``weights`` and ``mask`` align on the leading axes, so ``[N]`` applies to ``[N, D]``.
+- ``weights`` and ``mask`` align on the leading axes, so ``[N]`` applies to ``[N, D]``. A weight
+  of 0 takes a target out of the mean, but the gradient of a NaN stays NaN: mask it too.
 - ``reduction="mean"`` returns :math:`\sum_i w_i \ell_i / \sum_i w_i`, ``"sum"`` returns
   :math:`\sum_i w_i \ell_i` and ``"none"`` the :math:`w_i \ell_i`.
 - Under ``torch.autocast`` the loss is still computed in single precision.
@@ -34,7 +35,7 @@ from ..distributions._support import is_a
 from ..distributions.families import GEV, SkewT
 from ..distributions.masking import observed_log_prob
 from ..utils.numerics import full_precision, not_half
-from ..utils.reduction import effective_weights, reduce_values
+from ..utils.reduction import by_row, effective_weights, reduce_values
 from ..utils.validation import (
     match_shape,
     validate_positive,
@@ -237,19 +238,6 @@ class DistributionLoss(BaseLoss):
             )
         return pred
 
-    def _reduce_rows(
-        self,
-        loss: Tensor,
-        mask: Optional[Tensor],
-        row_mask: Optional[Tensor],
-        weights: Optional[Tensor],
-    ) -> Tensor:
-        """Reduce per-row losses; per-entry weights average over the observed entries."""
-        if weights is not None and weights.dim() > loss.dim():
-            entry = effective_weights(weights, mask)
-            weights = (weights * entry).sum(-1) / entry.sum(-1).clamp_min(1.0)
-        return self._reduce(loss, row_mask, weights)
-
     def _nll(
         self,
         dist: Distribution,
@@ -257,8 +245,8 @@ class DistributionLoss(BaseLoss):
         mask: Optional[Tensor] = None,
         weights: Optional[Tensor] = None,
     ) -> Tensor:
-        log_prob, row_mask = observed_log_prob(dist, target, mask)
-        return self._reduce_rows(-log_prob, mask, row_mask, weights)
+        loss = -observed_log_prob(dist, target, mask)[0]
+        return self._reduce(loss, *by_row(loss, mask, weights))
 
     def forward(
         self,

@@ -168,6 +168,9 @@ def test_refusals():
         BayesianLinearHead().fit(x[:1], y[:1]).distribution(x)
     head = BayesianLinearHead(noise_std=1.0).fit(x[:1], y[:1])
     assert float(head.distribution(x[:1]).mean) == pytest.approx(float(y[0]))
+    assert head.distribution(x[:0]).mean.shape == (0,)
+    with pytest.raises(ValueError, match="at least one row"):
+        BayesianLinearHead().fit(x[:0], y[:0])
     with pytest.raises(ValueError, match="seen so far"):
         head.update(x[:, :1], y)
     with pytest.raises(ValueError, match="weights"):

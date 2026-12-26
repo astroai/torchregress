@@ -23,8 +23,7 @@ import torch
 from scipy.special import chdtri
 from torch import Tensor
 
-from ..utils.numerics import units_of, work_dtype
-from ..utils.validation import to_tensor
+from ..utils.numerics import row_blocks, to_tensor, units_of, work_dtype
 
 __all__ = [
     "conditional_coverage",
@@ -346,23 +345,27 @@ def worst_slab_coverage(
     directions = torch.randn(n_directions, p, generator=generator, dtype=torch.float64).to(z)
     directions = directions / directions.norm(dim=1, keepdim=True)
 
-    # The rows of each direction in order, and the hits up to each of them.
-    projected, rank = (directions @ z[chosen].mT).sort(dim=1)  # [V, n / 2]
-    cumulative = torch.nn.functional.pad(hits[chosen][rank].cumsum(1), (1, 0))
-    edges = torch.quantile(
-        projected, torch.linspace(0.0, 1.0, n_grid + 1).to(z), dim=1
-    ).mT.contiguous()  # [V, G + 1]
-    first = torch.searchsorted(projected, edges)
-    last = torch.searchsorted(projected, edges, right=True)
-    # Slab [edges[a], edges[b]] holds the rows first[a], ..., last[b] - 1.
-    count = last.unsqueeze(1) - first.unsqueeze(2)  # [V, a, b]
-    inside = cumulative.gather(1, last).unsqueeze(1) - cumulative.gather(1, first).unsqueeze(2)
-    large = count >= math.ceil(delta * len(chosen))
-    rate = torch.where(large, inside / count.clamp_min(1), math.inf)
-    v, a, b = (int(i) for i in torch.unravel_index(rate.argmin(), rate.shape))
-    bounds = torch.stack([edges[v, a], edges[v, b]])
+    lowest, direction, bounds = math.inf, directions[0], z.new_zeros(2)
+    for block in row_blocks(n_directions, len(chosen)):
+        # The rows of each direction in order, and the hits up to each of them.
+        projected, rank = (directions[block] @ z[chosen].mT).sort(dim=1)  # [V, n / 2]
+        cumulative = torch.nn.functional.pad(hits[chosen][rank].cumsum(1), (1, 0))
+        edges = torch.quantile(
+            projected, torch.linspace(0.0, 1.0, n_grid + 1).to(z), dim=1
+        ).mT.contiguous()  # [V, G + 1]
+        first = torch.searchsorted(projected, edges)
+        last = torch.searchsorted(projected, edges, right=True)
+        # Slab [edges[a], edges[b]] holds the rows first[a], ..., last[b] - 1.
+        count = last.unsqueeze(1) - first.unsqueeze(2)  # [V, a, b]
+        inside = cumulative.gather(1, last).unsqueeze(1) - cumulative.gather(1, first).unsqueeze(2)
+        large = count >= math.ceil(delta * len(chosen))
+        rate = torch.where(large, inside / count.clamp_min(1), math.inf)
+        v, a, b = (int(i) for i in torch.unravel_index(rate.argmin(), rate.shape))
+        if float(rate[v, a, b]) < lowest:
+            lowest = float(rate[v, a, b])
+            direction, bounds = directions[block][v], torch.stack([edges[v, a], edges[v, b]])
 
-    position = z[held] @ directions[v]
+    position = z[held] @ direction
     kept = hits[held][(position >= bounds[0]) & (position <= bounds[1])]
     coverage = kept.mean()  # NaN if the slab holds no row of this half
     dtype = torch.get_default_dtype()
@@ -371,6 +374,6 @@ def worst_slab_coverage(
         "standard_error": (coverage * (1.0 - coverage) / max(len(kept), 1)).sqrt().to(dtype),
         "marginal": hits[held].mean().to(dtype),
         "mass": torch.tensor(len(kept) / len(held), dtype=dtype, device=z.device),
-        "direction": directions[v].to(dtype),
+        "direction": direction.to(dtype),
         "bounds": bounds.to(dtype),
     }

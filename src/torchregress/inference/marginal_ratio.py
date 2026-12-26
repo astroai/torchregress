@@ -16,7 +16,7 @@ from ..joint.predictive import JointPredictive
 from ..losses.nre import NeuralRatioLoss
 from ..models._residual import ResidualNetwork
 from ..models.ratio import RatioClassifier
-from ..utils.numerics import row_blocks, seeded, units_of
+from ..utils.numerics import as_float, row_blocks, seeded, to_tensor, units_of
 
 __all__ = ["MarginalRatioEstimator", "RatioPosterior"]
 
@@ -182,19 +182,21 @@ class MarginalRatioEstimator(nn.Module):
     # ------------------------------------------------------------- features
     def embed(self, x: Tensor) -> Tensor:
         """Embedding ``e(x)`` of observations ``[N, ...]``, ``[N, embedding_dim]``."""
+        x = to_tensor(x, device=self.theta_loc.device)
         if x.dim() == 1:
             x = x.unsqueeze(-1)
         if self.x_loc is not None and self.x_scale is not None:
             x = (x - self.x_loc) / self.x_scale
-        out = self.embedding(x)
+        out = self.embedding(x.to(self.theta_loc) if x.is_floating_point() else x)
         if not isinstance(out, Tensor) or out.dim() != 2 or out.shape[1] != self.embedding_dim:
             shape = tuple(out.shape) if isinstance(out, Tensor) else type(out)
             raise ValueError(f"the embedding must return [N, {self.embedding_dim}], got {shape}")
         return out
 
     def _standard_theta(self, theta: Tensor, key: Sequence[int]) -> Tensor:
-        dims = list(key)
-        return (theta - self.theta_loc[dims]) / self.theta_scale[dims]
+        """The parameters ``key`` in units of the prior, in the precision of the network."""
+        loc, scale = self.theta_loc[list(key)], self.theta_scale[list(key)]
+        return ((theta.to(loc.device) - loc) / scale).to(loc)
 
     def log_ratio(
         self, theta: Tensor, x: Tensor, marginal: Union[int, Sequence[int], None] = None
@@ -213,6 +215,7 @@ class MarginalRatioEstimator(nn.Module):
         i = self._index(marginal)
         key = self.marginals[i]
         d = len(key)
+        theta, x = to_tensor(theta), to_tensor(x)
         if theta.dim() == 1:
             theta = theta.unsqueeze(-1)
         if theta.dim() not in (2, 3) or theta.shape[0] != x.shape[0] or theta.shape[-1] != d:
@@ -222,7 +225,7 @@ class MarginalRatioEstimator(nn.Module):
             )
         emb = self.embed(x)
         candidates = theta if theta.dim() == 3 else theta.unsqueeze(1)
-        candidates = self._standard_theta(candidates.to(emb), key)
+        candidates = self._standard_theta(candidates, key)
         blocks = row_blocks(len(emb), candidates.shape[1] * (d + self.embedding_dim))
         out = torch.cat([self._head(i)(candidates[b], emb[b].unsqueeze(1)) for b in blocks])
         return out if theta.dim() == 3 else out.squeeze(1)
@@ -238,6 +241,7 @@ class MarginalRatioEstimator(nn.Module):
             theta: Parameters ``[N, P]`` (N >= 2).
             x: Observations ``[N, ...]``.
         """
+        theta, x = to_tensor(theta), to_tensor(x)
         if theta.dim() != 2 or theta.shape[1] != self.n_params:
             raise ValueError(f"theta must be [N, {self.n_params}], got {tuple(theta.shape)}")
         n = int(theta.shape[0])
@@ -245,7 +249,6 @@ class MarginalRatioEstimator(nn.Module):
             raise ValueError(f"theta and x must have the same rows, got {n} and {x.shape[0]}")
         negatives = max(1, n // 2) if self.n_negatives is None else self.n_negatives
         emb = self.embed(x)
-        theta = theta.to(emb)
         total = emb.new_zeros(())
         for key, loss_fn in zip(self.marginals, self.ratio_losses):
             th = self._standard_theta(theta[:, list(key)], key)
@@ -287,6 +290,7 @@ class MarginalRatioEstimator(nn.Module):
         Returns:
             ``self``; the training record is in ``training_result_``.
         """
+        theta, x = to_tensor(theta), to_tensor(x)
         if theta.dim() != 2 or theta.shape[1] != self.n_params:
             raise ValueError(f"theta must be [N, {self.n_params}], got {tuple(theta.shape)}")
         n = int(theta.shape[0])
@@ -374,8 +378,8 @@ class MarginalRatioEstimator(nn.Module):
         """
         i = self._index(marginal)
         key = self.marginals[i]
-        if isinstance(prior_samples, Tensor):
-            bank = prior_samples
+        if not callable(prior_samples):
+            bank = to_tensor(prior_samples)
             if bank.dim() == 1:
                 bank = bank.unsqueeze(-1)
             if bank.dim() == 2 and bank.shape[1] == self.n_params:
@@ -453,15 +457,13 @@ class RatioPosterior(JointPredictive):
     ) -> None:
         if not callable(log_ratio):
             raise TypeError("log_ratio must be callable: (theta [n, S, d], x [n, ...]) -> [n, S]")
-        if not isinstance(x, Tensor) or x.dim() < 1 or x.shape[0] < 1:
-            raise ValueError("x must be a tensor [n, ...] with n >= 1")
+        x = to_tensor(x)
+        if x.dim() < 1 or x.shape[0] < 1:
+            raise ValueError("x must be [n, ...] with n >= 1")
         if callable(prior_samples):
             with torch.no_grad():
                 prior_samples = prior_samples(int(n_proposals))
-        if not isinstance(prior_samples, Tensor):
-            raise TypeError("prior_samples must be a tensor [M, d] or a sampler m -> [m, d]")
-        bank = prior_samples.detach()
-        bank = bank if bank.is_floating_point() else bank.to(torch.get_default_dtype())
+        bank = as_float(prior_samples).detach()
         bank = bank.unsqueeze(-1) if bank.dim() == 1 else bank
         if bank.dim() != 2 or bank.shape[0] < 2:
             raise ValueError(f"prior draws must be [M, d] with M >= 2, got {tuple(bank.shape)}")

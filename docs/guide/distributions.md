@@ -84,7 +84,7 @@ On this run:
 | Head | NLL | CRPS |
 |:--|--:|--:|
 | Gaussian | 0.672 | 0.270 |
-| sinh-arcsinh | 0.595 | 0.268 |
+| sinh-arcsinh | 0.595 | 0.269 |
 | mixture of 3 | 0.614 | 0.270 |
 | spline flow | 0.614 | 0.271 |
 

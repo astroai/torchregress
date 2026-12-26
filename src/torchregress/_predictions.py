@@ -15,6 +15,7 @@ from torch.distributions import Distribution, Independent
 
 from .distributions._support import atoms, is_a, with_moments
 from .distributions.pytree import _reference_tensor
+from .utils.numerics import to_tensor
 from .utils.validation import as_dist, match_shape
 
 Prediction = Union[Distribution, Tensor]
@@ -30,23 +31,24 @@ def value_shape(pred: Prediction, who: str) -> torch.Size:
                 f"got {type(pred).__name__} with batch shape ()"
             )
         return torch.Size(pred.batch_shape + pred.event_shape)
-    shape = torch.as_tensor(pred).shape
-    if not shape:
+    if not pred.shape:
         raise ValueError(f"{who} needs one prediction per row, got a scalar")
-    return shape
+    return pred.shape
 
 
 def device_of(pred: Prediction) -> torch.device:
     if isinstance(pred, Distribution):
         return _reference_tensor(pred).device
-    return torch.as_tensor(pred).device
+    return pred.device
 
 
 def target_like(y: Any, shape: torch.Size, device: torch.device, who: str) -> Tensor:
-    """``y`` with the value shape of the predictions (``[n]`` and ``[n, 1]`` agree)."""
+    """The ``y`` of a fit with the value shape of the predictions (``[n]`` and ``[n, 1]`` agree)."""
     if isinstance(y, Distribution):
         raise TypeError(f"{who}: the targets are a {type(y).__name__}; the prediction goes first")
-    target = torch.as_tensor(y, device=device)
+    if not shape.numel():
+        raise ValueError(f"{who}: there are no rows")
+    target = to_tensor(y, device=device)
     try:
         return match_shape(target, shape)
     except ValueError:
@@ -58,7 +60,7 @@ def target_like(y: Any, shape: torch.Size, device: torch.device, who: str) -> Te
 
 def rows2d(t: Tensor) -> Tensor:
     """``[n, ...] -> [n, k]``: the layout of the predictors' internal tensors."""
-    return t.reshape(t.shape[0], -1)
+    return t.unsqueeze(-1).flatten(1)  # also for no rows, unlike a reshape
 
 
 def _lacks(dist: Distribution, what: str, who: str, err: Exception) -> TypeError:
@@ -73,7 +75,7 @@ def center(pred: Prediction, who: str) -> Tensor:
             return with_moments(pred).mean
         except NotImplementedError as err:
             raise _lacks(pred, "mean", who, err) from err
-    return torch.as_tensor(pred)
+    return pred
 
 
 def mean_and_variance(dist: Distribution, who: str) -> tuple[Tensor, Tensor]:

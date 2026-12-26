@@ -110,7 +110,7 @@ def test_mean_of_integers_arrays_and_columns() -> None:
     y = np.array([0, 1, 1, 0, 1])
     pred = np.array([0.1, 0.8, 0.7, 0.3, 0.9])
     est = ppi_mean(y, pred, np.linspace(0.0, 1.0, 50))
-    assert est.loc.dtype == torch.float32 and 0.4 < float(est.loc) < 0.8
+    assert est.loc.dtype == torch.float64 and 0.4 < float(est.loc) < 0.8
     ys, f, u = _samples(30, 60, 3)
     both = ppi_mean(ys, f, u)
     assert both.batch_shape == (3,)

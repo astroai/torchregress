@@ -81,6 +81,17 @@ def test_params_round_trip(name: str) -> None:
         torch.testing.assert_close(b, a, rtol=1e-12, atol=1e-12)
 
 
+@pytest.mark.parametrize("name", sorted({**CASES, **WRAPPERS}))
+def test_a_table_without_rows(name: str) -> None:
+    d = {**CASES, **WRAPPERS}[name]()
+    empty = tree_map(lambda t: t[:0], d)
+    assert empty.batch_shape == (0, *d.batch_shape[1:])
+    kinds = ("params",) if name == "Wishart" else ("params", "samples")  # torch draws none of it
+    for kind in kinds:
+        back = from_table(*_through_text(*to_table(empty, kind)))
+        assert (back.batch_shape, back.event_shape) == (empty.batch_shape, d.event_shape)
+
+
 def test_params_names_are_paths_in_the_tree() -> None:
     columns, _ = to_table(_gmm())
     assert list(columns) == [

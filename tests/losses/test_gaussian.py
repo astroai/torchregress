@@ -62,6 +62,14 @@ def test_the_spread_is_exponential_up_to_one_and_linear_beyond() -> None:
 
 
 @pytest.mark.parametrize("loss", [GaussianNLLLoss, GaussianCRPSLoss, BetaNLLLoss])
+def test_a_spread_below_its_floor_can_grow_again(loss) -> None:
+    raw = torch.tensor([[0.0, -16.0]], dtype=F64, requires_grad=True)  # exp(-8) < 1e-3
+    for y, grows in ((0.1, True), (0.0, False)):
+        (slope,) = torch.autograd.grad(loss()(raw, torch.tensor([y], dtype=F64)), raw)
+        assert slope[0, 1] < 0 if grows else slope[0, 1] > 0
+
+
+@pytest.mark.parametrize("loss", [GaussianNLLLoss, GaussianCRPSLoss, BetaNLLLoss])
 def test_extreme_outputs_have_finite_values_and_gradients(loss) -> None:
     raw = torch.tensor([[0.0, -500.0], [0.0, 500.0], [1e4, 0.0], [-1e4, -40.0]], requires_grad=True)
     value = loss()(raw, torch.zeros(4))

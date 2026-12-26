@@ -19,6 +19,7 @@ from ._parameters import Parameters
 from .conformal import CQR, CTI, CVPlus, SplitConformal
 from .conformal.predictors import _IntervalPredictor
 from .distributions import QuantileDistribution, interval, tree_map
+from .utils.numerics import to_tensor
 
 __all__ = ["ConformalRegressor"]
 
@@ -132,7 +133,7 @@ class ConformalRegressor(Parameters):
         self.predictor_ = predictor.fit(
             self._predict(self.models_[0], _take(X, held_out)),
             torch.as_tensor(y[held_out]),
-            **{name: torch.as_tensor(np.asarray(v)[held_out]) for name, v in rows.items()},
+            **{name: to_tensor(v)[held_out] for name, v in rows.items()},
         )
         return self
 
@@ -150,9 +151,9 @@ class ConformalRegressor(Parameters):
             raise ValueError("cv= has no threshold to move; fit with held_out= to follow a stream")
         self._fitted().update(
             self._predict(self.models_[0], X),
-            torch.as_tensor(np.asarray(y, dtype=np.float64)),
+            to_tensor(y, torch.float64),
             rate=rate,
-            **{name: torch.as_tensor(np.asarray(value)) for name, value in rows.items()},
+            **{name: to_tensor(value) for name, value in rows.items()},
         )
         return self
 
@@ -166,7 +167,7 @@ class ConformalRegressor(Parameters):
         """
         predictor = self._fitted()
         preds = [self._predict(model, X) for model in self.models_]
-        call = {name: torch.as_tensor(np.asarray(value)) for name, value in rows.items()}
+        call = {name: to_tensor(value) for name, value in rows.items()}
         return predictor(preds if self.cv is not None else preds[0], **call)
 
     def predict(self, X: Any) -> np.ndarray:
@@ -212,9 +213,11 @@ class ConformalRegressor(Parameters):
             pred = model.predict(X)
         if isinstance(pred, (Distribution, Tensor)):
             return tree_map(lambda t: t.cpu() if isinstance(t, Tensor) else t, pred)
-        return torch.as_tensor(np.asarray(pred, dtype=np.float64))
+        return to_tensor(pred, torch.float64)
 
 
 def _take(X: Any, idx: np.ndarray) -> Any:
-    """Rows ``idx`` of an array or a data frame."""
-    return X.iloc[idx] if hasattr(X, "iloc") else np.asarray(X)[idx]
+    """Rows ``idx`` of a data frame, an array, a tensor or a sparse matrix, of the same kind."""
+    if hasattr(X, "iloc"):
+        return X.iloc[idx]
+    return (X if hasattr(X, "shape") else np.asarray(X))[idx]

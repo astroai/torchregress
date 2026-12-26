@@ -70,6 +70,14 @@ def test_panels_take_any_one_target_distribution(plot):
         plot(dist, y)
 
 
+@pytest.mark.parametrize("plot", [plot_intervals, plot_pit, plot_calibration, plot_uncertainty])
+def test_panels_take_one_prediction_for_many_targets(plot):
+    y = torch.randn(300, generator=torch.Generator().manual_seed(0), dtype=F64)
+    one, each = Normal(torch.zeros(1, dtype=F64), 1.0), Normal(torch.zeros(300, dtype=F64), 1.0)
+    for a, b in zip(plot(one, y).lines, plot(each, y).lines, strict=True):
+        np.testing.assert_allclose(a.get_xydata(), b.get_xydata())
+
+
 def test_plot_intervals_separates_covered_and_missed_targets():
     x, pred, y = _rows()
     lower, upper = interval(pred, alpha=0.2)

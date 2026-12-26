@@ -118,6 +118,17 @@ def test_the_structure_of_the_estimate_is_kept() -> None:
     torch.testing.assert_close(fit["estimate"]["moments"][0], x.mean.mean())
 
 
+def test_an_estimator_may_return_numbers_and_arrays() -> None:
+    torch.manual_seed(5)
+    x = Normal(torch.randn(100, dtype=DTYPE), 0.2)
+    want = simex(lambda z: (z.var(), z[:3] ** 3), x)
+    torch.manual_seed(5)
+    x = Normal(torch.randn(100, dtype=DTYPE), 0.2)
+    got = simex(lambda z: (float(z.var()), z.numpy()[:3] ** 3), x)
+    torch.testing.assert_close(got["estimate"], want["estimate"], rtol=1e-12, atol=1e-12)
+    torch.testing.assert_close(got["curve"], want["curve"], rtol=1e-12, atol=1e-12)
+
+
 def test_a_network_predicts_at_clean_inputs() -> None:
     torch.manual_seed(6)
     clean = 4.0 * torch.rand(2000, dtype=DTYPE) - 2.0
@@ -151,3 +162,5 @@ def test_errors() -> None:
         simex(torch.mean, x, extrapolant="linear")
     with pytest.raises(ValueError, match="no signal is left"):
         simex(torch.mean, Normal(x.mean, 5.0))
+    with pytest.raises(ValueError, match="at least 2 rows, got 1"):
+        simex(torch.mean, Normal(torch.zeros(1), 0.1))

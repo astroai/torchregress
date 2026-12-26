@@ -10,17 +10,20 @@ from typing import Optional, cast
 import torch
 from torch import Tensor
 from torch.distributions import Categorical, Distribution
+from torch.nn.functional import binary_cross_entropy_with_logits, softplus
 
 from .._parameters import Shown
 from .._predictions import scalar_base
 from .._rows import mark, not_fitted
 from ..distributions._recalibrated import Reweighted, log_bin_masses
-from ..distributions.pytree import _lean
-from ..utils.numerics import seeded, to_f64
+from ..distributions.intervals import quantile
+from ..utils.numerics import to_f64, to_tensor
 
 __all__ = ["LabelShift"]
 
 _EM_STEPS, _EM_TOLERANCE = 2000, 1e-7
+_NEWTON_STEPS = 200
+_LEVELS = 10  # quantiles of each prediction that place the bins
 
 
 class LabelShift(Shown):
@@ -29,42 +32,44 @@ class LabelShift(Shown):
     Under label shift the inputs of a given label have the same law in the source and in the
     target sample, :math:`p_s(x \mid y) = p_t(x \mid y)`, and only the law of the labels moves.
     With :math:`r(y) = p_t(y) / p_s(y)`, a prediction :math:`p_s(y \mid x)` learned on the source
-    then becomes
+    and the density of the inputs then become
 
     .. math::
-        p_t(y \mid x) \propto p_s(y \mid x)\, r(y).
+        p_t(y \mid x) \propto p_s(y \mid x)\, r(y), \qquad
+        \rho(x) = \frac{p_t(x)}{p_s(x)} = \int p_s(y \mid x)\, r(y)\, dy.
 
     ``fit(source, target)`` estimates :math:`r` from the predictions for rows of the two samples;
     it needs no labels. Calling the object corrects the predictions for target rows, and
     ``weights(y)`` returns :math:`r(y)`, with which labelled source rows stand for the target:
     ``SplitConformal().fit(pred, y, weights=shift.weights(y))``.
 
-    The estimate maximizes the likelihood of the target rows (Saerens et al. 2002),
+    The estimate maximizes a likelihood of the inputs. It is only valid for calibrated predictions
+    (Garg et al. 2020), so recalibrate them first.
 
-    .. math::
-        \sum_i \log \int p_s(y \mid x_i)\, r(y)\, dy \quad \text{subject to} \quad
-        \int p_s(y)\, r(y)\, dy = 1,
+    Classes (a :class:`~torch.distributions.Categorical`) have one free ratio each. They maximize
+    :math:`\sum_i \log \rho(x_i)` over the target rows, with
+    :math:`\int p_s(y)\, r(y)\, dy = 1` (Saerens et al. 2002), where :math:`p_s(y)` is the mean
+    prediction for the source rows. With label frequencies instead, a shift would be found where
+    there is none (Alexandari et al. 2020).
 
-    where :math:`p_s(y)` is the mean prediction for the source rows. It is only valid for
-    calibrated predictions (Garg et al. 2020), so recalibrate them first. With the mean prediction,
-    rather than label frequencies, no shift is found where there is none (Alexandari et al. 2020).
-
-    Classes (a :class:`~torch.distributions.Categorical`) have one free ratio each. For
-    numbers, where neighbouring labels are hard to tell apart, :math:`\log r` is a
-    smooth function: the penalty :math:`\tfrac{1}{2} \lVert \log r \rVert^2` in the norm of a
-    Gaussian kernel, i.e. a Gaussian-process prior with unit variance, is subtracted. The ratio
-    is evaluated on ``n_bins`` bins, so a corrected density has small steps at their edges.
+    For numbers, where neighbouring labels are hard to tell apart, :math:`\log r` is a smooth
+    function. A row belongs to the target sample with the odds :math:`(n_t / n_s)\, \rho(x)`, and
+    :math:`r` maximizes the likelihood of that (Qin 1998), so the noise of a small sample is not
+    taken for a shift. Subtracted is the penalty :math:`\tfrac{1}{2} \lVert \log r \rVert^2` in the
+    norm of a Gaussian kernel, i.e. a Gaussian-process prior with unit variance. The ratio is
+    evaluated on ``n_bins`` bins, so a corrected density has small steps at their edges.
 
     Args:
-        n_bins: Number of bins of a target that is a number, with equal shares of the rows. Small
-            counts have one bin each.
+        n_bins: Number of bins of a target that is a number, with equal shares of the predicted
+            labels. Small counts have one bin each.
         length_scale: Distance over which the log ratio of such a target changes, in
             standard deviations of the target. Lower it when the shift moves labels in or out
             of a narrow range and there are thousands of rows.
 
     Attributes:
-        source_prior_: Mean source prediction of each class or bin, shape ``[K]``.
-        target_prior_: Estimated probability in the target sample, shape ``[K]``.
+        source_prior_: Estimated probability of each class or bin in the source sample, shape
+            ``[K]``.
+        target_prior_: The same in the target sample.
         edges_: The ``K - 1`` inner bin edges, or ``None`` for classes.
 
     Example:
@@ -80,7 +85,7 @@ class LabelShift(Shown):
         >>> shift = LabelShift().fit(model(x_s), model(x_t))
         >>> before, after = model(x_t), shift(model(x_t))
         >>> before.log_prob(y_t).mean(), after.log_prob(y_t).mean()
-        (tensor(-1.2516), tensor(-1.0514))
+        (tensor(-1.2516), tensor(-1.0576))
 
     References:
         Saerens, Latinne & Decaestecker (2002). Adjusting the outputs of a classifier to new a
@@ -93,6 +98,9 @@ class LabelShift(Shown):
 
         Garg, Wu, Balakrishnan & Lipton (2020). A Unified View of Label Shift Estimation.
         *NeurIPS*. https://arxiv.org/abs/2003.07554
+
+        Qin (1998). Inferences for case-control and semiparametric two-sample density ratio
+        models. *Biometrika* 85, 619-630. https://doi.org/10.1093/biomet/85.3.619
     """
 
     def __init__(self, *, n_bins: int = 50, length_scale: float = 2.0) -> None:
@@ -110,25 +118,26 @@ class LabelShift(Shown):
     def fit(self, source: Distribution, target: Distribution) -> LabelShift:
         """Estimate the ratio from the predictions for source and for target rows, made by the
         same model, which was trained on neither of them."""
-        self.edges_ = None
-        kernel = torch.empty(0)
-        if not _is_classes(source):
-            labels = []
-            for pred in (source, target):
-                with seeded(0):
-                    labels.append(to_f64(_lean(pred).sample().reshape(-1)))  # one draw per row
-            self.edges_, kernel = self._bins(torch.cat(labels))
-        log_source = to_f64(self._log_mass(source, "LabelShift.fit"))
-        log_target = to_f64(self._log_mass(target, "LabelShift.fit"))
+        classes = _is_classes(source)
+        for pred in (source, target):
+            _check(pred, classes, "LabelShift.fit")
+            if not pred.batch_shape.numel():
+                raise ValueError("LabelShift.fit: there are no rows")
+        self.edges_, kernel = None, torch.empty(0)
+        if not classes:
+            levels = (torch.arange(_LEVELS) + 0.5) / _LEVELS
+            labels = [quantile(pred, levels).reshape(-1) for pred in (source, target)]
+            self.edges_, kernel = self._bins(to_f64(torch.cat(labels)))
+        log_source, log_target = (to_f64(self._log_mass(pred)) for pred in (source, target))
         k = log_source.shape[-1]
         if log_target.shape[-1] != k:
             raise ValueError(f"source has {k} classes, target {log_target.shape[-1]}")
         log_source, log_target = log_source.reshape(-1, k), log_target.reshape(-1, k)
-        log_prior = log_source.logsumexp(0) - math.log(len(log_source))
         if self.edges_ is None:
+            log_prior = log_source.logsumexp(0) - math.log(len(log_source))
             self._log_ratio = _free_ratio(log_target, log_prior)
         else:
-            self._log_ratio = _smooth_ratio(log_target, log_prior, kernel)
+            self._log_ratio, log_prior = _smooth_ratio(log_source, log_target, kernel)
         self.source_prior_ = log_prior.exp()
         self.target_prior_ = (log_prior + self._log_ratio).exp()
         return self
@@ -136,7 +145,7 @@ class LabelShift(Shown):
     def weights(self, y: Tensor) -> Tensor:
         """The ratio ``p_t(y) / p_s(y)`` at labels ``y``, in their shape."""
         ratio = self._fitted().exp()
-        y = torch.as_tensor(y, device=ratio.device)
+        y = to_tensor(y, device=ratio.device)
         if self.edges_ is None:
             return ratio[y.long()].to(torch.get_default_dtype())
         ratio = ratio.to(y.dtype if y.is_floating_point() else torch.get_default_dtype())
@@ -146,7 +155,7 @@ class LabelShift(Shown):
         """The corrected predictions: a ``Categorical``, or the density of ``pred`` times the
         ratio of each bin."""
         log_ratio = self._fitted()
-        self._check(pred, "LabelShift")
+        _check(pred, self.edges_ is None, "LabelShift")
         if self.edges_ is not None:
             return mark(Reweighted.by_bin(pred, self.edges_, log_ratio), pred, self)
         logits = cast(Tensor, cast(Categorical, pred).logits)
@@ -171,24 +180,22 @@ class LabelShift(Shown):
         distance = (centers.unsqueeze(1) - centers) / (self.length_scale * labels.std())
         return edges, (-0.5 * distance.square()).exp()
 
-    def _log_mass(self, pred: Distribution, who: str) -> Tensor:
+    def _log_mass(self, pred: Distribution) -> Tensor:
         """Log probabilities ``[*batch, K]`` of the classes or bins."""
-        self._check(pred, who)
         if self.edges_ is None:
             return cast(Tensor, cast(Categorical, pred).logits)
         return log_bin_masses(pred, self.edges_)
 
-    def _check(self, pred: Distribution, who: str) -> None:
-        if _is_classes(pred) != (self.edges_ is None):
-            kind = "classes" if self.edges_ is None else "numbers"
-            raise TypeError(f"{who} was fitted on {kind}, got a {type(pred).__name__}")
-        if self.edges_ is None:
-            return
-        if scalar_base(pred).event_shape or pred.event_shape:
-            raise ValueError(
-                f"{who} corrects one target per prediction, got event shape "
-                f"{tuple(pred.event_shape)}; take a marginal first"
-            )
+
+def _check(pred: Distribution, classes: bool, who: str) -> None:
+    if _is_classes(pred) != classes:
+        kind = "classes" if classes else "numbers"
+        raise TypeError(f"{who} was fitted on {kind}, got a {type(pred).__name__}")
+    if not classes and (scalar_base(pred).event_shape or pred.event_shape):
+        raise ValueError(
+            f"{who} corrects one target per prediction, got event shape "
+            f"{tuple(pred.event_shape)}; take a marginal first"
+        )
 
 
 def _is_classes(pred: Distribution) -> bool:
@@ -215,36 +222,33 @@ def _free_ratio(log_mass: Tensor, log_prior: Tensor) -> Tensor:
     return torch.where(prior > 0, q / prior, 0.0).log()
 
 
-def _smooth_ratio(log_mass: Tensor, log_prior: Tensor, kernel: Tensor) -> Tensor:
-    """The log ratio ``[K]`` of largest likelihood minus half its squared norm, by Newton's
-    method on its coefficients in the eigenvectors of ``kernel``."""
+def _smooth_ratio(log_source: Tensor, log_target: Tensor, kernel: Tensor) -> tuple[Tensor, Tensor]:
+    """The log ratio ``[K]`` of largest likelihood minus half its squared norm, and the log
+    probabilities ``[K]`` in the source sample. With a free level, this is a logistic regression
+    of the sample of a row on the coefficients in the eigenvectors of ``kernel``."""
     values, vectors = torch.linalg.eigh(kernel)
     keep = values > 1e-8 * values[-1]
     basis = vectors[:, keep] * values[keep].sqrt()  # kernel = basis basis^T
-    identity = torch.eye(basis.shape[1], dtype=basis.dtype, device=basis.device)
-    n = len(log_mass)
+    basis = torch.cat([torch.ones_like(basis[:, :1]), basis], 1)  # the level, without a penalty
+    penalty = torch.ones_like(basis[0])
+    penalty[0] = 0.0
+    log_mass = torch.cat([log_source, log_target])
+    is_target = torch.zeros_like(log_mass[:, 0])
+    is_target[len(log_source) :] = 1.0
+    log_odds = math.log(len(log_target) / len(log_source))
 
-    def evaluate(coef: Tensor) -> tuple[Tensor, Tensor, Tensor, Tensor]:
-        f = basis @ coef
-        rows, total = (log_mass + f).logsumexp(1), (log_prior + f).logsumexp(0)
-        loss = n * total - rows.sum() + 0.5 * coef.square().sum()
-        posterior = (log_mass + f - rows.unsqueeze(1)).exp()  # [n, K], and the prior [K]
-        return loss, f - total, posterior, (log_prior + f - total).exp()
+    def evaluate(coef: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        logits = log_odds + (log_mass + basis @ coef).logsumexp(1)
+        loss = binary_cross_entropy_with_logits(logits, is_target, reduction="sum")
+        return loss + 0.5 * (penalty * coef.square()).sum(), logits, coef
 
-    coef = basis.new_zeros(basis.shape[1])
-    loss, log_ratio, posterior, q = evaluate(coef)
-    for _ in range(200):
-        means, mean = posterior @ basis, q @ basis
-        gradient = n * mean - means.sum(0) + coef
-        spread = means - means.mean(0)
-        information = spread.T @ spread + identity  # positive definite, right at the truth
-        between = means.T @ means - n * torch.outer(mean, mean)
-        within = (basis * (n * q - posterior.sum(0)).unsqueeze(1)).T @ basis
-        hessian = within + between + identity
-        root, failed = torch.linalg.cholesky_ex(hessian)
-        if int(failed):
-            root = torch.linalg.cholesky(information)
-        step = torch.cholesky_solve(gradient.unsqueeze(1), root).squeeze(1)
+    loss, logits, coef = evaluate(torch.zeros_like(penalty))
+    for _ in range(_NEWTON_STEPS):
+        slopes = (log_mass + basis @ coef).softmax(1) @ basis  # of the logits
+        share = logits.sigmoid()
+        gradient = slopes.T @ (share - is_target) + penalty * coef
+        information = (slopes.T * (share * (1 - share))) @ slopes + penalty.diag()
+        step = torch.linalg.solve(information, gradient)
         slope, size = float(gradient @ step), 1.0
         while True:  # halve the step until the loss decreases enough
             new = evaluate(coef - size * step)
@@ -252,8 +256,9 @@ def _smooth_ratio(log_mass: Tensor, log_prior: Tensor, kernel: Tensor) -> Tensor
                 break
             size *= 0.5
         gain = float(loss - new[0])
-        coef = coef - size * step
-        loss, log_ratio, posterior, q = new
-        if gain <= 1e-9 * n:
+        loss, logits, coef = new
+        if gain <= 1e-12 * len(log_mass):
             break
-    return log_ratio
+    # The inputs have the mass 1 / (n_s + n_t rho(x)) each in the source sample.
+    log_weight = -math.log(len(log_source)) - softplus(logits)
+    return basis @ coef, (log_mass + log_weight.unsqueeze(1)).logsumexp(0)

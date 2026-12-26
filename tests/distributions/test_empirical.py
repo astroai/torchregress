@@ -3,23 +3,28 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
 import numpy as np
 import pytest
 import torch
 from scipy.stats import norm, rv_histogram
 from torch import Tensor
-from torch.distributions import Normal
+from torch.distributions import Distribution, Normal
 
 from torchregress.distributions import (
     Empirical,
     Histogram,
     QuantileDistribution,
+    cdf,
+    censor,
     interval,
+    quantile,
     tree_map,
+    truncate,
 )
 from torchregress.distributions._univariate import _cdf_ends, _normal_scores
-from torchregress.metrics import pit, pit_ks
+from torchregress.metrics import crps, pit, pit_ks
 
 F64 = torch.float64
 LEVELS = torch.arange(1, 32, dtype=F64) / 32
@@ -248,6 +253,57 @@ def test_the_pit_among_draws() -> None:
     g = torch.Generator().manual_seed(0)
     for z in (torch.randn(5, 20_000, generator=g), torch.poisson(torch.ones(5, 20_000), g)):
         assert float(pit_ks(pit(Empirical(z[:4]), z[4]))) < 0.012
+
+
+LIMITS: dict[str, tuple[Callable[[Empirical], Distribution], Callable[[Tensor], Tensor]]] = {
+    "truncated": (
+        lambda d: truncate(d, low=0.0, high=2.0),
+        lambda x: x[(x >= 0.0) & (x <= 2.0)],
+    ),
+    "above only": (lambda d: truncate(d, low=0.0), lambda x: x[x >= 0.0]),
+    "censored": (lambda d: censor(d, low=0.0, high=2.0), lambda x: x.clamp(0.0, 2.0)),
+    "truncated, then censored": (
+        lambda d: censor(truncate(d, low=-1.0), high=1.0),
+        lambda x: x[x >= -1.0].clamp(max=1.0),
+    ),
+}
+
+
+@pytest.mark.parametrize("name", LIMITS)
+def test_draws_between_limits(name: str) -> None:
+    """Those left, some of them at a limit, are draws like any others."""
+    gen = torch.Generator().manual_seed(3)
+    x = torch.cat([torch.randn(40, 6, generator=gen), torch.randint(-2, 4, (30, 6), generator=gen)])
+    y, levels = (
+        torch.tensor([-0.3, 0.0, 0.4, 1.0, 2.0, 2.5]).double(),
+        torch.linspace(0.01, 0.99, 9),
+    )
+    limit, left = LIMITS[name]
+    d = limit(Empirical(x.double()))
+    drawn = d.sample((2000,))
+    for i in range(6):
+        want, row = Empirical(left(x[:, i].double())), tree_map(lambda t, i=i: t[i], d)
+        assert set(drawn[:, i].tolist()) == set(want.samples.tolist())
+        for got, value in (
+            (cdf(d, y)[i], cdf(want, y[i])),
+            (crps(d, y, reduction="none")[i], crps(want, y[i])),
+            (quantile(d, levels)[:, i], quantile(want, levels)),
+            (pit(row, y[i].expand(50)), pit(want, y[i].expand(50))),
+        ):
+            torch.testing.assert_close(got, value, rtol=1e-12, atol=1e-12)
+        if "censored" not in name:  # which has no mean
+            for got, value in ((d.mean[i], want.mean), (d.stddev[i], want.stddev)):
+                torch.testing.assert_close(got, value, rtol=1e-12, atol=1e-12)
+
+
+def test_a_truncation_that_leaves_no_draw() -> None:
+    x = torch.tensor([[0.0, 5.0], [1.0, 6.0], [2.0, 7.0]], dtype=F64)
+    d, y = truncate(Empirical(x), high=3.0), torch.ones(2, dtype=F64)
+    for value in (d.mean, d.stddev, cdf(d, y), crps(d, y, reduction="none"), d.sample()):
+        assert value.isnan().tolist() == [False, True]
+    assert quantile(d, 0.5).isnan().tolist() == [False, True]
+    slope = torch.autograd.grad(truncate(Empirical(x.requires_grad_()), high=1.0).mean[0], x)[0]
+    torch.testing.assert_close(slope[:, 0], torch.tensor([0.5, 0.5, 0.0], dtype=F64))
 
 
 def test_outer_quantiles_that_coincide_do_not_end_the_density() -> None:

@@ -8,6 +8,7 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
+from .._predictions import rows2d
 from ..utils.reduction import effective_weights
 from ..utils.validation import validate_positive
 from .base import BaseLoss
@@ -76,7 +77,7 @@ class RankNContrastLoss(BaseLoss):
                 f"need features [N, F] and targets [N] or [N, D], got {tuple(z.shape)} and "
                 f"{tuple(target.shape)}"
             )
-        n, y = len(z), target.reshape(len(z), -1).to(z)
+        n, y = len(z), rows2d(target).to(z)
         if self.similarity == "l2":
             score = -torch.cdist(z, z)
         else:
@@ -94,7 +95,8 @@ class RankNContrastLoss(BaseLoss):
         last = torch.searchsorted(-distance, -distance, right=True) - 1
         pairs = distance > -torch.inf
         terms = (score.logcumsumexp(1).gather(1, last) - score).where(pairs, 0.0)
-        return self._reduce(terms.sum(1) / pairs.sum(1).clamp_min(1), mask, weights)
+        loss = terms.sum(1) / pairs.sum(1).clamp_min(1)
+        return self._reduce(loss.masked_fill(y.isnan().any(1), torch.nan), mask, weights)
 
     def extra_repr(self) -> str:
         return (
@@ -174,12 +176,11 @@ class RankSimLoss(BaseLoss):
         w = effective_weights(z[:, 0].detach(), mask, weights)
         rows = effective_weights(w, mask) > 0
         y, label, count = target.reshape(-1)[rows].unique(return_inverse=True, return_counts=True)
-        loss, per_label = z.new_zeros(len(z)), w.new_zeros(len(z))
-        if len(y):
-            mean = z.new_zeros(len(y), z.shape[1]).index_add(0, label, z[rows])
-            anchors = self._per_anchor(mean / count[:, None], y)
-            loss = loss.masked_scatter(rows, anchors[label])
-            per_label = per_label.masked_scatter(rows, 1.0 / count[label].to(w))
+        mean = z.new_zeros(len(y), z.shape[1]).index_add(0, label, z[rows])
+        anchors = self._per_anchor(mean / count[:, None], y)
+        loss = z.new_zeros(len(z)).masked_scatter(rows, anchors[label])
+        per_label = w.new_zeros(len(z)).masked_scatter(rows, 1.0 / count[label].to(w))
+        loss = loss.masked_fill(target.reshape(-1).isnan(), torch.nan)
         return self._reduce(loss, None, w * per_label)
 
     def _per_anchor(self, z: Tensor, y: Tensor) -> Tensor:
@@ -189,7 +190,7 @@ class RankSimLoss(BaseLoss):
             m, rank = len(y), _normalized_ranks(s)
             delta = rank - _normalized_ranks(-(y[:, None] - y).abs().to(s))
             moved = _normalized_ranks(s + self.interpolation * delta)
-            slope = (moved - rank) * 2.0 / (self.interpolation * m)
+            slope = (moved - rank) * 2.0 / (self.interpolation * max(m, 1))
         # The value of the ranks with the gradient of their interpolation.
         return delta.square().mean(1) + ((s - s.detach()) * slope).sum(1)
 

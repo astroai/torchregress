@@ -29,9 +29,7 @@ from torch import Tensor
 from torch.distributions import MultivariateNormal, Normal, StudentT
 
 from ..conformal._crossfit import fold_ids
-from ..metrics._common import as_float
-from ..utils.numerics import to_f64
-from ..utils.validation import to_tensor
+from ..utils.numerics import as_float, to_f64, to_tensor
 
 
 def _splines(z: Tensor) -> Tensor:
@@ -69,8 +67,8 @@ def _rows(
             f"y and t need shape [n]{' (or [n, R] and [n, T])' if several else ''} and z [n] or "
             f"[n, K], got {tuple(y.shape)}, {tuple(t.shape)} and {tuple(z.shape)}"
         )
-    if not all(bool(v.isfinite().all()) for v in (y, t, z)):
-        raise ValueError("y, t and z must be finite")
+    if not len(z) or not all(bool(v.isfinite().all()) for v in (y, t, z)):
+        raise ValueError("y, t and z need rows, and must be finite")
     y = to_f64(y)
     return y, t.to(y.device), to_f64(z).cpu().numpy()
 
@@ -370,7 +368,7 @@ def null_outcomes(
         Econometrics Journal 21, 114-135, doi:10.1111/ectj.12107.
 
         Webb (2023), "Reworking wild bootstrap-based inference for clustered errors", Canadian
-        Journal of Economics 56, 839-858, https://ideas.repec.org/p/qed/wpaper/1315.html.
+        Journal of Economics 56, 839-858, doi:10.1111/caje.12661.
     """
     who = "null_outcomes"
     if draws < 1:

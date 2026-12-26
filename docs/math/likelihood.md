@@ -68,14 +68,14 @@ of [Stirn et al. 2023](https://arxiv.org/abs/2212.09184)
 <a id="eq-faithful"></a>
 
 $$
-\ell_{\text{faithful}} = \lambda_\mu (y - \mu)^2
-+ \lambda_v \left[ \tfrac12 \log(2\pi\sigma^2) + \frac{(y - \operatorname{sg}[\mu])^2}{2\sigma^2} \right],
+\ell_{\text{faithful}} = w\, (y - \mu)^2
++ \tfrac12 \log(2\pi\sigma^2) + \frac{(y - \operatorname{sg}[\mu])^2}{2\sigma^2},
 \tag{L4}
 $$
 
-in which the mean learns only from the squared error and the variance only
-from the likelihood. If both heads read the same layers, the variance still moves the mean through
-them: Stirn et al. give the variance head the features without their gradient,
+in which the mean learns only from the squared error, with the weight \(w\) (`mean_weight`), and
+the variance only from the likelihood. If both heads read the same layers, the variance still moves
+the mean through them: Stirn et al. give the variance head the features without their gradient,
 `torch.cat([mean_head(h), spread_head(h.detach())], -1)`.
 
 ### Full and low-rank covariance

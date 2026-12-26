@@ -21,6 +21,7 @@ from torch.distributions import Distribution, Normal
 from torch.types import _size
 
 from ..utils.numerics import (
+    draws_first,
     normal_cdf,
     normal_icdf,
     normal_log_cdf,
@@ -166,18 +167,23 @@ def range_map(
     r""":func:`score_map` for targets of which only a range ``low < w <= high`` of scores is known,
     as for counts and at the limit of a censored prediction; ``low = high`` elsewhere.
 
-    The knots come from a random score within each range, leaving out the ranges without an end on
-    one side unless hardly any other is there. The shares of the bins between them have the largest
-    likelihood, by EM: each round spreads a target over its range as the map of the last one does
-    (Turnbull 1976). So the recalibrated prediction hardly depends on how wrong the spread of the
-    first one was. A few targets more, spread as the random scores are, keep the map increasing.
+    The knots come from one score within each range, leaving out the ranges without an end on
+    one side unless hardly any other is there. Those of equal ranges are spread evenly, by the
+    multiples of the golden ratio, whatever the order of the rows. The shares of the bins between
+    the knots have the largest likelihood, by EM: each round spreads a target over its range as the
+    map of the last one does (Turnbull 1976). So the recalibrated prediction hardly depends on how
+    wrong the spread of the first one was. A few targets more, spread as the drawn scores are, keep
+    the map increasing.
     """
     low, high = (to_f64(t.detach().reshape(-1)).cpu() for t in (low, high))
+    order = high.argsort()
+    order = order[low[order].argsort(stable=True)]
+    low, high = low[order], high[order]
     m, wide = high.numel(), _apart(low, high)
     if not bool(wide.any()):
         return score_map(high, n_knots)
     low = torch.where(wide, low, high)
-    u = (torch.randperm(m, generator=torch.Generator().manual_seed(0)).double() + 0.5) / m
+    u = (0.5 + 0.6180339887498949 * torch.arange(m, dtype=torch.float64)).frac()
     log_mass = _standard_mass(low, high)
     below = torch.logaddexp(normal_log_cdf(low), u.log() + log_mass)
     above = torch.logaddexp(normal_log_cdf(-high), torch.log1p(-u) + log_mass)
@@ -259,7 +265,7 @@ class Recalibrated(Integrated):
         if len(self.maps) == 1:
             return self.maps[0](w, inverse)
         shape = torch.broadcast_shapes(w.shape, self.cell.shape)
-        w = w.expand(shape).reshape(-1, self.cell.numel())
+        w = draws_first(w.expand(shape), self.cell.shape).unsqueeze(-1).flatten(1)
         out, log_slope = torch.zeros_like(w), torch.zeros_like(w)
         for spline, rows in zip(self.maps, self._cells(), strict=True):
             out[:, rows], log_slope[:, rows] = spline(w[:, rows], inverse)
@@ -414,18 +420,22 @@ class Reweighted(Recalibrated):
         batch, shape = self.batch_shape, torch.broadcast_shapes(w.shape, self.batch_shape)
         if shape[len(shape) - len(batch) :] != batch:  # the points widen a batch axis of 1
             return self.expand(shape)._map(w, inverse)
-        w = w.expand(shape).reshape((-1,) + batch).movedim(0, -1).contiguous()  # [*batch, M]
+        w = draws_first(w.expand(shape), batch).movedim(0, -1).contiguous()  # [*batch, M]
         start, end, factor = (t.to(w) for t in (self.old, self.new, self.log_factor))
         if inverse:
             start, end, factor = end, start, -factor
         k = torch.searchsorted(start.contiguous(), w)
-        (a, c), (b, d) = (
-            [F.pad(t, side, value=beyond).gather(-1, k) for t in (start, end)]
-            for side, beyond in (((1, 0), -math.inf), ((0, 1), math.inf))
-        )
+
+        def edges(t: Tensor, beyond: float, upper: bool) -> Tensor:
+            """``t`` at the lower or upper edge of each value's bin."""
+            return F.pad(t, (int(not upper), int(upper)), value=beyond).gather(-1, k)
+
         factor, normal = factor.gather(-1, k), Normal(w.new_zeros(()), 1.0, validate_args=False)
-        below = torch.logaddexp(normal_log_cdf(c), factor + _log_interval_mass(normal, a, w))
-        above = torch.logaddexp(normal_log_cdf(-d), factor + _log_interval_mass(normal, w, b))
+        at = torch.where(w.isinf(), 0.0, w)  # an end stays where it is, without a slope
+        left = _log_interval_mass(normal, edges(start, -math.inf, False), at)
+        right = _log_interval_mass(normal, at, edges(start, math.inf, True))
+        below = torch.logaddexp(edges(normal_log_cdf(end), -math.inf, False), factor + left)
+        above = torch.logaddexp(edges(normal_log_cdf(-end), -math.inf, True), factor + right)
         out = torch.where(w.isinf(), w, _nearer_tail(below, above))
         log_slope = factor + 0.5 * (out.square() - w.square())
         return out.movedim(-1, 0).reshape(shape), log_slope.movedim(-1, 0).reshape(shape)

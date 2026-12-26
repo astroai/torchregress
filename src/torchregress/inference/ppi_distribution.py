@@ -11,7 +11,7 @@ import torch
 from torch import Tensor
 
 from ..test_time.density_ratio import DensityRatio
-from ..utils.numerics import to_f64
+from ..utils.numerics import to_f64, to_tensor
 from ._projections import project_monotone_cdf, project_simplex
 from .ppi_ee import EstimatingEquationPPI, Lam, PPIEstimate, PPIRegion
 
@@ -81,7 +81,7 @@ def cross_fit_density_ratio(
 
 def _per_row(folds: Tensor, weights: Tensor | None, x: Tensor, name: str) -> tuple[Tensor, Tensor]:
     """Fold labels and weights, one per row of ``x``."""
-    f = torch.as_tensor(folds, device=x.device).reshape(-1)
+    f = to_tensor(folds, device=x.device).reshape(-1)
     w = torch.ones(len(x), dtype=_DTYPE, device=x.device)
     if weights is not None:
         w = to_f64(weights).to(x.device).reshape(-1)
@@ -252,7 +252,7 @@ class DistributionPPI:
         sum_to_one: bool | None = None,
         atol: float = 1e-6,
     ) -> None:
-        labels = torch.as_tensor(labels)
+        labels = to_tensor(labels)
         h_gold = to_f64(labels) if features is None else _apply(features, labels.reshape(-1))
         if h_gold.dim() == 1:
             h_gold = h_gold.unsqueeze(-1)

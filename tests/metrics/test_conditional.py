@@ -95,6 +95,14 @@ def test_the_worst_slab_is_measured_on_rows_that_did_not_choose_it() -> None:
     assert abs(float(gaps.mean())) < 4 * float(gaps.std()) / math.sqrt(20)
 
 
+def test_the_worst_slab_does_not_depend_on_the_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
+    data = _coverage(True, n=300)
+    whole = worst_slab_coverage(*data, n_directions=40)
+    monkeypatch.setattr("torchregress.utils.numerics._BLOCK", 7 * 150)  # 7 directions at a time
+    blocks = worst_slab_coverage(*data, n_directions=40)
+    torch.testing.assert_close(blocks, whole, rtol=0.0, atol=0.0)
+
+
 def test_errors() -> None:
     covered, x = _coverage(False, n=50)
     for call in (conditional_coverage, worst_slab_coverage):

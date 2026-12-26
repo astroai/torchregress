@@ -9,7 +9,7 @@ from torch import Tensor
 
 from .._parameters import Shown
 from .._rows import not_fitted
-from ..utils.numerics import as_like, to_f64, units_of
+from ..utils.numerics import as_like, to_f64, to_tensor, units_of
 
 __all__ = ["DensityRatio"]
 
@@ -88,7 +88,7 @@ class DensityRatio(Shown):
         """Weights ``[n]`` of rows ``x [n, d]``."""
         if self._beta is None or self._center is None or self._scale is None:
             raise not_fitted(self, "fit(source, target)")
-        x = torch.as_tensor(x)
+        x = to_tensor(x)
         z = (_features(x, "x").to(self._center) - self._center) / self._scale
         if z.shape[1] != len(self._center):
             raise ValueError(f"x has {z.shape[1]} features, the fit {len(self._center)}")
@@ -97,9 +97,9 @@ class DensityRatio(Shown):
 
 
 def _features(x: Tensor, name: str) -> Tensor:
-    x = to_f64(torch.as_tensor(x).detach())
+    x = to_f64(x).detach()
     x = x.unsqueeze(1) if x.dim() == 1 else x
-    if x.dim() != 2 or not len(x):
+    if x.dim() != 2:
         raise ValueError(f"{name} must hold one row of features per sample, got {list(x.shape)}")
     if not bool(torch.isfinite(x).all()):
         raise ValueError(f"{name} has non-finite features")
@@ -108,6 +108,8 @@ def _features(x: Tensor, name: str) -> Tensor:
 
 def _shares(weights: Optional[Tensor], x: Tensor, name: str) -> Tensor:
     """Row weights that sum to one."""
+    if not len(x):
+        raise ValueError(f"{name} needs at least one row")
     if weights is None:
         return x.new_full((len(x),), 1.0 / len(x))
     w = as_like(weights, x).reshape(-1)

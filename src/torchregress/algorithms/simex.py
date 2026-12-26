@@ -11,7 +11,7 @@ from torch.utils import _pytree as pytree
 
 from ..distributions._support import with_moments
 from ..distributions.pytree import _lean
-from ..utils.numerics import seeded, to_f64
+from ..utils.numerics import seeded, to_f64, to_tensor
 from ._noisy_inputs import noisy_rows
 
 __all__ = ["simex"]
@@ -127,7 +127,7 @@ def simex(
                 with seeded(None):
                     result = estimator(w + sign * level**0.5 * noise)
                 leaves, structure = pytree.tree_flatten(result)
-                values = [torch.as_tensor(leaf).detach() for leaf in leaves]
+                values = [to_tensor(leaf).detach() for leaf in leaves]
                 terms = [to_f64(v).clone() for v in values]
                 totals[i] = [a + b for a, b in zip(totals[i], terms)] if counts[i] else terms
                 counts[i] += 1
@@ -161,7 +161,7 @@ def _extrapolation_weights(levels: Tensor, extrapolant: str, x: Distribution) ->
 
 def _noise_share(x: Distribution) -> float:
     """Share of noise in the variance of the inputs, in the direction where it is largest."""
-    w, noise = noisy_rows(x)
+    w, noise = noisy_rows(x, least=2)
     covariance = noise.mean(0)
     covariance = covariance.diag() if covariance.dim() == 1 else covariance
     total = torch.atleast_2d(torch.cov(w.T))
