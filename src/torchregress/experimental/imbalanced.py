@@ -101,6 +101,7 @@ class ConRLoss(BaseLoss):
         pairs = rows & rows[:, None] & ~torch.eye(n, dtype=torch.bool, device=z.device)
         positive = pairs & (gap < self.width)
         negative = pairs & (gap >= self.width) & ((p[:, None] - p).abs() < self.width)
+        negative = negative & (eta[:, None] > 0)  # a row of weight 0 pushes nothing away
         anchor = (positive.any(1) & negative.any(1))[:, None]
 
         z = F.normalize(torch.where(rows[:, None], z, 0.0), dim=1)

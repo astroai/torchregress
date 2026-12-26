@@ -33,8 +33,8 @@ from ..conformal._thresholds import Calibration, rank
 from ..distributions._special import _observed_terms
 from ..distributions._support import is_a
 from ..distributions.pytree import _draw, tree_map
-from ..utils.numerics import as_like, safe_cholesky, seeded, solve_root
-from ..utils.validation import alpha_levels, to_tensor
+from ..utils.numerics import as_like, safe_cholesky, seeded, solve_root, to_tensor
+from ..utils.validation import alpha_levels
 from ._common import sample_shape_of
 from .predictive import (
     AffineJoint,

@@ -713,6 +713,38 @@ def test_statement_records_assumptions_and_status() -> None:
     assert st.guarantee == "calibration-conditional" and "probability" in str(st)
 
 
+def test_arrays_and_lists_work_like_tensors() -> None:
+    g = _gen(4)
+    s, w, tw = (torch.rand(n, generator=g, dtype=torch.float64) + 0.5 for n in (60, 60, 4))
+    y = torch.randn(4, generator=g, dtype=torch.float64)
+
+    def results(read):
+        cp = DriftRobustConformal(ALPHA, DriftBudget.kl(0.01)).fit(read(s), read(w))
+        box = DriftRobustConformal(ALPHA).fit(read(s), weight_box=(read(w), read(2 * w)))
+        return [
+            *cp.interval(read(y), scale=read(tw), test_weights=read(tw)),
+            *cp.cdf_band(read(s[:5]), test_weights=read(tw)),
+            cp.breakdown_budget(test_weights=read(tw), score=read(3 * tw)),
+            box.thresholds(test_weight_box=(read(tw), read(tw))),
+        ]
+
+    want = results(lambda t: t)
+    for read in (torch.Tensor.numpy, torch.Tensor.tolist):
+        for a, b in zip(results(read), want, strict=True):
+            assert torch.equal(a, b)
+
+
+def test_targets_that_tie_with_the_threshold_are_inside() -> None:
+    """Many targets of zero have the same score, which rounding could put outside."""
+    pred = 0.1 + 0.9 * torch.rand(500, generator=_gen(5))
+    pred[pred > 0.7] = 0.7
+    y, scale = torch.zeros(500), torch.full((500,), 0.63)
+    cp = DriftRobustConformal(ALPHA).fit((y - pred).abs() / scale)
+    lo, hi = cp.interval(pred, scale=scale)
+    inside = (lo <= y) & (y <= hi)
+    assert float(cp.threshold_) == float((pred / scale).max()) and bool(inside.all())
+
+
 def test_interval_shapes_scale_and_infinite_thresholds() -> None:
     s = torch.rand(100, generator=_gen(3), dtype=torch.float64)
     cp = DriftRobustConformal(ALPHA, DriftBudget.kl(0.05)).fit(s)

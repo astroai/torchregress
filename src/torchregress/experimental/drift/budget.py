@@ -39,14 +39,16 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Dict, Literal, Optional, Sequence, Tuple, Union, cast
+from typing import Any, Dict, Literal, Optional, Sequence, Tuple, Union, cast
 
 import torch
 from scipy.special import betaincinv
 from torch import Tensor
 
 from torchregress._parameters import Shown
+from torchregress.conformal._outputs import rounding
 from torchregress.conformal._thresholds import _ROUND_OFF, finite_sample_quantile
+from torchregress.utils.numerics import as_float, as_like, to_f64, to_tensor
 
 __all__ = [
     "DriftBudget",
@@ -375,11 +377,6 @@ class DriftBudget:
 
 
 # ---------------------------------------------------------------------------
-# Selection weight box
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
 # Statement
 # ---------------------------------------------------------------------------
 
@@ -430,8 +427,8 @@ class DriftStatement:
 # ---------------------------------------------------------------------------
 
 
-def _as_1d_float64(values: Tensor, name: str, device: torch.device) -> Tensor:
-    out = values.reshape(-1).to(device=device, dtype=torch.float64)
+def _as_1d_float64(values: Any, name: str, device: torch.device) -> Tensor:
+    out = to_f64(values).detach().reshape(-1).to(device)
     if bool((~torch.isfinite(out)).any()) or bool((out < 0).any()):
         raise ValueError(f"{name} must be finite and non-negative")
     return out
@@ -541,11 +538,12 @@ class DriftRobustConformal(Shown):
         Returns:
             ``self``.
         """
-        flat = scores.reshape(-1).detach()
+        flat = as_float(scores).detach().reshape(-1)
+        self._device = flat.device
+        if flat.device.type == "mps":  # it has no double precision
+            flat = flat.cpu()
         if flat.numel() == 0:
             raise ValueError("Input scores tensor is empty.")
-        if not flat.is_floating_point():
-            flat = flat.to(torch.get_default_dtype())
         if bool(torch.isnan(flat).any()):
             raise ValueError("scores must not contain NaN")
         if weights is not None and weight_box is not None:
@@ -561,7 +559,7 @@ class DriftRobustConformal(Shown):
         self._weights = None
         self._box = None
         if weights is not None:
-            w = weights.reshape(-1).detach()
+            w = to_tensor(weights).detach().reshape(-1).to(flat.device)
             if w.numel() != n:
                 raise ValueError(f"scores and weights disagree: {n} vs {int(w.numel())}")
             w64 = _as_1d_float64(w, "weights", flat.device)
@@ -569,8 +567,8 @@ class DriftRobustConformal(Shown):
                 raise ValueError("Sum of sample weights must be positive and finite.")
             self._weights = w
         if weight_box is not None:
-            lo = _as_1d_float64(weight_box[0].detach(), "weight_box lower", flat.device)
-            hi = _as_1d_float64(weight_box[1].detach(), "weight_box upper", flat.device)
+            lo = _as_1d_float64(weight_box[0], "weight_box lower", flat.device)
+            hi = _as_1d_float64(weight_box[1], "weight_box upper", flat.device)
             if lo.numel() != n or hi.numel() != n:
                 raise ValueError(f"weight_box bounds must have shape ({n},)")
             if bool((lo > hi).any()):
@@ -602,10 +600,10 @@ class DriftRobustConformal(Shown):
             raise ValueError("pass either test_weights or test_weight_box, not both")
         scores = self._check_calibrated()
         if test_weights is not None:
-            return _as_1d_float64(test_weights.detach(), "test_weights", scores.device)
+            return _as_1d_float64(test_weights, "test_weights", scores.device)
         if test_weight_box is not None:
-            lo = _as_1d_float64(test_weight_box[0].detach(), "test_weight_box lower", scores.device)
-            hi = _as_1d_float64(test_weight_box[1].detach(), "test_weight_box upper", scores.device)
+            lo = _as_1d_float64(test_weight_box[0], "test_weight_box lower", scores.device)
+            hi = _as_1d_float64(test_weight_box[1], "test_weight_box upper", scores.device)
             if lo.shape != hi.shape or bool((lo > hi).any()):
                 raise ValueError("test_weight_box needs matching bounds with lower <= upper")
             return hi
@@ -674,7 +672,7 @@ class DriftRobustConformal(Shown):
             out = thr.reshape(-1).to(scores.dtype)
         if budget.threshold_shift != 0.0:
             out = out + budget.threshold_shift
-        return out
+        return out.to(self._device)
 
     # -- outputs ----------------------------------------------------------
     @property
@@ -725,6 +723,7 @@ class DriftRobustConformal(Shown):
             ``(lower, upper)`` shaped like ``y_pred``; infinite where the
             threshold is.
         """
+        y_pred = as_float(y_pred)
         thr = self.thresholds(test_weights, test_weight_box=test_weight_box)
         thr = thr.to(device=y_pred.device, dtype=y_pred.dtype)
         if thr.numel() == 1:
@@ -735,9 +734,11 @@ class DriftRobustConformal(Shown):
                     f"y_pred has {y_pred.shape[0]} rows but {thr.numel()} test weights"
                 )
             thr = thr.reshape((-1,) + (1,) * (y_pred.dim() - 1))
-        half = thr if scale is None else thr * scale.to(y_pred)
+        half = thr if scale is None else thr * as_like(scale, y_pred)
         half = torch.where(torch.isinf(thr), torch.full_like(half, float("inf")), half)
-        return y_pred - half, y_pred + half
+        lower, upper = y_pred - half, y_pred + half
+        slack = rounding(y_pred, lower, upper)  # a target that ties with the threshold is inside
+        return lower - slack, upper + slack
 
     def _source_envelopes(
         self, points: Tensor, test_upper: Optional[Tensor], *, left_limit: bool = False
@@ -751,7 +752,7 @@ class DriftRobustConformal(Shown):
         scores = self._check_calibrated()
         s = torch.sort(scores.to(torch.float64)).values
         n = s.numel()
-        r = points.to(device=s.device, dtype=torch.float64).contiguous()
+        r = to_f64(points).to(s.device).contiguous()
         k = torch.searchsorted(s, r, right=not left_limit)
         if self.calibration_conditional is not None:
             # One-sided Clopper-Pearson bounds on P(S <= r) from k ~ Binom(n, P(S <= r)).
@@ -825,6 +826,7 @@ class DriftRobustConformal(Shown):
             ``(lower, upper)``, each ``[r]`` (one test point, shared points)
             or ``[m, r]``, in ``[0, 1]``.
         """
+        points = as_float(points)
         if points.dim() not in (1, 2):
             raise ValueError("points must be [r] or [m, r]")
         upper_w = self._test_upper(test_weights, test_weight_box)
@@ -844,9 +846,7 @@ class DriftRobustConformal(Shown):
         up = (up + delta_b).clamp(0.0, 1.0)
         low = cast(Tensor, budget.worst_case_coverage(low))
         up = 1.0 - cast(Tensor, budget.worst_case_coverage(1.0 - up))
-        out_dtype = points.dtype if points.is_floating_point() else torch.get_default_dtype()
-        low = low.to(device=points.device, dtype=out_dtype)
-        up = up.to(device=points.device, dtype=out_dtype)
+        low, up = (t.to(points.dtype).to(points.device) for t in (low, up))
         if points.dim() == 1 and upper_w is None:
             return low[0], up[0]
         return low, up
@@ -896,8 +896,7 @@ class DriftRobustConformal(Shown):
                 low, _ = self._source_envelopes(big.reshape(1, 1), upper_w)
                 beta = low.reshape(-1)
         else:
-            t = torch.as_tensor(score, dtype=torch.float64).reshape(-1)
-            t = t - self.budget.threshold_shift
+            t = to_f64(score).reshape(-1) - self.budget.threshold_shift
             if upper_w is not None and t.numel() not in (1, upper_w.numel()):
                 raise ValueError("score must be a scalar or have one value per test weight")
             m = t.numel() if upper_w is None else int(upper_w.numel())
@@ -989,8 +988,9 @@ class DriftRobustConformal(Shown):
             assumptions.append(text + " (Jin, Ren and Candès 2023; Jonkers and Ziegel 2026).")
         if weights != "none":
             assumptions.append(
-                "threshold_ and statement() use the mean calibration weight (or the largest "
-                "upper bound) for the test point; pass test weights for per-point validity."
+                "threshold_ and statement() give the test point the largest calibration weight "
+                "(or upper bound), which is safe for a point that is no rarer among the "
+                "calibration rows; pass test weights for per-point validity."
             )
         family = budget.family
         if family == "none":

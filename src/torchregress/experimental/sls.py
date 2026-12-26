@@ -17,8 +17,8 @@ from ..distributions.pytree import _register
 from ..joint.predictive import JointPredictive
 from ..joint.regions import ConformalScore, JointConformal, JointRegion, _State
 from ..losses.base import BaseLoss
-from ..utils.numerics import pinball, solve_root
-from ..utils.validation import match_shape, to_tensor
+from ..utils.numerics import pinball, solve_root, to_tensor
+from ..utils.validation import match_shape
 
 __all__ = ["SLSConformal", "SLSLoss"]
 

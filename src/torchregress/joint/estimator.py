@@ -52,8 +52,8 @@ from ..distributions.empirical import Empirical
 from ..distributions.student_t_mixture import StudentTMixture
 from ..ensemble.stacking import _em_mixture_weights
 from ..metrics.distribution import energy_score
-from ..utils.numerics import median, seeded, units_of
-from ..utils.validation import alpha_levels, to_tensor
+from ..utils.numerics import median, seeded, to_tensor, units_of
+from ..utils.validation import alpha_levels
 from ._common import target_index, train
 from ._heads import VALIDATION_DRAWS, EnergyHead, FlowHead, GaussianHead, Head, MixtureHead
 from .calibration import ScaleRecalibrator

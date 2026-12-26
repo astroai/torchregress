@@ -36,6 +36,7 @@ from scipy.stats import binom
 from torch import Tensor
 
 from torchregress.conformal import finite_sample_quantile
+from torchregress.utils.numerics import to_f64, to_tensor
 
 from .budget import BudgetFamily, DriftBudget
 
@@ -157,7 +158,7 @@ def worst_subgroup_budget(
         if family == "levy_prokhorov"
         else DriftBudget(family, 1.0 if family == "odds_tilt" else 0.0)
     )
-    flat = scores.reshape(-1).detach().to(torch.float64).cpu()
+    flat = to_f64(scores).detach().reshape(-1).cpu()
     n = int(flat.numel())
     if n == 0:
         raise ValueError("Input scores tensor is empty.")
@@ -270,8 +271,7 @@ def check_budget(
     """
     alpha = _check_alpha(alpha)
     level = _check_level(level)
-    cov = torch.as_tensor(np.asarray(covered) if not isinstance(covered, Tensor) else covered)
-    cov = cov.reshape(-1).to(torch.bool).cpu()
+    cov = to_tensor(covered).reshape(-1).to(torch.bool).cpu()
     m = int(cov.numel())
     if m == 0:
         raise ValueError("covered is empty")

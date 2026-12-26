@@ -785,12 +785,15 @@ class TeacherStudentTrainer:
         1-based).  ``patience`` stops training after that many epochs without
         improvement; it needs ``val_loader``.
 
+        ``lr_schedule="cosine"`` lowers the learning rate of each parameter group from
+        its own value to ``lr_min`` over the epochs, and puts it back at the end.
+
         ``steps_per_epoch`` sets how many paired (labelled, unlabelled) steps an
         epoch takes, so that unlabelled exposure is a choice rather than a side
         effect of the labelled loader's length:
 
-        * ``"labeled"`` (default, the previous behaviour): one pass over the
-          labelled loader; the unlabelled loader is cycled or cut short.
+        * ``"labeled"``: one pass over the labelled loader; the unlabelled loader is
+          cycled or cut short.
         * ``"unlabeled"``: one pass over the unlabelled loader; the labelled
           loader is cycled.
         * ``"max"``: as many steps as the longer of the two.
@@ -819,23 +822,17 @@ class TeacherStudentTrainer:
         }
         if val_loader is not None:
             history["val_loss"] = []
-        base_lr = float(self.optimizer.param_groups[0]["lr"])
+        if lr_schedule not in ("constant", "cosine"):
+            raise ValueError(
+                f"unknown lr_schedule: {lr_schedule!r} (expected 'constant' or 'cosine')"
+            )
+        groups = self.optimizer.param_groups
+        rates = [float(g["lr"]) for g in groups]
         for epoch_idx in range(epochs):
             if lr_schedule == "cosine":
-                if epochs <= 1:
-                    mult = 1.0
-                else:
-                    mult = 0.5 * (1.0 + math.cos(math.pi * float(epoch_idx) / float(epochs - 1)))
-                lr = max(base_lr * mult, float(lr_min))
-                for g in self.optimizer.param_groups:
-                    g["lr"] = lr
-            elif lr_schedule == "constant":
-                for g in self.optimizer.param_groups:
-                    g["lr"] = base_lr
-            else:
-                raise ValueError(
-                    f"unknown lr_schedule: {lr_schedule!r} (expected 'constant' or 'cosine')"
-                )
+                share = 0.5 * (1.0 + math.cos(math.pi * epoch_idx / max(epochs - 1, 1)))
+                for g, rate in zip(groups, rates, strict=True):
+                    g["lr"] = max(rate * share, float(lr_min))
             unlabeled_rows = 0
             if n_steps is None:  # "labeled": one pass, any iterable (no len needed)
                 pairs = zip(labeled_loader, _restarting(unlabeled_loader))
@@ -881,6 +878,8 @@ class TeacherStudentTrainer:
                 history["unsupervised_loss"].append(float(unsupervised_loss.detach().item()))
                 history["mean_weight"].append(float(weight.detach().mean().item()))
                 history["mean_disagreement"].append(float(disagreement.detach().mean().item()))
+            if not history["total_loss"]:
+                raise ValueError("loaders passed to TeacherStudentTrainer.fit must not be empty")
             history["unlabeled_rows"].append(float(unlabeled_rows))
             if val_loader is not None:
                 val = self._validation_loss(model, val_loader)
@@ -892,6 +891,9 @@ class TeacherStudentTrainer:
                     bad += 1
                     if patience is not None and bad >= int(patience):
                         break
+        if lr_schedule == "cosine":
+            for g, rate in zip(groups, rates, strict=True):
+                g["lr"] = rate
         if best_state is not None:
             model.load_state_dict(best_state)
             history["best_epoch"] = [float(best_epoch)]

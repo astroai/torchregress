@@ -17,7 +17,7 @@ from scipy.special import chdtrc, chdtri, fdtrc
 from torch import Tensor
 
 from ..conformal._thresholds import rank
-from ..utils.numerics import row_blocks, to_f64
+from ..utils.numerics import row_blocks, to_f64, to_tensor
 from ..utils.quadratic import box_program
 
 Batch = Union[Tensor, Mapping[str, Tensor]]
@@ -43,15 +43,18 @@ _OUT_OF_DOMAIN = (ValueError, ArithmeticError, torch.linalg.LinAlgError)
 # ---------------------------------------------------------------------------
 
 
-def _n_rows(batch: Batch, name: str) -> int:
-    if isinstance(batch, Tensor):
-        return int(batch.shape[0])
-    if not isinstance(batch, Mapping) or not batch:
-        raise TypeError(f"{name} must be a Tensor or a non-empty mapping of Tensors")
-    sizes = {int(v.shape[0]) for v in batch.values()}
+def _batch(rows: Any, name: str) -> tuple[Batch, int]:
+    """Rows as a tensor, or as tensors by name (a mapping, or a frame), and how many."""
+    if hasattr(rows, "columns"):
+        rows = {key: rows[key] for key in rows.columns}
+    if not isinstance(rows, Mapping):
+        rows = to_tensor(rows)
+        return rows, len(rows)
+    batch = {key: to_tensor(value) for key, value in rows.items()}
+    sizes = {len(value) for value in batch.values()}
     if len(sizes) != 1:
-        raise ValueError(f"all tensors in {name} must have the same number of rows, got {sizes}")
-    return sizes.pop()
+        raise ValueError(f"{name} needs tensors of one number of rows, got {sorted(sizes)}")
+    return batch, sizes.pop()
 
 
 def _take(batch: Batch, index: slice | Tensor) -> Batch:
@@ -327,8 +330,8 @@ class EstimatingEquationPPI:
             whatever the dtype of the rows, and on the CPU if they are on an Apple GPU.
             Outside its domain it may raise a ``ValueError`` or return NaN: the solver then
             shortens its step.
-        labeled: Gold rows with their true labels (a Tensor or a mapping of
-            row-aligned Tensors).
+        labeled: Gold rows with their true labels: a tensor or array, or row-aligned ones by
+            name in a mapping or a frame. The score gets tensors.
         labeled_pred: The same gold rows with the label replaced by its out-of-fold
             prediction (same layout as ``labeled``).
         unlabeled_pred: Rows that carry only predictions.
@@ -399,10 +402,11 @@ class EstimatingEquationPPI:
         chunk_size: int = 65_536,
     ) -> None:
         self.score_fn = score
-        n = _n_rows(labeled, "labeled")
-        if _n_rows(labeled_pred, "labeled_pred") != n:
+        labeled, n = _batch(labeled, "labeled")
+        labeled_pred, n_pred = _batch(labeled_pred, "labeled_pred")
+        if n_pred != n:
             raise ValueError("labeled and labeled_pred must have the same number of rows")
-        big_n = _n_rows(unlabeled_pred, "unlabeled_pred")
+        unlabeled_pred, big_n = _batch(unlabeled_pred, "unlabeled_pred")
         if n < 2 or big_n < 2:
             raise ValueError("need at least 2 gold rows and 2 unlabeled rows")
         if chunk_size < 1:
@@ -421,7 +425,7 @@ class EstimatingEquationPPI:
         self.device = _device(labeled)
         self._predicted = torch.arange(n, device=self.device)  # gold rows with a prediction
         if labeled_pred_mask is not None:
-            mask = torch.as_tensor(labeled_pred_mask, dtype=torch.bool, device=self.device)
+            mask = to_tensor(labeled_pred_mask, dtype=torch.bool, device=self.device)
             if mask.shape != (n,):
                 raise ValueError(f"labeled_pred_mask must have {n} entries")
             self._predicted = self._predicted[mask]
@@ -458,8 +462,8 @@ class EstimatingEquationPPI:
             g = torch.arange(self.n, device=self.device)
             u = torch.arange(self.n, self.n + self.big_n, device=self.device)
             return g, u, self.n + self.big_n
-        gold = torch.as_tensor(gold, device=self.device).reshape(-1)
-        unlab = torch.as_tensor(unlab, device=self.device).reshape(-1)
+        gold = to_tensor(gold, device=self.device).reshape(-1)
+        unlab = to_tensor(unlab, device=self.device).reshape(-1)
         if gold.numel() != self.n or unlab.numel() != self.big_n:
             raise ValueError("block labels must have one entry per row")
         if gold.is_floating_point() or unlab.is_floating_point():
@@ -630,7 +634,7 @@ class EstimatingEquationPPI:
     def _free_mask(self, p: int, fixed: Sequence[int] | Tensor | None) -> Tensor:
         free = torch.ones(p, dtype=torch.bool, device=self.device)
         if fixed is not None:
-            idx = torch.as_tensor(fixed, device=self.device)
+            idx = to_tensor(fixed, device=self.device)
             if idx.dtype == torch.bool:
                 if idx.numel() != p:
                     raise ValueError(f"boolean fixed mask must have {p} entries")
@@ -1112,7 +1116,7 @@ def block_folds(
         >>> bool((folds[::2] == folds[1::2]).all())  # a block never splits
         True
     """
-    blocks = torch.as_tensor(blocks).reshape(-1)
+    blocks = to_tensor(blocks).reshape(-1)
     if n_folds < 2:
         raise ValueError("n_folds must be >= 2")
     uniq, inverse = torch.unique(blocks, return_inverse=True)

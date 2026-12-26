@@ -23,7 +23,7 @@ from torch import Tensor
 from torch.distributions import Distribution
 
 from torchregress.distributions._support import log_density
-from torchregress.utils.numerics import work_dtype
+from torchregress.utils.numerics import to_tensor, work_dtype
 
 __all__ = [
     "benjamini_hochberg",
@@ -37,7 +37,7 @@ __all__ = [
 
 
 def _probabilities(p_values: Tensor, *, missing: bool) -> Tensor:
-    p = torch.as_tensor(p_values)
+    p = to_tensor(p_values)
     if not p.is_floating_point():
         p = p.to(torch.get_default_dtype())
     finite = p[~torch.isnan(p)] if missing else p
@@ -47,7 +47,7 @@ def _probabilities(p_values: Tensor, *, missing: bool) -> Tensor:
 
 
 def _log_values(values: Tensor, name: str) -> Tensor:
-    out = torch.as_tensor(values)
+    out = to_tensor(values)
     if not out.is_floating_point():
         out = out.to(torch.get_default_dtype())
     if bool(torch.isnan(out).any()):
@@ -138,7 +138,7 @@ def e_benjamini_hochberg(e_values: Tensor, q: float) -> Tensor:
     """
     if not 0.0 < q < 1.0:
         raise ValueError("q must lie in (0, 1)")
-    e = torch.as_tensor(e_values)
+    e = to_tensor(e_values)
     if not e.is_floating_point():
         e = e.to(torch.get_default_dtype())
     if bool(torch.isnan(e).any()) or bool((e < 0).any()):
@@ -236,8 +236,8 @@ def empirical_p_values(statistics: Tensor, null_statistics: Tensor) -> Tensor:
         Bates, Candès, Lei, Romano & Sesia (2023). Testing for outliers with conformal p-values.
         *Annals of Statistics* 51(1), 149-178. https://arxiv.org/abs/2104.08279
     """
-    s = torch.as_tensor(statistics)
-    null = torch.as_tensor(null_statistics).reshape(-1)
+    s = to_tensor(statistics)
+    null = to_tensor(null_statistics).reshape(-1)
     if not s.is_floating_point():
         s = s.to(torch.get_default_dtype())
     null = null.to(dtype=s.dtype, device=s.device)
@@ -277,7 +277,7 @@ def shift_log_e_value(null_dist: Distribution, y: Tensor, shift: Tensor | float)
         [-2.0, 2.0]
     """
     y = _log_values(y, "y")
-    shift = _log_values(torch.as_tensor(shift, dtype=y.dtype, device=y.device), "shift")
+    shift = _log_values(to_tensor(shift, dtype=y.dtype, device=y.device), "shift")
     return log_density(null_dist, y - shift) - log_density(null_dist, y)
 
 
@@ -333,7 +333,7 @@ def combine_log_e_values(
         return log_e.sum(dim)
     if weights is None:
         return torch.logsumexp(log_e, dim) - math.log(k)
-    w = torch.as_tensor(weights, dtype=log_e.dtype, device=log_e.device)
+    w = to_tensor(weights, dtype=log_e.dtype, device=log_e.device)
     if w.shape != (k,) or not bool((w >= 0).all()) or not 0.0 < float(w.sum()) < math.inf:
         raise ValueError(f"weights must be {k} numbers of at least 0 with a positive sum")
     used = w > 0

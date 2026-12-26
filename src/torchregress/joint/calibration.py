@@ -119,8 +119,8 @@ class ScaleRecalibrator(_Saved):
             seen = torch.ones_like(y, dtype=torch.bool)
         else:
             seen = joint._check_mask(y, mask, density=self.objective == "nll")
-            if not bool(seen.any(0).all()):
-                raise ValueError("every target needs at least one observed calibration value")
+        if not bool(seen.any(0).all()):
+            raise ValueError("every target needs at least one observed calibration value")
         with torch.no_grad():
             var = joint.variance if self.objective == "variance" else None
             centre = joint.center.detach()

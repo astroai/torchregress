@@ -653,8 +653,8 @@ def test_arrays_and_frames_give_the_fit_of_the_tensors(kind: str) -> None:
         warnings.simplefilter("error")  # such as torch's "array is not writable"
         model = JointRegressor("gaussian", **TINY).fit(*given)
         pred = model.predict(given[0][:7])
-    if kind != "lists":  # numbers of 64 bits keep their digits; lists have torch's default
-        y = y.double()
+    y = y.double()  # numbers of 64 bits keep their digits, and Python's own have 64
+    x = x.double() if kind == "lists" else x
     reference = JointRegressor("gaussian", **TINY).fit(x, y)
     assert pred.dtype == y.dtype
     assert torch.equal(pred.mean, reference.predict(x[:7]).mean)

@@ -28,9 +28,7 @@ from torch import Tensor
 from torch.distributions import MultivariateNormal, Normal, StudentT
 
 from ..conformal._crossfit import fold_ids
-from ..metrics._common import as_float
-from ..utils.numerics import to_f64
-from ..utils.validation import to_tensor
+from ..utils.numerics import as_float, to_f64, to_tensor
 
 
 def _splines(z: Tensor) -> Tensor:

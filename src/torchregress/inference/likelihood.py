@@ -30,7 +30,7 @@ import torch
 from scipy.special import chdtri
 from torch import Tensor
 
-from ..utils.numerics import as_like
+from ..utils.numerics import as_float, as_like
 from ..utils.validation import alpha_levels
 
 __all__ = [
@@ -106,13 +106,10 @@ class ProfileInterval(NamedTuple):
 
 
 def _check_x(x: Tensor) -> Tensor:
-    if not isinstance(x, Tensor):
-        raise TypeError(f"x must be a torch.Tensor, got {type(x)}")
-    if not x.is_floating_point():
-        raise TypeError(f"x must be a floating-point tensor, got dtype {x.dtype}")
+    x = as_float(x).detach()
     if x.dim() < 1:
         raise ValueError("x must have a leading row dimension [N, ...]")
-    return x.detach()
+    return x
 
 
 def _check_bounds(bounds: Tensor | Sequence[Sequence[float]], x: Tensor) -> tuple[Tensor, Tensor]:
@@ -436,7 +433,7 @@ def maximize_score(
         score: ``score(theta [M, P], x [M, ...]) -> [M]``, equal to
             :math:`\log p(x \mid \theta)` up to a function of ``x``, twice
             differentiable in ``theta`` and evaluated row by row.
-        x: ``[N, ...]`` observations (floating point; defines dtype and device).
+        x: ``[N, ...]`` observations, which set the dtype (double for counts) and the device.
         bounds: ``[P, 2]`` lower/upper bounds of the box :math:`B`.
         n_candidates: Scrambled Sobol candidates per row (powers of two keep the
             Sobol balance).  Must be large enough that every basin that can hold
@@ -458,8 +455,7 @@ def maximize_score(
         detached from the autograd graph.
 
     Raises:
-        TypeError: If ``x`` is not a floating-point tensor or ``score`` returns
-            a non-tensor.
+        TypeError: If ``score`` returns a non-tensor.
         ValueError: On invalid shapes, bounds or integer arguments.
 
     Notes:
@@ -513,7 +509,7 @@ def maximize_score(
         value = objective.values(
             base.repeat(rows.numel(), 1), rows.repeat_interleave(n_candidates), None
         ).view(-1, n_candidates)
-        value = torch.nan_to_num(value, nan=-math.inf)
+        value = value.nan_to_num(-math.inf, neginf=-math.inf)
         order = value.argsort(dim=1, descending=True, stable=True)
         if neighbours is not None:
             local_max = (value >= value[:, neighbours].amax(dim=2)) & torch.isfinite(value)
@@ -745,7 +741,7 @@ def profile_interval(
 
     def signed_root_gap(p: Tensor, sel: Tensor) -> Tensor:
         gap = torch.sqrt(2.0 * (s_top[sel] - p).clamp_min(0.0)) - r_star[sel]
-        return torch.nan_to_num(gap, nan=math.inf)
+        return gap.nan_to_num(math.inf, posinf=math.inf)  # outside the support: bisection
 
     def profile(sel: Tensor, tau: Tensor, v0: Tensor) -> tuple[Tensor, Tensor]:
         fixed = (uj[sel] + sign[sel] * tau).clamp(0.0, 1.0)

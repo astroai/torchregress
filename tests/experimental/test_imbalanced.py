@@ -63,6 +63,17 @@ def test_conr_without_a_confused_pair_is_zero_with_zero_gradient() -> None:
     assert value.item() == 0.0 and grad.abs().max().item() == 0.0
 
 
+def test_conr_with_a_weight_of_zero() -> None:
+    """Such a row pushes nothing away, but the others still pull it and push it."""
+    features, y, p, w = _batch()
+    loss, some = ConRLoss(1.0, reduction="none"), torch.arange(len(y)) % 5 > 0
+    each = loss(features, y, weights=some * w, prediction=p)
+    want = torch.where(some, loss(features, y, weights=w, prediction=p), 0.0)
+    torch.testing.assert_close(each, want)
+    (grad,) = torch.autograd.grad(each.sum(), features)
+    assert bool(grad.isfinite().all())
+
+
 def test_conr_needs_one_prediction_per_row() -> None:
     features, y, p, _ = _batch()
     with pytest.raises(ValueError, match=r"need features \[N, F\]"):

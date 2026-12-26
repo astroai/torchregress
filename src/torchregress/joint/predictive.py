@@ -93,8 +93,8 @@ from ..distributions.pytree import (
     _register,
     _widest,
 )
-from ..utils.numerics import matvec, row_blocks, solve_root, traced
-from ..utils.validation import carrier, to_tensor
+from ..utils.numerics import matvec, row_blocks, solve_root, to_tensor, traced
+from ..utils.validation import carrier
 from ._common import (
     flat_draws,
     sample_shape_of,
@@ -269,7 +269,7 @@ class JointPredictive(Distribution):
     def _as_input(self, y: Any) -> Tensor:
         """``y`` (tensor, array, nested list, or a pandas or polars frame) as a tensor in this
         predictive's dtype and on its device."""
-        return to_tensor(y).to(device=self.device, dtype=self.dtype)
+        return to_tensor(y, self.dtype, self.device)
 
     def _check(self, y: Any) -> Tensor:
         y, shape = self._as_input(y), self._batch_shape + self._event_shape
@@ -438,12 +438,13 @@ class GaussianJoint(_Normal, JointPredictive):
         h = [i for i in range(self.event_dim) if i not in r]
         if not h:
             raise ValueError("conditioning on every target leaves nothing to predict")
+        values = self._as_input(values)
         if values.shape != (self.batch_size, len(r)):
             raise ValueError(f"values must be [n, {len(r)}], got {tuple(values.shape)}")
         # The factor of the targets in the order (r, h) is [[L_rr, 0], [L_hr, L_hh]], with
         # Sigma_hr Sigma_rr^-1 = L_hr L_rr^-1 and the conditional covariance L_hh L_hh^T.
         tril, k = _lower_factor(self.scale_tril[:, r + h]), len(r)
-        z = solve_root(tril[:, :k, :k], values.to(self.loc) - self.loc[:, r])
+        z = solve_root(tril[:, :k, :k], values - self.loc[:, r])
         mean = self.loc[:, h] + (tril[:, k:, :k] @ z.unsqueeze(-1)).squeeze(-1)
         return GaussianJoint(mean, scale_tril=tril[:, k:, k:], validate_args=False)
 
