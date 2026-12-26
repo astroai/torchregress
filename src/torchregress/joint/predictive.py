@@ -33,6 +33,7 @@ import torch
 from torch import Tensor, nn
 from torch.distributions import (
     AffineTransform,
+    Categorical,
     ComposeTransform,
     Distribution,
     Independent,
@@ -72,14 +73,17 @@ from ..distributions.masking import (
 )
 from ..distributions.operators import (
     Mixture,
+    _closed_condition,
     _closed_marginal,
     _closed_marginals,
     _covariance,
     _diag_normal,
+    _given_mvn,
     _per_target,
     _register_marginal,
     _register_mixture,
     _root,
+    marginal,
     mixture,
     several_moments,
 )
@@ -227,6 +231,11 @@ class JointPredictive(Distribution):
         """
         return _MarginalJoint(self, target_index(dims, self.event_dim))
 
+    def _condition(self, known: list[int], rest: list[int], y: Tensor) -> Optional[Distribution]:
+        """The law of the targets ``rest`` given ``y [n, k]`` of ``known``, if it has a closed form
+        (see :func:`~torchregress.distributions.condition`)."""
+        return None
+
     def _closed_marginals(self) -> Optional[Distribution]:
         """The marginals as one univariate distribution of batch shape ``[n, d]``, if they have
         closed forms."""
@@ -342,8 +351,6 @@ def as_joint(dist: Distribution) -> JointPredictive:
         tensor([-1.3271, -0.9189,  0.0000])
         >>> dist.marginal([1]).covariance_matrix[0]
         tensor([[1.]])
-        >>> dist.condition([0], torch.ones(3, 1)).mean[0]  # E[y2 | y1 = 1]; Gaussians only
-        tensor([0.8000])
     """
     dist = carrier(dist)
     if isinstance(dist, JointPredictive):
@@ -428,25 +435,9 @@ class GaussianJoint(_Normal, JointPredictive):
         tril = _lower_factor(self.scale_tril[:, idx])
         return GaussianJoint(self.loc[:, idx], scale_tril=tril, validate_args=False)
 
-    def condition(self, dims: Union[int, Sequence[int]], values: Tensor) -> GaussianJoint:
-        r"""Predictive of the remaining targets given ``y[dims] = values [n, k]``.
-
-        :math:`\mu_{h \mid r} = \mu_h + \Sigma_{hr}\Sigma_{rr}^{-1}(y_r - \mu_r)`,
-        :math:`\Sigma_{h \mid r} = \Sigma_{hh} - \Sigma_{hr}\Sigma_{rr}^{-1}\Sigma_{rh}`.
-        """
-        r = target_index(dims, self.event_dim)
-        h = [i for i in range(self.event_dim) if i not in r]
-        if not h:
-            raise ValueError("conditioning on every target leaves nothing to predict")
-        values = self._as_input(values)
-        if values.shape != (self.batch_size, len(r)):
-            raise ValueError(f"values must be [n, {len(r)}], got {tuple(values.shape)}")
-        # The factor of the targets in the order (r, h) is [[L_rr, 0], [L_hr, L_hh]], with
-        # Sigma_hr Sigma_rr^-1 = L_hr L_rr^-1 and the conditional covariance L_hh L_hh^T.
-        tril, k = _lower_factor(self.scale_tril[:, r + h]), len(r)
-        z = solve_root(tril[:, :k, :k], values - self.loc[:, r])
-        mean = self.loc[:, h] + (tril[:, k:, :k] @ z.unsqueeze(-1)).squeeze(-1)
-        return GaussianJoint(mean, scale_tril=tril[:, k:, k:], validate_args=False)
+    def _condition(self, known: list[int], rest: list[int], y: Tensor) -> GaussianJoint:
+        given = _given_mvn(self, known, rest, y)
+        return GaussianJoint(given.loc, scale_tril=given.scale_tril, validate_args=False)
 
     def _per_target(self) -> Distribution:
         return Normal(self.loc, self.stddev, validate_args=False)
@@ -561,6 +552,10 @@ class DistributionJoint(JointPredictive):
         exact = _closed_marginal(self.distribution, idx, False)
         return super().marginal(idx) if exact is None else as_joint(exact)
 
+    def _condition(self, known: list[int], rest: list[int], y: Tensor) -> Optional[Distribution]:
+        given = _closed_condition(self.distribution, known, rest, y)
+        return None if given is None else as_joint(given)
+
     def _closed_marginals(self) -> Optional[Distribution]:
         return _closed_marginals(self.distribution)
 
@@ -623,6 +618,14 @@ class _MarginalJoint(JointPredictive):
 
     def marginal(self, dims: Union[int, Sequence[int]]) -> JointPredictive:
         return self.base.marginal([self.dims[i] for i in target_index(dims, self.event_dim)])
+
+    def _condition(self, known: list[int], rest: list[int], y: Tensor) -> Optional[Distribution]:
+        seen = [self.dims[i] for i in known]
+        others = [i for i in range(self.base.event_dim) if i not in seen]
+        given = self.base._condition(seen, others, y)
+        return (
+            None if given is None else marginal(given, [others.index(self.dims[i]) for i in rest])
+        )
 
     def _per_target(self) -> Distribution:
         return _map_params(lambda t: t[:, self.dims], _per_target(self.base))
@@ -696,6 +699,13 @@ class AffineJoint(JointPredictive):
     def marginal(self, dims: Union[int, Sequence[int]]) -> JointPredictive:
         idx = target_index(dims, self.event_dim)
         return AffineJoint(self.base.marginal(idx), self.loc[:, idx], self.scale[:, idx])
+
+    def _condition(self, known: list[int], rest: list[int], y: Tensor) -> Optional[Distribution]:
+        u = (y - self.loc[:, known]) / self.scale[:, known]
+        given = self.base._condition(known, rest, u)
+        if given is None:
+            return None
+        return rescale(as_joint(given), self.loc[:, rest], self.scale[:, rest])
 
     def _per_target(self) -> Distribution:
         return _apply(_per_target(self.base), _Map(0.0, self.scale, self.loc))
@@ -772,6 +782,12 @@ class KernelJoint(JointPredictive):
 
     def marginal(self, dims: Union[int, Sequence[int]]) -> KernelJoint:
         return KernelJoint(self.centres[..., target_index(dims, self.event_dim)])
+
+    def _condition(self, known: list[int], rest: list[int], y: Tensor) -> JointPredictive:
+        near = -0.5 * (y.unsqueeze(1) - self.centres[..., known]).square().sum(-1)
+        kernels = Independent(Normal(self.centres[..., rest], 1.0, validate_args=False), 1)
+        weights = Categorical(logits=near, validate_args=False)
+        return as_joint(MixtureSameFamily(weights, kernels, validate_args=False))
 
     @property
     def mean(self) -> Tensor:
@@ -895,6 +911,13 @@ class MixtureJoint(Mixture, JointPredictive):
     def marginal(self, dims: Union[int, Sequence[int]]) -> MixtureJoint:
         idx = target_index(dims, self.event_dim)
         return MixtureJoint([c.marginal(idx) for c in self._joints], self.logits)
+
+    def _condition(self, known: list[int], rest: list[int], y: Tensor) -> Optional[Distribution]:
+        given = [c._condition(known, rest, y) for c in self._joints]
+        if any(g is None for g in given):
+            return None
+        seen = torch.stack([c.marginal(known).log_prob(y) for c in self._joints], dim=-1)
+        return MixtureJoint([as_joint(cast(Distribution, g)) for g in given], self.logits + seen)
 
     def _per_target(self) -> Distribution:
         parts = []

@@ -221,17 +221,22 @@ class SklarJoint(JointPredictive):
         kept = _map_params(lambda t: t[:, idx], self.marginals)
         return SklarJoint(kept, self.scores.marginal(idx), self.eps)
 
+    def _condition(self, known: list[int], rest: list[int], y: Tensor) -> Optional[Distribution]:
+        if not (_has_density(self.marginals) and not atoms(self.marginals)):
+            return None  # a draw or a count has a range of normal scores, not one
+        seen, left = (_map_params(lambda t: t[:, idx], self.marginals) for idx in (known, rest))
+        given = self.scores._condition(known, rest, _normal_scores(seen, y, self.eps))
+        return None if given is None else SklarJoint(left, given, self.eps)
+
     def _closed_marginals(self) -> Optional[Distribution]:
         q = self.scores
-        if not isinstance(q, GaussianJoint):
+        if isinstance(q, GaussianJoint):
+            drift = torch.maximum(q.loc.abs(), (q.variance - 1.0).abs())
+            if bool((drift <= 1e-5).all()):
+                return self.marginals
+        z = q._per_target() if q.exact_marginals else None
+        if z is None or isinstance(z, Empirical):
             return None
-        drift = torch.maximum(q.loc.abs(), (q.variance - 1.0).abs())
-        return self.marginals if bool((drift <= 1e-5).all()) else None
-
-    def _per_target(self) -> Distribution:
-        z = self.scores._per_target() if self.scores.exact_marginals else None
-        if z is None or isinstance(z, Empirical) or self._closed_marginals() is not None:
-            return super()._per_target()
         if type(self.marginals) is Normal:
             return _apply(z, _Map(0.0, self.marginals.scale, self.marginals.loc))
         return Rescored(self.marginals, z)

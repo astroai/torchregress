@@ -1,7 +1,7 @@
 r"""Operators on predictive distributions.
 
-:func:`mixture`, :func:`convolve`, :func:`censor`, :func:`truncate` and :func:`marginal`,
-like :func:`~torchregress.distributions.propagate`, take and return a
+:func:`mixture`, :func:`convolve`, :func:`censor`, :func:`truncate`, :func:`marginal` and
+:func:`condition`, like :func:`~torchregress.distributions.propagate`, take and return a
 :class:`torch.distributions.Distribution`.
 Where a closed form exists the result is an ordinary torch family; otherwise it
 is a small wrapper (:class:`Mixture`, :class:`Convolved`, :class:`Censored`,
@@ -55,7 +55,7 @@ from torch.distributions import (
 )
 from torch.types import _size
 
-from ..utils.numerics import as_like, row_blocks, seeded, traced, work_dtype
+from ..utils.numerics import as_like, row_blocks, seeded, solve_root, traced, work_dtype
 from ..utils.validation import as_dist
 from . import _elementary
 from ._draws import drawn_moments, kept_draws
@@ -126,6 +126,7 @@ __all__ = [
     "Mixture",
     "Truncated",
     "censor",
+    "condition",
     "convolve",
     "marginal",
     "mixture",
@@ -2098,6 +2099,19 @@ def _closed_marginal(dist: Distribution, idx: list[int], squeeze: bool) -> Optio
     return None if fn is None else fn(dist, idx, squeeze)
 
 
+def _targets(dist: Distribution, dims: Union[int, Sequence[int]], name: str) -> list[int]:
+    """The event components ``dims`` of ``dist``, counted from zero."""
+    if not dist.event_shape:
+        raise ValueError(f"{type(dist).__name__} has one target, {name} needs several")
+    if len(dist.event_shape) != 1:
+        raise NotImplementedError(f"{name} supports one event axis")
+    idx = [int(dims)] if isinstance(dims, int) else [int(i) for i in dims]
+    size = dist.event_shape[0]
+    if not idx or any(not -size <= i < size for i in idx):
+        raise ValueError(f"dims {dims} out of range for event size {size}")
+    return [i % size for i in idx]
+
+
 def marginal(dist: Distribution, dims: Union[int, Sequence[int]]) -> Distribution:
     r"""Marginal distribution of the event components ``dims``, with the others integrated out.
 
@@ -2121,16 +2135,7 @@ def marginal(dist: Distribution, dims: Union[int, Sequence[int]]) -> Distributio
         (tensor(3.), torch.Size([2]))
     """
     dist = as_dist(dist, "marginal(dist, dims)")
-    if not dist.event_shape:
-        raise ValueError(f"{type(dist).__name__} has no event axis to marginalize")
-    if len(dist.event_shape) != 1:
-        raise NotImplementedError("marginal supports one event axis")
-    squeeze = isinstance(dims, int)
-    idx = [int(dims)] if isinstance(dims, int) else [int(i) for i in dims]
-    size = dist.event_shape[0]
-    if not idx or any(not -size <= i < size for i in idx):
-        raise ValueError(f"dims {dims} out of range for event size {size}")
-    idx = [i % size for i in idx]
+    squeeze, idx = isinstance(dims, int), _targets(dist, dims, "marginal")
     at = idx[0] if squeeze else idx
     found = _closed_marginal(dist, idx, squeeze)
     if found is None:
@@ -2266,6 +2271,197 @@ def _marginal_student_t_mixture(d: StudentTMixture, idx: list[int], squeeze: boo
         return StudentTMixture(d.log_weights, loc, scale_diag=scale, df=d.df, validate_args=False)
     tril = _lower_factor(d._sqrt_matrix().index_select(-2, i))
     return StudentTMixture(d.log_weights, loc, scale_tril=tril, df=d.df, validate_args=False)
+
+
+# ---------------------------------------------------------------------------
+# condition
+# ---------------------------------------------------------------------------
+
+# From a law, its known targets, the others, and the values ``[*batch, k]`` of the known ones.
+# A rule returns None for what has no closed form.
+_Given = Callable[[Any, list[int], list[int], Tensor], Optional[Distribution]]
+_CONDITIONS: dict[type, _Given] = {}
+
+
+def _register_condition(cls: type) -> Callable[[_Given], _Given]:
+    def decorator(fn: _Given) -> _Given:
+        _CONDITIONS[cls] = fn
+        return fn
+
+    return decorator
+
+
+def _times(a: Tensor, x: Tensor) -> Tensor:
+    """``a x`` for ``a [..., D, K]`` and ``x [..., K]``."""
+    return (a @ x.unsqueeze(-1)).squeeze(-1)
+
+
+def _closed_condition(
+    dist: Any, known: list[int], rest: list[int], y: Tensor
+) -> Optional[Distribution]:
+    if hasattr(dist, "_condition"):  # a joint predictive
+        return cast(Optional[Distribution], dist._condition(known, rest, y))
+    fn = _CONDITIONS.get(law_of(type(dist)))
+    return None if fn is None else fn(dist, known, rest, y)
+
+
+def condition(
+    dist: Distribution, dims: Union[int, Sequence[int]], values: Union[Tensor, float]
+) -> Distribution:
+    r"""Distribution of the other event components once the components ``dims`` are known.
+
+    .. math::
+        p(y_{\mathrm{rest}} \mid y_{\mathrm{dims}}) =
+            \frac{p(y_{\mathrm{dims}}, y_{\mathrm{rest}})}{p(y_{\mathrm{dims}})}
+
+    Exact for multivariate Normals (full and low-rank), ``Independent`` distributions, mixtures
+    of these, :class:`StudentTMixture`, Gaussian copulas (:class:`~torchregress.joint.SklarJoint`),
+    and any of these after transforms that act on one target at a time. Draws, flows and other
+    distributions have no closed form and raise a ``NotImplementedError``.
+
+    Args:
+        dist: Distribution over several targets.
+        dims: The known targets: an integer or a sequence.
+        values: Their values: ``[*batch]`` for an integer, ``[*batch, len(dims)]`` for a sequence,
+            or fewer axes for values that all rows share.
+
+    Returns:
+        The distribution of the remaining targets, in their order. It keeps the event axis, also
+        for a single one: ``marginal(result, 0)`` drops it.
+
+    Example:
+        >>> import torch
+        >>> from torch.distributions import MultivariateNormal
+        >>> from torchregress.distributions import condition
+        >>> d = MultivariateNormal(torch.zeros(2), torch.tensor([[1.0, 0.8], [0.8, 1.0]]))
+        >>> given = condition(d, 0, 2.0)  # the second target, once the first is 2
+        >>> given.mean, given.stddev
+        (tensor([1.6000]), tensor([0.6000]))
+    """
+    dist = as_dist(dist, "condition(dist, dims, values)")
+    known = _targets(dist, dims, "condition")
+    rest = [i for i in range(dist.event_shape[0]) if i not in known]
+    if len(set(known)) != len(known):
+        raise ValueError(f"dims {dims} name a target twice")
+    if not rest:
+        raise ValueError("every target is known: nothing is left to predict")
+    y = as_like(values, _ref(dist))
+    y = y.unsqueeze(-1) if isinstance(dims, int) else y
+    if y.dim() and y.shape[-1] != len(known):
+        raise ValueError(f"values must be [..., {len(known)}] for dims {dims}, got {list(y.shape)}")
+    found = _closed_condition(dist, known, rest, y.expand(*dist.batch_shape, len(known)))
+    if found is None:
+        raise NotImplementedError(
+            f"the conditional distribution of {type(dist).__name__} has no closed form: "
+            "a multivariate Normal, a mixture or a Gaussian copula has one"
+        )
+    return found
+
+
+@_register_condition(MultivariateNormal)
+def _given_mvn(
+    d: MultivariateNormal, known: list[int], rest: list[int], y: Tensor
+) -> MultivariateNormal:
+    # The factor of the targets in the order (known, rest) is [[A, 0], [B, C]], with
+    # Sigma_rk Sigma_kk^-1 = B A^-1 and the conditional covariance C C^T.
+    k, tril = len(known), _lower_factor(d.scale_tril[..., known + rest, :])
+    z = solve_root(tril[..., :k, :k], y - d.loc[..., known])
+    loc = d.loc[..., rest] + _times(tril[..., k:, :k], z)
+    return MultivariateNormal(loc, scale_tril=tril[..., k:, k:], validate_args=False)
+
+
+@_register_condition(LowRankMultivariateNormal)
+def _given_low_rank(
+    d: LowRankMultivariateNormal, known: list[int], rest: list[int], y: Tensor
+) -> Distribution:
+    # y = loc + W f + noise: what the known targets say of the factors f ~ N(0, I) is a normal
+    # law with precision I + M M^T, where M^T is W over the noise.
+    sd, w = d.cov_diag.sqrt(), d.cov_factor
+    m = (w[..., known, :] / sd[..., known].unsqueeze(-1)).mT
+    e = (y - d.loc[..., known]) / sd[..., known]
+    eye = torch.eye(m.shape[-2], dtype=m.dtype, device=m.device).expand(*m.shape[:-1], m.shape[-2])
+    root = _lower_factor(torch.cat([eye, m], dim=-1))
+    f = torch.zeros_like(root[..., 0])
+    for _ in range(2):  # the second round removes the rounding of the first
+        step = _times(m, e - _times(m.mT, f)) - f
+        f = f + solve_root(root.mT, solve_root(root, step), upper=True)
+    left = w[..., rest, :]
+    factor = torch.linalg.solve_triangular(root, left.mT, upper=False).mT
+    return LowRankMultivariateNormal(
+        d.loc[..., rest] + _times(left, f), factor, d.cov_diag[..., rest], validate_args=False
+    )
+
+
+@_register_condition(Independent)
+def _given_independent(
+    d: Independent, known: list[int], rest: list[int], y: Tensor
+) -> Distribution:
+    return marginal(d, rest)
+
+
+@_register_condition(MixtureSameFamily)
+def _given_mixture_same_family(
+    d: MixtureSameFamily, known: list[int], rest: list[int], y: Tensor
+) -> Optional[Distribution]:
+    parts, y = d.component_distribution, y.unsqueeze(-2)
+    y = y.expand(*parts.batch_shape, len(known))
+    given = _closed_condition(parts, known, rest, y)
+    if given is None:
+        return None
+    logits = d.mixture_distribution.logits + log_density(marginal(parts, known), y)
+    return MixtureSameFamily(
+        Categorical(logits=logits, validate_args=False), given, validate_args=False
+    )
+
+
+@_register_condition(Mixture)
+def _given_mixture(
+    d: Mixture, known: list[int], rest: list[int], y: Tensor
+) -> Optional[Distribution]:
+    given = [_closed_condition(c, known, rest, y) for c in d.components]
+    if any(g is None for g in given):
+        return None
+    seen = [log_density(marginal(c, known), y) for c in d.components]
+    return mixture(cast(list[Distribution], given), d.logits + torch.stack(seen, dim=-1))
+
+
+@_register_condition(StudentTMixture)
+def _given_student_t_mixture(
+    d: StudentTMixture, known: list[int], rest: list[int], y: Tensor
+) -> StudentTMixture:
+    k, seen = len(known), cast(StudentTMixture, marginal(d, known))
+    log_w = d.log_weights + seen.component_log_prob(y)
+    resid, loc = y.unsqueeze(-2) - d.loc[..., known], d.loc[..., rest]
+    if d._form == "diag":
+        z, form = resid / d._factor[..., known], "scale_diag"
+        scale = d._factor[..., rest]
+    else:
+        tril, form = _lower_factor(d._sqrt_matrix()[..., known + rest, :]), "scale_tril"
+        z, scale = solve_root(tril[..., :k, :k], resid), tril[..., k:, k:]
+        loc = loc + _times(tril[..., k:, :k], z)
+    # A Student-t that has seen k values has k more degrees of freedom, and a spread that grows
+    # with how unlikely these were.
+    normal = torch.isinf(d.df)
+    df = torch.where(normal, 1.0, d.df)
+    grown = torch.where(normal, 1.0, (df + z.square().sum(-1)) / (df + k)).sqrt()
+    grown = grown[(...,) + (None,) * (scale.dim() - grown.dim())]
+    return StudentTMixture(log_w, loc, **{form: scale * grown}, df=d.df + k, validate_args=False)
+
+
+@_register_condition(Transformed)
+@_register_condition(TransformedDistribution)
+def _given_transformed(
+    d: TransformedDistribution, known: list[int], rest: list[int], y: Tensor
+) -> Optional[Distribution]:
+    seen, left = (_marginal_transformed(d, idx, False) for idx in (known, rest))
+    if seen is None or left is None:
+        return None
+    for t in reversed(cast(TransformedDistribution, seen).transforms):
+        y = t.inv(y)
+    given = _closed_condition(d.base_dist, known, rest, y)
+    if given is None:
+        return None
+    return Transformed(given, cast(TransformedDistribution, left).transforms, validate_args=False)
 
 
 def _per_target(dist: Distribution) -> Distribution:

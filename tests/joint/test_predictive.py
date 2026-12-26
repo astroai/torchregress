@@ -33,6 +33,7 @@ from torchregress.conformal import SplitConformal
 from torchregress.distributions import (
     Empirical,
     QuantileDistribution,
+    condition,
     from_table,
     interval,
     marginal,
@@ -394,13 +395,10 @@ def test_gaussians_have_every_operation_in_closed_form() -> None:
     cov = dist.covariance_matrix[:, [2, 0]][:, :, [2, 0]]
     torch.testing.assert_close(sub.covariance_matrix, cov)
     # p(y) = p(y_1) p(y_0, y_2 | y_1)
-    given = joint.condition([1], y[0][:, [1]])
+    given = condition(joint, [1], y[0][:, [1]])
+    assert isinstance(given, GaussianJoint)
     total = joint.marginal([1]).log_prob(y[0][:, [1]]) + given.log_prob(y[0][:, [0, 2]])
     torch.testing.assert_close(total, joint.log_prob(y[0]))
-    with pytest.raises(ValueError, match="nothing to predict"):
-        joint.condition([0, 1, 2], y[0])
-    with pytest.raises(ValueError, match=r"values must be \[n, 1\]"):
-        joint.condition([1], y[0])
 
 
 def test_mask_gradients_are_those_of_the_observed_targets() -> None:
