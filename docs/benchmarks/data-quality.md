@@ -7,572 +7,430 @@ compact_tables: true
 
 Outliers, input measurement error, zero-inflated, censored and ordinal targets, constraints and missing targets, against statsmodels, scikit-learn, SciPy, lifelines, LightGBM, XGBoost and Lightning-UQ-Box.
 
-!!! info "Run of 2026-10-13 to 2026-10-19 with torchregress 0.2.0+`b29d04d`"
-    Seeds 0, 1, 2, 60 epochs, one GPU per job on CANFAR. Method names are
-    benchmark labels and predate the 0.5 API. These tables will be regenerated
-    for 0.6.
+!!! info "Run of 2026-12-25 with torchregress 0.7.0rc1+`40e5fe7`"
+    Seeds 0, 1, 2, 60 epochs; `sbi`, `tabular` on cpu.
+    Method names are labels of the benchmark, not names of the API.
+    This is the CPU part of the run. The suites that need a GPU have not run with this version yet.
+    Each suite ran on the last commit that moves its numbers, 746f1c6 to c081257.
+    scikit-learn is held at 1.9.1, because EconML 0.17.1 does not work with 1.10.
 
 ## Robust regression
 
-`robust_regression`: 3 datasets, 41 methods.
+`robust_regression`: 4 datasets, 23 methods.
 
 === "california_housing"
 
     | Method | Library | RMSE ↓ | MAE ↓ | R2 ↑ | TailRMSE ↓ | train_s |
     | --- | --- | ---: | ---: | ---: | ---: | ---: |
-    | `XGBoost` | XGBoost | **0.5625 ± 0.0043** | 0.3710 ± 0.0045 | **0.7625 ± 0.0037** | 1.2080 ± 0.0206 | 0.0714 |
-    | `LightGBM` | LightGBM | 0.5761 ± 0.0069 | **0.3681 ± 0.0047** | 0.7508 ± 0.0060 | 1.3117 ± 0.0222 | 0.0845 |
-    | `AdaptiveRobust` | torchregress | 0.5806 ± 0.0142 | 0.3763 ± 0.0033 | 0.7468 ± 0.0124 | 1.2331 ± 0.0749 | 3.7739 |
-    | `LogCosh` | torchregress | 0.5810 ± 0.0083 | 0.3817 ± 0.0063 | 0.7465 ± 0.0072 | 1.2224 ± 0.0561 | 1.2949 |
-    | `PseudoHuber` | torchregress | 0.5817 ± 0.0080 | 0.3794 ± 0.0066 | 0.7459 ± 0.0070 | 1.2363 ± 0.0527 | 0.9982 |
-    | `Barron` | torchregress | 0.5818 ± 0.0080 | 0.3794 ± 0.0065 | 0.7459 ± 0.0070 | 1.2366 ± 0.0525 | 2.4275 |
-    | `Huber` | torchregress | 0.5832 ± 0.0126 | 0.3826 ± 0.0075 | 0.7445 ± 0.0111 | 1.2351 ± 0.0689 | 1.5177 |
-    | `Expectile05` | torchregress | 0.5843 ± 0.0075 | 0.3900 ± 0.0102 | 0.7437 ± 0.0066 | 1.2094 ± 0.0635 | 0.9698 |
-    | `MSE` | torchregress | 0.5843 ± 0.0075 | 0.3900 ± 0.0102 | 0.7437 ± 0.0066 | 1.2094 ± 0.0635 | 1.5206 |
-    | `YeoJohnson` | torchregress | 0.5847 ± 0.0066 | 0.3900 ± 0.0102 | 0.7433 ± 0.0057 | 1.2118 ± 0.0598 | 1.6454 |
-    | `Tukey` | torchregress | 0.5860 ± 0.0106 | 0.3852 ± 0.0068 | 0.7421 ± 0.0093 | 1.2324 ± 0.0772 | 1.1006 |
-    | `Cauchy` | torchregress | 0.5913 ± 0.0237 | 0.3757 ± 0.0046 | 0.7372 ± 0.0213 | 1.2916 ± 0.0886 | 1.6360 |
-    | `MAE` | torchregress | 0.5945 ± 0.0190 | 0.3793 ± 0.0081 | 0.7345 ± 0.0171 | 1.2927 ± 0.0638 | 1.5460 |
-    | `Charbonnier` | torchregress | 0.5956 ± 0.0207 | 0.3776 ± 0.0061 | 0.7335 ± 0.0187 | 1.3067 ± 0.0689 | 0.9306 |
-    | `Quantile05` | torchregress | 0.5961 ± 0.0187 | 0.3782 ± 0.0046 | 0.7330 ± 0.0169 | 1.3034 ± 0.0712 | 1.0104 |
-    | `MultiExpectile` | torchregress | 0.5980 ± 0.0053 | 0.3995 ± 0.0030 | 0.7315 ± 0.0048 | 1.2567 ± 0.0165 | 1.8163 |
-    | `ExpectileCrossover` | torchregress | 0.6042 ± 0.0036 | 0.4091 ± 0.0041 | 0.7259 ± 0.0032 | 1.2761 ± 0.0298 | 2.1211 |
-    | `QuantileCrossover` | torchregress | 0.6096 ± 0.0029 | 0.4030 ± 0.0021 | 0.7210 ± 0.0027 | 1.3291 ± 0.0201 | 1.8697 |
-    | `CVaR` | torchregress | 0.6400 ± 0.0081 | 0.4754 ± 0.0042 | 0.6925 ± 0.0078 | 1.2065 ± 0.0448 | 1.0252 |
-    | `Expectile01` | torchregress | 0.7152 ± 0.0106 | 0.4728 ± 0.0150 | 0.6159 ± 0.0113 | 1.6717 ± 0.0073 | 0.9659 |
-    | `sklearn_QuantileRegressor` | sklearn | 0.8243 ± 0.0000 | 0.5084 ± 0.0000 | 0.4899 ± 0.0000 | 1.7354 ± 0.0000 | 0.8556 |
-    | `statsmodels_RLM` | statsmodels | 0.8260 ± 0.0000 | 0.5127 ± 0.0000 | 0.4878 ± 0.0000 | 1.7040 ± 0.0000 | 0.0334 |
+    | `AdaptiveRobust` | torchregress | 0.5845 ± 0.0155 | 0.3760 ± 0.0093 | 0.7434 ± 0.0136 | 1.2704 ± 0.0531 | 4.3793 |
+    | `AdaptiveRobust_Linear` | torchregress | 0.8296 ± 0.0000 | 0.5079 ± 0.0000 | 0.4833 ± 0.0000 | 1.7104 ± 0.0000 | 0.0614 |
+    | `Barron` | torchregress | 0.5853 ± 0.0133 | 0.3832 ± 0.0050 | 0.7427 ± 0.0117 | 1.2589 ± 0.0550 | 2.4908 |
+    | `Barron_Linear` | torchregress | 0.8260 ± 0.0000 | 0.5173 ± 0.0000 | 0.4877 ± 0.0000 | 1.7162 ± 0.0000 | 0.0202 |
+    | `CVaR` | torchregress | 0.6366 ± 0.0041 | 0.4718 ± 0.0043 | 0.6957 ± 0.0039 | 1.2251 ± 0.0523 | 2.6161 |
+    | `CVaR_Linear` | torchregress | 0.8819 ± 0.0001 | 0.6972 ± 0.0001 | 0.4161 ± 0.0001 | 1.6191 ± 0.0007 | 0.0931 |
+    | `Cauchy` | torchregress | 0.5872 ± 0.0122 | 0.3753 ± 0.0063 | 0.7410 ± 0.0108 | 1.2847 ± 0.0320 | 2.3355 |
+    | `Cauchy_Linear` | torchregress | 0.8284 ± 0.0000 | 0.5067 ± 0.0000 | 0.4848 ± 0.0000 | 1.7038 ± 0.0000 | 0.0233 |
+    | `Huber` | torchregress | 0.5832 ± 0.0085 | 0.3856 ± 0.0058 | 0.7446 ± 0.0074 | 1.2408 ± 0.0521 | 1.6411 |
+    | `Huber_Linear` | torchregress | 0.8248 ± 0.0000 | 0.5176 ± 0.0000 | 0.4892 ± 0.0000 | 1.6912 ± 0.0001 | 0.0137 |
+    | `IRLS` | torchregress | 0.8260 ± 0.0000 | 0.5127 ± 0.0000 | 0.4878 ± 0.0000 | 1.7040 ± 0.0000 | 0.0183 |
+    | `IRLS_HuberTukey` | torchregress | 0.8299 ± 0.0000 | 0.5077 ± 0.0000 | 0.4829 ± 0.0000 | 1.6635 ± 0.0000 | 0.0254 |
+    | `LightGBM` | lightgbm | 0.5654 ± 0.0000 | **0.3558 ± 0.0000** | 0.7600 ± 0.0000 | 1.2693 ± 0.0000 | 0.2211 |
+    | `MAE` | torchregress | 0.5915 ± 0.0138 | 0.3785 ± 0.0050 | 0.7372 ± 0.0123 | 1.2902 ± 0.0533 | 1.6564 |
+    | `MAE_Linear` | torchregress | 0.8248 ± 0.0005 | 0.5084 ± 0.0000 | 0.4893 ± 0.0006 | 1.7370 ± 0.0007 | 0.0469 |
+    | `MSE` | torchregress | 0.5869 ± 0.0038 | 0.3911 ± 0.0091 | 0.7414 ± 0.0034 | 1.2226 ± 0.0468 | 2.0436 |
+    | `MSE_Linear` | torchregress | 0.7984 ± 0.0000 | 0.5357 ± 0.0000 | 0.5214 ± 0.0000 | 1.7575 ± 0.0000 | 1.3796 |
+    | `Tukey` | torchregress | 0.5824 ± 0.0058 | 0.3862 ± 0.0078 | 0.7453 ± 0.0051 | 1.2271 ± 0.0520 | 2.0441 |
+    | `Tukey_Linear` | torchregress | 0.8800 ± 0.0000 | 0.5226 ± 0.0000 | 0.4186 ± 0.0000 | 1.6780 ± 0.0000 | 0.0182 |
+    | `XGBoost` | xgboost | **0.5488 ± 0.0000** | 0.3588 ± 0.0000 | **0.7738 ± 0.0000** | **1.1450 ± 0.0000** | 0.1854 |
+    | `sklearn_QuantileRegressor` | scikit-learn | 0.8243 ± 0.0000 | 0.5084 ± 0.0000 | 0.4899 ± 0.0000 | 1.7354 ± 0.0000 | 1.0427 |
+    | `statsmodels_RLM` | statsmodels | 0.8260 ± 0.0000 | 0.5127 ± 0.0000 | 0.4878 ± 0.0000 | 1.7040 ± 0.0000 | 0.3974 |
+    | `statsmodels_RLM_HuberTukey` | statsmodels | 0.8299 ± 0.0000 | 0.5077 ± 0.0000 | 0.4829 ± 0.0000 | 1.6635 ± 0.0000 | 0.0690 |
 
-    _Best 22 of 41 methods by RMSE shown._
+=== "housing_outliers"
+
+    | Method | Library | RMSE ↓ | MAE ↓ | R2 ↑ | TailRMSE ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: |
+    | `AdaptiveRobust` | torchregress | 0.5866 ± 0.0134 | 0.3760 ± 0.0065 | 0.7416 ± 0.0118 | 1.2748 ± 0.0522 | 5.0051 |
+    | `AdaptiveRobust_Linear` | torchregress | 0.8245 ± 0.0018 | 0.5061 ± 0.0012 | 0.4895 ± 0.0023 | 1.7074 ± 0.0220 | 0.0681 |
+    | `Barron` | torchregress | 0.6060 ± 0.0031 | 0.4265 ± 0.0068 | 0.7242 ± 0.0028 | 1.1535 ± 0.0507 | 2.5903 |
+    | `Barron_Linear` | torchregress | 0.8256 ± 0.0232 | 0.5535 ± 0.0051 | 0.4879 ± 0.0285 | 1.5634 ± 0.0581 | 0.0178 |
+    | `CVaR` | torchregress | 4.1827 ± 0.1096 | 4.1257 ± 0.1128 | -12.1419 ± 0.6835 | 3.0110 ± 0.0939 | 2.4086 |
+    | `CVaR_Linear` | torchregress | 4.1948 ± 0.0482 | 4.1239 ± 0.0487 | -12.2128 ± 0.3049 | 2.6741 ± 0.0203 | 0.0582 |
+    | `Cauchy` | torchregress | 0.5908 ± 0.0144 | 0.3793 ± 0.0068 | 0.7378 ± 0.0128 | 1.2883 ± 0.0435 | 2.5951 |
+    | `Cauchy_Linear` | torchregress | 0.8287 ± 0.0030 | 0.5066 ± 0.0013 | 0.4844 ± 0.0038 | 1.6805 ± 0.0239 | 0.0195 |
+    | `Huber` | torchregress | 0.6002 ± 0.0016 | 0.4201 ± 0.0032 | 0.7295 ± 0.0015 | 1.1643 ± 0.0342 | 1.7647 |
+    | `Huber_Linear` | torchregress | 0.8235 ± 0.0195 | 0.5467 ± 0.0050 | 0.4907 ± 0.0239 | 1.5658 ± 0.0516 | 0.0118 |
+    | `IRLS` | torchregress | 0.8220 ± 0.0168 | 0.5350 ± 0.0052 | 0.4925 ± 0.0206 | 1.5825 ± 0.0447 | 0.0171 |
+    | `IRLS_HuberTukey` | torchregress | 0.8446 ± 0.0018 | 0.5087 ± 0.0015 | 0.4644 ± 0.0022 | 1.6268 ± 0.0178 | 0.0294 |
+    | `LightGBM` | lightgbm | **0.5626 ± 0.0068** | **0.3661 ± 0.0047** | **0.7623 ± 0.0057** | 1.1963 ± 0.0195 | 0.1966 |
+    | `MAE` | torchregress | 0.5902 ± 0.0103 | 0.3825 ± 0.0028 | 0.7384 ± 0.0092 | 1.2343 ± 0.0338 | 1.7337 |
+    | `MAE_Linear` | torchregress | 0.8261 ± 0.0122 | 0.5142 ± 0.0031 | 0.4876 ± 0.0151 | 1.6398 ± 0.0465 | 0.0209 |
+    | `MSE` | torchregress | 1.1192 ± 0.0178 | 0.9565 ± 0.0121 | 0.0594 ± 0.0300 | 1.0563 ± 0.0700 | 2.1945 |
+    | `MSE_Linear` | torchregress | 1.1793 ± 0.0188 | 1.0356 ± 0.0022 | -0.0444 ± 0.0333 | 1.2279 ± 0.1132 | 1.2687 |
+    | `Tukey` | torchregress | 0.5883 ± 0.0084 | 0.3897 ± 0.0079 | 0.7401 ± 0.0074 | 1.2487 ± 0.0586 | 2.0071 |
+    | `Tukey_Linear` | torchregress | 0.8754 ± 0.0127 | 0.5194 ± 0.0063 | 0.4245 ± 0.0167 | 1.6391 ± 0.0697 | 0.0137 |
+    | `XGBoost` | xgboost | 0.6612 ± 0.0698 † | 0.4460 ± 0.0079 | 0.6693 ± 0.0713 | **1.0509 ± 0.0255** | 0.1589 |
+    | `sklearn_QuantileRegressor` | scikit-learn | 0.8273 ± 0.0127 | 0.5143 ± 0.0031 | 0.4861 ± 0.0157 | 1.6417 ± 0.0487 | 1.1129 |
+    | `statsmodels_RLM` | statsmodels | 0.8220 ± 0.0168 | 0.5350 ± 0.0052 | 0.4925 ± 0.0206 | 1.5825 ± 0.0447 | 0.4082 |
+    | `statsmodels_RLM_HuberTukey` | statsmodels | 0.8446 ± 0.0018 | 0.5087 ± 0.0015 | 0.4644 ± 0.0022 | 1.6268 ± 0.0178 | 0.0772 |
 
 === "synthetic_outliers"
 
     | Method | Library | RMSE ↓ | MAE ↓ | R2 ↑ | TailRMSE ↓ | train_s |
     | --- | --- | ---: | ---: | ---: | ---: | ---: |
-    | `QuantileCrossover` | torchregress | **1.2363 ± 0.0079** | 0.6662 ± 0.0048 | **0.8051 ± 0.0025** | 1.9374 ± 0.0629 | 0.8065 |
-    | `Quantile05` | torchregress | 1.2377 ± 0.0083 | **0.6658 ± 0.0215** | 0.8047 ± 0.0026 | 1.9215 ± 0.0245 | 0.5323 |
-    | `Charbonnier` | torchregress | 1.2383 ± 0.0093 | 0.6666 ± 0.0211 | 0.8045 ± 0.0029 | 1.9138 ± 0.0358 | 0.5776 |
-    | `MAE` | torchregress | 1.2399 ± 0.0080 | 0.6671 ± 0.0201 | 0.8040 ± 0.0025 | 1.9194 ± 0.0301 | 0.6464 |
-    | `Cauchy` | torchregress | 1.2425 ± 0.0068 | 0.6704 ± 0.0150 | 0.8032 ± 0.0021 | 1.9284 ± 0.0239 | 0.6849 |
-    | `ExpectileCrossover` | torchregress | 1.2494 ± 0.0061 | 0.6964 ± 0.0068 | 0.8010 ± 0.0020 | 1.9419 ± 0.0194 | 0.9023 |
-    | `LogCosh` | torchregress | 1.2567 ± 0.0090 | 0.7004 ± 0.0056 | 0.7986 ± 0.0029 | 1.9342 ± 0.0454 | 0.6323 |
-    | `Barron` | torchregress | 1.2571 ± 0.0092 | 0.7006 ± 0.0017 | 0.7985 ± 0.0029 | 1.9321 ± 0.0406 | 1.0173 |
-    | `PseudoHuber` | torchregress | 1.2571 ± 0.0092 | 0.7006 ± 0.0017 | 0.7985 ± 0.0029 | 1.9321 ± 0.0406 | 0.5204 |
-    | `Huber` | torchregress | 1.2592 ± 0.0098 | 0.7057 ± 0.0075 | 0.7978 ± 0.0032 | 1.9414 ± 0.0318 | 0.6381 |
-    | `MultiExpectile` | torchregress | 1.2603 ± 0.0066 | 0.7142 ± 0.0041 | 0.7975 ± 0.0021 | 1.9378 ± 0.0407 | 0.7765 |
-    | `Tukey` | torchregress | 1.2615 ± 0.0085 | 0.7090 ± 0.0088 | 0.7971 ± 0.0028 | 1.9453 ± 0.0356 | 0.6202 |
-    | `LightGBM` | LightGBM | 1.2633 ± 0.0019 | 0.7188 ± 0.0008 | 0.7965 ± 0.0006 | 2.1124 ± 0.0443 | 0.0883 |
-    | `AdaptiveRobust` | torchregress | 1.2655 ± 0.0065 | 0.7154 ± 0.0037 | 0.7958 ± 0.0021 | 1.9467 ± 0.0388 | 1.4481 |
-    | `Expectile05` | torchregress | 1.2655 ± 0.0092 | 0.7159 ± 0.0089 | 0.7958 ± 0.0030 | 1.9522 ± 0.0347 | 0.5108 |
-    | `MSE` | torchregress | 1.2655 ± 0.0092 | 0.7159 ± 0.0089 | 0.7958 ± 0.0030 | 1.9522 ± 0.0347 | 0.6299 |
-    | `YeoJohnson` | torchregress | 1.2659 ± 0.0088 | 0.7158 ± 0.0087 | 0.7957 ± 0.0029 | 1.9528 ± 0.0354 | 0.8641 |
-    | `XGBoost` | XGBoost | 1.3163 ± 0.0072 | 0.8000 ± 0.0212 | 0.7791 ± 0.0024 | 2.1615 ± 0.0570 | 0.0796 |
-    | `Huber_Linear` | torchregress | 1.3855 ± 0.0000 | 0.8519 ± 0.0000 | 0.7553 ± 0.0000 | 2.1935 ± 0.0000 | 0.0038 |
-    | `Barron_Linear` | torchregress | 1.3857 ± 0.0000 | 0.8482 ± 0.0000 | 0.7552 ± 0.0000 | 2.2077 ± 0.0000 | 0.0065 |
-    | `statsmodels_RLM` | statsmodels | 1.3873 ± 0.0000 | 0.8415 ± 0.0000 | 0.7546 ± 0.0000 | 2.2441 ± 0.0000 | 0.0153 |
-    | `sklearn_QuantileRegressor` | sklearn | 1.3975 ± 0.0000 | 0.8440 ± 0.0000 | 0.7510 ± 0.0000 | 2.3115 ± 0.0000 | 0.3130 |
-
-    _Best 22 of 41 methods by RMSE shown._
+    | `AdaptiveRobust` | torchregress | 0.4663 ± 0.0122 | 0.3669 ± 0.0079 | 0.9657 ± 0.0018 | 0.6166 ± 0.0301 | 1.8724 |
+    | `AdaptiveRobust_Linear` | torchregress | 0.7659 ± 0.0000 | 0.5102 ± 0.0000 | 0.9075 ± 0.0000 | 1.2417 ± 0.0000 | 0.0399 |
+    | `Barron` | torchregress | 0.4695 ± 0.0150 | 0.3678 ± 0.0077 | 0.9652 ± 0.0022 | 0.6264 ± 0.0206 | 1.0461 |
+    | `Barron_Linear` | torchregress | 0.7412 ± 0.0000 | 0.5217 ± 0.0000 | 0.9134 ± 0.0000 | 1.1618 ± 0.0000 | 0.0069 |
+    | `CVaR` | torchregress | 0.8208 ± 0.0327 | 0.6414 ± 0.0243 | 0.8937 ± 0.0084 | 1.0926 ± 0.0527 | 0.9541 |
+    | `CVaR_Linear` | torchregress | 0.8579 ± 0.0010 | 0.6642 ± 0.0007 | 0.8840 ± 0.0003 | 1.1811 ± 0.0018 | 0.0364 |
+    | `Cauchy` | torchregress | 0.4272 ± 0.0188 | 0.3396 ± 0.0157 | 0.9712 ± 0.0025 | 0.5636 ± 0.0577 | 1.0208 |
+    | `Cauchy_Linear` | torchregress | 0.7450 ± 0.0000 | 0.5099 ± 0.0000 | 0.9125 ± 0.0000 | 1.1902 ± 0.0000 | 0.0127 |
+    | `Huber` | torchregress | 0.4830 ± 0.0142 | 0.3794 ± 0.0102 | 0.9632 ± 0.0022 | 0.6352 ± 0.0217 | 0.7135 |
+    | `Huber_Linear` | torchregress | 0.7414 ± 0.0000 | 0.5270 ± 0.0000 | 0.9133 ± 0.0000 | 1.1535 ± 0.0000 | 0.0042 |
+    | `IRLS` | torchregress | 0.7435 ± 0.0000 | 0.5118 ± 0.0000 | 0.9128 ± 0.0000 | 1.1837 ± 0.0000 | 0.0069 |
+    | `IRLS_HuberTukey` | torchregress | 0.7429 ± 0.0000 | 0.5088 ± 0.0000 | 0.9130 ± 0.0000 | 1.1832 ± 0.0000 | 0.0120 |
+    | `LightGBM` | lightgbm | 0.4312 ± 0.0000 | **0.3291 ± 0.0000** | 0.9707 ± 0.0000 | 0.6965 ± 0.0000 | 0.1517 |
+    | `MAE` | torchregress | **0.4242 ± 0.0158** | 0.3370 ± 0.0130 | **0.9716 ± 0.0021** | **0.5635 ± 0.0542** | 0.9050 |
+    | `MAE_Linear` | torchregress | 0.7607 ± 0.0001 | 0.5105 ± 0.0000 | 0.9088 ± 0.0000 | 1.2381 ± 0.0000 | 0.0206 |
+    | `MSE` | torchregress | 0.4953 ± 0.0239 | 0.3860 ± 0.0189 | 0.9613 ± 0.0038 | 0.6547 ± 0.0327 | 0.6914 |
+    | `MSE_Linear` | torchregress | 0.7454 ± 0.0000 | 0.5290 ± 0.0000 | 0.9124 ± 0.0000 | 1.1624 ± 0.0000 | 1.1618 |
+    | `Tukey` | torchregress | 0.4837 ± 0.0117 | 0.3777 ± 0.0061 | 0.9631 ± 0.0018 | 0.6356 ± 0.0161 | 0.8001 |
+    | `Tukey_Linear` | torchregress | 0.7430 ± 0.0000 | 0.5264 ± 0.0000 | 0.9130 ± 0.0000 | 1.1598 ± 0.0000 | 0.0059 |
+    | `XGBoost` | xgboost | 0.5151 ± 0.0000 | 0.3950 ± 0.0000 | 0.9582 ± 0.0000 | 0.7199 ± 0.0000 | 0.1318 |
+    | `sklearn_QuantileRegressor` | scikit-learn | 0.7612 ± 0.0000 | 0.5106 ± 0.0000 | 0.9086 ± 0.0000 | 1.2382 ± 0.0000 | 0.3567 |
+    | `statsmodels_RLM` | statsmodels | 0.7435 ± 0.0000 | 0.5118 ± 0.0000 | 0.9128 ± 0.0000 | 1.1837 ± 0.0000 | 0.3723 |
+    | `statsmodels_RLM_HuberTukey` | statsmodels | 0.7429 ± 0.0000 | 0.5088 ± 0.0000 | 0.9130 ± 0.0000 | 1.1832 ± 0.0000 | 0.0370 |
 
 === "zurich_delays"
 
     | Method | Library | RMSE ↓ | MAE ↓ | R2 ↑ | TailRMSE ↓ | train_s |
     | --- | --- | ---: | ---: | ---: | ---: | ---: |
-    | `LogCosh` | torchregress | **109.2 ± 1.2** | 58.6916 ± 0.3303 | **0.1946 ± 0.0173** | 257.5 ± 3.9 | 29.7495 |
-    | `Barron` | torchregress | 109.4 ± 0.2 | 58.6378 ± 0.0675 | 0.1917 ± 0.0025 | 257.4 ± 1.6 | 42.0566 |
-    | `Huber` | torchregress | 109.6 ± 0.9 | 58.9955 ± 0.3191 | 0.1891 ± 0.0138 | 256.8 ± 3.5 | 27.0527 |
-    | `PseudoHuber` | torchregress | 109.8 ± 0.5 | 58.6305 ± 0.2019 | 0.1851 ± 0.0079 | 258.7 ± 2.1 | 28.9780 |
-    | `QuantileCrossover` | torchregress | 110.2 ± 0.8 | 57.6412 ± 0.0922 | 0.1801 ± 0.0122 | 265.8 ± 2.0 | 35.1872 |
-    | `Charbonnier` | torchregress | 110.6 ± 1.4 | 57.7380 ± 0.2543 | 0.1734 ± 0.0203 | 273.6 ± 6.9 | 27.5943 |
-    | `MAE` | torchregress | 110.7 ± 0.8 | 57.6267 ± 0.0678 | 0.1723 ± 0.0118 | 274.9 ± 5.5 | 27.3884 |
-    | `Quantile05` | torchregress | 110.7 ± 0.8 | 57.7519 ± 0.2189 | 0.1719 ± 0.0118 | 273.8 ± 6.8 | 29.4074 |
-    | `XGBoost` | XGBoost | 110.8 ± 0.1 | 57.5202 ± 0.0470 | 0.1706 ± 0.0017 | 282.0 ± 0.7 | 0.4579 |
-    | `Tukey` | torchregress | 111.3 ± 0.1 | 59.0956 ± 0.0275 | 0.1629 ± 0.0021 | 269.4 ± 1.2 | 31.4040 |
-    | `YeoJohnson` | torchregress | 112.6 ± 4.5 | 60.4682 ± 0.7122 | 0.1421 ± 0.0693 | 254.7 ± 2.2 | 50.8941 |
-    | `MultiExpectile` | torchregress | 113.6 ± 2.4 | 61.0001 ± 0.3102 | 0.1288 ± 0.0374 | 251.1 ± 4.0 | 35.5413 |
-    | `ExpectileCrossover` | torchregress | 113.8 ± 3.6 | 61.4892 ± 0.4523 | 0.1247 ± 0.0551 | 249.7 ± 2.8 | 45.1033 |
-    | `Expectile05` | torchregress | 114.0 ± 1.4 | 60.3195 ± 0.1307 | 0.1223 ± 0.0215 | 254.6 ± 3.0 | 27.4971 |
-    | `MSE` | torchregress | 114.0 ± 1.4 | 60.3195 ± 0.1307 | 0.1223 ± 0.0215 | 254.6 ± 3.0 | 29.9683 |
-    | `LightGBM` | LightGBM | 115.5 ± 0.2 | **56.7611 ± 0.0482** | 0.0991 ± 0.0028 | 305.1 ± 0.8 | 0.4674 |
-    | `Cauchy` | torchregress | 115.7 ± 0.4 | 58.4452 ± 0.0808 | 0.0966 ± 0.0064 | 298.3 ± 1.2 | 30.3825 |
-    | `Expectile05_Linear` | torchregress | 117.6 ± 0.0 | 63.3154 ± 0.0010 | 0.0662 ± 0.0000 | 296.6 ± 0.0 | 0.0568 |
-    | `MSE_Linear` | torchregress | 117.6 ± 0.0 | 63.3154 ± 0.0010 | 0.0662 ± 0.0000 | 296.6 ± 0.0 | 0.0582 |
-    | `YeoJohnson_Linear` | torchregress | 117.6 ± 0.0 | 63.3155 ± 0.0011 | 0.0662 ± 0.0000 | 296.6 ± 0.0 | 0.3370 |
-    | `statsmodels_RLM` | statsmodels | 119.7 ± 0.0 | 59.4249 ± 0.0000 | 0.0329 ± 0.0000 | 318.6 ± 0.0 | 2.3954 |
-    | `sklearn_QuantileRegressor` | sklearn | 121.1 ± 0.0 | 59.0482 ± 0.0000 | 0.0099 ± 0.0000 | 325.4 ± 0.0 | 639.4 |
-
-    _Best 22 of 41 methods by RMSE shown._
+    | `AdaptiveRobust` | torchregress | 114.7 ± 1.6 | 58.4124 ± 0.2948 | 0.1118 ± 0.0250 | 292.2 ± 8.0 | 84.6025 |
+    | `AdaptiveRobust_Linear` | torchregress | 122.3 ± 0.0 | 59.1486 ± 0.0041 | -0.0094 ± 0.0001 | 330.2 ± 0.0 | 0.1863 |
+    | `Barron` | torchregress | **109.4 ± 0.9** | 58.9400 ± 0.1837 | **0.1914 ± 0.0134** | 256.4 ± 1.2 | 51.3386 |
+    | `Barron_Linear` | torchregress | 118.6 ± 0.0 | 60.2729 ± 0.0022 | 0.0503 ± 0.0001 | 311.4 ± 0.0 | 0.0503 |
+    | `CVaR` | torchregress | 127.2 ± 10.5 † | 73.9507 ± 1.2897 | -0.0985 ± 0.1848 | **238.2 ± 4.4** | 48.6326 |
+    | `CVaR_Linear` | torchregress | 128.5 ± 0.1 | 87.1492 ± 0.1274 | -0.1146 ± 0.0011 | 262.2 ± 0.1 | 0.5724 |
+    | `Cauchy` | torchregress | 115.8 ± 0.8 | 58.6849 ± 0.1410 | 0.0942 ± 0.0129 | 297.9 ± 4.0 | 53.6569 |
+    | `Cauchy_Linear` | torchregress | 121.2 ± 0.0 | 59.0701 ± 0.0009 | 0.0083 ± 0.0000 | 325.9 ± 0.0 | 0.1064 |
+    | `Huber` | torchregress | 110.0 ± 0.8 | 59.4480 ± 0.3027 | 0.1831 ± 0.0122 | 257.8 ± 2.6 | 34.9327 |
+    | `Huber_Linear` | torchregress | 118.5 ± 0.0 | 60.5592 ± 0.0022 | 0.0521 ± 0.0000 | 310.2 ± 0.0 | 0.0349 |
+    | `IRLS` | torchregress | 119.7 ± 0.0 | 59.4249 ± 0.0000 | 0.0329 ± 0.0000 | 318.6 ± 0.0 | 1.3930 |
+    | `IRLS_HuberTukey` | torchregress | 121.2 ± 0.0 | 59.1348 ± 0.0000 | 0.0083 ± 0.0000 | 325.9 ± 0.0 | 2.4205 |
+    | `LightGBM` | lightgbm | 116.0 ± 0.0 | **56.7737 ± 0.0000** | 0.0915 ± 0.0000 | 307.1 ± 0.0 | 0.7569 |
+    | `MAE` | torchregress | 110.7 ± 1.1 | 57.8460 ± 0.2492 | 0.1719 ± 0.0160 | 274.5 ± 7.5 | 37.4193 |
+    | `MAE_Linear` | torchregress | 121.1 ± 0.0 | 59.0513 ± 0.0027 | 0.0097 ± 0.0002 | 325.5 ± 0.0 | 0.0631 |
+    | `MSE` | torchregress | 110.7 ± 0.7 | 60.2794 ± 0.1805 | 0.1729 ± 0.0106 | 254.7 ± 2.3 | 36.0654 |
+    | `MSE_Linear` | torchregress | 117.6 ± 0.0 | 63.3154 ± 0.0010 | 0.0662 ± 0.0000 | 296.6 ± 0.0 | 1.2209 |
+    | `Tukey` | torchregress | 111.3 ± 0.6 | 59.4985 ± 0.0801 | 0.1633 ± 0.0097 | 266.7 ± 2.2 | 47.4148 |
+    | `Tukey_Linear` | torchregress | 119.2 ± 1.0 | 60.6649 ± 0.0582 | 0.0399 ± 0.0169 | 312.9 ± 4.0 | 0.0380 |
+    | `XGBoost` | xgboost | 112.9 ± 0.0 | 57.8910 ± 0.0000 | 0.1395 ± 0.0000 | 290.2 ± 0.0 | 0.8444 |
+    | `sklearn_QuantileRegressor` | scikit-learn | 121.1 ± 0.0 | 59.0482 ± 0.0000 | 0.0099 ± 0.0000 | 325.4 ± 0.0 | 1367.1 |
+    | `statsmodels_RLM` | statsmodels | 119.7 ± 0.0 | 59.4249 ± 0.0000 | 0.0329 ± 0.0000 | 318.6 ± 0.0 | 3.1940 |
+    | `statsmodels_RLM_HuberTukey` | statsmodels | 121.2 ± 0.0 | 59.1348 ± 0.0000 | 0.0083 ± 0.0000 | 325.9 ± 0.0 | 5.7639 |
 
 ??? note "Methods in `robust_regression`"
 
     | Method | Library | Description |
     | --- | --- | ---: |
-    | `AdaptiveRobust` | torchregress | learns α dynamically |
-    | `AdaptiveRobust_Linear` | torchregress | linear model + AdaptiveRobustLoss via LBFGS — parity reference |
-    | `Barron` | torchregress | general Barron family α=1 |
-    | `Barron_Linear` | torchregress | linear model + BarronLoss via LBFGS — parity reference |
-    | `CVaR` | torchregress | mean over worst-10% sample losses (tail-risk) |
-    | `CVaR_Linear` | torchregress | linear model + CVaRLoss via LBFGS — parity reference |
-    | `Cauchy` | torchregress | very robust, non-convex |
-    | `Cauchy_Linear` | torchregress | linear model + CauchyLoss via LBFGS — parity reference |
-    | `Charbonnier` | torchregress | smooth L1 alternative |
-    | `Charbonnier_Linear` | torchregress | linear model + CharbonnierLoss via LBFGS — parity reference |
-    | `Expectile01` | torchregress | asymmetric L2, τ=0.1 (ALS family) |
-    | `Expectile01_Linear` | torchregress | linear model + Expectile01Loss via LBFGS — parity reference |
-    | `Expectile05` | torchregress | τ=0.5 ≡ MSE/ALS — expectile-MSE parity anchor |
-    | `Expectile05_Linear` | torchregress | linear model + Expectile05Loss via LBFGS — parity reference |
-    | `Expectile09` | torchregress | asymmetric L2, τ=0.9 (ALS family) |
-    | `Expectile09_Linear` | torchregress | linear model + Expectile09Loss via LBFGS — parity reference |
-    | `ExpectileCrossover` | torchregress | MLP 3-expectile head + crossing penalty — ordered expectiles |
-    | `Huber` | torchregress | balanced robustness default |
-    | `Huber_Linear` | torchregress | linear model + HuberLoss via LBFGS — parity reference |
-    | `IRLS` | torchregress | iteratively_reweighted_least_squares on _Linear (Huber weights) |
-    | `LightGBM` | LightGBM | gradient boosting (objective='regression_l1' for Huber-like) |
-    | `LogCosh` | torchregress | smooth log(cosh) approximation |
-    | `LogCosh_Linear` | torchregress | linear model + LogCoshLoss via LBFGS — parity reference |
-    | `MAE` | torchregress | L1 absolute error baseline |
-    | `MAE_Linear` | torchregress | linear model + MAELoss via LBFGS — parity reference |
-    | `MSE` | torchregress | outlier-sensitive baseline |
-    | `MSE_Linear` | torchregress | linear model + MSELoss via LBFGS — parity reference |
-    | `MultiExpectile` | torchregress | MLP 3-expectile head [0.1,0.5,0.9] — median point + outer interval |
-    | `PseudoHuber` | torchregress | smooth Huber approximation |
-    | `PseudoHuber_Linear` | torchregress | linear model + PseudoHuberLoss via LBFGS — parity reference |
-    | `Quantile05` | torchregress | single-quantile pinball τ=0.5 (median) |
-    | `Quantile05_Linear` | torchregress | linear model + Quantile05Loss via LBFGS — parity reference |
-    | `QuantileCrossover` | torchregress | MLP 3-quantile head + crossing penalty — ordered intervals |
-    | `Quantile_Linear` | torchregress | linear model + MultiQuantileLoss(q=0.5) via LBFGS — parity with sklearn QuantileRegressor |
-    | `Tukey` | torchregress | redescending, ignores far outliers |
-    | `Tukey_Linear` | torchregress | linear model + TukeyLoss via LBFGS — parity reference |
-    | `XGBoost` | XGBoost | gradient boosting (objective='reg:pseudohubererror') |
-    | `YeoJohnson` | torchregress | signed Yeo-Johnson warp + MSE (only signed transform) |
-    | `YeoJohnson_Linear` | torchregress | linear model + YeoJohnsonLoss via LBFGS — parity reference |
-    | `sklearn_QuantileRegressor` | sklearn | linear median regression via linear programming (solver=highs) |
-    | `statsmodels_RLM` | statsmodels | IRLS + HuberT(delta=1.345) — gold-standard ground truth |
+    | `AdaptiveRobust` | torchregress | MLP, RobustLoss: alpha and scale trained |
+    | `AdaptiveRobust_Linear` | torchregress | linear model, RobustLoss: alpha and scale trained |
+    | `Barron` | torchregress | MLP, RobustLoss: the pseudo-Huber loss |
+    | `Barron_Linear` | torchregress | linear model, RobustLoss: the pseudo-Huber loss |
+    | `CVaR` | torchregress | MLP, mean of the worst tenth of the squared errors |
+    | `CVaR_Linear` | torchregress | linear model, mean of the worst tenth of the squared errors |
+    | `Cauchy` | torchregress | MLP, RobustLoss(alpha=0) |
+    | `Cauchy_Linear` | torchregress | linear model, RobustLoss(alpha=0) |
+    | `Huber` | torchregress | MLP, Huber loss, delta = 1 |
+    | `Huber_Linear` | torchregress | linear model, Huber loss, delta = 1 |
+    | `IRLS` | torchregress | iteratively_reweighted_fit with Huber's weights (1.345) |
+    | `IRLS_HuberTukey` | torchregress | iteratively_reweighted_fit: Huber (1.345), then Tukey (4.685) from there |
+    | `LightGBM` | lightgbm | 300 trees, objective regression_l1 |
+    | `MAE` | torchregress | MLP, absolute error |
+    | `MAE_Linear` | torchregress | linear model, absolute error |
+    | `MSE` | torchregress | MLP, squared error |
+    | `MSE_Linear` | torchregress | linear model, squared error |
+    | `Tukey` | torchregress | MLP, Tukey's biweight, c = 4.685 |
+    | `Tukey_Linear` | torchregress | linear model, Tukey's biweight, c = 4.685 |
+    | `XGBoost` | xgboost | 300 trees, objective reg:pseudohubererror |
+    | `sklearn_QuantileRegressor` | scikit-learn | median regression, a linear program solved by HiGHS |
+    | `statsmodels_RLM` | statsmodels | HuberT(1.345) |
+    | `statsmodels_RLM_HuberTukey` | statsmodels | HuberT(1.345), then TukeyBiweight(4.685) from there |
 
 ## Errors in variables
 
-`eiv`: 9 datasets, 25 methods.
-
-=== "galaxiesml_eiv"
-
-    | Method | Library | RMSE ↓ | R2 ↑ | Attenuation | RMSE_clean ↓ | Coverage | IntervalScore ↓ | train_s |
-    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `EnsembleEIV` | torchregress | 0.3461 ± 0.0080 | 0.6487 ± 0.0161 | 0.6301 ± 0.0244 | - | - | - | 11.6907 |
-    | `FunctionalEIV` | torchregress | 0.3547 ± 0.0012 | 0.6312 ± 0.0024 | 0.6513 ± 0.0344 | - | - | - | 15.7499 |
-    | `FunctionalEIV_MC` | torchregress | 0.7900 ± 0.2535 † | -0.9549 ± 1.2518 | 0.8152 ± 0.3261 | - | - | - | 18.5490 |
-    | `GaussianNLL+InputNoiseMC` | torchregress | 0.3761 ± 0.0114 | 0.5852 ± 0.0252 | 0.5389 ± 0.0532 | - | - | - | 13.9538 |
-    | `InputNoiseBinnedPDF` | torchregress | 0.3835 ± 0.0035 | 0.5689 ± 0.0079 | 0.7449 ± 0.0071 | - | - | - | 10.2735 |
-    | `InputNoiseMC` | torchregress | 0.3454 ± 0.0077 | 0.6502 ± 0.0156 | 0.6288 ± 0.0234 | - | - | - | 12.4491 |
-    | `InputNoiseMDN` | torchregress | 0.3598 ± 0.0008 | 0.6205 ± 0.0017 | 0.5974 ± 0.0110 | - | - | - | 13.0861 |
-    | `LatentMarginalization` | torchregress | 0.3482 ± 0.0084 | 0.6444 ± 0.0171 | 0.6186 ± 0.0235 | - | - | - | 13.3824 |
-    | `LatentNN` | torchregress | 0.3661 ± 0.0054 | 0.6071 ± 0.0117 | 0.6644 ± 0.0233 | - | - | - | 5.6620 |
-    | `MSE` | torchregress | 0.3488 ± 0.0059 | 0.6432 ± 0.0120 | 0.6347 ± 0.0264 | - | - | - | 5.2308 |
-    | `MSE_NoisyPredict` | torchregress | 0.3488 ± 0.0060 | 0.6433 ± 0.0121 | 0.6344 ± 0.0260 | - | - | - | 3.4618 |
-    | `MSE_WarmupMC` | torchregress | 0.6357 ± 0.0920 † | -0.2012 ± 0.3527 | 0.6299 ± 0.1063 | - | - | - | 12.4192 |
-    | `NoiseAware` | torchregress | **0.3158 ± 0.0083** | **0.7075 ± 0.0155** | 0.6837 ± 0.0433 | - | - | - | 12.1520 |
-    | `ODR` | torchregress | 0.3764 ± 0.0318 † | 0.5826 ± 0.0718 | 0.7092 ± 0.0830 | - | - | - | 41.5864 |
-    | `RC` | torchregress | 0.3488 ± 0.0065 | 0.6433 ± 0.0133 | 0.6391 ± 0.0296 | - | - | - | 3.4372 |
-    | `RC+FunctionalEIV` | torchregress | 0.3496 ± 0.0035 | 0.6417 ± 0.0072 | 0.6452 ± 0.0492 | - | - | - | 13.1847 |
-    | `RC+GaussianNLL` | torchregress | 0.3754 ± 0.0114 | 0.5867 ± 0.0249 | 0.5346 ± 0.0672 | - | - | - | 4.8222 |
-    | `SIMEX` | torchregress | 0.3589 ± 0.0031 | 0.6223 ± 0.0066 | 0.6230 ± 0.0291 | - | - | - | 129.8 |
-    | `SciPyODR` | scipy | 0.4770 ± 0.0000 | 0.3330 ± 0.0000 | 0.3285 ± 0.0000 | - | - | - | 2.9433 |
-    | `SplitCP+FunctionalEIV` | torchregress+CP | 0.3643 ± 0.0068 | 0.6110 ± 0.0146 | 0.6065 ± 0.0353 | - | 0.8952 ± 0.0041 | 1.8931 ± 0.0456 | 9.8668 |
-    | `SplitCP+InputNoiseMC` | torchregress+CP | 0.3541 ± 0.0077 | 0.6323 ± 0.0161 | 0.6064 ± 0.0319 | - | 0.8939 ± 0.0038 | **1.8468 ± 0.0536** | 8.0914 |
-    | `SplitCP+MSE_WarmupMC` | torchregress+CP | 0.5845 ± 0.0561 † | -0.0075 ± 0.1952 | 0.6731 ± 0.0829 | - | 0.8979 ± 0.0046 | 2.9859 ± 0.2891 | 9.3308 |
-    | `StructuralEIV` | torchregress | 0.3547 ± 0.0012 | 0.6312 ± 0.0024 | 0.6513 ± 0.0344 | - | - | - | 15.8397 |
-    | `TLS` | numpy | 0.4770 ± 0.0000 | 0.3330 ± 0.0000 | 0.3285 ± 0.0000 | - | - | - | 0.0043 |
-    | `TLS_Init+FunctionalEIV` | torchregress | 0.4769 ± 0.0000 | 0.3334 ± 0.0000 | 0.3398 ± 0.0003 | - | - | - | 11.8559 |
-
-=== "photoz_eiv"
-
-    | Method | Library | RMSE ↓ | R2 ↑ | Attenuation | RMSE_clean ↓ | Coverage | IntervalScore ↓ | train_s |
-    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `EnsembleEIV` | torchregress | 0.1547 ± 0.0051 | 0.9270 ± 0.0048 | 1.0083 ± 0.0418 | - | - | - | 9.8091 |
-    | `FunctionalEIV` | torchregress | 0.1749 ± 0.0047 | 0.9067 ± 0.0051 | 0.8669 ± 0.0022 | - | - | - | 12.8803 |
-    | `FunctionalEIV_MC` | torchregress | 0.1738 ± 0.0077 | 0.9078 ± 0.0082 | 0.8887 ± 0.0190 | - | - | - | 15.2590 |
-    | `GaussianNLL+InputNoiseMC` | torchregress | 0.1887 ± 0.0048 | 0.8914 ± 0.0056 | 0.8226 ± 0.0193 | - | - | - | 13.5565 |
-    | `InputNoiseBinnedPDF` | torchregress | 0.1522 ± 0.0015 | 0.9293 ± 0.0014 | 0.9115 ± 0.0057 | - | - | - | 8.5683 |
-    | `InputNoiseMC` | torchregress | 0.1599 ± 0.0040 | 0.9221 ± 0.0039 | 0.8874 ± 0.0158 | - | - | - | 10.2474 |
-    | `InputNoiseMDN` | torchregress | 0.1583 ± 0.0063 | 0.9235 ± 0.0061 | 0.8830 ± 0.0124 | - | - | - | 11.3106 |
-    | `LatentMarginalization` | torchregress | 0.1524 ± 0.0016 | 0.9292 ± 0.0015 | 0.9090 ± 0.0134 | - | - | - | 12.9230 |
-    | `LatentNN` | torchregress | 0.1983 ± 0.0032 | 0.8801 ± 0.0038 | 0.8457 ± 0.0252 | - | - | - | 5.5980 |
-    | `MSE` | torchregress | 0.1237 ± 0.0106 † | 0.9531 ± 0.0082 | 0.9422 ± 0.0077 | - | - | - | 3.4462 |
-    | `MSE_NoisyPredict` | torchregress | 0.1627 ± 0.0050 | 0.9193 ± 0.0049 | 0.8493 ± 0.0115 | - | - | - | 3.4608 |
-    | `MSE_WarmupMC` | torchregress | 0.1688 ± 0.0042 | 0.9131 ± 0.0044 | 0.9083 ± 0.0119 | - | - | - | 12.1947 |
-    | `NoiseAware` | torchregress | **0.0776 ± 0.0171** † | **0.9810 ± 0.0086** | 0.9736 ± 0.0131 | - | - | - | 11.4108 |
-    | `ODR` | torchregress | 0.3942 ± 0.0303 † | 0.5245 ± 0.0724 | 0.5419 ± 0.0339 | - | - | - | 39.1102 |
-    | `RC` | torchregress | 0.1480 ± 0.0027 | 0.9332 ± 0.0024 | 0.9222 ± 0.0113 | - | - | - | 3.4541 |
-    | `RC+FunctionalEIV` | torchregress | 0.1575 ± 0.0049 | 0.9243 ± 0.0047 | 0.9206 ± 0.0074 | - | - | - | 13.0609 |
-    | `RC+GaussianNLL` | torchregress | 0.1613 ± 0.0064 | 0.9206 ± 0.0063 | 0.9276 ± 0.0139 | - | - | - | 5.1020 |
-    | `SIMEX` | torchregress | 0.2779 ± 0.0057 | 0.7645 ± 0.0096 | 1.1058 ± 0.0429 | - | - | - | 129.3 |
-    | `SciPyODR` | scipy | 3.9487 ± 0.0000 | -46.5317 ± 0.0000 | 0.8045 ± 0.0000 | - | - | - | 3.3686 |
-    | `SplitCP+FunctionalEIV` | torchregress+CP | 0.1827 ± 0.0037 | 0.8982 ± 0.0041 | 0.8476 ± 0.0089 | - | 0.9018 ± 0.0031 | 0.8886 ± 0.0149 | 9.8387 |
-    | `SplitCP+InputNoiseMC` | torchregress+CP | 0.1617 ± 0.0005 | 0.9203 ± 0.0005 | 0.8871 ± 0.0081 | - | 0.9067 ± 0.0021 | **0.7891 ± 0.0021** | 7.9046 |
-    | `SplitCP+MSE_WarmupMC` | torchregress+CP | 0.1720 ± 0.0008 | 0.9098 ± 0.0008 | 0.9027 ± 0.0157 | - | 0.9097 ± 0.0013 | 0.8362 ± 0.0075 | 9.0459 |
-    | `StructuralEIV` | torchregress | 0.1749 ± 0.0047 | 0.9067 ± 0.0051 | 0.8669 ± 0.0022 | - | - | - | 13.5952 |
-
-    Not shown: `TLS` (skipped), `TLS_Init+FunctionalEIV` (skipped).
+`eiv`: 7 datasets, 13 methods.
 
 === "synthetic_eiv"
 
-    | Method | Library | RMSE ↓ | R2 ↑ | Attenuation | RMSE_clean ↓ | Coverage | IntervalScore ↓ | train_s |
+    | Method | Library | RMSE_clean ↓ | Attenuation_clean | RMSE ↓ | NLL ↓ | Coverage | IntervalScore ↓ | train_s |
     | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `EnsembleEIV` | torchregress | 0.2429 ± 0.0053 | 0.9480 ± 0.0023 | 0.9372 ± 0.0067 | 0.1355 ± 0.0064 | - | - | 1.0653 |
-    | `FunctionalEIV` | torchregress | 0.2439 ± 0.0037 | 0.9476 ± 0.0016 | 0.9357 ± 0.0023 | 0.1382 ± 0.0029 | - | - | 1.3462 |
-    | `FunctionalEIV_MC` | torchregress | 0.2439 ± 0.0058 | 0.9476 ± 0.0025 | 0.9364 ± 0.0021 | 0.1361 ± 0.0084 | - | - | 1.6677 |
-    | `GaussianNLL+InputNoiseMC` | torchregress | 0.2461 ± 0.0035 | 0.9466 ± 0.0015 | 0.9016 ± 0.0070 | - | - | - | 1.2884 |
-    | `InputNoiseBinnedPDF` | torchregress | 0.2731 ± 0.0034 | 0.9343 ± 0.0017 | 0.9634 ± 0.0087 | 0.1721 ± 0.0012 | - | - | 0.9183 |
-    | `InputNoiseMC` | torchregress | 0.2471 ± 0.0046 | 0.9462 ± 0.0020 | 0.9013 ± 0.0066 | 0.1525 ± 0.0071 | - | - | 1.1435 |
-    | `InputNoiseMDN` | torchregress | 0.2445 ± 0.0053 | 0.9473 ± 0.0023 | 0.9086 ± 0.0071 | 0.1467 ± 0.0060 | - | - | 1.1780 |
-    | `LatentMarginalization` | torchregress | 0.2430 ± 0.0058 | 0.9479 ± 0.0025 | 0.9390 ± 0.0103 | 0.1352 ± 0.0066 | - | - | 1.3935 |
-    | `LatentNN` | torchregress | 0.2501 ± 0.0059 | 0.9449 ± 0.0026 | 0.9769 ± 0.0052 | 0.1362 ± 0.0056 | - | - | 0.5905 |
-    | `MSE` | torchregress | 0.2439 ± 0.0039 | 0.9476 ± 0.0017 | 0.9385 ± 0.0113 | 0.1361 ± 0.0019 | - | - | 0.3578 |
-    | `MSE_NoisyPredict` | torchregress | 0.2423 ± 0.0037 | 0.9483 ± 0.0016 | 0.9383 ± 0.0114 | 0.1361 ± 0.0019 | - | - | 0.3600 |
-    | `MSE_WarmupMC` | torchregress | 0.2440 ± 0.0050 | 0.9475 ± 0.0022 | 0.9424 ± 0.0068 | 0.1351 ± 0.0068 | - | - | 1.2815 |
-    | `NoiseAware` | torchregress | 0.2515 ± 0.0044 | 0.9443 ± 0.0019 | 0.9196 ± 0.0046 | 0.1490 ± 0.0068 | - | - | 1.2305 |
-    | `ODR` | torchregress | 0.2476 ± 0.0070 | 0.9460 ± 0.0031 | 0.9570 ± 0.0046 | 0.1374 ± 0.0090 | - | - | 3.7388 |
-    | `RC` | torchregress | 0.2437 ± 0.0041 | 0.9477 ± 0.0018 | 0.9384 ± 0.0109 | 0.1277 ± 0.0057 | - | - | 0.3598 |
-    | `RC+FunctionalEIV` | torchregress | 0.2446 ± 0.0047 | 0.9473 ± 0.0020 | 0.9441 ± 0.0024 | 0.1274 ± 0.0080 | - | - | 1.3531 |
-    | `RC+GaussianNLL` | torchregress | 0.2415 ± 0.0038 | 0.9486 ± 0.0016 | 0.9470 ± 0.0109 | - | - | - | 0.5002 |
-    | `SIMEX` | torchregress | 0.3705 ± 0.0129 | 0.8790 ± 0.0084 | 0.9687 ± 0.0159 | 0.3102 ± 0.0071 | - | - | 14.9728 |
-    | `SciPyODR` | scipy | 0.2333 ± 0.0000 | 0.9521 ± 0.0000 | 0.9785 ± 0.0000 | - | - | - | 0.0134 |
-    | `SplitCP+FunctionalEIV` | torchregress+CP | 0.2484 ± 0.0043 | 0.9456 ± 0.0019 | 0.9380 ± 0.0028 | 0.1428 ± 0.0040 | 0.8861 ± 0.0051 | 1.0317 ± 0.0174 | 1.0397 |
-    | `SplitCP+InputNoiseMC` | torchregress+CP | 0.2497 ± 0.0046 | 0.9451 ± 0.0021 | 0.9012 ± 0.0046 | 0.1554 ± 0.0083 | 0.8933 ± 0.0192 | 1.0359 ± 0.0126 | 0.8629 |
-    | `SplitCP+MSE_WarmupMC` | torchregress+CP | 0.2463 ± 0.0029 | 0.9466 ± 0.0013 | 0.9372 ± 0.0050 | 0.1390 ± 0.0028 | 0.9006 ± 0.0102 | **1.0208 ± 0.0080** | 0.9864 |
-    | `StructuralEIV` | torchregress | 0.2439 ± 0.0037 | 0.9476 ± 0.0016 | 0.9357 ± 0.0023 | 0.1382 ± 0.0029 | - | - | 1.4383 |
-    | `TLS` | numpy | 0.2333 ± 0.0000 | 0.9521 ± 0.0000 | 0.9785 ± 0.0000 | - | - | - | 0.0013 |
-    | `TLS_Init+FunctionalEIV` | torchregress | **0.2322 ± 0.0000** | **0.9525 ± 0.0000** | 0.9408 ± 0.0001 | **0.1129 ± 0.0001** | - | - | 1.0488 |
+    | `Clean` | torchregress | 0.1267 ± 0.0014 | 0.9778 ± 0.0058 | 0.2425 ± 0.0020 | - | - | - | 1.7836 |
+    | `GaussianNLL` | torchregress | 0.1461 ± 0.0050 | 0.9445 ± 0.0098 | 0.2513 ± 0.0037 | 0.1056 ± 0.0430 | 0.8578 ± 0.0111 | 1.1232 ± 0.0366 | 1.0841 |
+    | `MSE` | torchregress | 0.1481 ± 0.0037 | 0.9388 ± 0.0076 | 0.2515 ± 0.0049 | - | - | - | 0.6943 |
+    | `MixtureLine` | torchregress | **0.1012 ± 0.0000** | 0.9841 ± 0.0000 | **0.2320 ± 0.0000** | **-0.0426 ± 0.0000** | 0.8917 ± 0.0000 | **0.9672 ± 0.0000** | 6.3982 |
+    | `NoiseAugmentation` | torchregress | 0.1620 ± 0.0066 | 0.9050 ± 0.0051 | 0.2555 ± 0.0044 | - | - | - | 0.7219 |
+    | `ODR` | torchregress | 0.1014 ± 0.0000 | 0.9826 ± 0.0000 | 0.2323 ± 0.0000 | - | - | - | 0.0276 |
+    | `RC` | torchregress | 0.1405 ± 0.0054 | 0.9731 ± 0.0079 | 0.2509 ± 0.0047 | - | - | - | 0.6673 |
+    | `RC+GaussianNLL` | torchregress | 0.1401 ± 0.0057 | 0.9788 ± 0.0109 | 0.2508 ± 0.0030 | 0.1055 ± 0.0356 | 0.8572 ± 0.0077 | 1.1176 ± 0.0328 | 1.0782 |
+    | `SIMEX` | torchregress | 0.1345 ± 0.0042 | 0.9737 ± 0.0073 | 0.2478 ± 0.0029 | - | - | - | 12.3226 |
+    | `TLS` | numpy | 0.1014 ± 0.0000 | 0.9826 ± 0.0000 | 0.2323 ± 0.0000 | - | - | - | 0.0066 |
+    | `odrpack_ODR` | odrpack | 0.1014 ± 0.0000 | 0.9826 ± 0.0000 | 0.2323 ± 0.0000 | - | - | - | 0.0255 |
+    | `sklearn_OLS` | scikit-learn | 0.1126 ± 0.0000 | 0.9454 ± 0.0000 | 0.2322 ± 0.0000 | - | - | - | 0.0046 |
+
+=== "synthetic_eiv_bimodal"
+
+    | Method | Library | RMSE_clean ↓ | Attenuation_clean | RMSE ↓ | NLL ↓ | Coverage | IntervalScore ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `Clean` | torchregress | 0.1632 ± 0.0003 | 0.9712 ± 0.0032 | 0.5742 ± 0.0039 | - | - | - | 1.8458 |
+    | `GaussianNLL` | torchregress | 0.2816 ± 0.0042 | 0.7505 ± 0.0041 | 0.5311 ± 0.0006 | 0.7716 ± 0.0036 | 0.9028 ± 0.0051 | 2.1791 ± 0.0103 | 1.0562 |
+    | `MSE` | torchregress | 0.2788 ± 0.0029 | 0.7541 ± 0.0039 | **0.5311 ± 0.0012** | - | - | - | 0.6553 |
+    | `MixtureLine` | torchregress | 0.1629 ± 0.0000 | 0.9631 ± 0.0000 | 0.5437 ± 0.0000 | **0.7280 ± 0.0000** | 0.9050 ± 0.0000 | **2.1114 ± 0.0000** | 0.6437 |
+    | `NoiseAugmentation` | torchregress | 0.3969 ± 0.0053 | 0.6134 ± 0.0048 | 0.5538 ± 0.0022 | - | - | - | 0.6660 |
+    | `ODR` | torchregress | 0.1631 ± 0.0000 | 0.9844 ± 0.0000 | 0.5689 ± 0.0000 | - | - | - | 0.0253 |
+    | `RC` | torchregress | 0.2208 ± 0.0041 | 0.9509 ± 0.0106 | 0.5419 ± 0.0004 | - | - | - | 0.6572 |
+    | `RC+GaussianNLL` | torchregress | 0.2184 ± 0.0105 | 0.9467 ± 0.0143 | 0.5423 ± 0.0003 | 0.7839 ± 0.0021 | 0.9050 ± 0.0000 | 2.1811 ± 0.0074 | 1.0665 |
+    | `SIMEX` | torchregress | 0.1978 ± 0.0046 | 1.0050 ± 0.0024 | 0.5613 ± 0.0050 | - | - | - | 10.6145 |
+    | `TLS` | numpy | 0.1637 ± 0.0000 | 0.9918 ± 0.0000 | 0.5716 ± 0.0000 | - | - | - | 0.0048 |
+    | `bces` | bces | **0.1627 ± 0.0000** | 0.9771 ± 0.0000 | 0.5714 ± 0.0000 | - | - | - | 0.0055 |
+    | `odrpack_ODR` | odrpack | 0.1631 ± 0.0000 | 0.9844 ± 0.0000 | 0.5689 ± 0.0000 | - | - | - | 0.0169 |
+    | `sklearn_OLS` | scikit-learn | 0.3162 ± 0.0000 | 0.7006 ± 0.0000 | 0.5398 ± 0.0000 | - | - | - | 0.0036 |
 
 === "synthetic_eiv_highnoise"
 
-    | Method | Library | RMSE ↓ | R2 ↑ | Attenuation | RMSE_clean ↓ | Coverage | IntervalScore ↓ | train_s |
+    | Method | Library | RMSE_clean ↓ | Attenuation_clean | RMSE ↓ | NLL ↓ | Coverage | IntervalScore ↓ | train_s |
     | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `EnsembleEIV` | torchregress | 0.7844 ± 0.0053 | 0.4580 ± 0.0073 | 0.4890 ± 0.0074 | 0.5254 ± 0.0176 | - | - | 1.0199 |
-    | `FunctionalEIV` | torchregress | 0.8177 ± 0.0270 | 0.4106 ± 0.0393 | 0.5905 ± 0.0155 | 0.5472 ± 0.0263 | - | - | 1.6380 |
-    | `FunctionalEIV_MC` | torchregress | 0.8039 ± 0.0119 | 0.4306 ± 0.0169 | 0.5896 ± 0.0068 | 0.4724 ± 0.0462 | - | - | 1.9080 |
-    | `GaussianNLL+InputNoiseMC` | torchregress | 0.8103 ± 0.0019 | 0.4217 ± 0.0027 | 0.3158 ± 0.0021 | - | - | - | 1.2635 |
-    | `InputNoiseBinnedPDF` | torchregress | 0.7957 ± 0.0010 | 0.4423 ± 0.0014 | 0.3596 ± 0.0035 | 0.6534 ± 0.0114 | - | - | 0.9205 |
-    | `InputNoiseMC` | torchregress | 0.8063 ± 0.0048 | 0.4273 ± 0.0068 | 0.3282 ± 0.0051 | 0.6982 ± 0.0075 | - | - | 1.0934 |
-    | `InputNoiseMDN` | torchregress | 0.8103 ± 0.0022 | 0.4217 ± 0.0032 | 0.3208 ± 0.0065 | 0.7091 ± 0.0121 | - | - | 1.1832 |
-    | `LatentMarginalization` | torchregress | 0.7941 ± 0.0061 | 0.4446 ± 0.0086 | 0.5632 ± 0.0056 | 0.4464 ± 0.0065 | - | - | 1.3425 |
-    | `LatentNN` | torchregress | 0.8011 ± 0.0054 | 0.4347 ± 0.0076 | 0.5318 ± 0.0113 | 0.5142 ± 0.0218 | - | - | 0.5796 |
-    | `MSE` | torchregress | 0.7853 ± 0.0101 | 0.4567 ± 0.0140 | 0.4883 ± 0.0074 | 0.5331 ± 0.0062 | - | - | 0.4489 |
-    | `MSE_NoisyPredict` | torchregress | **0.7749 ± 0.0030** | **0.4710 ± 0.0041** | 0.4736 ± 0.0054 | 0.5331 ± 0.0062 | - | - | 0.3574 |
-    | `MSE_WarmupMC` | torchregress | 0.8014 ± 0.0055 | 0.4343 ± 0.0077 | 0.5869 ± 0.0154 | 0.4681 ± 0.0269 | - | - | 1.2641 |
-    | `NoiseAware` | torchregress | 0.8595 ± 0.0098 | 0.3492 ± 0.0149 | 0.4711 ± 0.0163 | 0.6201 ± 0.0456 | - | - | 1.1897 |
-    | `ODR` | torchregress | 0.8027 ± 0.0106 | 0.4324 ± 0.0149 | 0.5321 ± 0.0073 | 0.5072 ± 0.0082 | - | - | 4.0388 |
-    | `RC` | torchregress | 0.7828 ± 0.0077 | 0.4603 ± 0.0107 | 0.4846 ± 0.0050 | 0.2871 ± 0.0092 | - | - | 0.3684 |
-    | `RC+FunctionalEIV` | torchregress | 0.9484 ± 0.0793 † | 0.2041 ± 0.1351 | 0.7334 ± 0.0233 | 1.2019 ± 0.2956 | - | - | 1.3751 |
-    | `RC+GaussianNLL` | torchregress | 0.7841 ± 0.0081 | 0.4584 ± 0.0112 | 0.4865 ± 0.0020 | - | - | - | 0.5070 |
-    | `SIMEX` | torchregress | 1.0268 ± 0.0212 | 0.0710 ± 0.0382 | 0.7210 ± 0.0424 | 0.6000 ± 0.0094 | - | - | 13.9085 |
-    | `SciPyODR` | scipy | 1.0436 ± 0.0000 | 0.0407 ± 0.0000 | 0.9488 ± 0.0000 | - | - | - | 0.2196 |
-    | `SplitCP+FunctionalEIV` | torchregress+CP | 0.8583 ± 0.0724 † | 0.3480 ± 0.1120 | 0.5862 ± 0.0352 | 0.5538 ± 0.0410 | 0.9150 ± 0.0246 | 3.5940 ± 0.2990 | 1.0567 |
-    | `SplitCP+InputNoiseMC` | torchregress+CP | 0.8092 ± 0.0081 | 0.4232 ± 0.0116 | 0.3252 ± 0.0157 | 0.7051 ± 0.0155 | 0.9000 ± 0.0217 | **3.3165 ± 0.0277** | 0.8498 |
-    | `SplitCP+MSE_WarmupMC` | torchregress+CP | 0.8092 ± 0.0099 | 0.4231 ± 0.0142 | 0.5810 ± 0.0097 | 0.4661 ± 0.0040 | 0.8883 ± 0.0277 | 3.3253 ± 0.1099 | 0.9762 |
-    | `StructuralEIV` | torchregress | 0.8177 ± 0.0270 | 0.4106 ± 0.0393 | 0.5905 ± 0.0155 | 0.5472 ± 0.0263 | - | - | 1.7235 |
-    | `TLS` | numpy | 1.0436 ± 0.0000 | 0.0407 ± 0.0000 | 0.9488 ± 0.0000 | - | - | - | 0.0012 |
-    | `TLS_Init+FunctionalEIV` | torchregress | 0.8663 ± 0.0001 | 0.3389 ± 0.0001 | 0.7509 ± 0.0001 | **0.2730 ± 0.0002** | - | - | 1.0536 |
+    | `Clean` | torchregress | **0.1267 ± 0.0014** | 0.9778 ± 0.0058 | 0.7685 ± 0.0026 | - | - | - | 1.9080 |
+    | `GaussianNLL` | torchregress | 0.5166 ± 0.0120 | 0.5410 ± 0.0102 | 0.7912 ± 0.0112 | 1.2109 ± 0.0203 | 0.8683 ± 0.0029 | 3.3119 ± 0.0912 | 1.0822 |
+    | `MSE` | torchregress | 0.5266 ± 0.0088 | 0.5333 ± 0.0078 | 0.7900 ± 0.0071 | - | - | - | 0.6831 |
+    | `MixtureLine` | torchregress | 0.1471 ± 0.0000 | 0.9745 ± 0.0000 | 0.7671 ± 0.0000 | **1.1574 ± 0.0000** | 0.9000 ± 0.0000 | **3.1412 ± 0.0000** | 5.8196 |
+    | `NoiseAugmentation` | torchregress | 0.6757 ± 0.0075 | 0.3716 ± 0.0070 | 0.8068 ± 0.0045 | - | - | - | 0.7169 |
+    | `ODR` | torchregress | 0.1458 ± 0.0000 | 0.9640 ± 0.0000 | 0.7652 ± 0.0000 | - | - | - | 0.0278 |
+    | `RC` | torchregress | 0.2942 ± 0.0089 | 0.9006 ± 0.0039 | 0.7844 ± 0.0076 | - | - | - | 0.7141 |
+    | `RC+GaussianNLL` | torchregress | 0.3027 ± 0.0189 † | 0.9022 ± 0.0150 | 0.7864 ± 0.0067 | 1.2025 ± 0.0126 | 0.8683 ± 0.0067 | 3.2907 ± 0.0396 | 1.1022 |
+    | `SIMEX` | torchregress | 0.4133 ± 0.0111 | 1.0604 ± 0.0337 | 0.7850 ± 0.0012 | - | - | - | 11.4842 |
+    | `TLS` | numpy | 0.1458 ± 0.0000 | 0.9640 ± 0.0000 | 0.7652 ± 0.0000 | - | - | - | 0.0064 |
+    | `odrpack_ODR` | odrpack | 0.1458 ± 0.0000 | 0.9639 ± 0.0000 | 0.7652 ± 0.0000 | - | - | - | 0.1679 |
+    | `sklearn_OLS` | scikit-learn | 0.5456 ± 0.0000 | 0.4928 ± 0.0000 | **0.7649 ± 0.0000** | - | - | - | 0.0039 |
 
 === "synthetic_eiv_nonlinear"
 
-    | Method | Library | RMSE ↓ | R2 ↑ | Attenuation | RMSE_clean ↓ | Coverage | IntervalScore ↓ | train_s |
+    | Method | Library | RMSE_clean ↓ | Attenuation_clean | RMSE ↓ | NLL ↓ | Coverage | IntervalScore ↓ | train_s |
     | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `EnsembleEIV` | torchregress | 0.8440 ± 0.0066 | 0.0036 ± 0.0157 | 0.0597 ± 0.0037 | 0.8331 ± 0.0033 | - | - | 1.1856 |
-    | `FunctionalEIV` | torchregress | 1.1907 ± 0.1146 † | -0.9954 ± 0.3773 | 0.1753 ± 0.0655 | 1.0550 ± 0.0589 | - | - | 1.6181 |
-    | `FunctionalEIV_MC` | torchregress | 1.6194 ± 0.1187 † | -2.6813 ± 0.5336 | 0.2953 ± 0.1040 | 1.4154 ± 0.0886 | - | - | 1.9424 |
-    | `GaussianNLL+InputNoiseMC` | torchregress | 0.8292 ± 0.0004 | 0.0383 ± 0.0009 | 0.0497 ± 0.0013 | - | - | - | 1.3086 |
-    | `InputNoiseBinnedPDF` | torchregress | **0.8275 ± 0.0019** | **0.0422 ± 0.0044** | 0.0524 ± 0.0027 | **0.8258 ± 0.0023** | - | - | 1.0216 |
-    | `InputNoiseMC` | torchregress | 0.8328 ± 0.0027 | 0.0299 ± 0.0064 | 0.0503 ± 0.0013 | 0.8267 ± 0.0013 | - | - | 1.2562 |
-    | `InputNoiseMDN` | torchregress | 0.8290 ± 0.0038 | 0.0387 ± 0.0088 | 0.0511 ± 0.0036 | 0.8266 ± 0.0024 | - | - | 1.4018 |
-    | `LatentMarginalization` | torchregress | 0.8836 ± 0.0146 | -0.0922 ± 0.0362 | 0.0796 ± 0.0131 | 0.8619 ± 0.0081 | - | - | 1.3317 |
-    | `LatentNN` | torchregress | 1.3193 ± 0.0736 † | -1.4394 ± 0.2759 | 0.2190 ± 0.0345 | 1.2288 ± 0.0684 | - | - | 0.5842 |
-    | `MSE` | torchregress | 0.8481 ± 0.0096 | -0.0060 ± 0.0227 | 0.0575 ± 0.0093 | 0.8357 ± 0.0055 | - | - | 0.4446 |
-    | `MSE_NoisyPredict` | torchregress | 0.8413 ± 0.0074 | 0.0099 ± 0.0174 | 0.0587 ± 0.0075 | 0.8357 ± 0.0055 | - | - | 0.3648 |
-    | `MSE_WarmupMC` | torchregress | 1.5401 ± 0.0658 | -2.3218 ± 0.2810 | 0.1174 ± 0.0659 | 1.3980 ± 0.0350 | - | - | 1.2525 |
-    | `NoiseAware` | torchregress | 0.9081 ± 0.0101 | -0.1536 ± 0.0256 | 0.0593 ± 0.0212 | 0.8886 ± 0.0222 | - | - | 1.1858 |
-    | `ODR` | torchregress | 0.9062 ± 0.0038 | -0.1486 ± 0.0098 | 0.0633 ± 0.0080 | 0.8768 ± 0.0042 | - | - | 4.5290 |
-    | `RC` | torchregress | 0.8453 ± 0.0096 | 4.911e-04 ± 2.278e-02 | 0.0595 ± 0.0109 | 0.8465 ± 0.0073 | - | - | 0.3688 |
-    | `RC+FunctionalEIV` | torchregress | 0.9632 ± 0.0556 † | -0.3004 ± 0.1475 | 0.1119 ± 0.0242 | 1.0591 ± 0.0888 | - | - | 1.3871 |
-    | `RC+GaussianNLL` | torchregress | 0.8403 ± 0.0056 | 0.0123 ± 0.0132 | 0.0611 ± 0.0033 | - | - | - | 0.5065 |
-    | `SIMEX` | torchregress | 0.8968 ± 0.0040 | -0.1250 ± 0.0101 | 0.0789 ± 0.0096 | 0.8813 ± 0.0058 | - | - | 13.7227 |
-    | `SciPyODR` | scipy | 3.2487 ± 0.0000 | -13.7619 ± 0.0000 | 0.9548 ± 0.0000 | - | - | - | 0.2258 |
-    | `SplitCP+FunctionalEIV` | torchregress+CP | 1.2167 ± 0.1314 † | -1.0867 ± 0.4418 | 0.1730 ± 0.0734 | 1.0853 ± 0.0855 | 0.8911 ± 0.0126 | 5.3506 ± 0.8028 | 1.0509 |
-    | `SplitCP+InputNoiseMC` | torchregress+CP | 0.8350 ± 0.0024 | 0.0248 ± 0.0057 | 0.0489 ± 0.0049 | 0.8292 ± 0.0026 | 0.8544 ± 0.0212 | **3.0713 ± 0.0119** | 0.8332 |
-    | `SplitCP+MSE_WarmupMC` | torchregress+CP | 1.5383 ± 0.0398 | -2.3113 ± 0.1702 | 0.1464 ± 0.0727 | 1.3939 ± 0.0344 | 0.8922 ± 0.0255 | 6.7392 ± 0.1827 | 0.9924 |
-    | `StructuralEIV` | torchregress | 1.1907 ± 0.1146 † | -0.9954 ± 0.3773 | 0.1753 ± 0.0655 | 1.0550 ± 0.0589 | - | - | 1.7267 |
-    | `TLS` | numpy | 3.3461 ± 0.0000 | -14.6603 ± 0.0000 | 0.9726 ± 0.0000 | - | - | - | 0.0012 |
-    | `TLS_Init+FunctionalEIV` | torchregress | 3.2126 ± 0.0001 | -13.4354 ± 0.0012 | 0.9353 ± 0.0000 | 2.8858 ± 0.0001 | - | - | 1.0633 |
+    | `Clean` | torchregress | **0.2147 ± 0.0308** † | 0.9178 ± 0.0136 | **0.5311 ± 0.0081** | - | - | - | 1.5627 |
+    | `GaussianNLL` | torchregress | 0.4266 ± 0.0156 | 0.6206 ± 0.0196 | 0.5682 ± 0.0072 | 0.8579 ± 0.0127 | 0.8817 ± 0.0083 | 2.3468 ± 0.0667 | 0.9579 |
+    | `MSE` | torchregress | 0.4133 ± 0.0257 † | 0.6293 ± 0.0254 | 0.5642 ± 0.0122 | - | - | - | 0.6060 |
+    | `MixtureLine` | torchregress | 0.6669 ± 0.0000 | 0.4556 ± 0.0000 | 0.6714 ± 0.0000 | 1.0250 ± 0.0000 | 0.8967 ± 0.0000 | 2.8253 ± 0.0000 | 1.6837 |
+    | `NoiseAugmentation` | torchregress | 0.5058 ± 0.0069 | 0.4801 ± 0.0058 | 0.5912 ± 0.0056 | - | - | - | 0.6137 |
+    | `ODR` | torchregress | 0.6627 ± 0.0000 | 0.4256 ± 0.0000 | 0.7019 ± 0.0000 | - | - | - | 0.0179 |
+    | `RC` | torchregress | 0.3842 ± 0.0252 † | 0.6792 ± 0.0241 | 0.5595 ± 0.0092 | - | - | - | 0.5928 |
+    | `RC+GaussianNLL` | torchregress | 0.4020 ± 0.0149 | 0.6719 ± 0.0238 | 0.5655 ± 0.0025 | **0.8502 ± 0.0080** | 0.8800 ± 0.0109 | **2.3266 ± 0.0558** | 0.9632 |
+    | `SIMEX` | torchregress | 0.3554 ± 0.0027 | 0.8222 ± 0.0101 | 0.5645 ± 0.0025 | - | - | - | 11.1022 |
+    | `TLS` | numpy | 0.6627 ± 0.0000 | 0.4256 ± 0.0000 | 0.7019 ± 0.0000 | - | - | - | 0.0059 |
+    | `odrpack_ODR` | odrpack | 0.6627 ± 0.0000 | 0.4256 ± 0.0000 | 0.7019 ± 0.0000 | - | - | - | 0.0304 |
+    | `sklearn_OLS` | scikit-learn | 0.6667 ± 0.0000 | 0.3380 ± 0.0000 | 0.7019 ± 0.0000 | - | - | - | 0.0040 |
 
 === "synthetic_eiv_nonlinear_highnoise"
 
-    | Method | Library | RMSE ↓ | R2 ↑ | Attenuation | RMSE_clean ↓ | Coverage | IntervalScore ↓ | train_s |
+    | Method | Library | RMSE_clean ↓ | Attenuation_clean | RMSE ↓ | NLL ↓ | Coverage | IntervalScore ↓ | train_s |
     | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `EnsembleEIV` | torchregress | 0.8446 ± 0.0028 | 0.0022 ± 0.0066 | 0.0421 ± 0.0009 | 0.8302 ± 0.0007 | - | - | 1.4403 |
-    | `FunctionalEIV` | torchregress | 1.0755 ± 0.0716 † | -0.6227 ± 0.2115 | 0.1305 ± 0.0447 | 0.8843 ± 0.0128 | - | - | 1.9499 |
-    | `FunctionalEIV_MC` | torchregress | 1.2020 ± 0.0532 | -1.0234 ± 0.1774 | 0.1603 ± 0.0596 | 0.9661 ± 0.0185 | - | - | 2.2757 |
-    | `GaussianNLL+InputNoiseMC` | torchregress | 0.8328 ± 0.0003 | 0.0299 ± 0.0008 | 0.0278 ± 0.0005 | - | - | - | 1.5984 |
-    | `InputNoiseBinnedPDF` | torchregress | 0.8330 ± 0.0016 | 0.0294 ± 0.0037 | 0.0279 ± 0.0016 | 0.8310 ± 0.0010 | - | - | 1.1378 |
-    | `InputNoiseMC` | torchregress | 0.8345 ± 0.0003 | 0.0260 ± 0.0008 | 0.0279 ± 0.0002 | **0.8301 ± 0.0007** | - | - | 1.5194 |
-    | `InputNoiseMDN` | torchregress | **0.8325 ± 0.0006** | **0.0307 ± 0.0015** | 0.0292 ± 0.0006 | 0.8310 ± 0.0009 | - | - | 1.6023 |
-    | `LatentMarginalization` | torchregress | 0.9777 ± 0.0034 | -0.3370 ± 0.0094 | 0.0605 ± 0.0081 | 0.9003 ± 0.0132 | - | - | 1.6715 |
-    | `LatentNN` | torchregress | 0.9831 ± 0.0285 | -0.3525 ± 0.0780 | 0.1031 ± 0.0211 | 0.8941 ± 0.0263 | - | - | 0.7303 |
-    | `MSE` | torchregress | 0.8518 ± 0.0054 | -0.0149 ± 0.0130 | 0.0446 ± 0.0035 | 0.8336 ± 0.0032 | - | - | 0.5336 |
-    | `MSE_NoisyPredict` | torchregress | 0.8396 ± 0.0034 | 0.0140 ± 0.0081 | 0.0452 ± 0.0032 | 0.8336 ± 0.0032 | - | - | 0.4525 |
-    | `MSE_WarmupMC` | torchregress | 1.2218 ± 0.0023 | -1.0880 ± 0.0078 | 0.0399 ± 0.0243 | 1.0354 ± 0.0141 | - | - | 1.5986 |
-    | `NoiseAware` | torchregress | 0.9161 ± 0.0209 | -0.1742 ± 0.0534 | 0.0484 ± 0.0241 | 0.8955 ± 0.0104 | - | - | 1.5082 |
-    | `ODR` | torchregress | 0.8974 ± 0.0121 | -0.1265 ± 0.0304 | 0.0522 ± 0.0141 | 0.8590 ± 0.0031 | - | - | 5.4863 |
-    | `RC` | torchregress | 0.8464 ± 0.0061 | -0.0021 ± 0.0145 | 0.0410 ± 0.0074 | 0.8521 ± 0.0093 | - | - | 0.3722 |
-    | `RC+FunctionalEIV` | torchregress | 1.1378 ± 0.0805 † | -0.8170 ± 0.2510 | 0.1247 ± 0.0202 | 1.9617 ± 0.2588 | - | - | 1.6877 |
-    | `RC+GaussianNLL` | torchregress | 0.8441 ± 0.0054 | 0.0033 ± 0.0127 | 0.0405 ± 0.0056 | - | - | - | 0.6221 |
-    | `SIMEX` | torchregress | 0.9322 ± 0.0123 | -0.2156 ± 0.0322 | 0.0779 ± 0.0127 | 0.8881 ± 0.0084 | - | - | 14.3489 |
-    | `SciPyODR` | scipy | 4.1027 ± 0.0000 | -22.5434 ± 0.0000 | 1.0619 ± 0.0000 | - | - | - | 0.3995 |
-    | `SplitCP+FunctionalEIV` | torchregress+CP | 1.1872 ± 0.1217 † | -0.9853 ± 0.4015 | 0.1412 ± 0.0547 | 0.9228 ± 0.0227 | 0.8994 ± 0.0274 | 5.1387 ± 0.6854 | 1.2872 |
-    | `SplitCP+InputNoiseMC` | torchregress+CP | 0.8362 ± 0.0004 | 0.0219 ± 0.0010 | 0.0276 ± 0.0043 | 0.8323 ± 0.0005 | 0.8756 ± 0.0222 | **3.0575 ± 0.0149** | 1.0674 |
-    | `SplitCP+MSE_WarmupMC` | torchregress+CP | 1.2213 ± 0.0133 | -1.0865 ± 0.0455 | 0.0642 ± 0.0340 | 1.0256 ± 0.0100 | 0.8961 ± 0.0158 | 5.0819 ± 0.1604 | 1.1990 |
-    | `StructuralEIV` | torchregress | 1.0755 ± 0.0716 † | -0.6227 ± 0.2115 | 0.1305 ± 0.0447 | 0.8843 ± 0.0128 | - | - | 2.0095 |
-
-    Not shown: `TLS` (skipped), `TLS_Init+FunctionalEIV` (skipped).
+    | `Clean` | torchregress | **0.2147 ± 0.0308** † | 0.9178 ± 0.0136 | **0.7243 ± 0.0055** | - | - | - | 1.5502 |
+    | `GaussianNLL` | torchregress | 0.6206 ± 0.0094 | 0.3317 ± 0.0135 | 0.7455 ± 0.0020 | 1.1466 ± 0.0101 | 0.8489 ± 0.0108 | 3.0557 ± 0.0484 | 0.9454 |
+    | `MSE` | torchregress | 0.6163 ± 0.0174 | 0.3350 ± 0.0277 | 0.7426 ± 0.0047 | - | - | - | 0.5911 |
+    | `MixtureLine` | torchregress | 0.6884 ± 0.0000 | 0.5189 ± 0.0000 | 0.7440 ± 0.0000 | **1.1162 ± 0.0000** | 0.8733 ± 0.0000 | **2.9594 ± 0.0000** | 6.4342 |
+    | `NoiseAugmentation` | torchregress | 0.6964 ± 0.0019 | 0.2040 ± 0.0031 | 0.7493 ± 0.0024 | - | - | - | 0.6030 |
+    | `ODR` | torchregress | 0.6669 ± 0.0000 | 0.4193 ± 0.0000 | 0.7625 ± 0.0000 | - | - | - | 0.0187 |
+    | `RC` | torchregress | 0.5671 ± 0.0074 | 0.4696 ± 0.0109 | 0.7389 ± 0.0032 | - | - | - | 0.5841 |
+    | `RC+GaussianNLL` | torchregress | 0.5668 ± 0.0047 | 0.4690 ± 0.0059 | 0.7410 ± 0.0025 | 1.1309 ± 0.0061 | 0.8650 ± 0.0104 | 3.0255 ± 0.0360 | 0.9467 |
+    | `SIMEX` | torchregress | 0.5756 ± 0.0065 | 0.7520 ± 0.0505 | 0.7566 ± 0.0034 | - | - | - | 10.9037 |
+    | `TLS` | numpy | 0.6669 ± 0.0000 | 0.4193 ± 0.0000 | 0.7625 ± 0.0000 | - | - | - | 0.0061 |
+    | `odrpack_ODR` | odrpack | 0.6669 ± 0.0000 | 0.4193 ± 0.0000 | 0.7625 ± 0.0000 | - | - | - | 0.0817 |
+    | `sklearn_OLS` | scikit-learn | 0.7095 ± 0.0000 | 0.2102 ± 0.0000 | 0.7625 ± 0.0000 | - | - | - | 0.0038 |
 
 === "synthetic_eiv_nonlinear_veryhighnoise"
 
-    | Method | Library | RMSE ↓ | R2 ↑ | Attenuation | RMSE_clean ↓ | Coverage | IntervalScore ↓ | train_s |
+    | Method | Library | RMSE_clean ↓ | Attenuation_clean | RMSE ↓ | NLL ↓ | Coverage | IntervalScore ↓ | train_s |
     | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `EnsembleEIV` | torchregress | 0.8459 ± 0.0020 | -9.176e-04 ± 4.697e-03 | 0.0248 ± 0.0020 | **0.8392 ± 0.0000** | - | - | 1.4219 |
-    | `FunctionalEIV` | torchregress | 0.9130 ± 0.0261 | -0.1666 ± 0.0671 | 0.0516 ± 0.0080 | 0.8439 ± 0.0019 | - | - | 2.1310 |
-    | `FunctionalEIV_MC` | torchregress | 1.1411 ± 0.0084 | -0.8215 ± 0.0270 | 0.0041 ± 0.0182 | 0.9122 ± 0.0038 | - | - | 2.5495 |
-    | `GaussianNLL+InputNoiseMC` | torchregress | 0.8388 ± 0.0010 | 0.0159 ± 0.0024 | 0.0131 ± 0.0010 | - | - | - | 1.7915 |
-    | `InputNoiseBinnedPDF` | torchregress | **0.8384 ± 0.0006** | **0.0168 ± 0.0015** | 0.0133 ± 0.0007 | 0.8409 ± 0.0002 | - | - | 1.4906 |
-    | `InputNoiseMC` | torchregress | 0.8393 ± 0.0008 | 0.0146 ± 0.0020 | 0.0131 ± 0.0009 | 0.8402 ± 0.0005 | - | - | 1.5712 |
-    | `InputNoiseMDN` | torchregress | 0.8389 ± 0.0012 | 0.0157 ± 0.0029 | 0.0134 ± 0.0014 | 0.8401 ± 0.0000 | - | - | 1.5184 |
-    | `LatentMarginalization` | torchregress | 1.0214 ± 0.0075 | -0.4593 ± 0.0213 | 0.0361 ± 0.0076 | 0.8772 ± 0.0122 | - | - | 1.8497 |
-    | `LatentNN` | torchregress | 0.9353 ± 0.0179 | -0.2238 ± 0.0469 | 0.0491 ± 0.0228 | 0.8484 ± 0.0113 | - | - | 0.9743 |
-    | `MSE` | torchregress | 0.8646 ± 0.0035 | -0.0457 ± 0.0085 | 0.0163 ± 0.0031 | 0.8435 ± 0.0020 | - | - | 0.5203 |
-    | `MSE_NoisyPredict` | torchregress | 0.8474 ± 0.0057 | -0.0043 ± 0.0135 | 0.0219 ± 0.0084 | 0.8435 ± 0.0020 | - | - | 0.5241 |
-    | `MSE_WarmupMC` | torchregress | 1.1140 ± 0.0067 | -0.7358 ± 0.0209 | 0.0067 ± 0.0139 | 0.9099 ± 0.0091 | - | - | 1.7831 |
-    | `NoiseAware` | torchregress | 0.9211 ± 0.0114 | -0.1867 ± 0.0293 | 0.0202 ± 0.0163 | 0.9651 ± 0.0064 | - | - | 1.8266 |
-    | `ODR` | torchregress | 0.9003 ± 0.0075 | -0.1338 ± 0.0188 | 0.0139 ± 0.0085 | 0.8567 ± 0.0056 | - | - | 5.4045 |
-    | `RC` | torchregress | 0.8481 ± 0.0008 | -0.0061 ± 0.0018 | 0.0209 ± 0.0027 | 0.9429 ± 0.0305 | - | - | 0.5272 |
-    | `RC+FunctionalEIV` | torchregress | 1.0161 ± 0.0452 | -0.4460 ± 0.1286 | 0.0469 ± 0.0564 | 2.3465 ± 0.2611 | - | - | 1.9246 |
-    | `RC+GaussianNLL` | torchregress | 0.8442 ± 0.0029 | 0.0032 ± 0.0069 | 0.0240 ± 0.0025 | - | - | - | 0.7512 |
-    | `SIMEX` | torchregress | 0.9577 ± 0.0030 | -0.2828 ± 0.0079 | 0.0548 ± 0.0049 | 0.9077 ± 0.0149 | - | - | 20.9286 |
-    | `SciPyODR` | scipy | 6.9028 ± 0.0000 | -65.6470 ± 0.0000 | 1.1812 ± 0.0000 | - | - | - | 0.4724 |
-    | `SplitCP+FunctionalEIV` | torchregress+CP | 0.9904 ± 0.0555 † | -0.3750 ± 0.1563 | 0.0672 ± 0.0279 | 0.8440 ± 0.0012 | 0.9006 ± 0.0206 | 3.9660 ± 0.2363 | 1.3338 |
-    | `SplitCP+InputNoiseMC` | torchregress+CP | 0.8409 ± 0.0015 | 0.0110 ± 0.0035 | 0.0134 ± 0.0042 | 0.8417 ± 0.0014 | 0.8789 ± 0.0142 | **3.0956 ± 0.0055** | 1.0263 |
-    | `SplitCP+MSE_WarmupMC` | torchregress+CP | 1.1240 ± 0.0194 | -0.7673 ± 0.0613 | -0.0087 ± 0.0146 | 0.9059 ± 0.0068 | 0.8756 ± 0.0184 | 4.5495 ± 0.1103 | 1.1842 |
-    | `StructuralEIV` | torchregress | 0.9130 ± 0.0261 | -0.1666 ± 0.0671 | 0.0516 ± 0.0080 | 0.8439 ± 0.0019 | - | - | 2.1543 |
-
-    Not shown: `TLS` (skipped), `TLS_Init+FunctionalEIV` (skipped).
+    | `Clean` | torchregress | **0.2147 ± 0.0308** † | 0.9178 ± 0.0136 | 0.8186 ± 0.0074 | - | - | - | 1.4854 |
+    | `GaussianNLL` | torchregress | 0.7543 ± 0.0117 | 0.1356 ± 0.0151 | 0.8323 ± 0.0053 | 1.2773 ± 0.0074 | 0.8394 ± 0.0059 | 3.4153 ± 0.0307 | 0.9436 |
+    | `MSE` | torchregress | 0.7543 ± 0.0151 | 0.1363 ± 0.0223 | 0.8277 ± 0.0019 | - | - | - | 0.5814 |
+    | `MixtureLine` | torchregress | 0.8939 ± 0.0000 | 0.7395 ± 0.0000 | 0.8188 ± 0.0000 | **1.2082 ± 0.0000** | 0.8600 ± 0.0000 | **3.1667 ± 0.0000** | 8.5938 |
+    | `NoiseAugmentation` | torchregress | 0.7910 ± 0.0022 | 0.0738 ± 0.0026 | **0.8179 ± 0.0010** | - | - | - | 0.6029 |
+    | `ODR` | torchregress | 0.6847 ± 0.0000 | 0.4022 ± 0.0000 | 0.8183 ± 0.0000 | - | - | - | 0.0230 |
+    | `RC` | torchregress | 0.7236 ± 0.0321 | 0.3501 ± 0.0230 | 0.8212 ± 0.0029 | - | - | - | 0.5834 |
+    | `RC+GaussianNLL` | torchregress | 0.7069 ± 0.0159 | 0.3669 ± 0.0109 | 0.8202 ± 0.0009 | 1.2378 ± 0.0067 | 0.8578 ± 0.0051 | 3.2534 ± 0.0446 | 0.9795 |
+    | `SIMEX` | torchregress | 1.3042 ± 0.1093 † | 0.8679 ± 0.0299 | 1.0806 ± 0.0477 | - | - | - | 10.6984 |
+    | `TLS` | numpy | 0.6847 ± 0.0000 | 0.4022 ± 0.0000 | 0.8183 ± 0.0000 | - | - | - | 0.0059 |
+    | `odrpack_ODR` | odrpack | 0.6846 ± 0.0000 | 0.4022 ± 0.0000 | 0.8183 ± 0.0000 | - | - | - | 0.1043 |
+    | `sklearn_OLS` | scikit-learn | 0.7843 ± 0.0000 | 0.0863 ± 0.0000 | 0.8183 ± 0.0000 | - | - | - | 0.0040 |
 
 === "synthetic_eiv_veryhighnoise"
 
-    | Method | Library | RMSE ↓ | R2 ↑ | Attenuation | RMSE_clean ↓ | Coverage | IntervalScore ↓ | train_s |
+    | Method | Library | RMSE_clean ↓ | Attenuation_clean | RMSE ↓ | NLL ↓ | Coverage | IntervalScore ↓ | train_s |
     | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `EnsembleEIV` | torchregress | 0.9772 ± 0.0032 | 0.1589 ± 0.0055 | 0.1938 ± 0.0025 | 0.8470 ± 0.0156 | - | - | 1.0767 |
-    | `FunctionalEIV` | torchregress | 1.0443 ± 0.0066 | 0.0394 ± 0.0122 | 0.2611 ± 0.0505 | 0.9508 ± 0.0322 | - | - | 1.6346 |
-    | `FunctionalEIV_MC` | torchregress | 1.1340 ± 0.0114 | -0.1328 ± 0.0227 | 0.2893 ± 0.0142 | 0.8480 ± 0.0640 | - | - | 1.9580 |
-    | `GaussianNLL+InputNoiseMC` | torchregress | 0.9824 ± 0.0008 | 0.1499 ± 0.0014 | 0.1064 ± 0.0008 | - | - | - | 1.3338 |
-    | `InputNoiseBinnedPDF` | torchregress | 0.9766 ± 0.0003 | 0.1599 ± 0.0005 | 0.1192 ± 0.0017 | 0.9361 ± 0.0080 | - | - | 0.9165 |
-    | `InputNoiseMC` | torchregress | 0.9810 ± 0.0016 | 0.1522 ± 0.0028 | 0.1104 ± 0.0007 | 0.9435 ± 0.0060 | - | - | 1.1585 |
-    | `InputNoiseMDN` | torchregress | 0.9824 ± 0.0033 | 0.1499 ± 0.0058 | 0.1066 ± 0.0059 | 0.9482 ± 0.0111 | - | - | 1.1730 |
-    | `LatentMarginalization` | torchregress | 1.0397 ± 0.0015 | 0.0479 ± 0.0027 | 0.3184 ± 0.0021 | 0.6912 ± 0.0131 | - | - | 1.4113 |
-    | `LatentNN` | torchregress | 1.0421 ± 0.0096 | 0.0434 ± 0.0177 | 0.3048 ± 0.0137 | 0.7551 ± 0.0194 | - | - | 0.5864 |
-    | `MSE` | torchregress | 0.9866 ± 0.0074 | 0.1426 ± 0.0129 | 0.2013 ± 0.0050 | 0.8267 ± 0.0096 | - | - | 0.4442 |
-    | `MSE_NoisyPredict` | torchregress | **0.9723 ± 0.0033** | **0.1673 ± 0.0056** | 0.1916 ± 0.0020 | 0.8267 ± 0.0096 | - | - | 0.3617 |
-    | `MSE_WarmupMC` | torchregress | 1.1486 ± 0.0104 | -0.1621 ± 0.0210 | 0.2761 ± 0.0154 | 0.8445 ± 0.0098 | - | - | 1.3115 |
-    | `NoiseAware` | torchregress | 1.0360 ± 0.0173 | 0.0544 ± 0.0316 | 0.2224 ± 0.0046 | 0.8948 ± 0.0901 | - | - | 1.2402 |
-    | `ODR` | torchregress | 1.0073 ± 0.0141 | 0.1061 ± 0.0251 | 0.2196 ± 0.0041 | 0.8136 ± 0.0057 | - | - | 3.8233 |
-    | `RC` | torchregress | 0.9726 ± 0.0030 | 0.1668 ± 0.0051 | 0.1996 ± 0.0035 | 0.5115 ± 0.0493 | - | - | 0.3628 |
-    | `RC+FunctionalEIV` | torchregress | 1.1386 ± 0.1243 † | -0.1509 ± 0.2415 | 0.1661 ± 0.0887 | 2.0144 ± 0.6772 | - | - | 1.3668 |
-    | `RC+GaussianNLL` | torchregress | 0.9729 ± 0.0024 | 0.1662 ± 0.0041 | 0.1983 ± 0.0022 | - | - | - | 0.5071 |
-    | `SIMEX` | torchregress | 1.1833 ± 0.0142 | -0.2334 ± 0.0295 | 0.3510 ± 0.0179 | 0.7639 ± 0.0448 | - | - | 13.7155 |
-    | `SciPyODR` | scipy | 2.0700 ± 0.0000 | -2.7742 ± 0.0000 | 0.9286 ± 0.0000 | - | - | - | 0.2858 |
-    | `SplitCP+FunctionalEIV` | torchregress+CP | 1.0884 ± 0.0163 | -0.0436 ± 0.0314 | 0.2827 ± 0.0811 | 0.9273 ± 0.0202 | 0.9072 ± 0.0129 | 4.4916 ± 0.0526 | 1.0484 |
-    | `SplitCP+InputNoiseMC` | torchregress+CP | 0.9832 ± 0.0045 | 0.1484 ± 0.0078 | 0.1084 ± 0.0073 | 0.9471 ± 0.0029 | 0.9072 ± 0.0258 | **4.0141 ± 0.0348** | 0.8936 |
-    | `SplitCP+MSE_WarmupMC` | torchregress+CP | 1.1689 ± 0.0109 | -0.2036 ± 0.0225 | 0.2538 ± 0.0215 | 0.8515 ± 0.0278 | 0.8672 ± 0.0242 | 4.8269 ± 0.0313 | 1.0104 |
-    | `StructuralEIV` | torchregress | 1.0443 ± 0.0066 | 0.0394 ± 0.0122 | 0.2611 ± 0.0505 | 0.9508 ± 0.0322 | - | - | 1.7251 |
-    | `TLS` | numpy | 2.0700 ± 0.0000 | -2.7744 ± 0.0000 | 0.9287 ± 0.0000 | - | - | - | 0.0013 |
-    | `TLS_Init+FunctionalEIV` | torchregress | 1.6124 ± 0.0001 | -1.2902 ± 0.0004 | 0.7012 ± 0.0001 | **0.3589 ± 0.0000** | - | - | 1.0552 |
-
-=== "folktables_eiv"
-
-    | Method | Library | RMSE ↓ | R2 ↑ | Attenuation | RMSE_clean ↓ | Coverage | IntervalScore ↓ | train_s |
-    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `EnsembleEIV` | torchregress | 58681.2 ± 42.9 | 0.3505 ± 0.0010 | 0.3742 ± 0.0152 | 58530.9 ± 54.2 | - | - | 53.9879 |
-    | `FunctionalEIV` | torchregress | 59437.5 ± 167.4 | 0.3336 ± 0.0038 | 0.3840 ± 0.0160 | 59477.3 ± 290.2 | - | - | 136.1 |
-    | `FunctionalEIV_MC` | torchregress | 61388.8 ± 59.0 | 0.2891 ± 0.0014 | 0.3342 ± 0.0209 | 59612.5 ± 465.9 | - | - | 123.8 |
-    | `GaussianNLL+InputNoiseMC` | torchregress | 58773.4 ± 93.5 | 0.3484 ± 0.0021 | 0.3331 ± 0.0079 | - | - | - | 68.6805 |
-    | `InputNoiseBinnedPDF` | torchregress | 1.134e+05 ± 1.210e+03 | -1.4263 ± 0.0518 | 0.9873 ± 0.0073 | 1.132e+05 ± 1.220e+03 | - | - | 55.5264 |
-    | `InputNoiseMC` | torchregress | 58502.8 ± 49.7 | 0.3544 ± 0.0011 | 0.3687 ± 0.0148 | 58395.5 ± 44.1 | - | - | 50.2925 |
-    | `InputNoiseMDN` | torchregress | **58192.2 ± 156.9** | **0.3612 ± 0.0034** | 0.3715 ± 0.0085 | **58082.9 ± 159.6** | - | - | 83.7023 |
-    | `LatentMarginalization` | torchregress | 90834.7 ± 5824.9 † | -0.5606 ± 0.1988 | 0.5226 ± 0.0393 | 91593.4 ± 6373.8 | - | - | 62.3922 |
-    | `LatentNN` | torchregress | 65672.5 ± 2717.6 | 0.1855 ± 0.0681 | 0.4277 ± 0.0387 | 63862.5 ± 2592.7 | - | - | 68.2521 |
-    | `MSE` | torchregress | 58697.3 ± 309.0 | 0.3501 ± 0.0069 | 0.3861 ± 0.0270 | 58571.6 ± 266.9 | - | - | 37.1245 |
-    | `MSE_NoisyPredict` | torchregress | 58624.2 ± 298.8 | 0.3517 ± 0.0066 | 0.3835 ± 0.0266 | 58571.6 ± 266.9 | - | - | 42.7420 |
-    | `MSE_WarmupMC` | torchregress | 60826.9 ± 512.5 | 0.3020 ± 0.0117 | 0.3558 ± 0.0285 | 59418.8 ± 422.6 | - | - | 93.8261 |
-    | `NoiseAware` | torchregress | 58718.1 ± 151.6 | 0.3496 ± 0.0034 | 0.3865 ± 0.0111 | 58598.3 ± 165.9 | - | - | 85.8252 |
-    | `ODR` | torchregress | 1.148e+05 ± 1.545e+04 † | -1.5168 ± 0.6807 | 0.5006 ± 0.1423 | 91545.8 ± 14425.9 | - | - | 477.7 |
-    | `RC` | torchregress | 58767.6 ± 369.9 | 0.3485 ± 0.0082 | 0.3893 ± 0.0277 | 58601.5 ± 360.8 | - | - | 43.5110 |
-    | `RC+FunctionalEIV` | torchregress | 58960.2 ± 299.7 | 0.3443 ± 0.0067 | 0.3877 ± 0.0263 | 58848.8 ± 277.1 | - | - | 129.9 |
-    | `RC+GaussianNLL` | torchregress | 58720.2 ± 83.0 | 0.3496 ± 0.0018 | 0.3373 ± 0.0051 | - | - | - | 56.2310 |
-    | `SIMEX` | torchregress | 60550.6 ± 372.1 | 0.3084 ± 0.0085 | 0.4027 ± 0.0196 | 60296.0 ± 354.6 | - | - | 1081.8 |
-    | `SciPyODR` | scipy | 62134.0 ± 0.0 | 0.2718 ± 0.0000 | 0.2943 ± 0.0000 | - | - | - | 9187.1 |
-    | `SplitCP+FunctionalEIV` | torchregress+CP | 60016.5 ± 481.3 | 0.3205 ± 0.0109 | 0.3752 ± 0.0101 | 59743.3 ± 332.8 | 0.8997 ± 0.0019 | 2.744e+05 ± 1.582e+03 | 99.4871 |
-    | `SplitCP+InputNoiseMC` | torchregress+CP | 58788.8 ± 306.9 | 0.3481 ± 0.0068 | 0.3735 ± 0.0165 | 58701.8 ± 308.5 | 0.8992 ± 0.0020 | **2.706e+05 ± 2.846e+03** | 39.2224 |
-    | `SplitCP+MSE_WarmupMC` | torchregress+CP | 61017.5 ± 564.9 | 0.2977 ± 0.0130 | 0.3488 ± 0.0277 | 59884.2 ± 499.2 | 0.9005 ± 0.0022 | 2.834e+05 ± 3.413e+03 | 71.5374 |
-    | `StructuralEIV` | torchregress | 59437.5 ± 167.4 | 0.3336 ± 0.0038 | 0.3840 ± 0.0160 | 59477.3 ± 290.2 | - | - | 147.5 |
-
-    Not shown: `TLS` (skipped), `TLS_Init+FunctionalEIV` (skipped).
+    | `Clean` | torchregress | **0.1267 ± 0.0014** | 0.9778 ± 0.0058 | 0.9733 ± 0.0024 | - | - | - | 1.6097 |
+    | `GaussianNLL` | torchregress | 0.7975 ± 0.0185 | 0.2641 ± 0.0195 | 0.9806 ± 0.0028 | 1.4387 ± 0.0071 | 0.8767 ± 0.0029 | 4.1076 ± 0.0297 | 1.0431 |
+    | `MSE` | torchregress | 0.8036 ± 0.0187 | 0.2587 ± 0.0179 | 0.9806 ± 0.0034 | - | - | - | 0.5933 |
+    | `MixtureLine` | torchregress | 0.2910 ± 0.0000 | 0.9416 ± 0.0000 | 0.9622 ± 0.0000 | **1.3847 ± 0.0000** | 0.9083 ± 0.0000 | **3.9303 ± 0.0000** | 8.4517 |
+    | `NoiseAugmentation` | torchregress | 0.9106 ± 0.0047 | 0.1485 ± 0.0035 | 0.9806 ± 0.0028 | - | - | - | 0.6339 |
+    | `ODR` | torchregress | 0.2685 ± 0.0000 | 0.9362 ± 0.0000 | 0.9613 ± 0.0000 | - | - | - | 0.0350 |
+    | `RC` | torchregress | 0.4978 ± 0.0196 | 0.8516 ± 0.0658 | 0.9703 ± 0.0020 | - | - | - | 0.5475 |
+    | `RC+GaussianNLL` | torchregress | 0.4900 ± 0.0414 † | 0.8810 ± 0.0510 | 0.9731 ± 0.0021 | 1.4079 ± 0.0052 | 0.8944 ± 0.0025 | 4.0294 ± 0.0213 | 0.8854 |
+    | `SIMEX` | torchregress | 1.2575 ± 0.1854 † | 1.4754 ± 0.1239 | 1.0894 ± 0.1014 | - | - | - | 10.9596 |
+    | `TLS` | numpy | 0.2685 ± 0.0000 | 0.9362 ± 0.0000 | 0.9613 ± 0.0000 | - | - | - | 0.0069 |
+    | `odrpack_ODR` | odrpack | 0.2685 ± 0.0000 | 0.9362 ± 0.0000 | 0.9613 ± 0.0000 | - | - | - | 0.4334 |
+    | `sklearn_OLS` | scikit-learn | 0.8522 ± 0.0000 | 0.2016 ± 0.0000 | **0.9603 ± 0.0000** | - | - | - | 0.0043 |
 
 ??? note "Methods in `eiv`"
 
     | Method | Library | Description |
     | --- | --- | ---: |
-    | `EnsembleEIV` | torchregress | MLP + EnsembleEIVLoss — Monte-Carlo input perturbation averaging [per-obs σ on heteroscedastic sets, per-band fallback] |
-    | `FunctionalEIV` | torchregress | MLP + FunctionalEIVLoss — analytical gradient-based variance propagation [per-obs σ on heteroscedastic sets, per-band f… |
-    | `FunctionalEIV_MC` | torchregress | MLP + FunctionalEIVLoss(monte_carlo=True) — MC sample covariance, no Jacobian [per-obs σ on heteroscedastic sets, per-b… |
-    | `GaussianNLL+InputNoiseMC` | torchregress | MLP(mean+logvar) + InputNoiseMC→GaussianNLL — MC perturbation of probabilistic model; test-time moment-matching [per-ob… |
-    | `InputNoiseBinnedPDF` | torchregress | MLP + InputNoiseBinnedPDFLoss — nonparametric binned-PDF marginalization [per-obs σ on heteroscedastic sets, per-band f… |
-    | `InputNoiseMC` | torchregress | MLP + InputNoiseMarginalizationLoss(MSE) — proper MC marginalisation over input noise [per-obs σ on heteroscedastic set… |
-    | `InputNoiseMDN` | torchregress | MDN head + InputNoiseMDNLoss — multimodal EIV marginalization [per-obs σ on heteroscedastic sets, per-band fallback] |
-    | `LatentMarginalization` | torchregress | MLP + LatentMarginalizationLoss — analytic Gaussian marginalization |
-    | `LatentNN` | torchregress | LatentNN — jointly optimises model + per-sample latent clean inputs (Gaussian penalty); test-time MC marginalization |
-    | `MSE` | torchregress | MLP + WeightedMSELoss — plain baseline (no EIV correction) |
-    | `MSE_NoisyPredict` | torchregress | MSE-trained MLP + NoisyInputPredictor — MC averaging at inference time only [per-obs σ on heteroscedastic sets, per-ban… |
-    | `MSE_WarmupMC` | torchregress | MSE pre-training (config.warmup_epochs, default 20) → FunctionalEIV_MC — warmup avoids early-phase MC gradient noise; d… |
-    | `NoiseAware` | torchregress | NoiseAwareRegressor — error-aware feature encoder (SNR, quality gates) + MLP backbone |
-    | `ODR` | torchregress | MLP + OrthogonalDistanceRegressionLoss — iterative latent-x optimisation [per-obs σ on heteroscedastic sets, per-band f… |
-    | `RC` | torchregress | RegressionCalibration — pre-processing input calibration via reliability matrix |
-    | `RC+FunctionalEIV` | torchregress | RC pre-processing + FunctionalEIVLoss on calibrated inputs — algorithmic chaining: does EIV loss help after RC? |
-    | `RC+GaussianNLL` | torchregress | RC pre-processing + GaussianNLL on calibrated inputs — pipeline approach to probabilistic EIV |
-    | `SIMEX` | torchregress | SIMEX — simulation-extrapolation with matched-noise prediction fix (perturbs test inputs per λ level) |
-    | `SciPyODR` | scipy | scipy.odr.ODR — classical orthogonal distance regression (external, linear model) |
-    | `SplitCP+FunctionalEIV` | torchregress+CP | FunctionalEIV + split-conformal intervals (90% q_quantile on 25% held-out calibration residuals) |
-    | `SplitCP+InputNoiseMC` | torchregress+CP | InputNoiseMC + split-conformal intervals (90% q_quantile on 25% held-out calibration residuals) |
-    | `SplitCP+MSE_WarmupMC` | torchregress+CP | MSE_WarmupMC + split-conformal intervals (90% q_quantile on 25% held-out calibration residuals) — tests whether warmup … |
-    | `StructuralEIV` | torchregress | MLP + StructuralEIVLoss — full cross-covariance structural model [per-obs σ on heteroscedastic sets, per-band fallback] |
-    | `TLS` | numpy | Noise-weighted Total Least Squares via SVD (columns scaled by sigma_x / sigma_y; Deming for one feature) — self-contain… |
-    | `TLS_Init+FunctionalEIV` | torchregress | Linear model initialised to TLS solution → FunctionalEIV fine-tune — ⚠️ INVESTIGATED: TLS β is NOT preserved; β drifts … |
+    | `Clean` | torchregress | MLP + MSE on the clean inputs: what the corrections aim at |
+    | `GaussianNLL` | torchregress | MLP + GaussianNLLLoss on the noisy inputs |
+    | `MSE` | torchregress | MLP + MSE on the noisy inputs |
+    | `MixtureLine` | torchregress | line; likelihood of a mixture of 3 normal laws for the clean inputs, L-BFGS |
+    | `NoiseAugmentation` | torchregress | MLP + MSE, noise added once more to every batch |
+    | `ODR` | torchregress | line; OrthogonalDistanceRegressionLoss, L-BFGS |
+    | `RC` | torchregress | MLP + MSE on RegressionCalibration inputs |
+    | `RC+GaussianNLL` | torchregress | MLP + GaussianNLLLoss on RegressionCalibration inputs |
+    | `SIMEX` | torchregress | simex around the MLP: 5 noise levels, 4 replicates, 18 networks |
+    | `TLS` | numpy | line; total least squares by SVD in units of the noise (numpy) |
+    | `bces` | bces | line; BCES(Y\|X), moments corrected for the noise |
+    | `odrpack_ODR` | odrpack | line; ODRPACK95, the successor of scipy.odr |
+    | `sklearn_OLS` | scikit-learn | line; ordinary least squares on the noisy inputs |
 
 ## Zero-inflated targets (Tweedie)
 
-`tweedie`: 2 datasets, 8 methods.
+`tweedie`: 2 datasets, 6 methods.
 
 === "insurance_claims"
 
-    | Method | Library | RMSE ↓ | R2 ↑ | TweedieDeviance ↓ | ZeroFracPred | train_s |
-    | --- | --- | ---: | ---: | ---: | ---: | ---: |
-    | `BoxCox` | torchregress | 0.2429 ± 0.0000 | -0.0508 ± 0.0002 | non-finite (3) | 0.9968 ± 0.0006 | 23.8155 |
-    | `CompoundPoisson` | torchregress | 0.2369 ± 0.0002 | 2.188e-04 ± 1.631e-03 | 1.4417 ± 0.0224 | 2.222e-04 ± 3.849e-04 | 6.1226 |
-    | `CompoundPoisson_Linear` | torchregress | **0.2361 ± 0.0000** | **0.0072 ± 0.0000** | **1.4131 ± 0.0000** | 0.0000 ± 0.0000 | 0.0440 |
-    | `LogT` | torchregress | 0.2429 ± 0.0000 | -0.0508 ± 0.0002 | non-finite (3) | 0.9968 ± 0.0006 | 24.4401 |
-    | `SqrtT` | torchregress | 0.2456 ± 0.0020 | -0.0740 ± 0.0172 | non-finite (3) | 0.2966 ± 0.0117 | 24.1277 |
-    | `Tweedie` | torchregress | 0.2369 ± 0.0002 | 2.188e-04 ± 1.631e-03 | 1.4417 ± 0.0224 | 2.222e-04 ± 3.849e-04 | 6.1732 |
-    | `Tweedie_Linear` | torchregress | **0.2361 ± 0.0000** | **0.0072 ± 0.0000** | **1.4131 ± 0.0000** | 0.0000 ± 0.0000 | 0.1908 |
-    | `statsmodels_GLM` | statsmodels | 0.2361 ± 0.0000 | 0.0071 ± 0.0000 | 1.4133 ± 0.0000 | 0.0000 ± 0.0000 | 0.5293 |
-
-    Not shown: `Gamma` (skipped), `Gamma_Linear` (skipped), `InverseGaussian` (skipped).
+    | Method | Library | TweedieDeviance ↓ | RMSE ↓ | MAE ↓ | R2 ↑ | TotalRatio | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `MSE` | torchregress | 0.3203 ± 0.0013 | 0.2354 ± 0.0001 | **0.0894 ± 0.0022** | 0.0134 ± 0.0004 | 0.7914 ± 0.0494 | 1.7175 |
+    | `Tweedie` | torchregress | 0.3179 ± 0.0031 | 0.2355 ± 0.0003 | 0.0945 ± 0.0043 | 0.0125 ± 0.0027 | 0.9046 ± 0.0849 | 2.1357 |
+    | `Tweedie_Linear` | torchregress | 0.3143 ± 0.0000 | 0.2347 ± 0.0000 | 0.0961 ± 0.0000 | 0.0191 ± 0.0000 | 0.9555 ± 0.0000 | 1.0085 |
+    | `lightgbm_Tweedie` | lightgbm | **0.3055 ± 0.0000** | 0.2355 ± 0.0000 | 0.1008 ± 0.0000 | 0.0121 ± 0.0000 | 1.0612 ± 0.0000 | 0.2151 |
+    | `sklearn_TweedieRegressor` | scikit-learn | 0.3143 ± 0.0000 | **0.2347 ± 0.0000** | 0.0961 ± 0.0000 | **0.0191 ± 0.0000** | 0.9555 ± 0.0000 | 0.0083 |
+    | `statsmodels_GLM` | statsmodels | 0.3143 ± 0.0000 | 0.2347 ± 0.0000 | 0.0961 ± 0.0000 | 0.0191 ± 0.0000 | 0.9555 ± 0.0000 | 0.3675 |
 
 === "synthetic_tweedie"
 
-    | Method | Library | RMSE ↓ | R2 ↑ | TweedieDeviance ↓ | ZeroFracPred | train_s |
-    | --- | --- | ---: | ---: | ---: | ---: | ---: |
-    | `BoxCox` | torchregress | 1.2631 ± 0.0126 | 0.4117 ± 0.0117 | 2.3327 ± 0.0584 | 0.0000 ± 0.0000 | 2.5475 |
-    | `CompoundPoisson` | torchregress | 1.1557 ± 0.0036 | 0.5075 ± 0.0031 | 0.7387 ± 0.0020 | 0.0000 ± 0.0000 | 2.4411 |
-    | `CompoundPoisson_Linear` | torchregress | 1.1060 ± 0.0000 | 0.5489 ± 0.0000 | **0.7174 ± 0.0000** | 0.0000 ± 0.0000 | 0.0121 |
-    | `LogT` | torchregress | 1.2631 ± 0.0126 | 0.4117 ± 0.0117 | 2.3327 ± 0.0584 | 0.0000 ± 0.0000 | 2.5337 |
-    | `SqrtT` | torchregress | 1.1717 ± 0.0186 | 0.4937 ± 0.0161 | 0.8291 ± 0.0280 | 0.0000 ± 0.0000 | 2.6480 |
-    | `Tweedie` | torchregress | 1.1557 ± 0.0036 | 0.5075 ± 0.0031 | 0.7387 ± 0.0020 | 0.0000 ± 0.0000 | 2.3237 |
-    | `Tweedie_Linear` | torchregress | 1.1060 ± 0.0000 | 0.5489 ± 0.0000 | **0.7174 ± 0.0000** | 0.0000 ± 0.0000 | 0.1291 |
-    | `statsmodels_GLM` | statsmodels | **1.1060 ± 0.0000** | **0.5489 ± 0.0000** | 0.7174 ± 0.0000 | 0.0000 ± 0.0000 | 0.0122 |
-
-    Not shown: `Gamma` (skipped), `Gamma_Linear` (skipped), `InverseGaussian` (skipped).
+    | Method | Library | TweedieDeviance ↓ | RMSE ↓ | MAE ↓ | R2 ↑ | TotalRatio | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `MSE` | torchregress | 0.7474 ± 0.0077 | 1.1585 ± 0.0180 | 0.7560 ± 0.0108 | 0.5050 ± 0.0154 | 0.9516 ± 0.0461 | 0.4927 |
+    | `Tweedie` | torchregress | 0.7439 ± 0.0132 | 1.1752 ± 0.0155 | 0.7599 ± 0.0080 | 0.4906 ± 0.0134 | 0.9557 ± 0.0079 | 0.3906 |
+    | `Tweedie_Linear` | torchregress | **0.7174 ± 0.0000** | **1.1060 ± 0.0000** | 0.7314 ± 0.0000 | **0.5489 ± 0.0000** | 0.9435 ± 0.0000 | 1.0222 |
+    | `lightgbm_Tweedie` | lightgbm | 0.7639 ± 0.0000 | 1.2022 ± 0.0000 | 0.7484 ± 0.0000 | 0.4671 ± 0.0000 | 0.8721 ± 0.0000 | 0.0774 |
+    | `sklearn_TweedieRegressor` | scikit-learn | 0.7174 ± 0.0000 | 1.1060 ± 0.0000 | 0.7314 ± 0.0000 | 0.5489 ± 0.0000 | 0.9435 ± 0.0000 | 0.0064 |
+    | `statsmodels_GLM` | statsmodels | 0.7174 ± 0.0000 | 1.1060 ± 0.0000 | **0.7314 ± 0.0000** | 0.5489 ± 0.0000 | 0.9435 ± 0.0000 | 0.3414 |
 
 ??? note "Methods in `tweedie`"
 
     | Method | Library | Description |
     | --- | --- | ---: |
-    | `BoxCox` | torchregress | MLP + BoxCoxTransformLoss (λ=0 log-warp + MSE) |
-    | `CompoundPoisson` | torchregress | MLP + torchregress.CompoundPoissonLoss on log-mean |
-    | `CompoundPoisson_Linear` | torchregress | linear model + CompoundPoissonLoss via LBFGS — parity with statsmodels GLM |
-    | `LogT` | torchregress | MLP + LogTransformLoss (log warp + MSE, inverted at predict) |
-    | `SqrtT` | torchregress | MLP + SqrtTransformLoss (variance-stabilizing warp + MSE) |
-    | `Tweedie` | torchregress | MLP + torchregress.TweedieLoss on log-mean |
-    | `Tweedie_Linear` | torchregress | linear model + TweedieLoss via LBFGS — parity with statsmodels GLM |
-    | `statsmodels_GLM` | statsmodels | GLM(family=Tweedie, link=log) via IRLS — gold-standard ground truth |
+    | `MSE` | torchregress | same network, squared error |
+    | `Tweedie` | torchregress | network for the log of the mean, early stopping on 10% |
+    | `Tweedie_Linear` | torchregress | log-linear mean, L-BFGS |
+    | `lightgbm_Tweedie` | lightgbm | boosted trees for the log of the mean, early stopping on 20% |
+    | `sklearn_TweedieRegressor` | scikit-learn | log-linear mean, L-BFGS, no penalty |
+    | `statsmodels_GLM` | statsmodels | log-linear mean, reweighted least squares |
 
 ## Censored targets
 
-`censored`: 2 datasets, 5 methods.
+`censored`: 2 datasets, 7 methods.
 
 === "survset_hdfail"
 
-    | Method | Library | RMSE ↓ | MAE ↓ | Concordance ↑ | ObservedMAE ↓ | train_s |
-    | --- | --- | ---: | ---: | ---: | ---: | ---: |
-    | `AFT` | torchregress | 849.9 ± 0.5 | 669.1 ± 0.7 | 0.8913 ± 0.0015 | 711.7 ± 0.3 | 13.2462 |
-    | `CensoredGaussianNLL` | torchregress | 1108.8 ± 837.1 † | 1006.1 ± 839.9 | 0.7177 ± 0.0202 | 819.8 ± 712.1 | 15.2971 |
-    | `CensoredQuantile` | torchregress | 626.3 ± 6.1 | 465.2 ± 5.9 | 0.7922 ± 0.0035 | 362.3 ± 4.6 | 11.3040 |
-    | `MSE` | torchregress | **285.2 ± 0.2** | **201.4 ± 0.3** | 0.7320 ± 0.0022 | **230.7 ± 4.2** | 7.0742 |
-    | `lifelines_LogNormalAFT` | lifelines | 6353.3 ± 0.0 | 5523.9 ± 0.0 | **0.8943 ± 0.0000** | 1803.4 ± 0.0 | 0.6843 |
+    | Method | Library | RMSE ↓ | CRPS ↓ | NLL_Censored ↓ | PIT_KS_Censored ↓ | Concordance ↑ | ObservedMAE ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `AFT` | torchregress | - | - | 0.4597 ± 0.0048 | 0.0112 ± 0.0015 | 0.8849 ± 0.0018 | 33162.5 ± 26404.2 | 4.8381 |
+    | `AFT_Linear` | torchregress | - | - | 0.4763 ± 0.0000 | 0.0146 ± 0.0000 | **0.8944 ± 0.0000** | 2232.4 ± 0.0 | 0.1653 |
+    | `CensoredGaussianNLL` | torchregress | - | - | **0.4442 ± 0.0021** | **0.0111 ± 0.0019** | 0.8862 ± 0.0033 | 793.3 ± 21.7 | 7.5144 |
+    | `CensoredQuantile` | torchregress | - | - | - | - | 0.7944 ± 0.0033 | 350.7 ± 7.3 | 5.5119 |
+    | `MSE` | torchregress | - | - | - | - | 0.7013 ± 0.0182 | **227.6 ± 5.4** | 4.8711 |
+    | `lifelines_LogNormalAFT` | lifelines | - | - | 0.4763 ± 0.0000 | 0.0146 ± 0.0000 | **0.8944 ± 0.0000** | 2232.4 ± 0.0 | 1.8000 |
+    | `ngboost_LogNormal` | ngboost | - | - | 0.4859 ± 0.0010 | 0.0204 ± 0.0035 | 0.8610 ± 0.0043 | 985.5 ± 29.2 | 16.5834 |
 
 === "synthetic_censored"
 
-    | Method | Library | RMSE ↓ | MAE ↓ | Concordance ↑ | ObservedMAE ↓ | train_s |
-    | --- | --- | ---: | ---: | ---: | ---: | ---: |
-    | `AFT` | torchregress | 3.6900 ± 0.5031 † | 3.5052 ± 0.2778 | 0.8498 ± 0.0376 | 3.7662 ± 0.8035 | 1.4116 |
-    | `CensoredGaussianNLL` | torchregress | 0.5081 ± 0.0085 | 0.3277 ± 0.0053 | 0.9519 ± 0.0002 | 0.1733 ± 0.0023 | 1.4304 |
-    | `CensoredQuantile` | torchregress | 0.3206 ± 0.0106 | 0.2332 ± 0.0043 | 0.9509 ± 0.0002 | 0.1687 ± 0.0028 | 1.1709 |
-    | `MSE` | torchregress | **0.1811 ± 0.0028** | **0.1369 ± 0.0016** | 0.9506 ± 0.0010 | **0.1646 ± 0.0013** | 0.4416 |
-    | `lifelines_LogNormalAFT` | lifelines | 1.1939 ± 0.0000 | 0.6379 ± 0.0000 | **0.9567 ± 0.0000** | 0.1966 ± 0.0000 | 0.2839 |
+    | Method | Library | RMSE ↓ | CRPS ↓ | NLL_Censored ↓ | PIT_KS_Censored ↓ | Concordance ↑ | ObservedMAE ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `AFT` | torchregress | 1.9271 ± 0.1662 † | 0.5144 ± 0.0497 | -0.4292 ± 0.0073 | 0.0484 ± 0.0270 | 0.9503 ± 0.0005 | 0.1347 ± 0.0068 | 0.9338 |
+    | `AFT_Linear` | torchregress | 0.8133 ± 0.0000 | **0.2417 ± 0.0000** | **-0.5923 ± 0.0000** | **0.0259 ± 0.0000** | **0.9566 ± 0.0000** | **0.1165 ± 0.0000** | 0.0426 |
+    | `CensoredGaussianNLL` | torchregress | 2.8814 ± 0.0523 | 0.7872 ± 0.0282 | -0.3334 ± 0.0119 | 0.0708 ± 0.0292 | 0.9494 ± 0.0009 | 0.1331 ± 0.0041 | 1.2563 |
+    | `CensoredQuantile` | torchregress | 3.0651 ± 0.0494 | - | - | - | 0.9484 ± 0.0001 | 0.1277 ± 0.0040 | 0.8527 |
+    | `MSE` | torchregress | 3.5194 ± 0.0077 | - | - | - | 0.9490 ± 0.0003 | 0.1213 ± 0.0022 | 2.0091 |
+    | `lifelines_LogNormalAFT` | lifelines | **0.8133 ± 0.0000** | 0.2417 ± 0.0000 | -0.5923 ± 0.0000 | 0.0259 ± 0.0000 | **0.9566 ± 0.0000** | 0.1165 ± 0.0000 | 0.4392 |
+    | `ngboost_LogNormal` | ngboost | 2.4179 ± 0.0072 | 0.6048 ± 0.0036 | -0.3772 ± 0.0180 | 0.0860 ± 0.0044 | 0.9466 ± 0.0019 | 0.1730 ± 0.0040 | 7.5835 |
 
 ??? note "Methods in `censored`"
 
     | Method | Library | Description |
     | --- | --- | ---: |
-    | `AFT` | torchregress | MLP + AFTLoss — log-normal accelerated failure time model |
-    | `CensoredGaussianNLL` | torchregress | MLP + CensoredGaussianNLLLoss — censored Gaussian NLL with right-censoring support |
-    | `CensoredQuantile` | torchregress | MLP + CensoredQuantileLoss (τ=0.5) — censored median regression |
-    | `MSE` | torchregress | MLP + WeightedMSELoss — plain baseline (ignores censoring) |
-    | `lifelines_LogNormalAFT` | lifelines | lifelines.LogNormalAFTFitter — log-normal AFT (parametric, external) |
+    | `AFT` | torchregress | nll(censor(Normal, high=log limit), log y): a log-normal law |
+    | `AFT_Linear` | torchregress | linear log-normal law, L-BFGS, penalty 0.01 |
+    | `CensoredGaussianNLL` | torchregress | nll(censor(Normal, high=limit), y) |
+    | `CensoredQuantile` | torchregress | MultiQuantileLoss([0.5]) with predictions capped at the limits |
+    | `MSE` | torchregress | WeightedMSELoss, the censoring ignored |
+    | `lifelines_LogNormalAFT` | lifelines | LogNormalAFTFitter(penalizer=0.01) |
+    | `ngboost_LogNormal` | ngboost | NGBSurvival(Dist=LogNormal) |
 
 ## Ordinal targets
 
-`ordinal`: 2 datasets, 7 methods.
+`ordinal`: 2 datasets, 12 methods.
 
 === "folktables_decile"
 
-    | Method | Library | MAE ↓ | Accuracy ↑ | QWK ↑ | ClassMAE ↓ | train_s |
-    | --- | --- | ---: | ---: | ---: | ---: | ---: |
-    | `CORAL` | torchregress | 1.5194 ± 0.0107 | 0.2549 ± 0.0023 | 0.7152 ± 0.0046 | 1.5194 ± 0.0107 | 70.8022 |
-    | `CumulativeLink` | torchregress | 1.4660 ± 0.0060 | 0.2705 ± 0.0031 | 0.7224 ± 0.0005 | 1.4660 ± 0.0060 | 47.9532 |
-    | `CumulativeLinkEnsemble` | torchregress | **1.4361 ± 0.0042** | 0.2449 ± 0.0011 | 0.7252 ± 0.0020 | **1.4361 ± 0.0042** | 178.2 |
-    | `DiscreteWasserstein1` | torchregress | 1.6371 ± 0.0779 | 0.1842 ± 0.0094 | 0.6424 ± 0.0391 | 1.6371 ± 0.0779 | 52.0280 |
-    | `MSE` | torchregress | 3.7199 ± 0.0025 | 0.1238 ± 0.0054 | 0.0205 ± 0.0044 | 3.7199 ± 0.0025 | 21.4428 |
-    | `OrdinalCrossEntropy` | torchregress | 1.5956 ± 0.0134 | 0.2763 ± 0.0034 | 0.6981 ± 0.0047 | 1.5956 ± 0.0134 | 52.6119 |
-    | `statsmodels_OrderedModel` | statsmodels | 1.5238 ± 0.0000 | **0.2778 ± 0.0000** | **0.7300 ± 0.0000** | 1.5238 ± 0.0000 | 28.3223 |
+    | Method | Library | Accuracy ↑ | MAE ↓ | QWK ↑ | LogLoss ↓ | RPS ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `AllThreshold_Linear` | torchregress | 0.2699 ± 0.0001 | 1.4636 ± 0.0001 | 0.7019 ± 0.0000 | 1.8992 ± 0.0002 | 1.0349 ± 0.0000 | 0.0694 |
+    | `CORAL` | torchregress | 0.2712 ± 0.0054 | 1.4054 ± 0.0069 | 0.7322 ± 0.0016 | 1.8726 ± 0.0026 | 0.9938 ± 0.0037 | 2.7551 |
+    | `CORN` | coral-pytorch | 0.3003 ± 0.0040 | 1.3929 ± 0.0032 | 0.7290 ± 0.0008 | 1.8336 ± 0.0017 | 0.9832 ± 0.0029 | 5.3771 |
+    | `CrossEntropy` | torchregress | 0.2951 ± 0.0029 | 1.3851 ± 0.0070 | 0.7327 ± 0.0009 | 1.8338 ± 0.0031 | 0.9807 ± 0.0020 | 2.9888 |
+    | `CumulativeLink` | torchregress | 0.2983 ± 0.0019 | 1.3828 ± 0.0062 | 0.7292 ± 0.0021 | 1.8331 ± 0.0007 | 0.9792 ± 0.0037 | 2.4349 |
+    | `CumulativeLinkEnsemble` | torchregress | **0.3016 ± 0.0038** | **1.3778 ± 0.0029** | **0.7345 ± 0.0017** | **1.8204 ± 0.0030** | **0.9722 ± 0.0023** | 6.4469 |
+    | `DiscreteWasserstein1` | torchregress | 0.1868 ± 0.0220 † | 1.5975 ± 0.0888 | 0.6601 ± 0.0478 | 19.8619 ± 1.4779 | 1.5503 ± 0.0922 | 5.5821 |
+    | `GaussianNLL` | torchregress | 0.2701 ± 0.0014 | 1.4328 ± 0.0025 | 0.7162 ± 0.0009 | 1.9173 ± 0.0072 | 1.0065 ± 0.0025 | 3.4689 |
+    | `ProportionalOdds_Linear` | torchregress | 0.2778 ± 0.0003 | 1.4617 ± 0.0003 | 0.7037 ± 0.0001 | 1.8968 ± 0.0005 | 1.0325 ± 0.0000 | 1.1538 |
+    | `RankedProbability` | torchregress | 0.2940 ± 0.0043 | 1.3971 ± 0.0076 | 0.7331 ± 0.0063 | 1.8546 ± 0.0101 | 0.9897 ± 0.0058 | 3.9985 |
+    | `mord_LogisticAT` | mord | 0.2702 ± 0.0000 | 1.4638 ± 0.0000 | 0.7019 ± 0.0000 | 1.8999 ± 0.0000 | 1.0349 ± 0.0000 | 1.1411 |
+    | `statsmodels_OrderedModel` | statsmodels | 0.2778 ± 0.0000 | 1.4615 ± 0.0000 | 0.7037 ± 0.0000 | 1.8966 ± 0.0000 | 1.0325 ± 0.0000 | 17.0969 |
 
 === "synthetic_ordinal"
 
-    | Method | Library | MAE ↓ | Accuracy ↑ | QWK ↑ | ClassMAE ↓ | train_s |
-    | --- | --- | ---: | ---: | ---: | ---: | ---: |
-    | `CORAL` | torchregress | 0.2900 ± 0.0164 † | 0.7125 ± 0.0156 | 0.9260 ± 0.0041 | 0.2900 ± 0.0164 | 7.9677 |
-    | `CumulativeLink` | torchregress | 0.2692 ± 0.0101 | 0.7333 ± 0.0104 | 0.9298 ± 0.0030 | 0.2692 ± 0.0101 | 6.0535 |
-    | `CumulativeLinkEnsemble` | torchregress | 0.2550 ± 0.0109 | 0.7450 ± 0.0109 | 0.9349 ± 0.0028 | 0.2550 ± 0.0109 | 20.2976 |
-    | `DiscreteWasserstein1` | torchregress | 0.3300 ± 0.0823 † | 0.6725 ± 0.0823 | 0.9069 ± 0.0323 | 0.3300 ± 0.0823 | 6.5143 |
-    | `MSE` | torchregress | 1.2675 ± 0.0025 | 0.3250 ± 0.0025 | 0.2121 ± 0.0028 | 1.2675 ± 0.0025 | 2.2684 |
-    | `OrdinalCrossEntropy` | torchregress | 0.2892 ± 0.0052 | 0.7125 ± 0.0050 | 0.9252 ± 0.0013 | 0.2892 ± 0.0052 | 5.8899 |
-    | `statsmodels_OrderedModel` | statsmodels | **0.2500 ± 0.0000** | **0.7500 ± 0.0000** | **0.9357 ± 0.0000** | **0.2500 ± 0.0000** | 0.1587 |
+    | Method | Library | Accuracy ↑ | MAE ↓ | QWK ↑ | LogLoss ↓ | RPS ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `AllThreshold_Linear` | torchregress | 0.7475 ± 0.0000 | **0.2475 ± 0.0000** | **0.9373 ± 0.0000** | 0.5926 ± 0.0000 | 0.1887 ± 0.0000 | 0.0242 |
+    | `CORAL` | torchregress | 0.7275 ± 0.0025 | 0.2692 ± 0.0014 | 0.9300 ± 0.0003 | 0.6134 ± 0.0098 | 0.1947 ± 0.0036 | 1.2448 |
+    | `CORN` | coral-pytorch | 0.7158 ± 0.0063 | 0.2883 ± 0.0138 | 0.9259 ± 0.0033 | 0.6276 ± 0.0060 | 0.1999 ± 0.0033 | 1.3544 |
+    | `CrossEntropy` | torchregress | 0.7225 ± 0.0066 | 0.2758 ± 0.0101 | 0.9284 ± 0.0024 | 0.6157 ± 0.0098 | 0.1963 ± 0.0045 | 0.9694 |
+    | `CumulativeLink` | torchregress | 0.7100 ± 0.0156 | 0.2917 ± 0.0146 | 0.9243 ± 0.0041 | 0.6379 ± 0.0156 | 0.2028 ± 0.0055 | 0.7372 |
+    | `CumulativeLinkEnsemble` | torchregress | 0.7125 ± 0.0087 | 0.2858 ± 0.0088 | 0.9262 ± 0.0008 | 0.6184 ± 0.0014 | 0.1967 ± 0.0011 | 2.6454 |
+    | `DiscreteWasserstein1` | torchregress | 0.5800 ± 0.1353 † | 0.4225 ± 0.1353 | 0.8644 ± 0.0639 | 6.2769 ± 4.8433 | 0.3806 ± 0.1484 | 1.1523 |
+    | `GaussianNLL` | torchregress | 0.7183 ± 0.0080 | 0.2858 ± 0.0095 | 0.9231 ± 0.0043 | 0.6485 ± 0.0139 | 0.2067 ± 0.0041 | 1.1518 |
+    | `ProportionalOdds_Linear` | torchregress | **0.7500 ± 0.0000** | **0.2475 ± 0.0000** | **0.9373 ± 0.0000** | 0.5927 ± 0.0000 | 0.1887 ± 0.0000 | 1.1035 |
+    | `RankedProbability` | torchregress | 0.7325 ± 0.0025 | 0.2633 ± 0.0029 | 0.9303 ± 0.0015 | 0.6194 ± 0.0066 | 0.1964 ± 0.0028 | 1.1883 |
+    | `mord_LogisticAT` | mord | 0.7475 ± 0.0000 | **0.2475 ± 0.0000** | **0.9373 ± 0.0000** | **0.5926 ± 0.0000** | **0.1887 ± 0.0000** | 0.0182 |
+    | `statsmodels_OrderedModel` | statsmodels | **0.7500 ± 0.0000** | **0.2475 ± 0.0000** | **0.9373 ± 0.0000** | 0.5927 ± 0.0000 | 0.1887 ± 0.0000 | 0.2304 |
 
 ??? note "Methods in `ordinal`"
 
     | Method | Library | Description |
     | --- | --- | ---: |
-    | `CORAL` | torchregress | MLP + CORALHead + CORALLoss — shared-weight monotonic-bias head (b₁≥…≥b_{K-1}) per Cao et al. 2020; rank-consistent pre… |
-    | `CumulativeLink` | torchregress | MLP + CumulativeLinkLoss — K-1 binary classifiers on cumulative logits |
-    | `CumulativeLinkEnsemble` | torchregress | 3× cumulative-link MLPs — PMF-space averaging + support-moment classes |
-    | `DiscreteWasserstein1` | torchregress | MLP + DiscreteWasserstein1Loss — K logits, W1 to the one-hot class on the class grid (= expected class distance); PMF-m… |
-    | `MSE` | torchregress | MLP + WeightedMSELoss — treats ordinal classes as continuous (baseline) |
-    | `OrdinalCrossEntropy` | torchregress | MLP + OrdinalCrossEntropyLoss — K-class softmax cross-entropy |
-    | `statsmodels_OrderedModel` | statsmodels | statsmodels OrderedModel(distr='logit') — cumulative-link ordinal logistic |
+    | `AllThreshold_Linear` | torchregress | linear ordered logit, sum of the threshold losses, L-BFGS |
+    | `CORAL` | torchregress | network, one logit per threshold with a shared slope |
+    | `CORN` | coral-pytorch | network, one conditional logit per threshold (corn_loss of coral-pytorch) |
+    | `CrossEntropy` | torchregress | network, softmax over the classes |
+    | `CumulativeLink` | torchregress | network, one logit per threshold |
+    | `CumulativeLinkEnsemble` | torchregress | mixture of 3 CumulativeLink networks |
+    | `DiscreteWasserstein1` | torchregress | network, softmax trained on E\|class - y\|: a point mass at the median, so read its point columns only |
+    | `GaussianNLL` | torchregress | network, class as a number, probabilities of the rounded Gaussian |
+    | `ProportionalOdds_Linear` | torchregress | linear ordered logit, maximum likelihood, L-BFGS |
+    | `RankedProbability` | torchregress | network, softmax trained on the ranked probability score |
+    | `mord_LogisticAT` | mord | linear ordered logit, sum of the threshold losses, alpha=0 |
+    | `statsmodels_OrderedModel` | statsmodels | linear ordered logit, maximum likelihood, BFGS |
 
 ## Constrained outputs
 
@@ -580,167 +438,295 @@ Outliers, input measurement error, zero-inflated, censored and ordinal targets, 
 
 === "con_bounded"
 
-    | Method | Library | RMSE ↓ | ViolationRate ↓ | Pinball ↓ | train_s |
-    | --- | --- | ---: | ---: | ---: | ---: |
-    | `BoundedHead` | torchregress | **0.1289 ± 0.0022** | **0.0000 ± 0.0000** | - | 0.9347 |
-    | `MLP` | torchregress | 0.1321 ± 0.0014 | 0.0267 ± 0.0050 | - | 0.8913 |
-    | `MLP+clip` | torchregress | 0.1319 ± 0.0014 | **0.0000 ± 0.0000** | - | 0.8799 |
-    | `RandomForest` | scikit-learn | 0.1323 ± 0.0026 | **0.0000 ± 0.0000** | - | 0.3493 |
+    | Method | Library | RMSE ↓ | Pinball ↓ | Coverage80 | ViolationRate ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: |
+    | `MLP` | torchregress | 0.1320 ± 0.0013 | - | - | 0.0260 ± 0.0036 | 1.6163 |
+    | `MLP+clip` | torchregress | 0.1319 ± 0.0013 | - | - | **0.0000 ± 0.0000** | 0.6600 |
+    | `RandomForest` | scikit-learn | 0.1323 ± 0.0026 | - | - | **0.0000 ± 0.0000** | 0.3412 |
+    | `ScaledSigmoid` | torchregress | **0.1289 ± 0.0023** | - | - | **0.0000 ± 0.0000** | 0.8225 |
 
 === "con_lipschitz"
 
-    | Method | Library | RMSE ↓ | ViolationRate ↓ | Pinball ↓ | train_s |
-    | --- | --- | ---: | ---: | ---: | ---: |
-    | `MLP` | torchregress | 0.2974 ± 0.0185 † | - | - | 0.7488 |
-    | `SpectralNormWrapper` | torchregress | **0.2916 ± 0.0123** | - | - | 1.4139 |
+    | Method | Library | RMSE ↓ | Pinball ↓ | Coverage80 | ViolationRate ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: |
+    | `MLP` | torchregress | **0.2607 ± 0.0157** † | - | - | - | 1.5538 |
+    | `SpectralNorm` | torchregress | 0.2854 ± 0.0115 | - | - | - | 1.2672 |
 
 === "con_nonneg"
 
-    | Method | Library | RMSE ↓ | ViolationRate ↓ | Pinball ↓ | train_s |
-    | --- | --- | ---: | ---: | ---: | ---: |
-    | `HGB_Poisson` | scikit-learn | 0.9603 ± 0.0930 † | **0.0000 ± 0.0000** | - | 0.2497 |
-    | `MLP` | torchregress | 0.9285 ± 0.0531 † | 0.0043 ± 0.0049 | - | 0.8729 |
-    | `MLP+clip` | torchregress | **0.9285 ± 0.0531** † | **0.0000 ± 0.0000** | - | 0.8755 |
-    | `NonNegativeHead` | torchregress | 0.9286 ± 0.0514 † | **0.0000 ± 0.0000** | - | 0.9124 |
+    | Method | Library | RMSE ↓ | Pinball ↓ | Coverage80 | ViolationRate ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: |
+    | `HGB_Poisson` | scikit-learn | 0.9603 ± 0.0930 † | - | - | **0.0000 ± 0.0000** | 0.2550 |
+    | `MLP` | torchregress | 0.9289 ± 0.0518 † | - | - | 0.0027 ± 0.0015 | 1.9894 |
+    | `MLP+clip` | torchregress | 0.9289 ± 0.0518 † | - | - | **0.0000 ± 0.0000** | 0.9013 |
+    | `Softplus` | torchregress | **0.9272 ± 0.0532** † | - | - | **0.0000 ± 0.0000** | 0.9194 |
 
 === "con_quantiles"
 
-    | Method | Library | RMSE ↓ | ViolationRate ↓ | Pinball ↓ | train_s |
-    | --- | --- | ---: | ---: | ---: | ---: |
-    | `LightGBM_quantile` | lightgbm | 1.4482 ± 0.0638 | 0.7100 ± 0.0171 | 0.3898 ± 0.0147 | 0.4447 |
-    | `MLP_MQ` | torchregress | 1.4069 ± 0.0764 † | 0.0110 ± 0.0085 | 0.3747 ± 0.0161 | 1.0406 |
-    | `MLP_MQ+sort` | torchregress | 1.4069 ± 0.0764 † | **0.0000 ± 0.0000** | 0.3747 ± 0.0161 | 1.0271 |
-    | `NonCrossingSort` | torchregress | **1.4035 ± 0.0774** † | **0.0000 ± 0.0000** | **0.3744 ± 0.0153** | 1.1231 |
+    | Method | Library | RMSE ↓ | Pinball ↓ | Coverage80 | ViolationRate ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: |
+    | `LightGBM_quantile` | lightgbm | 1.4258 ± 0.0644 | 0.3844 ± 0.0132 | 0.7043 ± 0.0225 | 0.5247 ± 0.0355 | 0.8681 |
+    | `MLP_MQ` | torchregress | 1.4067 ± 0.0755 † | 0.3748 ± 0.0156 | 0.8003 ± 0.0266 | 0.0070 ± 0.0050 | 1.8808 |
+    | `MLP_MQ+sort` | torchregress | 1.4067 ± 0.0755 † | 0.3748 ± 0.0156 | 0.8003 ± 0.0266 | **0.0000 ± 0.0000** | 1.0564 |
+    | `MLP_MQ+trained-sort` | torchregress | **1.4065 ± 0.0751** † | **0.3741 ± 0.0160** | 0.8030 ± 0.0260 | **0.0000 ± 0.0000** | 1.1464 |
 
 === "con_simplex"
 
-    | Method | Library | RMSE ↓ | ViolationRate ↓ | Pinball ↓ | train_s |
-    | --- | --- | ---: | ---: | ---: | ---: |
-    | `MLP` | torchregress | 0.0741 ± 0.0007 | 0.9967 ± 0.0012 | - | 0.8883 |
-    | `MLP+renormalize` | torchregress | 0.0740 ± 0.0007 | **0.0000 ± 0.0000** | - | 0.8771 |
-    | `RandomForest` | scikit-learn | 0.0755 ± 0.0015 | **0.0000 ± 0.0000** | - | 0.4202 |
-    | `SimplexHead` | torchregress | **0.0730 ± 0.0013** | **0.0000 ± 0.0000** | - | 0.9394 |
+    | Method | Library | RMSE ↓ | Pinball ↓ | Coverage80 | ViolationRate ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: |
+    | `MLP` | torchregress | 0.0740 ± 0.0008 | - | - | 0.9943 ± 0.0029 | 1.9524 |
+    | `MLP+renormalize` | torchregress | 0.0740 ± 0.0009 | - | - | **0.0000 ± 0.0000** | 0.9112 |
+    | `RandomForest` | scikit-learn | 0.0755 ± 0.0015 | - | - | **0.0000 ± 0.0000** | 0.4231 |
+    | `Softmax` | torchregress | **0.0730 ± 0.0013** | - | - | **0.0000 ± 0.0000** | 1.1200 |
 
 ??? note "Methods in `constrained_outputs`"
 
     | Method | Library | Description |
     | --- | --- | ---: |
-    | `BoundedHead` | torchregress | BoundedHead (scaled sigmoid) inside the model |
-    | `HGB_Poisson` | scikit-learn | HistGradientBoostingRegressor(loss='poisson'), positive by construction |
-    | `LightGBM_quantile` | lightgbm | one LightGBM model per quantile level (can cross) |
-    | `MLP` | torchregress | unconstrained MLP (MSE) |
-    | `MLP+clip` | torchregress | unconstrained MLP, predictions clipped to the feasible set after training |
-    | `MLP+renormalize` | torchregress | unconstrained MLP, negatives clipped then rows renormalised |
-    | `MLP_MQ` | torchregress | MultiQuantileLoss head, no ordering constraint |
-    | `MLP_MQ+sort` | torchregress | MultiQuantileLoss head, quantiles sorted after training |
-    | `NonCrossingSort` | torchregress | NonCrossingSort inside the model (sorted during training) |
-    | `NonNegativeHead` | torchregress | NonNegativeHead (softplus) inside the model |
-    | `RandomForest` | scikit-learn | RandomForestRegressor: averages of feasible targets stay feasible |
-    | `SimplexHead` | torchregress | SimplexHead (softmax) inside the model |
-    | `SpectralNormWrapper` | torchregress | SpectralNormWrapper on every linear layer |
+    | `HGB_Poisson` | scikit-learn | HistGradientBoostingRegressor, Poisson likelihood |
+    | `LightGBM_quantile` | lightgbm | one LightGBM per level, 300 trees |
+    | `MLP` | torchregress | no constraint, squared errors |
+    | `MLP+clip` | torchregress | MLP, then clipped |
+    | `MLP+renormalize` | torchregress | MLP, then clipped and scaled |
+    | `MLP_MQ` | torchregress | MultiQuantileLoss, quantiles may cross |
+    | `MLP_MQ+sort` | torchregress | MLP_MQ, then sorted |
+    | `MLP_MQ+trained-sort` | torchregress | MultiQuantileLoss of the sorted outputs |
+    | `RandomForest` | scikit-learn | 100 trees: means of targets that obey the constraint |
+    | `ScaledSigmoid` | torchregress | MLP and transform_to(unit_interval) |
+    | `Softmax` | torchregress | MLP and transform_to(simplex), a softmax |
+    | `Softplus` | torchregress | MLP and SoftplusTransform |
+    | `SpectralNorm` | torchregress | MLP, spectral_norm on every layer |
 
 ## Missing targets
 
-`missing_data`: 3 datasets, 4 methods.
+`missing_data`: 3 datasets, 7 methods.
 
 === "california_housing"
 
     | Method | Library | RMSE ↓ | MAE ↓ | R2 ↑ | train_s |
     | --- | --- | ---: | ---: | ---: | ---: |
-    | `CompleteCase` | torchregress | **0.6558 ± 0.0658** † | **0.4139 ± 0.0135** | **0.6750 ± 0.0654** | 0.8967 |
-    | `OracleIPW` | torchregress | 0.7605 ± 0.2492 † | 0.4244 ± 0.0405 | 0.5346 ± 0.3108 | 1.4781 |
-    | `PropensityWeighted` | torchregress | 0.7527 ± 0.2200 † | 0.4254 ± 0.0387 | 0.5504 ± 0.2682 | 1.6134 |
-    | `sklearn_IPW` | sklearn | 0.8029 ± 0.0511 † | 0.5375 ± 0.0127 | 0.5147 ± 0.0622 | 0.0074 |
+    | `CompleteCase` | torchregress | **0.5972 ± 0.0070** | **0.4048 ± 0.0090** | **0.7322 ± 0.0063** | 2.5452 |
+    | `Linear_CompleteCase` | torchregress | 0.7651 ± 0.0114 | 0.5333 ± 0.0075 | 0.5604 ± 0.0130 | 0.0323 |
+    | `Linear_OracleIPW` | torchregress | 0.7757 ± 0.0202 | 0.5320 ± 0.0079 | 0.5480 ± 0.0234 | 0.0176 |
+    | `Linear_PropensityWeighted` | torchregress | 0.8028 ± 0.0510 † | 0.5374 ± 0.0127 | 0.5148 ± 0.0620 | 0.0225 |
+    | `OracleIPW` | torchregress | 0.6070 ± 0.0154 | 0.4100 ± 0.0110 | 0.7232 ± 0.0141 | 1.3910 |
+    | `PropensityWeighted` | torchregress | 0.6101 ± 0.0225 | 0.4112 ± 0.0118 | 0.7202 ± 0.0208 | 1.4132 |
+    | `sklearn_IPW` | scikit-learn | 0.8029 ± 0.0511 † | 0.5375 ± 0.0127 | 0.5147 ± 0.0622 | 0.0144 |
 
 === "diabetes"
 
     | Method | Library | RMSE ↓ | MAE ↓ | R2 ↑ | train_s |
     | --- | --- | ---: | ---: | ---: | ---: |
-    | `CompleteCase` | torchregress | 54.5509 ± 0.9795 | 43.5465 ± 1.5284 | 0.4486 ± 0.0197 | 0.0869 |
-    | `OracleIPW` | torchregress | 54.9032 ± 0.3109 | 43.8046 ± 1.3413 | 0.4416 ± 0.0063 | 0.1528 |
-    | `PropensityWeighted` | torchregress | 54.8692 ± 0.2637 | 43.8509 ± 1.2435 | 0.4423 ± 0.0054 | 0.1581 |
-    | `sklearn_IPW` | sklearn | **54.2739 ± 0.6038** | **43.2526 ± 0.8534** | **0.4543 ± 0.0122** | 0.0043 |
+    | `CompleteCase` | torchregress | 54.2198 ± 1.0546 | 43.2583 ± 1.6131 | 0.4553 ± 0.0211 | 1.3520 |
+    | `Linear_CompleteCase` | torchregress | **53.8336 ± 0.3485** | **42.6693 ± 0.5604** | **0.4631 ± 0.0069** | 0.0202 |
+    | `Linear_OracleIPW` | torchregress | 54.3378 ± 0.7075 | 43.1796 ± 0.7241 | 0.4530 ± 0.0142 | 0.0136 |
+    | `Linear_PropensityWeighted` | torchregress | 54.3471 ± 0.6595 | 43.2874 ± 0.9218 | 0.4528 ± 0.0133 | 0.0175 |
+    | `OracleIPW` | torchregress | 53.9618 ± 0.4038 | 43.2583 ± 1.0905 | 0.4606 ± 0.0081 | 0.1459 |
+    | `PropensityWeighted` | torchregress | 54.0167 ± 0.8629 | 43.3493 ± 1.5178 | 0.4594 ± 0.0173 | 0.1558 |
+    | `sklearn_IPW` | scikit-learn | 54.2739 ± 0.6038 | 43.2526 ± 0.8534 | 0.4543 ± 0.0122 | 0.0065 |
 
 === "folktables_income"
 
     | Method | Library | RMSE ↓ | MAE ↓ | R2 ↑ | train_s |
     | --- | --- | ---: | ---: | ---: | ---: |
-    | `CompleteCase` | torchregress | 79824.0 ± 858.2 | 40873.5 ± 697.4 | 0.1901 ± 0.0174 | 3.5536 |
-    | `OracleIPW` | torchregress | 83645.6 ± 1926.6 | 42932.9 ± 1159.7 | 0.1105 ± 0.0410 | 6.2166 |
-    | `PropensityWeighted` | torchregress | 82628.1 ± 2194.5 | 41923.4 ± 748.3 | 0.1319 ± 0.0458 | 6.5891 |
-    | `sklearn_IPW` | sklearn | **74295.5 ± 165.5** | **39587.5 ± 120.5** | **0.2985 ± 0.0031** | 0.0253 |
+    | `CompleteCase` | torchregress | 79879.9 ± 772.0 | 40422.4 ± 698.8 | 0.1890 ± 0.0156 | 8.3611 |
+    | `Linear_CompleteCase` | torchregress | 74659.7 ± 297.1 | 39806.8 ± 529.1 | 0.2916 ± 0.0056 | 0.0460 |
+    | `Linear_OracleIPW` | torchregress | 74758.1 ± 325.8 | 39775.8 ± 269.9 | 0.2897 ± 0.0062 | 0.0236 |
+    | `Linear_PropensityWeighted` | torchregress | 74768.4 ± 337.2 | 39809.3 ± 234.5 | 0.2895 ± 0.0064 | 0.0400 |
+    | `OracleIPW` | torchregress | 79450.0 ± 1909.4 | 40081.7 ± 587.1 | 0.1974 ± 0.0383 | 6.5304 |
+    | `PropensityWeighted` | torchregress | 79257.6 ± 1689.7 | 39812.7 ± 1181.4 | 0.2014 ± 0.0339 | 7.1360 |
+    | `sklearn_IPW` | scikit-learn | **74295.5 ± 165.5** | **39587.5 ± 120.5** | **0.2985 ± 0.0031** | 0.0420 |
 
 ??? note "Methods in `missing_data`"
 
     | Method | Library | Description |
     | --- | --- | ---: |
-    | `CompleteCase` | torchregress | MLP + MSE on observed targets only (selection-bias baseline) |
-    | `OracleIPW` | torchregress | MLP + PropensityWeightedLoss with TRUE propensities (upper bound) |
-    | `PropensityWeighted` | torchregress | MLP + PropensityWeightedLoss with estimated propensities |
-    | `sklearn_IPW` | sklearn | sklearn LogisticRegression propensity + Ridge IPW (external) |
+    | `CompleteCase` | torchregress | MLP, the observed rows alone |
+    | `Linear_CompleteCase` | torchregress | linear model, the observed rows alone |
+    | `Linear_OracleIPW` | torchregress | linear model, weights 1/p(x) from the true selection model |
+    | `Linear_PropensityWeighted` | torchregress | linear model, weights 1/p(x) from a logistic regression |
+    | `OracleIPW` | torchregress | MLP, weights 1/p(x) from the true selection model |
+    | `PropensityWeighted` | torchregress | MLP, weights 1/p(x) from a logistic regression |
+    | `sklearn_IPW` | scikit-learn | Ridge, weights 1/p(x) from a logistic regression |
 
 ## Stress tests
 
-`stress_matrix`: 5 datasets, 16 methods.
-
-=== "stress_imbalanced"
-
-    | Method | Library | RMSE ↓ | MAE ↓ | R2 ↑ | NLL ↓ | CRPS ↓ | ECE ↓ | PIT_KS ↓ | train_s |
-    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `stress_imbalanced/BinReweighted_MLP` | torchregress | **0.4817 ± 0.0095** | **0.3535 ± 0.0134** | **0.7838 ± 0.0086** | - | - | - | - | 1.4840 |
-    | `stress_imbalanced/DensityWeighted_MLP` | torchregress | 0.5714 ± 0.0056 | 0.4343 ± 0.0037 | 0.6958 ± 0.0060 | - | - | - | - | 2.5220 |
-    | `stress_imbalanced/LDS_MLP` | torchregress | 0.5820 ± 0.0041 | 0.4441 ± 0.0041 | 0.6843 ± 0.0044 | - | - | - | - | 1.4023 |
-    | `stress_imbalanced/MSE_MLP` | torchregress | **0.4817 ± 0.0095** | **0.3535 ± 0.0134** | **0.7838 ± 0.0086** | - | - | - | - | 0.9903 |
+`stress_matrix`: 4 datasets, 17 methods.
 
 === "stress_noisy_inputs"
 
-    | Method | Library | RMSE ↓ | MAE ↓ | R2 ↑ | NLL ↓ | CRPS ↓ | ECE ↓ | PIT_KS ↓ | train_s |
-    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `stress_noisy_inputs/InputNoise_MLP` | torchregress | 0.4863 ± 0.0080 | 0.3934 ± 0.0069 | 0.7848 ± 0.0071 | - | - | - | - | 1.0862 |
-    | `stress_noisy_inputs/MSE_MLP` | torchregress | **0.4135 ± 0.0046** | **0.3397 ± 0.0037** | **0.8444 ± 0.0034** | - | - | - | - | 1.0237 |
+    | Method | Library | RMSE ↓ | NLL ↓ | CRPS ↓ | Coverage | IntervalScore ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `stress_noisy_inputs/GaussianNLL` | torchregress | 0.4926 ± 0.0138 | 0.7570 ± 0.0326 | 0.2828 ± 0.0075 | 0.9204 ± 0.0155 | 2.1270 ± 0.0402 | 3.6209 |
+    | `stress_noisy_inputs/RegressionCalibration` | torchregress | **0.4486 ± 0.0143** | **0.6738 ± 0.0282** | **0.2600 ± 0.0077** | 0.9358 ± 0.0116 | **1.9607 ± 0.0291** | 2.6063 |
 
 === "stress_noisy_labels"
 
-    | Method | Library | RMSE ↓ | MAE ↓ | R2 ↑ | NLL ↓ | CRPS ↓ | ECE ↓ | PIT_KS ↓ | train_s |
-    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `stress_noisy_labels/BetaNLL_MLP` | torchregress | 0.6169 ± 0.0075 | 0.4773 ± 0.0059 | 0.6508 ± 0.0085 | 1.0690 ± 0.0510 | 0.3467 ± 0.0059 | 0.0042 ± 0.0006 | 0.1056 ± 0.0293 | 1.6128 |
-    | `stress_noisy_labels/GaussianNLL_MLP` | torchregress | 0.6204 ± 0.0074 | 0.4816 ± 0.0023 | 0.6469 ± 0.0085 | 1.1584 ± 0.0804 | 0.3507 ± 0.0038 | 0.0038 ± 0.0006 | 0.1190 ± 0.0238 | 1.7320 |
-    | `stress_noisy_labels/NoisyTargetGaussianNLL_MLP` | torchregress | **0.6021 ± 0.0104** | **0.4618 ± 0.0078** | **0.6674 ± 0.0114** | **0.8767 ± 0.0141** | **0.3320 ± 0.0050** | **0.0030 ± 0.0008** | **0.0503 ± 0.0177** | 0.8936 |
+    | Method | Library | RMSE ↓ | NLL ↓ | CRPS ↓ | Coverage | IntervalScore ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `stress_noisy_labels/BetaNLL` | torchregress | **0.7868 ± 0.0198** | 1.2778 ± 0.0594 | **0.4386 ± 0.0154** | 0.7917 ± 0.0169 | 3.6436 ± 0.1300 | 2.7376 |
+    | `stress_noisy_labels/GaussianNLL` | torchregress | 0.7895 ± 0.0234 | 1.3181 ± 0.0583 | 0.4416 ± 0.0163 | 0.7829 ± 0.0149 | 3.6872 ± 0.1404 | 3.4424 |
+    | `stress_noisy_labels/KnownNoise` | torchregress | 0.8018 ± 0.0229 | **1.2096 ± 0.0514** | 0.4438 ± 0.0150 | 0.8283 ± 0.0146 | **3.4786 ± 0.2028** | 3.2253 |
 
 === "stress_ood"
 
-    | Method | Library | RMSE ↓ | MAE ↓ | R2 ↑ | NLL ↓ | CRPS ↓ | ECE ↓ | PIT_KS ↓ | train_s |
-    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `stress_ood/DeepEnsemble_K10` | torchregress | 0.4616 ± 0.0104 | 0.3406 ± 0.0076 | 0.8000 ± 0.0090 | **0.6370 ± 0.0796** | 0.2466 ± 0.0071 | 0.0043 ± 0.0006 | **0.2839 ± 0.0157** | 11.2251 |
-    | `stress_ood/GaussianNLL_MLP` | torchregress | **0.4347 ± 0.0151** | **0.3123 ± 0.0099** | **0.8225 ± 0.0123** | 3.7152 ± 1.1924 | **0.2442 ± 0.0042** | 0.0034 ± 0.0000 | 0.3188 ± 0.0626 | 1.1036 |
-    | `stress_ood/MC_Dropout` | torchregress | 0.6794 ± 0.0394 † | 0.5396 ± 0.0339 | 0.5658 ± 0.0510 | 1.8226 ± 0.1619 | 0.3971 ± 0.0260 | **0.0026 ± 0.0007** | 0.3111 ± 0.0408 | 1.0853 |
-    | `stress_ood/luqbox_GaussianNLL` | lightning-uq-box | 0.4727 ± 0.0352 † | 0.3430 ± 0.0192 | 0.7895 ± 0.0316 | 7.5671 ± 2.8385 | 0.2769 ± 0.0099 | 0.0037 ± 0.0008 | 0.4098 ± 0.0533 | 4.2165 |
-    | `stress_ood/luqbox_MCDropout` | lightning-uq-box | 0.7663 ± 0.0911 † | 0.6161 ± 0.0772 | 0.4437 ± 0.1312 | 1.1330 ± 0.1146 | 0.4318 ± 0.0508 | 0.0061 ± 0.0004 | 0.3245 ± 0.0430 | 5.8023 |
+    | Method | Library | RMSE ↓ | NLL ↓ | CRPS ↓ | Coverage | IntervalScore ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `stress_ood/DeepEnsemble_GaussianNLL` | torchregress | 0.4579 ± 0.0189 | 2.4140 ± 0.7539 | 0.2507 ± 0.0169 | 0.6313 ± 0.0602 | 2.5966 ± 0.3437 | 8.6162 |
+    | `stress_ood/GaussianNLL` | torchregress | 0.4367 ± 0.0020 | 9.5852 ± 5.3918 | 0.2544 ± 0.0065 | 0.5062 ± 0.0809 | 3.2769 ± 0.3304 | 3.0875 |
+    | `stress_ood/IVON` | torchregress | 0.6067 ± 0.0856 † | 2.8382 ± 1.5835 | 0.3688 ± 0.0630 | 0.5530 ± 0.0778 | 3.8881 ± 1.0784 | 2.6100 |
+    | `stress_ood/Laplace` | torchregress | 0.4355 ± 0.0028 | 6.1090 ± 3.2408 | 0.2524 ± 0.0051 | 0.5163 ± 0.0836 | 3.1956 ± 0.3076 | 1.8315 |
+    | `stress_ood/MC_Dropout` | torchregress | 0.5470 ± 0.0545 † | 1.3214 ± 0.1812 | 0.3133 ± 0.0373 | 0.7056 ± 0.0226 | 2.9554 ± 0.3598 | 2.1102 |
+    | `stress_ood/MultiSWAG` | torchregress | 0.4588 ± 0.0263 † | 1.6966 ± 0.4761 | 0.2485 ± 0.0228 | 0.6902 ± 0.0504 | **2.4180 ± 0.3038** | 12.5368 |
+    | `stress_ood/SWAG` | torchregress | **0.4170 ± 0.0070** | 4.6792 ± 2.2751 | **0.2350 ± 0.0096** | 0.6046 ± 0.0519 | 2.8218 ± 0.2496 | 2.5380 |
+    | `stress_ood/Snapshot` | torchregress | 0.4728 ± 0.0419 † | 1.1819 ± 0.4515 | 0.2616 ± 0.0287 | 0.6788 ± 0.0837 | 2.9578 ± 0.7058 | 1.9458 |
+    | `stress_ood/luqbox_GaussianNLL` | lightning-uq-box | 0.4717 ± 0.0302 † | 7.7742 ± 4.4835 | 0.2773 ± 0.0268 | 0.4879 ± 0.0939 | 3.5760 ± 0.6514 | 5.3334 |
+    | `stress_ood/luqbox_MCDropout` | lightning-uq-box | 0.5423 ± 0.0842 † | **1.0944 ± 0.4834** | 0.3111 ± 0.0585 | 0.7294 ± 0.0877 | 2.7658 ± 0.8608 | 9.9800 |
 
 === "stress_sparse_labels"
 
-    | Method | Library | RMSE ↓ | MAE ↓ | R2 ↑ | NLL ↓ | CRPS ↓ | ECE ↓ | PIT_KS ↓ | train_s |
-    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `stress_sparse_labels/PseudoLabelNLL_MLP` | torchregress | 0.4157 ± 0.0331 † | 0.3374 ± 0.0324 | 0.8421 ± 0.0245 | **0.5889 ± 0.0600** | 0.2396 ± 0.0187 | 0.0080 ± 0.0009 | 0.2354 ± 0.0108 | 1.0860 |
-    | `stress_sparse_labels/SupervisedOnly_GaussianNLL` | torchregress | **0.3725 ± 0.0020** | **0.3049 ± 0.0045** | **0.8737 ± 0.0014** | 1.4049 ± 0.1538 | **0.2274 ± 0.0010** | **0.0036 ± 0.0009** | **0.1929 ± 0.0112** | 0.9171 |
+    | Method | Library | RMSE ↓ | NLL ↓ | CRPS ↓ | Coverage | IntervalScore ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `stress_sparse_labels/GaussianNLL` | torchregress | 0.4343 ± 0.0152 | 2.1798 ± 0.2921 | 0.2694 ± 0.0099 | 0.5729 ± 0.0119 | 2.7807 ± 0.0710 | 1.8056 |
+    | `stress_sparse_labels/PseudoLabels` | torchregress | **0.3187 ± 0.0326** † | **1.1742 ± 0.1067** | **0.1815 ± 0.0228** | 0.6596 ± 0.0496 | **1.7848 ± 0.1474** | 3.0605 |
 
 ??? note "Methods in `stress_matrix`"
 
     | Method | Library | Description |
     | --- | --- | ---: |
-    | `stress_imbalanced/BinReweighted_MLP` | torchregress | long-tailed target density |
-    | `stress_imbalanced/DensityWeighted_MLP` | torchregress | long-tailed target density |
-    | `stress_imbalanced/LDS_MLP` | torchregress | long-tailed target density |
-    | `stress_imbalanced/MSE_MLP` | torchregress | long-tailed target density |
-    | `stress_noisy_inputs/InputNoise_MLP` | torchregress | EIV: noisy train features, clean test |
-    | `stress_noisy_inputs/MSE_MLP` | torchregress | EIV: noisy train features, clean test |
-    | `stress_noisy_labels/BetaNLL_MLP` | torchregress | heteroscedastic known label-noise variance (eval adds known noise to predictive variance) |
-    | `stress_noisy_labels/GaussianNLL_MLP` | torchregress | heteroscedastic known label-noise variance (eval adds known noise to predictive variance) |
-    | `stress_noisy_labels/NoisyTargetGaussianNLL_MLP` | torchregress | heteroscedastic known label-noise variance (eval adds known noise to predictive variance) |
-    | `stress_ood/DeepEnsemble_K10` | torchregress | covariate shift along x0 |
-    | `stress_ood/GaussianNLL_MLP` | torchregress | covariate shift along x0 |
-    | `stress_ood/MC_Dropout` | torchregress | covariate shift along x0 |
-    | `stress_ood/luqbox_GaussianNLL` | lightning-uq-box | covariate shift along x0 |
-    | `stress_ood/luqbox_MCDropout` | lightning-uq-box | covariate shift along x0 |
-    | `stress_sparse_labels/PseudoLabelNLL_MLP` | torchregress | 20% labeled; variance-weighted pseudo-labels |
-    | `stress_sparse_labels/SupervisedOnly_GaussianNLL` | torchregress | 20% labeled; variance-weighted pseudo-labels |
+    | `stress_noisy_inputs/GaussianNLL` | torchregress | trained on the noisy inputs as if they were exact |
+    | `stress_noisy_inputs/RegressionCalibration` | torchregress | trained on the mean of the exact inputs given the noisy ones |
+    | `stress_noisy_labels/BetaNLL` | torchregress | the head learns the label noise from the inputs, beta = 0.5 |
+    | `stress_noisy_labels/GaussianNLL` | torchregress | the head learns the label noise from the inputs |
+    | `stress_noisy_labels/KnownNoise` | torchregress | the declared label noise is convolved with the head, in training and test |
+    | `stress_ood/DeepEnsemble_GaussianNLL` | torchregress | mixture of 5 networks |
+    | `stress_ood/GaussianNLL` | torchregress | one network with a Gaussian head: the reference of the other rows |
+    | `stress_ood/IVON` | torchregress | IVON in the place of Adam, 30 draws |
+    | `stress_ood/Laplace` | torchregress | laplace() on the last layer, 30 draws |
+    | `stress_ood/MC_Dropout` | torchregress | dropout 0.1 left on, 30 passes |
+    | `stress_ood/MultiSWAG` | torchregress | mixture of 5 SWAG rows |
+    | `stress_ood/SWAG` | torchregress | SGD at 0.01 after the training, one update per epoch, 30 draws |
+    | `stress_ood/Snapshot` | torchregress | 5 cosine cycles of one training, a member at the end of each |
+    | `stress_ood/luqbox_GaussianNLL` | lightning-uq-box | MVERegression on the network of GaussianNLL |
+    | `stress_ood/luqbox_MCDropout` | lightning-uq-box | MCDropoutRegression on the network of MC_Dropout, 30 passes |
+    | `stress_sparse_labels/GaussianNLL` | torchregress | the labelled fifth of the rows alone |
+    | `stress_sparse_labels/PseudoLabels` | torchregress | pseudo-targets for the other rows, their declared error convolved |
+
+## Rare targets
+
+`imbalanced_representation`: 2 datasets, 12 methods.
+
+=== "california_housing"
+
+    | Method | Library | RMSE ↓ | BalancedMAE ↓ | WorstGroupMAE ↓ | Rep_target_ordering ↑ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: |
+    | `MSE` | torchregress | **0.5867 ± 0.0037** | 0.4925 ± 0.0102 | 0.8803 ± 0.0382 | 0.4651 ± 0.0348 | 2.9686 |
+    | `MSE_BMC` | torchregress | 0.6380 ± 0.0142 | 0.5172 ± 0.0001 | 0.8025 ± 0.0663 | 0.4132 ± 0.0498 | 4.1521 |
+    | `MSE_ConR` | torchregress | 0.5905 ± 0.0061 | 0.5026 ± 0.0149 | 0.9118 ± 0.0751 | 0.3759 ± 0.0180 | 5.5616 |
+    | `MSE_GroupDRO` | torchregress | 0.6874 ± 0.0143 | 0.5285 ± 0.0019 | **0.6271 ± 0.0245** | 0.4977 ± 0.0109 | 2.8120 |
+    | `MSE_RankSim` | torchregress | 0.5907 ± 0.0122 | 0.4990 ± 0.0155 | 0.8965 ± 0.0636 | 0.4264 ± 0.0326 | 6.7271 |
+    | `MSE_Weighted` | torchregress | 0.6041 ± 0.0069 | **0.4905 ± 0.0041** | 0.7923 ± 0.0328 | 0.4805 ± 0.0365 | 2.5802 |
+    | `RankNContrast` | torchregress | 0.6023 ± 0.0090 | 0.5050 ± 0.0030 | 0.8813 ± 0.0203 | **0.6358 ± 0.0088** | 5.5402 |
+    | `paired_abs_error/MSE_ConR-vs-MSE` | torchregress | - | - | - | - | - |
+    | `paired_abs_error/MSE_RankSim-vs-MSE` | torchregress | - | - | - | - | - |
+    | `paired_abs_error/MSE_Weighted-vs-MSE` | torchregress | - | - | - | - | - |
+    | `paired_abs_error/RankNContrast-vs-MSE` | torchregress | - | - | - | - | - |
+    | `rep_geometry/raw_inputs` | torchregress | - | - | - | 0.1825 ± 0.0000 | - |
+
+=== "stress_imbalanced"
+
+    | Method | Library | RMSE ↓ | BalancedMAE ↓ | WorstGroupMAE ↓ | Rep_target_ordering ↑ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: |
+    | `MSE` | torchregress | **0.6032 ± 0.0022** | **0.4788 ± 0.0160** | 0.6149 ± 0.0004 | 0.3497 ± 0.0089 | 2.5597 |
+    | `MSE_BMC` | torchregress | 0.6724 ± 0.0309 | 0.5132 ± 0.0223 | 0.6795 ± 0.0126 | 0.4409 ± 0.0132 | 3.3356 |
+    | `MSE_ConR` | torchregress | 0.6174 ± 0.0189 | 0.4898 ± 0.0264 | 0.6140 ± 0.0169 | 0.2728 ± 0.0059 | 4.7926 |
+    | `MSE_GroupDRO` | torchregress | 0.6903 ± 0.0156 | 0.5430 ± 0.0126 | **0.6094 ± 0.0125** | 0.3810 ± 0.0128 | 2.3475 |
+    | `MSE_RankSim` | torchregress | 0.6111 ± 0.0048 | 0.4863 ± 0.0242 | 0.6248 ± 0.0243 | 0.3160 ± 0.0154 | 5.7997 |
+    | `MSE_Weighted` | torchregress | 0.6670 ± 0.0087 | 0.5270 ± 0.0121 | 0.6516 ± 0.0072 | 0.3864 ± 0.0062 | 2.1794 |
+    | `RankNContrast` | torchregress | 0.6277 ± 0.0155 | 0.5096 ± 0.0144 | 0.6398 ± 0.0178 | **0.6018 ± 0.0162** | 4.6359 |
+    | `paired_abs_error/MSE_ConR-vs-MSE` | torchregress | - | - | - | - | - |
+    | `paired_abs_error/MSE_RankSim-vs-MSE` | torchregress | - | - | - | - | - |
+    | `paired_abs_error/MSE_Weighted-vs-MSE` | torchregress | - | - | - | - | - |
+    | `paired_abs_error/RankNContrast-vs-MSE` | torchregress | - | - | - | - | - |
+    | `rep_geometry/raw_inputs` | torchregress | - | - | - | 0.1399 ± 0.0000 | - |
+
+??? note "Methods in `imbalanced_representation`"
+
+    | Method | Library | Description |
+    | --- | --- | ---: |
+    | `MSE` | torchregress | squared error |
+    | `MSE_BMC` | torchregress | BalancedMSELoss, its law cut at the target range |
+    | `MSE_ConR` | torchregress | squared error + 1 * ConRLoss({'width': 0.2, 'push': 0.2}) on the last hidden layer |
+    | `MSE_GroupDRO` | torchregress | GroupDROLoss over 4 equal-width target regimes |
+    | `MSE_RankSim` | torchregress | squared error + 1 * RankSimLoss on the last hidden layer |
+    | `MSE_Weighted` | torchregress | squared error, weights = density of the training targets ** -1/2 |
+    | `RankNContrast` | torchregress | last hidden layer trained with RankNContrastLoss, then least squares on it |
+    | `paired_abs_error/MSE_ConR-vs-MSE` | torchregress | mean(\|e_MSE_ConR\| - \|e_MSE\|) on 1500 test points, 95% bootstrap interval |
+    | `paired_abs_error/MSE_RankSim-vs-MSE` | torchregress | mean(\|e_MSE_RankSim\| - \|e_MSE\|) on 1500 test points, 95% bootstrap interval |
+    | `paired_abs_error/MSE_Weighted-vs-MSE` | torchregress | mean(\|e_MSE_Weighted\| - \|e_MSE\|) on 1500 test points, 95% bootstrap interval |
+    | `paired_abs_error/RankNContrast-vs-MSE` | torchregress | mean(\|e_RankNContrast\| - \|e_MSE\|) on 1500 test points, 95% bootstrap interval |
+    | `rep_geometry/raw_inputs` | torchregress | the raw test inputs, for reference |
+
+## Multi-survey shared latents
+
+`multi_source`: 4 datasets, 14 methods.
+
+=== "multisurvey"
+
+    | Method | Library | NLL ↓ | CRPS ↓ | RMSE ↓ | HPDCoverage | MeasuredNLL ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `Averaged` | torchregress | -1.1215 ± 0.0095 | 0.1009 ± 0.0002 | 0.1897 ± 0.0011 | 0.8865 ± 0.0048 | 0.1232 ± 0.0364 | 20.4567 |
+    | `Averaged_NoNoise` | torchregress | -0.6584 ± 0.0161 | 0.1072 ± 0.0011 | 0.1922 ± 0.0032 | 0.9918 ± 0.0017 | 0.3097 ± 0.0317 | 16.4197 |
+    | `Joint` | torchregress | -1.1221 ± 0.0098 | 0.1006 ± 0.0000 | 0.1891 ± 0.0010 | 0.8547 ± 0.0074 | 0.1168 ± 0.0399 | 30.0981 |
+    | `Joint_Independent` | torchregress | -1.1235 ± 0.0088 | 0.1008 ± 0.0003 | 0.1895 ± 0.0010 | 0.8865 ± 0.0061 | 0.1218 ± 0.0357 | 27.6827 |
+    | `PerMeasurement` | torchregress | 31.4149 ± 33.8485 † | 0.1013 ± 0.0001 | 0.1902 ± 0.0001 | 0.4084 ± 0.2457 | 0.4953 ± 0.1724 | 19.3959 |
+    | `TrueLatents` | torchregress | **-1.2564 ± 0.0323** | **0.0987 ± 0.0004** | **0.1855 ± 0.0004** | 0.8812 ± 0.0167 | **0.0716 ± 0.0421** | 11.4766 |
+    | `ZeroFilled` | torchregress | 25.2495 ± 1.3787 † | 0.5750 ± 0.0057 | 0.8477 ± 0.0082 | 0.0032 ± 0.0013 | 7.5138 ± 0.3816 | 16.6577 |
+
+=== "multisurvey_biased"
+
+    | Method | Library | NLL ↓ | CRPS ↓ | RMSE ↓ | HPDCoverage | MeasuredNLL ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `Averaged` | torchregress | -0.7957 ± 0.1447 † | 0.1097 ± 0.0024 | 0.2014 ± 0.0036 | 0.9009 ± 0.0218 | 1.3435 ± 0.0193 | 21.2220 |
+    | `Joint` | torchregress | -0.7043 ± 0.2150 † | 0.1124 ± 0.0028 | 0.2054 ± 0.0041 | 0.8523 ± 0.0289 | 1.3356 ± 0.0178 | 27.5533 |
+    | `Joint_Offsets` | torchregress | -0.8828 ± 0.1581 † | 0.1068 ± 0.0019 | 0.1972 ± 0.0030 | 0.8397 ± 0.0214 | 0.2737 ± 0.0392 | 69.8487 |
+    | `Joint_Offsets_Scale` | torchregress | -1.0773 ± 0.0480 | 0.1016 ± 0.0009 | 0.1913 ± 0.0021 | 0.8561 ± 0.0068 | 0.2505 ± 0.0411 | 111.9 |
+    | `Joint_Offsets_Scale_Quality` | torchregress | -1.0676 ± 0.0505 | 0.1017 ± 0.0009 | 0.1913 ± 0.0019 | 0.8432 ± 0.0060 | **0.1622 ± 0.0328** | 162.4 |
+    | `TrueLatents` | torchregress | **-1.2564 ± 0.0323** | **0.0987 ± 0.0004** | **0.1855 ± 0.0004** | 0.8812 ± 0.0167 | 1.6066 ± 0.0926 | 10.9775 |
+
+=== "multisurvey_flux"
+
+    | Method | Library | NLL ↓ | CRPS ↓ | RMSE ↓ | HPDCoverage | MeasuredNLL ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `Convolved` | torchregress | 0.3926 ± 0.0155 | 0.2103 ± 0.0039 | 0.3925 ± 0.0087 | - | 0.5740 ± 0.0083 | 24.4384 |
+    | `Draws` | torchregress | 0.5500 ± 0.0798 † | 0.2392 ± 0.0207 | 0.4461 ± 0.0497 | - | 0.6910 ± 0.0550 | 15.3751 |
+    | `Linearized` | torchregress | 0.3996 ± 0.0077 | 0.2128 ± 0.0027 | 0.3988 ± 0.0071 | - | 0.5796 ± 0.0064 | 8.2644 |
+    | `TrueLatents` | torchregress | **0.3780 ± 0.0108** | **0.2087 ± 0.0027** | **0.3909 ± 0.0061** | - | **0.5695 ± 0.0048** | 6.1429 |
+
+=== "multisurvey_outliers"
+
+    | Method | Library | NLL ↓ | CRPS ↓ | RMSE ↓ | HPDCoverage | MeasuredNLL ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `Averaged` | torchregress | 1.0474 ± 0.0763 † | 0.1697 ± 0.0051 | 0.2154 ± 0.0020 | 0.9945 ± 0.0003 | 44.3501 ± 20.0825 | 18.5038 |
+    | `Joint` | torchregress | 1.2510 ± 0.1174 † | 0.1794 ± 0.0069 | 0.2193 ± 0.0021 | 0.9976 ± 0.0025 | 43.9834 ± 19.7252 | 26.3175 |
+    | `Joint_Outliers` | torchregress | -1.0543 ± 0.0504 | 0.1028 ± 0.0004 | 0.1930 ± 0.0007 | 0.8468 ± 0.0114 | **1.9716 ± 0.5369** | 55.1833 |
+    | `TrueLatents` | torchregress | **-1.2144 ± 0.0166** | **0.1002 ± 0.0004** | **0.1889 ± 0.0013** | 0.8757 ± 0.0116 | 60.0515 ± 36.4636 | 10.7710 |
+
+??? note "Methods in `multi_source`"
+
+    | Method | Library | Description |
+    | --- | --- | ---: |
+    | `Averaged` | torchregress | inverse-variance average of the surveys, its variance added to the law |
+    | `Averaged_NoNoise` | torchregress | inverse-variance average of the surveys, taken as the truth |
+    | `Convolved` | torchregress | convolve(propagate(ExpTransform(), latent), Normal(0, sigma)) |
+    | `Draws` | torchregress | mixture of Normal(exp(z), sigma) over 64 draws of the latent |
+    | `Joint` | torchregress | nll(MultivariateNormal(H m, (H L)(H L)^T + R), v, mask) |
+    | `Joint_Independent` | torchregress | R without its correlations |
+    | `Joint_Offsets` | torchregress | + RelativeSurveySplineHead |
+    | `Joint_Offsets_Scale` | torchregress | + CommonScaleSplineHead, fixed by the anchor |
+    | `Joint_Offsets_Scale_Quality` | torchregress | + ConditionBiasHead |
+    | `Joint_Outliers` | torchregress | mixture over the 8 sets of pipelines with errors ten times larger |
+    | `Linearized` | torchregress | delta method: Normal(exp(m), sqrt(sigma^2 + (exp(m) s)^2)) |
+    | `PerMeasurement` | torchregress | product of the marginals of Joint |
+    | `TrueLatents` | torchregress | trained on the latents, which no survey measures |
+    | `ZeroFilled` | torchregress | 0 in place of the missing measurements |

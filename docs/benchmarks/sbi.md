@@ -7,95 +7,209 @@ compact_tables: true
 
 Neural posterior estimation on the sbibm tasks, against sbi and pzflow, scored by C2ST against reference posteriors.
 
-!!! info "Run of 2026-10-13 to 2026-10-19 with torchregress 0.2.0+`b29d04d`"
-    Seeds 0, 1, 2, 60 epochs, one GPU per job on CANFAR. Method names are
-    benchmark labels and predate the 0.5 API. These tables will be regenerated
-    for 0.6.
+!!! info "Run of 2026-12-25 with torchregress 0.7.0rc1+`40e5fe7`"
+    Seeds 0, 1, 2, 60 epochs; `sbi`, `tabular` on cpu.
+    Method names are labels of the benchmark, not names of the API.
+    This is the CPU part of the run. The suites that need a GPU have not run with this version yet.
+    Each suite ran on the last commit that moves its numbers, 746f1c6 to c081257.
+    scikit-learn is held at 1.9.1, because EconML 0.17.1 does not work with 1.10.
 
 ## Posterior estimation (sbibm)
 
-`sbi_parity`: 5 datasets, 9 methods.
+`sbi_parity`: 5 datasets, 10 methods.
+
+The mixture network of torchregress reads the spreads below 1 exponentially. That helps tables with narrow laws and costs log score on SLCP; no reading was better on all of them.
 
 === "sbibm_bernoulli_glm"
 
-    | Method | Library | C2ST ↓ | RefLogProb ↑ | MeanRMSE ↓ | SBC_Coverage95 | TARP_ATC →0 | train_s |
+    | Method | Library | C2ST ↓ | MeanErr ↓ | NLL ↓ | HPDCoverage | TARP_KS ↓ | train_s |
     | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `pzflow_NSF` | pzflow | 0.8006 ± 0.0069 | - | 0.5768 ± 0.0566 | 0.9017 ± 0.0060 | -0.0281 ± 0.0159 | 211.8 |
-    | `sbi_FMPE` | sbi | **0.6552 ± 0.0260** | **-3.5104 ± 0.0765** | **0.3229 ± 0.0593** | 0.9447 ± 0.0025 | **-0.0035 ± 0.0179** | 32.9940 |
-    | `sbi_NPE` | sbi | 0.6750 ± 0.0113 | -3.9499 ± 0.0919 | 0.4756 ± 0.0689 | 0.9563 ± 0.0049 | -0.0193 ± 0.0122 | 86.5382 |
-    | `sbi_NPE_MAF` | sbi | 0.6641 ± 0.0214 | -3.5858 ± 0.1721 | 0.4392 ± 0.0605 | 0.9493 ± 0.0097 | -0.0138 ± 0.0140 | 32.8269 |
-    | `sbi_NPE_MDN` | sbi | 0.6992 ± 0.0265 | -3.8857 ± 0.1831 | 0.7588 ± 0.1002 | 0.9610 ± 0.0066 | -0.0162 ± 0.0240 | 42.1076 |
-    | `sbi_NPSE` | sbi | 0.6918 ± 0.0341 | -4.3144 ± 0.2207 | 0.6676 ± 0.1686 | 0.9627 ± 0.0068 | -0.0222 ± 0.0162 | 39.1034 |
-    | `torchregress_MAF` | torchregress | 0.7240 ± 0.0238 | -3.9640 ± 0.1409 | 0.6605 ± 0.1321 | 0.9353 ± 0.0112 | -0.0404 ± 0.0343 | 18.7368 |
-    | `torchregress_MDN` | torchregress | 0.7866 ± 0.0237 | -4.8653 ± 0.1587 | 1.1267 ± 0.0882 | 0.9467 ± 0.0085 | -0.0187 ± 0.0254 | 19.5083 |
-    | `torchregress_NSF` | torchregress | 0.7493 ± 0.0126 | -4.2213 ± 0.2009 | 0.7053 ± 0.0767 | 0.9350 ± 0.0050 | -0.0179 ± 0.0179 | 50.9661 |
+    | `pzflow_NSF` | pzflow | 0.7294 ± 0.0083 | 0.6333 ± 0.0641 | 3.2678 ± 0.0517 | 0.8300 ± 0.0282 | 0.0500 ± 0.0063 | 102.5 |
+    | `sbi_FMPE` | sbi | 0.6208 ± 0.0083 | 0.2981 ± 0.0378 | - | - | 0.0606 ± 0.0368 | 66.7496 |
+    | `sbi_NPE` | sbi | 0.6450 ± 0.0046 | 0.3605 ± 0.0453 | 2.4952 ± 0.0143 | 0.8693 ± 0.0147 | 0.0441 ± 0.0036 | 99.2637 |
+    | `sbi_NPE_MAF` | sbi | 0.5984 ± 0.0002 | 0.2740 ± 0.0471 | 2.2376 ± 0.0371 | 0.8787 ± 0.0031 | 0.0341 ± 0.0059 | 32.6236 |
+    | `sbi_NPE_MDN` | sbi | 0.6540 ± 0.0247 | 0.5438 ± 0.0714 | 2.5348 ± 0.0404 | 0.8747 ± 0.0058 | 0.0411 ± 0.0109 | 47.9159 |
+    | `sbi_NPSE` | sbi | 0.6386 ± 0.0049 | 0.4154 ± 0.0184 | - | - | 0.0444 ± 0.0221 | 113.9 |
+    | `torchregress_CFM` | torchregress | **0.5866 ± 0.0074** | **0.2285 ± 0.0166** | **2.0743 ± 0.0352** | 0.9007 ± 0.0081 | 0.0433 ± 0.0125 | 42.6690 |
+    | `torchregress_MAF` | torchregress | 0.6204 ± 0.0128 | 0.3551 ± 0.0237 | 2.3063 ± 0.0627 | 0.8680 ± 0.0035 | **0.0340 ± 0.0025** | 17.4704 |
+    | `torchregress_MDN` | torchregress | 0.6525 ± 0.0191 | 0.5066 ± 0.1532 | 2.5280 ± 0.0817 | 0.8620 ± 0.0125 | 0.0563 ± 0.0072 | 38.7738 |
+    | `torchregress_NSF` | torchregress | 0.6665 ± 0.0182 | 0.5441 ± 0.0566 | 2.5404 ± 0.0062 | 0.8520 ± 0.0100 | 0.0368 ± 0.0115 | 46.8503 |
 
 === "sbibm_gaussian_linear"
 
-    | Method | Library | C2ST ↓ | RefLogProb ↑ | MeanRMSE ↓ | SBC_Coverage95 | TARP_ATC →0 | train_s |
+    | Method | Library | C2ST ↓ | MeanErr ↓ | NLL ↓ | HPDCoverage | TARP_KS ↓ | train_s |
     | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `pzflow_NSF` | pzflow | 0.7928 ± 0.0119 | - | 0.2056 ± 0.0081 | 0.9017 ± 0.0025 | -0.0134 ± 0.0276 | 212.4 |
-    | `sbi_FMPE` | sbi | 0.5676 ± 0.0093 | 0.5328 ± 0.0058 | 0.1023 ± 0.0041 | 0.9327 ± 0.0051 | **-3.539e-04 ± 1.969e-02** | 27.1613 |
-    | `sbi_NPE` | sbi | 0.5335 ± 0.0079 | 0.4764 ± 0.0208 | **0.0691 ± 0.0105** | 0.9413 ± 0.0021 | 0.0024 ± 0.0127 | 21.4417 |
-    | `sbi_NPE_MAF` | sbi | **0.5272 ± 0.0139** | **0.6982 ± 0.0266** | 0.0851 ± 0.0099 | 0.9370 ± 0.0060 | -0.0074 ± 0.0229 | 12.1510 |
-    | `sbi_NPE_MDN` | sbi | 0.5568 ± 0.0056 | 0.5836 ± 0.0035 | 0.1140 ± 0.0103 | 0.9393 ± 0.0023 | 0.0063 ± 0.0088 | 6.6817 |
-    | `sbi_NPSE` | sbi | 0.5638 ± 0.0163 | 0.4080 ± 0.0739 | 0.1228 ± 0.0279 | 0.9350 ± 0.0040 | -0.0039 ± 0.0159 | 29.2974 |
-    | `torchregress_MAF` | torchregress | 0.5739 ± 0.0231 | 0.4349 ± 0.1111 | 0.1307 ± 0.0230 | 0.9307 ± 0.0080 | -0.0017 ± 0.0298 | 18.8532 |
-    | `torchregress_MDN` | torchregress | 0.5483 ± 0.0307 † | 0.6160 ± 0.0825 | 0.1005 ± 0.0214 | 0.9363 ± 0.0065 | -0.0050 ± 0.0054 | 17.2585 |
-    | `torchregress_NSF` | torchregress | 0.6285 ± 0.0207 | 0.1055 ± 0.1116 | 0.1991 ± 0.0155 | 0.9267 ± 0.0102 | -7.450e-04 ± 1.550e-02 | 55.8973 |
+    | `pzflow_NSF` | pzflow | 0.6061 ± 0.0199 | 0.2201 ± 0.0399 | -0.0976 ± 0.0711 | 0.8393 ± 0.0042 | 0.0565 ± 0.0034 | 89.4828 |
+    | `sbi_FMPE` | sbi | 0.5618 ± 0.0127 | 0.1437 ± 0.0066 | - | - | 0.0470 ± 0.0224 | 28.5358 |
+    | `sbi_NPE` | sbi | 0.5312 ± 0.0020 | 0.0978 ± 0.0110 | -0.5159 ± 0.0161 | 0.9007 ± 0.0070 | 0.0456 ± 0.0038 | 26.0846 |
+    | `sbi_NPE_MAF` | sbi | 0.5277 ± 0.0085 | 0.1128 ± 0.0210 | -0.7260 ± 0.0159 | 0.9147 ± 0.0058 | 0.0397 ± 0.0029 | 10.8624 |
+    | `sbi_NPE_MDN` | sbi | 0.5544 ± 0.0080 | 0.1702 ± 0.0150 | -0.5934 ± 0.0100 | 0.8993 ± 0.0114 | 0.0416 ± 0.0012 | 5.6703 |
+    | `sbi_NPSE` | sbi | 0.5586 ± 0.0078 | 0.1683 ± 0.0200 | - | - | 0.0407 ± 0.0155 | 48.8012 |
+    | `torchregress_CFM` | torchregress | **0.5214 ± 0.0030** | **0.0912 ± 0.0139** | **-0.7648 ± 0.0222** | 0.9153 ± 0.0042 | 0.0435 ± 0.0044 | 14.0707 |
+    | `torchregress_MAF` | torchregress | 0.5342 ± 0.0050 | 0.1319 ± 0.0082 | -0.7214 ± 0.0078 | 0.9107 ± 0.0058 | **0.0363 ± 0.0075** | 3.4824 |
+    | `torchregress_MDN` | torchregress | 0.5448 ± 0.0091 | 0.1574 ± 0.0175 | -0.6321 ± 0.0349 | 0.9007 ± 0.0031 | 0.0456 ± 0.0057 | 4.4395 |
+    | `torchregress_NSF` | torchregress | 0.5395 ± 0.0076 | 0.1449 ± 0.0080 | -0.6262 ± 0.0139 | 0.9193 ± 0.0042 | 0.0519 ± 0.0093 | 15.8482 |
 
 === "sbibm_gaussian_mixture"
 
-    | Method | Library | C2ST ↓ | RefLogProb ↑ | MeanRMSE ↓ | SBC_Coverage95 | TARP_ATC →0 | train_s |
+    | Method | Library | C2ST ↓ | MeanErr ↓ | NLL ↓ | HPDCoverage | TARP_KS ↓ | train_s |
     | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `pzflow_NSF` | pzflow | 0.5546 ± 0.0221 | - | 0.1068 ± 0.0282 | 0.9283 ± 0.0076 | -0.0054 ± 0.0234 | 28.2447 |
-    | `sbi_FMPE` | sbi | 0.5504 ± 0.0124 | -1.1321 ± 0.0558 | 0.1017 ± 0.0103 | 0.9133 ± 0.0029 | 0.0172 ± 0.0170 | 50.3531 |
-    | `sbi_NPE` | sbi | **0.5130 ± 0.0184** | -1.0418 ± 0.0854 | **0.0909 ± 0.0186** | 0.9383 ± 0.0029 | **-0.0038 ± 0.0191** | 46.9315 |
-    | `sbi_NPE_MAF` | sbi | 0.6519 ± 0.0607 † | -1.7280 ± 0.2404 | 0.1861 ± 0.0395 | 0.9083 ± 0.0153 | 0.0049 ± 0.0017 | 30.6877 |
-    | `sbi_NPE_MDN` | sbi | 0.5405 ± 0.0200 | **-1.0111 ± 0.0539** | 0.1705 ± 0.0204 | 0.9233 ± 0.0275 | -0.0116 ± 0.0251 | 18.5238 |
-    | `sbi_NPSE` | sbi | 0.5642 ± 0.0252 | -1.4945 ± 0.0400 | 0.1943 ± 0.0319 | 0.9433 ± 0.0144 | -0.0199 ± 0.0057 | 38.8293 |
-    | `torchregress_MAF` | torchregress | 0.6927 ± 0.0083 | -1.9706 ± 0.0680 | 0.2389 ± 0.0592 | 0.9033 ± 0.0058 | 0.0262 ± 0.0178 | 18.2945 |
-    | `torchregress_MDN` | torchregress | 0.5505 ± 0.0262 | -1.0754 ± 0.0496 | 0.1231 ± 0.0155 | 0.9250 ± 0.0087 | -0.0080 ± 0.0120 | 10.0413 |
-    | `torchregress_NSF` | torchregress | 0.6236 ± 0.0354 † | -1.5095 ± 0.2671 | 0.1996 ± 0.0412 | 0.9133 ± 0.0076 | -0.0101 ± 0.0278 | 44.9824 |
+    | `pzflow_NSF` | pzflow | 0.5873 ± 0.0226 | **0.1014 ± 0.0225** | 1.0487 ± 0.0267 | 0.9067 ± 0.0042 | 0.0414 ± 0.0084 | 27.6842 |
+    | `sbi_FMPE` | sbi | 0.6678 ± 0.0211 | 0.2218 ± 0.0892 | - | - | 0.0531 ± 0.0144 | 76.6695 |
+    | `sbi_NPE` | sbi | 0.5843 ± 0.0204 | 0.1174 ± 0.0170 | 1.0597 ± 0.0242 | 0.9047 ± 0.0031 | 0.0452 ± 0.0110 | 56.2364 |
+    | `sbi_NPE_MAF` | sbi | 0.7336 ± 0.0021 | 0.1957 ± 0.0374 | 1.7400 ± 0.0137 | 0.8827 ± 0.0031 | 0.1437 ± 0.0088 | 27.5975 |
+    | `sbi_NPE_MDN` | sbi | 0.6006 ± 0.0121 | 0.1811 ± 0.0207 | 1.0259 ± 0.0304 | 0.9147 ± 0.0012 | 0.0581 ± 0.0132 | 21.5712 |
+    | `sbi_NPSE` | sbi | 0.6246 ± 0.0495 † | 0.2113 ± 0.0476 | - | - | 0.0512 ± 0.0015 | 168.9 |
+    | `torchregress_CFM` | torchregress | 0.5944 ± 0.0231 | 0.1442 ± 0.0311 | 1.0531 ± 0.0467 | 0.9153 ± 0.0042 | 0.0418 ± 0.0055 | 35.9150 |
+    | `torchregress_MAF` | torchregress | 0.7362 ± 0.0064 | 0.1522 ± 0.0313 | 1.8026 ± 0.0107 | 0.8680 ± 0.0035 | 0.1383 ± 0.0084 | 12.4420 |
+    | `torchregress_MDN` | torchregress | **0.5689 ± 0.0017** | 0.1778 ± 0.0099 | **1.0027 ± 0.0379** | 0.9060 ± 0.0020 | 0.0414 ± 0.0090 | 15.8371 |
+    | `torchregress_NSF` | torchregress | 0.5759 ± 0.0108 | 0.1641 ± 0.0275 | 1.0174 ± 0.0138 | 0.9020 ± 0.0092 | **0.0329 ± 0.0039** | 41.1547 |
 
 === "sbibm_slcp"
 
-    | Method | Library | C2ST ↓ | RefLogProb ↑ | MeanRMSE ↓ | SBC_Coverage95 | TARP_ATC →0 | train_s |
+    | Method | Library | C2ST ↓ | MeanErr ↓ | NLL ↓ | HPDCoverage | TARP_KS ↓ | train_s |
     | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `pzflow_NSF` | pzflow | 0.8591 ± 0.0074 | - | 1.0855 ± 0.1714 | 0.9273 ± 0.0023 | -0.0056 ± 0.0184 | 89.9899 |
-    | `sbi_FMPE` | sbi | 0.8388 ± 0.0190 | -5.1805 ± 0.2875 | 1.0991 ± 0.1830 | 0.9127 ± 0.0076 | -0.0274 ± 0.0075 | 47.4761 |
-    | `sbi_NPE` | sbi | 0.8514 ± 0.0182 | -5.4277 ± 0.2926 | 1.2247 ± 0.0817 | 0.9440 ± 0.0020 | **0.0013 ± 0.0113** | 96.8431 |
-    | `sbi_NPE_MAF` | sbi | 0.9292 ± 0.0344 | -7.0640 ± 0.6146 | 1.0748 ± 0.0449 | 0.9087 ± 0.0083 | -0.0629 ± 0.0323 | 44.0248 |
-    | `sbi_NPE_MDN` | sbi | 0.8716 ± 0.0411 | -6.0776 ± 0.7335 | 0.9831 ± 0.3514 | 0.9080 ± 0.0122 | -0.0163 ± 0.0098 | 53.1287 |
-    | `sbi_NPSE` | sbi | **0.7904 ± 0.0035** | **-4.9718 ± 0.1679** | **0.8385 ± 0.1044** | 0.9213 ± 0.0081 | -0.0253 ± 0.0107 | 104.3 |
-    | `torchregress_MAF` | torchregress | 0.9223 ± 0.0069 | -6.6819 ± 0.3859 | 1.0425 ± 0.3100 | 0.9580 ± 0.0159 | -0.0197 ± 0.0195 | 60.2791 |
-    | `torchregress_MDN` | torchregress | 0.8947 ± 0.0404 | -6.8253 ± 1.0968 | 1.1837 ± 0.2710 | 0.9527 ± 0.0081 | 0.0108 ± 0.0293 | 33.5061 |
-    | `torchregress_NSF` | torchregress | 0.8231 ± 0.0465 † | -4.9903 ± 0.7575 | 0.8784 ± 0.1856 | 0.9407 ± 0.0225 | -0.0047 ± 0.0168 | 156.4 |
+    | `pzflow_NSF` | pzflow | 0.8177 ± 0.0157 | 0.5395 ± 0.0593 | 4.9772 ± 0.1321 | 0.7800 ± 0.0104 | 0.0405 ± 0.0089 | 60.4376 |
+    | `sbi_FMPE` | sbi | 0.8250 ± 0.0176 | 0.5013 ± 0.1022 | - | - | 0.0634 ± 0.0129 | 47.6795 |
+    | `sbi_NPE` | sbi | 0.8535 ± 0.0086 | 1.0973 ± 0.1226 | 4.5723 ± 0.0707 | 0.8333 ± 0.0257 | **0.0285 ± 0.0090** | 80.2537 |
+    | `sbi_NPE_MAF` | sbi | 0.9364 ± 0.0150 | 0.6706 ± 0.2145 | 5.9485 ± 0.1463 | 0.7687 ± 0.0230 | 0.1949 ± 0.0149 | 34.7263 |
+    | `sbi_NPE_MDN` | sbi | 0.8665 ± 0.0440 † | 0.6974 ± 0.1604 | 5.1292 ± 0.2439 | 0.8013 ± 0.0145 | 0.0897 ± 0.0091 | 45.3132 |
+    | `sbi_NPSE` | sbi | **0.7827 ± 0.0052** | 0.4323 ± 0.1541 | - | - | 0.0669 ± 0.0057 | 163.1 |
+    | `torchregress_CFM` | torchregress | 0.7866 ± 0.0119 | **0.3680 ± 0.0863** | **4.3909 ± 0.0407** | 0.8820 ± 0.0122 | 0.0618 ± 0.0034 | 41.6836 |
+    | `torchregress_MAF` | torchregress | 0.9159 ± 0.0292 | 0.9758 ± 0.1439 | 5.6750 ± 0.1660 | 0.7593 ± 0.0101 | 0.1395 ± 0.0321 | 19.0582 |
+    | `torchregress_MDN` | torchregress | 0.9290 ± 0.0149 | 1.2346 ± 0.3706 | 5.7807 ± 0.2062 | 0.8160 ± 0.0151 | 0.1254 ± 0.0031 | 15.7238 |
+    | `torchregress_NSF` | torchregress | 0.8478 ± 0.0177 | 0.8743 ± 0.0318 | 4.9015 ± 0.0876 | 0.7993 ± 0.0061 | 0.0360 ± 0.0037 | 43.5298 |
 
 === "sbibm_twomoons"
 
-    | Method | Library | C2ST ↓ | RefLogProb ↑ | MeanRMSE ↓ | SBC_Coverage95 | TARP_ATC →0 | train_s |
+    | Method | Library | C2ST ↓ | MeanErr ↓ | NLL ↓ | HPDCoverage | TARP_KS ↓ | train_s |
     | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `pzflow_NSF` | pzflow | 0.5167 ± 0.0170 | - | 0.0425 ± 0.0162 | 0.9500 ± 0.0132 | -0.0196 ± 0.0069 | 27.7084 |
-    | `sbi_FMPE` | sbi | 0.6273 ± 0.0447 † | 2.5716 ± 0.1662 | 0.0386 ± 0.0101 | 0.9600 ± 0.0350 | -0.0306 ± 0.0071 | 26.7819 |
-    | `sbi_NPE` | sbi | **0.4982 ± 0.0049** | **3.4799 ± 0.0204** | 0.0187 ± 0.0026 | 0.9383 ± 0.0029 | -0.0116 ± 0.0152 | 70.7990 |
-    | `sbi_NPE_MAF` | sbi | 0.6285 ± 0.0777 † | 2.8318 ± 0.4924 | 0.0241 ± 0.0114 | 0.9583 ± 0.0153 | -0.0292 ± 0.0192 | 30.7633 |
-    | `sbi_NPE_MDN` | sbi | 0.5338 ± 0.0462 † | 2.6585 ± 0.2098 | 0.0419 ± 0.0243 | 0.9600 ± 0.0132 | -0.0475 ± 0.0103 | 15.2950 |
-    | `sbi_NPSE` | sbi | 0.5305 ± 0.0247 | 3.1439 ± 0.1865 | 0.0441 ± 0.0501 | 0.9450 ± 0.0427 | -0.0241 ± 0.0118 | 52.3864 |
-    | `torchregress_MAF` | torchregress | 0.6375 ± 0.0757 † | 2.6613 ± 0.3547 | 0.0288 ± 0.0155 | 0.9617 ± 0.0275 | -0.0089 ± 0.0095 | 59.5911 |
-    | `torchregress_MDN` | torchregress | 0.6854 ± 0.2186 † | 1.7761 ± 1.3322 | 0.0262 ± 0.0187 | 0.9983 ± 0.0029 | -0.0109 ± 0.0401 | 30.4270 |
-    | `torchregress_NSF` | torchregress | 0.5731 ± 0.0774 † | 3.0567 ± 0.3101 | **0.0161 ± 0.0041** | 0.9550 ± 0.0250 | **-0.0016 ± 0.0272** | 149.8 |
+    | `pzflow_NSF` | pzflow | 0.5327 ± 0.0173 | 0.0830 ± 0.0332 | -3.4566 ± 0.0450 | 0.9300 ± 0.0072 | **0.0334 ± 0.0075** | 29.5304 |
+    | `sbi_FMPE` | sbi | 0.5892 ± 0.0121 | 0.0630 ± 0.0298 | - | - | 0.0388 ± 0.0042 | 86.5400 |
+    | `sbi_NPE` | sbi | **0.5245 ± 0.0095** | 0.0307 ± 0.0090 | -3.5393 ± 0.0720 | 0.9187 ± 0.0099 | 0.0446 ± 0.0124 | 69.3791 |
+    | `sbi_NPE_MAF` | sbi | 0.6823 ± 0.1498 † | 0.0500 ± 0.0469 | -2.7856 ± 0.5834 | 0.9093 ± 0.0584 | 0.0960 ± 0.0622 | 38.5672 |
+    | `sbi_NPE_MDN` | sbi | 0.6316 ± 0.0738 † | 0.0295 ± 0.0073 | -2.7931 ± 0.2210 | 0.9213 ± 0.0061 | 0.0498 ± 0.0103 | 17.1259 |
+    | `sbi_NPSE` | sbi | 0.5489 ± 0.0182 | 0.1384 ± 0.0095 | - | - | 0.0450 ± 0.0043 | 190.9 |
+    | `torchregress_CFM` | torchregress | 0.5269 ± 0.0298 † | 0.0362 ± 0.0205 | -3.5109 ± 0.0656 | 0.9240 ± 0.0080 | 0.0384 ± 0.0043 | 44.5586 |
+    | `torchregress_MAF` | torchregress | 0.5560 ± 0.0105 | 0.0589 ± 0.0204 | -3.2947 ± 0.0317 | 0.9200 ± 0.0000 | 0.0488 ± 0.0125 | 26.4134 |
+    | `torchregress_MDN` | torchregress | 0.5844 ± 0.0565 † | **0.0259 ± 0.0039** | -3.2029 ± 0.2738 | 0.9287 ± 0.0103 | 0.0482 ± 0.0110 | 12.4868 |
+    | `torchregress_NSF` | torchregress | 0.5259 ± 0.0073 | 0.0406 ± 0.0032 | **-3.5691 ± 0.0085** | 0.9153 ± 0.0170 | 0.0409 ± 0.0088 | 62.8612 |
 
 ??? note "Methods in `sbi_parity`"
 
     | Method | Library | Description |
     | --- | --- | ---: |
-    | `pzflow_NSF` | pzflow | pzflow Flow, default bijector (JAX) |
-    | `sbi_FMPE` | sbi | sbi flow-matching posterior estimation (reference, no pair) |
-    | `sbi_NPE` | sbi | sbi NPE, NSF density estimator (matched capacity) |
-    | `sbi_NPE_MAF` | sbi | sbi NPE, MAF density estimator (matched capacity) |
-    | `sbi_NPE_MDN` | sbi | sbi NPE, MDN with 10 components |
-    | `sbi_NPSE` | sbi | sbi score-based posterior estimation, VE SDE (reference, no pair) |
-    | `torchregress_MAF` | torchregress | zuko MAF conditional flow; pair: sbi_NPE_MAF |
-    | `torchregress_MDN` | torchregress | MDNLoss, 10 diagonal components; pair: sbi_NPE_MDN |
-    | `torchregress_NSF` | torchregress | zuko NSF conditional flow (PyTorch), spline tail bound from recommended_tail_bound(theta_train); pair: sbi_NPE |
+    | `pzflow_NSF` | pzflow | the default bijector and trainer of pzflow |
+    | `sbi_FMPE` | sbi | flow matching, sbi's defaults |
+    | `sbi_NPE` | sbi | neural spline flow (nflows) |
+    | `sbi_NPE_MAF` | sbi | masked affine flow (nflows) |
+    | `sbi_NPE_MDN` | sbi | 10 Gaussians with full covariances |
+    | `sbi_NPSE` | sbi | score matching (variance exploding), sbi's defaults |
+    | `torchregress_CFM` | torchregress | flow matching; pair: sbi_FMPE |
+    | `torchregress_MAF` | torchregress | zuko; pair: sbi_NPE_MAF |
+    | `torchregress_MDN` | torchregress | pair: sbi_NPE_MDN |
+    | `torchregress_NSF` | torchregress | zuko; pair: sbi_NPE |
+
+## Posteriors from likelihood ratios
+
+`marginal_ratio`: 5 datasets, 12 methods.
+
+=== "mr_linear_p16"
+
+    | Method | Library | KL →0 | MeanErr ↓ | SdRatio | EnergyDist ↓ | HPDCoverage | TARP_KS ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `ContrastiveFlow` | torchregress | 0.0234 ± 0.0039 † | 0.0871 ± 0.0095 | 1.0128 ± 0.0130 | 0.0135 ± 0.0013 | 0.8907 ± 0.0118 | 0.0290 ± 0.0139 | 128.3 |
+    | `Exact` | reference | **0.0000 ± 0.0000** | **0.0000 ± 0.0000** | 1.0000 ± 0.0000 | **-1.540e-04 ± 1.435e-04** | 0.8957 ± 0.0102 | 0.0268 ± 0.0186 | 0.0013 |
+    | `FlowLikelihood` | torchregress | 0.0130 ± 0.0043 † | 0.0544 ± 0.0049 | 1.0149 ± 0.0119 | 0.0071 ± 0.0010 | 0.8950 ± 0.0092 | **0.0268 ± 0.0152** | 36.7941 |
+    | `JointRatio` | torchregress | - | 0.0953 ± 0.0033 | 0.9943 ± 0.0054 | 0.0416 ± 0.0038 | - | 0.0333 ± 0.0218 | 109.9 |
+    | `JointRegressor` | torchregress | 0.0021 ± 0.0015 † | 0.0149 ± 0.0017 | 1.0397 ± 0.0027 | 6.149e-04 ± 1.096e-05 | 0.8950 ± 0.0030 | 0.0281 ± 0.0196 | 310.5 |
+    | `JointRegressor_AllParameters` | torchregress | 0.0020 ± 0.0011 (n=2) † | 0.0137 ± 0.0022 | 1.0374 ± 0.0027 | 9.562e-05 ± 3.089e-04 | 0.8995 ± 0.0007 (n=2) | 0.0319 ± 0.0168 | 412.3 |
+    | `MarginalRatio` | torchregress | 2.936e-04 ± 1.884e-03 † | 0.0185 ± 0.0036 | 1.0060 ± 0.0010 | 0.0011 ± 0.0003 | 0.8963 ± 0.0080 | 0.0291 ± 0.0167 | 304.2 |
+    | `MarginalRatio_BCE` | torchregress | 4.397e-04 ± 1.532e-03 † | 0.0239 ± 0.0040 | 1.0047 ± 0.0022 | 0.0018 ± 0.0007 | 0.8943 ± 0.0110 | 0.0326 ± 0.0210 | 255.6 |
+    | `MarginalRatio_Multiclass` | torchregress | 5.591e-04 ± 1.464e-03 † | 0.0180 ± 0.0041 | 1.0069 ± 0.0005 | 0.0012 ± 0.0005 | 0.8963 ± 0.0120 | 0.0284 ± 0.0183 | 163.6 |
+    | `MarginalRatio_Wifi` | torchregress | 0.0199 ± 0.0123 † | 0.0619 ± 0.0136 | 0.9975 ± 0.0168 | 0.0078 ± 0.0025 | 0.8820 ± 0.0098 | 0.0279 ± 0.0161 | 1409.1 |
+    | `sbi_NPE` | sbi | 0.0150 ± 0.0082 † | 0.0581 ± 0.0070 | 1.0006 ± 0.0035 | 0.0036 ± 0.0015 | 0.8873 ± 0.0081 | 0.0295 ± 0.0159 | 88.0704 |
+    | `sbi_NRE_C` | sbi | 0.0070 ± 0.0074 † | 0.0470 ± 0.0073 | 1.0074 ± 0.0094 | 0.0049 ± 0.0013 | 0.8947 ± 0.0032 | 0.0298 ± 0.0135 | 50.5110 |
+
+=== "mr_linear_p256"
+
+    | Method | Library | KL →0 | MeanErr ↓ | SdRatio | EnergyDist ↓ | HPDCoverage | TARP_KS ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `ContrastiveFlow` | torchregress | 0.0279 ± 0.0078 † | 0.0647 ± 0.0032 | 0.9911 ± 0.0148 | 0.0086 ± 0.0002 | 0.8870 ± 0.0075 | 0.0297 ± 0.0068 | 104.3 |
+    | `Exact` | reference | **0.0000 ± 0.0000** | **0.0000 ± 0.0000** | 1.0000 ± 0.0000 | **1.622e-04 ± 2.648e-04** | 0.8967 ± 0.0029 | 0.0263 ± 0.0062 | 0.0126 |
+    | `FlowLikelihood` | torchregress | 0.0105 ± 0.0020 † | 0.0520 ± 0.0069 | 1.0118 ± 0.0140 | 0.0070 ± 0.0027 | 0.9030 ± 0.0070 | 0.0275 ± 0.0041 | 30.7733 |
+    | `JointRatio` | torchregress | - | 0.1009 ± 0.0046 | 0.9868 ± 0.0104 | 0.0453 ± 0.0063 | - | 0.0353 ± 0.0092 | 157.2 |
+    | `JointRegressor` | torchregress | 0.0010 ± 0.0007 † | 0.0152 ± 0.0001 | 1.0349 ± 0.0034 | 4.564e-04 ± 3.659e-04 | 0.8993 ± 0.0029 | 0.0287 ± 0.0053 | 261.4 |
+    | `MarginalRatio` | torchregress | -3.195e-04 ± 5.093e-04 † | 0.0207 ± 0.0032 | 1.0041 ± 0.0085 | 0.0010 ± 0.0002 | 0.9020 ± 0.0066 | 0.0251 ± 0.0039 | 219.1 |
+    | `MarginalRatio_BCE` | torchregress | 0.0020 ± 0.0024 † | 0.0264 ± 0.0011 | 1.0018 ± 0.0083 | 0.0020 ± 0.0006 | 0.9003 ± 0.0021 | 0.0265 ± 0.0029 | 185.6 |
+    | `MarginalRatio_Multiclass` | torchregress | -3.674e-06 ± 3.188e-04 † | 0.0205 ± 0.0054 | 1.0052 ± 0.0084 | 0.0013 ± 0.0003 | 0.9027 ± 0.0035 | **0.0250 ± 0.0056** | 206.5 |
+    | `MarginalRatio_Wifi` | torchregress | 0.0145 ± 0.0066 † | 0.0593 ± 0.0033 | 0.9859 ± 0.0209 | 0.0073 ± 0.0008 | 0.8893 ± 0.0101 | 0.0310 ± 0.0118 | 1144.0 |
+    | `sbi_NPE` | sbi | 0.0103 ± 0.0066 † | 0.0518 ± 0.0033 | 1.0078 ± 0.0192 | 0.0025 ± 0.0001 | 0.8947 ± 0.0055 | 0.0258 ± 0.0084 | 59.8156 |
+    | `sbi_NRE_C` | sbi | 0.0049 ± 0.0046 † | 0.0466 ± 0.0034 | 0.9988 ± 0.0168 | 0.0042 ± 0.0012 | 0.8967 ± 0.0086 | 0.0277 ± 0.0035 | 47.7998 |
+
+=== "mr_linear_p4"
+
+    | Method | Library | KL →0 | MeanErr ↓ | SdRatio | EnergyDist ↓ | HPDCoverage | TARP_KS ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `ContrastiveFlow` | torchregress | 0.0224 ± 0.0071 † | 0.0857 ± 0.0128 | 1.0065 ± 0.0182 | 0.0152 ± 0.0036 | 0.8923 ± 0.0142 | 0.0427 ± 0.0052 | 171.6 |
+    | `Exact` | reference | **0.0000 ± 0.0000** | **0.0000 ± 0.0000** | 1.0000 ± 0.0000 | **-6.430e-06 ± 3.467e-04** | 0.8993 ± 0.0012 | 0.0397 ± 0.0081 | 2.398e-04 |
+    | `FlowLikelihood` | torchregress | 0.0115 ± 0.0030 † | 0.0589 ± 0.0050 | 1.0066 ± 0.0068 | 0.0092 ± 0.0008 | 0.8950 ± 0.0030 | 0.0389 ± 0.0066 | 52.5198 |
+    | `JointRatio` | torchregress | - | 0.0543 ± 0.0029 | 1.0023 ± 0.0055 | 0.0176 ± 0.0012 | - | 0.0435 ± 0.0094 | 181.3 |
+    | `JointRegressor` | torchregress | 0.0015 ± 0.0008 † | 0.0170 ± 0.0037 | 1.0780 ± 0.0021 | 6.241e-04 ± 3.044e-04 | 0.9010 ± 0.0052 | 0.0393 ± 0.0043 | 302.1 |
+    | `JointRegressor_AllParameters` | torchregress | - | 0.0143 ± 0.0013 | 1.0738 ± 0.0043 | 4.125e-04 ± 2.968e-04 | - | 0.0380 ± 0.0062 | 335.1 |
+    | `MarginalRatio` | torchregress | 2.847e-04 ± 2.776e-03 † | 0.0266 ± 0.0040 | 1.0049 ± 0.0045 | 0.0033 ± 0.0002 | 0.8993 ± 0.0031 | 0.0408 ± 0.0081 | 324.2 |
+    | `MarginalRatio_BCE` | torchregress | 0.0025 ± 0.0042 † | 0.0316 ± 0.0075 | 1.0017 ± 0.0029 | 0.0038 ± 0.0006 | 0.8997 ± 0.0012 | 0.0444 ± 0.0045 | 139.8 |
+    | `MarginalRatio_Multiclass` | torchregress | -6.349e-04 ± 1.133e-03 † | 0.0237 ± 0.0024 | 1.0045 ± 0.0046 | 0.0031 ± 0.0005 | 0.8980 ± 0.0044 | 0.0422 ± 0.0108 | 130.5 |
+    | `MarginalRatio_Wifi` | torchregress | 0.0846 ± 0.0687 † | 0.1352 ± 0.0618 | 1.0063 ± 0.0411 | 0.0387 ± 0.0292 | 0.8700 ± 0.0265 | **0.0379 ± 0.0061** | 1236.8 |
+    | `sbi_NPE` | sbi | 0.0076 ± 0.0029 † | 0.0574 ± 0.0110 | 1.0053 ± 0.0160 | 0.0040 ± 0.0021 | 0.8897 ± 0.0106 | 0.0455 ± 0.0095 | 78.1239 |
+    | `sbi_NRE_C` | sbi | 0.0109 ± 0.0049 † | 0.0619 ± 0.0051 | 0.9984 ± 0.0035 | 0.0077 ± 0.0002 | 0.8913 ± 0.0093 | 0.0383 ± 0.0068 | 63.2555 |
+
+=== "mr_linear_p64"
+
+    | Method | Library | KL →0 | MeanErr ↓ | SdRatio | EnergyDist ↓ | HPDCoverage | TARP_KS ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `ContrastiveFlow` | torchregress | 0.0118 ± 0.0118 † | 0.0725 ± 0.0050 | 1.0055 ± 0.0108 | 0.0108 ± 0.0010 | 0.8973 ± 0.0156 | **0.0224 ± 0.0037** | 95.4365 |
+    | `Exact` | reference | **0.0000 ± 0.0000** | **0.0000 ± 0.0000** | 1.0000 ± 0.0000 | **-5.121e-05 ± 1.929e-04** | 0.8993 ± 0.0100 | 0.0256 ± 0.0097 | 0.0028 |
+    | `FlowLikelihood` | torchregress | 0.0092 ± 0.0035 † | 0.0535 ± 0.0071 | 1.0130 ± 0.0057 | 0.0060 ± 0.0016 | 0.9050 ± 0.0114 | 0.0255 ± 0.0076 | 36.7283 |
+    | `JointRatio` | torchregress | - | 0.1061 ± 0.0022 | 0.9819 ± 0.0032 | 0.0488 ± 0.0014 | - | 0.0352 ± 0.0048 | 127.0 |
+    | `JointRegressor` | torchregress | 0.0012 ± 0.0009 † | 0.0144 ± 0.0027 | 1.0362 ± 0.0010 | 5.086e-04 ± 2.909e-04 | 0.9047 ± 0.0116 | 0.0292 ± 0.0072 | 271.7 |
+    | `MarginalRatio` | torchregress | 9.861e-04 ± 1.532e-03 † | 0.0223 ± 0.0028 | 1.0032 ± 0.0018 | 0.0011 ± 0.0003 | 0.8983 ± 0.0134 | 0.0242 ± 0.0072 | 209.5 |
+    | `MarginalRatio_BCE` | torchregress | 0.0016 ± 0.0013 † | 0.0243 ± 0.0029 | 1.0002 ± 0.0022 | 0.0018 ± 0.0004 | 0.9027 ± 0.0155 | 0.0271 ± 0.0098 | 125.3 |
+    | `MarginalRatio_Multiclass` | torchregress | 8.062e-04 ± 1.467e-03 † | 0.0224 ± 0.0030 | 1.0038 ± 0.0020 | 0.0012 ± 0.0004 | 0.9030 ± 0.0105 | 0.0226 ± 0.0082 | 113.3 |
+    | `MarginalRatio_Wifi` | torchregress | 0.0096 ± 0.0064 † | 0.0498 ± 0.0067 | 0.9891 ± 0.0082 | 0.0051 ± 0.0008 | 0.8933 ± 0.0098 | 0.0243 ± 0.0081 | 1101.2 |
+    | `sbi_NPE` | sbi | 0.0181 ± 0.0035 † | 0.0581 ± 0.0035 | 1.0135 ± 0.0090 | 0.0035 ± 0.0007 | 0.8980 ± 0.0030 | 0.0259 ± 0.0081 | 60.6973 |
+    | `sbi_NRE_C` | sbi | 0.0074 ± 0.0051 † | 0.0466 ± 0.0051 | 1.0092 ± 0.0069 | 0.0044 ± 0.0005 | 0.9043 ± 0.0163 | 0.0264 ± 0.0089 | 53.9344 |
+
+=== "mr_nonlinear_p16"
+
+    | Method | Library | KL →0 | MeanErr ↓ | SdRatio | EnergyDist ↓ | HPDCoverage | TARP_KS ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `ContrastiveFlow` | torchregress | 0.0374 ± 0.0088 † | 0.0801 ± 0.0026 | 1.0079 ± 0.0146 | 0.0164 ± 0.0025 | 0.8937 ± 0.0025 | 0.0362 ± 0.0027 | 138.8 |
+    | `Exact` | reference | **0.0000 ± 0.0000** | **0.0000 ± 0.0000** | 1.0000 ± 0.0000 | **-2.026e-04 ± 1.520e-04** | 0.8963 ± 0.0074 | 0.0339 ± 0.0038 | 6.536e-04 |
+    | `FlowLikelihood` | torchregress | 0.0119 ± 0.0056 † | 0.0513 ± 0.0031 | 1.0138 ± 0.0038 | 0.0077 ± 0.0013 | 0.8973 ± 0.0125 | 0.0335 ± 0.0056 | 41.3012 |
+    | `JointRatio` | torchregress | - | 0.1023 ± 0.0015 | 0.9948 ± 0.0049 | 0.0556 ± 0.0045 | - | 0.0338 ± 0.0125 | 242.8 |
+    | `JointRegressor` | torchregress | 0.0101 ± 0.0043 † | 0.0392 ± 0.0030 | 1.0487 ± 0.0036 | 0.0024 ± 0.0004 | 0.9043 ± 0.0065 | 0.0354 ± 0.0054 | 368.0 |
+    | `JointRegressor_AllParameters` | torchregress | - | 0.0525 ± 0.0016 | 1.0546 ± 0.0031 | 0.0044 ± 0.0010 | - | 0.0341 ± 0.0042 | 484.4 |
+    | `MarginalRatio` | torchregress | 0.0025 ± 0.0031 † | 0.0282 ± 0.0044 | 1.0109 ± 0.0050 | 0.0042 ± 0.0022 | 0.8973 ± 0.0068 | 0.0327 ± 0.0043 | 276.8 |
+    | `MarginalRatio_BCE` | torchregress | 0.0061 ± 0.0013 † | 0.0318 ± 0.0040 | 1.0115 ± 0.0042 | 0.0061 ± 0.0023 | 0.9013 ± 0.0093 | 0.0320 ± 0.0061 | 250.0 |
+    | `MarginalRatio_Multiclass` | torchregress | 0.0021 ± 0.0036 † | 0.0266 ± 0.0040 | 1.0092 ± 0.0045 | 0.0038 ± 0.0020 | 0.8990 ± 0.0085 | 0.0351 ± 0.0035 | 228.2 |
+    | `MarginalRatio_Wifi` | torchregress | 0.0180 ± 0.0059 † | 0.0617 ± 0.0111 | 0.9855 ± 0.0068 | 0.0120 ± 0.0046 | 0.8807 ± 0.0105 | **0.0304 ± 0.0033** | 2065.9 |
+    | `sbi_NPE` | sbi | 0.0212 ± 0.0041 † | 0.0613 ± 0.0028 | 1.0075 ± 0.0069 | 0.0052 ± 0.0009 | 0.8950 ± 0.0101 | 0.0415 ± 0.0025 | 73.8669 |
+    | `sbi_NRE_C` | sbi | 0.0166 ± 0.0040 † | 0.0606 ± 0.0034 | 1.0207 ± 0.0035 | 0.0105 ± 0.0033 | 0.9013 ± 0.0085 | 0.0345 ± 0.0096 | 50.8716 |
+
+??? note "Methods in `marginal_ratio`"
+
+    | Method | Library | Description |
+    | --- | --- | ---: |
+    | `ContrastiveFlow` | torchregress | the same flow, NeuralRatioLoss(criterion='multiclass') |
+    | `Exact` | reference | quadrature on a grid |
+    | `FlowLikelihood` | torchregress | neural spline flow p(x \| theta), NormalizingFlowLoss |
+    | `JointRatio` | torchregress | MarginalRatioEstimator over all parameters; draws only |
+    | `JointRegressor` | torchregress | x -> (theta_1, theta_2) |
+    | `JointRegressor_AllParameters` | torchregress | x -> theta, then the marginal |
+    | `MarginalRatio` | torchregress | MarginalRatioEstimator(criterion='cnre') |
+    | `MarginalRatio_BCE` | torchregress | MarginalRatioEstimator(criterion='bce') |
+    | `MarginalRatio_Multiclass` | torchregress | MarginalRatioEstimator(criterion='multiclass') |
+    | `MarginalRatio_Wifi` | torchregress | experimental.wifi, five MarginalRatioEstimators |
+    | `sbi_NPE` | sbi | neural spline flow of the same size as in sbi_parity |
+    | `sbi_NRE_C` | sbi | sbi's defaults, posterior by RatioPosterior |
