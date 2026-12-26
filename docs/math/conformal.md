@@ -47,6 +47,8 @@ set, the coverage over future test points follows a
 \(\operatorname{Beta}(k, n + 1 - k)\) distribution, so small calibration sets
 give noisy coverage.
 
+![Sorted scores with the threshold, the intervals of new rows, and the coverage of one calibration set of 60, 250 and 1000 rows](../assets/math/split.png){ width="861" }
+
 Ties leave the lower bound intact, but with many equal targets, such as claims of
 zero, coverage can be far above \(1 - \alpha\). Bounds are rounded outward by a
 few units in the last place, so that targets that tie with \(\hat q\) stay inside.

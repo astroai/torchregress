@@ -31,16 +31,17 @@ one.
   they are infinite where its tails are that heavy. A flow over several targets takes them from 512 draws, the same ones
   each time.
 - **Operators**: `mixture`, `convolve` (add known noise, to counts too), `propagate` (send a distribution through a
-  function), `censor`, `truncate` and `marginal`. They use closed forms where these exist, and quadrature or draws
-  elsewhere: intervals and scores of each target also come out of a flow over several targets, or of a mixture that
-  holds one. The noise may itself be a mixture, such as a Gaussian with rare gross errors: sums go component by
-  component, and `convolve` takes several laws at once, such as a source, a sky and read noise. Draws need no
-  approximation either: `convolve` puts the noise around each of them, and `propagate` maps them one by one, through a
-  function too. Predictions and values per row of one target combine whether they have shape `[N]` or `[N, 1]`.
-  `propagate(transform, dist)` with a torch transform also takes a prediction back to the units of the target, or a log
-  flux to a magnitude, whose scale is negative, and counts and limits keep their probabilities under it. With
-  `transform.inv` it goes the other way, and a `Normal` stays one. A distribution of plain numbers, such as
-  `Normal(0.0, 0.5)`, takes the device and the dtype of the others.
+  function), `censor`, `truncate`, `marginal` and `condition` (the other targets, once some are known: exact for
+  Gaussians, their mixtures, Student-t and Gaussian copulas, also in other units). They use closed forms where these
+  exist, and quadrature or draws elsewhere: intervals and scores of each target also come out of a flow over several
+  targets, or of a mixture that holds one. The noise may itself be a mixture, such as a Gaussian with rare gross
+  errors: sums go component by component, and `convolve` takes several laws at once, such as a source, a sky and read
+  noise. Draws need no approximation either: `convolve` puts the noise around each of them, and `propagate` maps them
+  one by one, through a function too. Predictions and values per row of one target combine whether they have shape
+  `[N]` or `[N, 1]`. `propagate(transform, dist)` with a torch transform also takes a prediction back to the units of
+  the target, or a log flux to a magnitude, whose scale is negative, and counts and limits keep their probabilities
+  under it. With `transform.inv` it goes the other way, and a `Normal` stays one. A distribution of plain numbers, such
+  as `Normal(0.0, 0.5)`, takes the device and the dtype of the others.
 - **Your own distributions and transforms** work in every operator, metric and post-hoc step, like those of PyTorch, with
   nothing to register. A density and a CDF are enough: quantiles, intervals, draws, the mean and the variance come from
   them. The constructor keeps its arguments under their names, and `arg_constraints` lists the tensors. A class derived
@@ -114,8 +115,9 @@ one.
 - **Evidence against a prediction**: in `experimental.multiple_testing`, `shift_log_e_value` gives the e-value of a shift
   of the observation, `combine_log_e_values` averages or multiplies e-values, and `calibrate_log_e_values` makes those of
   a learned density valid with any number of draws under the null.
-- **Documentation**: a quick start, short guides, a cookbook, a gallery of examples, the full mathematical definitions,
-  and an API reference made from the docstrings. The tests run the code of every page.
+- **Documentation**: a quick start, short guides, a cookbook, a gallery of 26 examples, most of them on real data, the
+  full mathematical definitions with pictures, and an API reference made from the docstrings. The tests run the code of
+  every page.
 
 ### Upgrade from 0.5.0
 
@@ -272,8 +274,9 @@ In the tables, `Normal`, `StudentT`, `MultivariateNormal`, `Categorical` and the
 | `MixtureJoint(members, weights)`, `MixtureMarginals` | `mixture(members, weights.log())` |
 | `MaskedMarginalJoint(joint, dims)`, `ProjectedJoint(joint, dims)` | `marginal(joint, dims)` |
 | `AffineJoint(joint, loc, scale)` | `propagate(AffineTransform(loc, scale), joint)` |
+| `GaussianJoint.condition(dims, values)` | `condition(joint, dims, values)`, for mixtures and copulas too |
 | `FlowJoint(loss, context)`, `CopulaSplineJoint(head, context)`, `ConditionalModelJoint(model, context)` | `loss.distribution(context)` |
-| `as_joint(loss, output)`, `DistributionJoint(dist)`, `Marginals` | Any distribution over the targets serves as it is; `as_joint(dist)` adds conditioning and latent scores |
+| `as_joint(loss, output)`, `DistributionJoint(dist)`, `Marginals` | Any distribution over the targets serves as it is; `as_joint(dist)` adds masks of missing targets and latent scores |
 | `joint.mean()`, `joint.covariance()`, `joint.hpd_level(y)` | `joint.mean`, `joint.covariance_matrix`, `metrics.hpd_level(joint, y)` |
 | `JointRegressor(location="mse")` | `JointRegressor()`: its networks find the centres themselves |
 | `JointRegressor(recal_fraction=, max_holdout=, defensive=, n_folds=, noise_dim=, energy_draws=)` | `JointRegressor()`: these are fixed now, and `recalibrate=False` trains on the rows that a recalibration would need |

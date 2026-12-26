@@ -32,56 +32,56 @@ pip install torchregress
 
 ## What it does
 
-<div class="grid cards" markdown>
+<div class="grid cards tr-shots" markdown>
 
--   :lucide-waves:{ .lg .middle } **Predict a distribution**
+-   [![Predicted mean and band over the data](assets/home/predict.svg)](examples/gaussian-head.md)
 
-    ---
+    :lucide-waves: **Predict a distribution**
 
     Gaussian, skewed, heavy-tailed, counts, mixtures, flows, quantiles: one loss each, and one kind
-    of prediction, a `torch.distributions` object.
+    of prediction.
 
     [:octicons-arrow-right-24: Distributions](guide/distributions.md)
 
--   :lucide-brackets:{ .lg .middle } **Intervals that hold**
+-   [![Predicted band before and after its repair](assets/home/intervals.svg)](examples/conformalized-quantiles.md)
 
-    ---
+    :lucide-brackets: **Intervals that hold**
 
     Conformal prediction around any model: 90% intervals contain 90% of the new values, overall, per
     group or near each input.
 
     [:octicons-arrow-right-24: Intervals](guide/intervals.md)
 
--   :lucide-shield:{ .lg .middle } **Difficult data**
+-   [![Two fits to data with labels in the wrong unit](assets/home/difficult.svg)](examples/robust-losses.md)
 
-    ---
+    :lucide-shield: **Difficult data**
 
     Outliers, error bars on labels and inputs, limits, missing values, rare targets, new inputs that
     differ from the old.
 
     [:octicons-arrow-right-24: Guide](guide/index.md)
 
--   :lucide-scatter-chart:{ .lg .middle } **Several targets together**
+-   [![A tilted region for two targets](assets/home/several.svg)](examples/joint-targets.md)
 
-    ---
+    :lucide-scatter-chart: **Several targets together**
 
     Joint predictions that keep the link between targets, with regions for the whole vector and
     checks of the dependence.
 
     [:octicons-arrow-right-24: Several targets](guide/several-targets.md)
 
--   :lucide-blocks:{ .lg .middle } **Predictions that compose**
+-   [![A curve behind noisy labels that stop at a limit](assets/home/compose.svg)](examples/measurement-model.md)
 
-    ---
+    :lucide-blocks: **Predictions that compose**
 
     Average an ensemble, add a known error, cut at a detection limit, change the units: each step
     takes a distribution and returns one.
 
     [:octicons-arrow-right-24: Compose](guide/compose.md)
 
--   :lucide-table:{ .lg .middle } **A table, in one call**
+-   [![Intervals of test patients with their observed values](assets/home/table.svg)](getting-started/quickstart.md)
 
-    ---
+    :lucide-table: **A table, in one call**
 
     Arrays in, distributions out: several networks, trained, weighted by their scores and
     recalibrated, for one target or several.
@@ -99,7 +99,9 @@ pip install torchregress
     import torchregress as tr
 
     x, y = torch.randn(512, 8), torch.randn(512, 1)
-    net = torch.nn.Sequential(torch.nn.Linear(8, 64), torch.nn.SiLU(), torch.nn.Linear(64, 2))
+    net = torch.nn.Sequential(
+        torch.nn.Linear(8, 64), torch.nn.SiLU(), torch.nn.Linear(64, 2)
+    )
     loss_fn = tr.GaussianNLLLoss()
 
     loss_fn(net(x), y).backward()        # a loss is a module: use it in your own loop
@@ -121,8 +123,10 @@ pip install torchregress
     ```python
     from torchregress.metrics import report
 
-    print(tr.crps(pred, y), tr.nll(pred, y), tr.coverage(pred, y, alpha=0.1))
-    print(report(pred, y))               # all the scores that apply, as floats
+    tr.crps(pred, y), tr.nll(pred, y)       # how good is the whole distribution?
+    tr.coverage(pred, y, alpha=0.1)         # how many targets do the 90% intervals hold?
+    tr.crps(pred, y, reduction="none")      # one score per row
+    report(pred, y)                         # all the scores that apply, by name
     ```
 
 === "Compose"
@@ -132,17 +136,18 @@ pip install torchregress
     from torchregress.distributions import censor, convolve, propagate
 
     ensemble = tr.mixture([pred, Normal(pred.mean + 0.1, pred.stddev)])
-    measured = convolve(ensemble, Normal(0.0, 0.3))        # plus a known error bar
-    reading = censor(measured, high=2.0)                   # on an instrument that stops at 2
+    measured = convolve(ensemble, Normal(0.0, 0.3))  # plus a known error bar
+    reading = censor(measured, high=2.0)             # on an instrument that stops at 2
     kelvin = propagate(AffineTransform(273.15, 1.0), measured)
     ```
 
 === "In one call"
 
     ```python
-    model = tr.JointRegressor("gaussian").fit(x, y)  # a table, with no network of your own
-    pred_new = model.predict(x_new)                  # a distribution per row, of one target or several
-    low, high = tr.interval(model.region(x_new, alpha=0.1))  # 90% of new targets fall inside
+    model = tr.JointRegressor("gaussian").fit(x, y)  # trains and calibrates a network
+    pred_new = model.predict(x_new)                  # a distribution per row
+    region = model.region(x_new, alpha=0.1)          # 90% of new targets fall inside
+    low, high = tr.interval(region)
     ```
 
 ## Why torchregress

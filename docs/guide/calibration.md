@@ -36,7 +36,24 @@ for _ in range(600):  # 150 rows and no early stopping
     opt.step()
 with torch.no_grad():
     pred_cal, pred = (loss_fn.distribution(net(x[rows])) for rows in (cal, test))
-print(report(pred, y[test], alpha=0.1))
+for name, score in report(pred, y[test], alpha=0.1).items():
+    print(f"{name:17} {score:.3f}")
+```
+
+```text
+nll               0.880
+crps              0.235
+calibration_error 0.073
+pit_ks            0.151
+rmse              0.437
+r2                0.685
+bias              0.028
+mae               0.323
+nmad              0.293
+alpha             0.100
+coverage          0.872
+interval_width    1.175
+interval_score    2.222
 ```
 
 | PIT histogram | The predictions are |
@@ -71,15 +88,17 @@ steps = {
 }
 for name, p in steps.items():
     r = report(p, y[test], alpha=0.1)
-    print(f"{name:21s} {r['nll']:.3f} {r['calibration_error']:.3f} {r['coverage']:.3f}")
+    print(f"{name:20}  nll {r['nll']:.2f}  "
+          f"calibration error {r['calibration_error']:.3f}  "
+          f"90% intervals hold {r['coverage']:.0%}")
 ```
 
-| | NLL | Calibration error | Coverage at 90% |
-|:--|--:|--:|--:|
-| network | 0.880 | 0.073 | 0.872 |
-| one number | 0.709 | 0.085 | 0.923 |
-| one map | 0.437 | 0.009 | 0.925 |
-| one map per bin of `x` | 0.386 | 0.007 | 0.911 |
+```text
+network               nll 0.88  calibration error 0.073  90% intervals hold 87%
+one number            nll 0.71  calibration error 0.085  90% intervals hold 92%
+one map               nll 0.44  calibration error 0.009  90% intervals hold 92%
+one map per bin of x  nll 0.39  calibration error 0.007  90% intervals hold 91%
+```
 
 The noise is skewed and the head is Gaussian, so a wider Gaussian is not enough here: the map also
 changes the shape.
@@ -100,7 +119,7 @@ The numbers of rows are rough guides.
 
 - **Each step needs its own rows.** The training rows look better than new ones, and so do rows
   that an earlier step was fitted on. A conformal step after a calibrator can share its rows with
-  `folds=5` ([Compose predictions](compose.md#post-hoc-steps-in-a-chain)).
+  `folds=5`, as in [this chain](../examples/repair-chain.md).
 - **Calibration is a repair, not a promise.** For a guaranteed coverage, end the chain with a
   [conformal step](intervals.md).
 - **Calibrated on average is not calibrated everywhere.** A flat histogram can hide a region where

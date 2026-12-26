@@ -71,6 +71,11 @@ $$
 \tag{S5}
 $$
 
+![Left: a predicted CDF, the step of the outcome and the area of the squared gap. Right: log score and CRPS of a standard normal forecast against the outcome](../assets/math/scores.png){ width="861" }
+
+Left, (S4) as an area. Right, far from the forecast the log score of a Gaussian grows with the
+square of the distance, the CRPS with the distance.
+
 ### Closed forms
 
 With \(z = (y - \mu)/\sigma\):

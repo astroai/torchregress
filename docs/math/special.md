@@ -4,6 +4,8 @@ icon: lucide/shapes
 
 # Special targets
 
+![A law with a limit: values below it reported at the limit, or missing from the data; and a law cut into four ordered classes](../assets/math/limits.png){ width="861" }
+
 ## Censored targets
 
 A row is censored when only a bound on \(y\) is seen: right-censored
@@ -75,10 +77,12 @@ threshold, and is trained on the \(K - 1\) questions "is \(y\) above \(k\)?"
 <a id="eq-cumulative-link"></a>
 
 $$
+\begin{gathered}
 \Prob(y > k \given x) = \sigma\big( z_k(x) \big),
-\qquad
+\\[0.3em]
 \ell = -\frac{1}{K - 1} \sum_{k=0}^{K-2} \Big[ \1\{y > k\} \log \sigma(z_k)
 + \1\{y \le k\} \log\big( 1 - \sigma(z_k) \big) \Big],
+\end{gathered}
 \tag{T3}
 $$
 

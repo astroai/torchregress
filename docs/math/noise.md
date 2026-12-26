@@ -6,6 +6,8 @@ icon: lucide/ruler
 
 Known noise in the targets, in the inputs, or shared by many of them.
 
+![Errors of the targets widen their law, errors of the inputs flatten a line, and SIMEX extrapolates the slope back to no noise](../assets/math/noise.png){ width="861" }
+
 ## Errors in the targets
 
 If each label is \(y = y^\ast + e\) with known noise \(e \sim g\), independent
@@ -102,12 +104,14 @@ records how the estimate degrades, and extrapolates back to none:
 <a id="eq-simex"></a>
 
 $$
+\begin{gathered}
 \hat\theta(\lambda) = \E_\epsilon\, \hat\theta\big( w + \sqrt\lambda\, \epsilon \big),
 \quad \epsilon \sim \N(0, \Sigma_u),
-\qquad
+\\[0.3em]
 \hat\theta(\lambda) \approx a + b\, \rho(\lambda),
 \quad \rho(\lambda) = \frac{1 - q}{1 + \lambda q},
 \qquad \hat\theta_{\text{simex}} = a + b,
+\end{gathered}
 \tag{E5}
 $$
 
@@ -171,10 +175,12 @@ A forward model \(m(\theta)\) with errors \(\Sigma\) on the measurements \(w\) a
 <a id="eq-inversion"></a>
 
 $$
+\begin{gathered}
 \hat\theta = \argmin_\theta\; \big( w - m(\theta) \big)^\top \Sigma^{-1} \big( w - m(\theta) \big)
 + (\theta - \theta_0)^\top S^{-1} (\theta - \theta_0),
-\qquad
+\\[0.3em]
 \Cov(\hat\theta) \approx \big( J^\top \Sigma^{-1} J + S^{-1} \big)^{-1} .
+\end{gathered}
 \tag{E9}
 $$
 

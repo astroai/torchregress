@@ -5,16 +5,18 @@ icon: lucide/blocks
 # Compose predictions
 
 A prediction is a [`torch.distributions`](https://pytorch.org/docs/stable/distributions.html)
-object, so predictions compose as Python calls. Six operators make new distributions from old ones:
+object, so predictions compose as Python calls. Seven operators make new distributions from old ones
+([in pictures](../examples/operators.md)):
 
 | Operator | Gives the distribution of |
 |:--|:--|
-| [`mixture`][torchregress.distributions.mixture]`(members)` | a draw from one of the members, such as an ensemble |
-| [`convolve`][torchregress.distributions.convolve]`(p, noise)` | \(Y + \varepsilon\), a measurement with a known error |
-| [`propagate`][torchregress.distributions.propagate]`(f, p)` | \(f(Y)\), such as a change of units: `AffineTransform(273.15, 1.0)` to kelvin, `AffineTransform(22.5, -2.5)` from the log10 of a flux to a magnitude |
-| [`censor`][torchregress.distributions.censor]`(p, low, high)` | \(Y\) reported at the limit when it is beyond it |
-| [`truncate`][torchregress.distributions.truncate]`(p, low, high)` | \(Y\), given that it is between the limits |
-| [`marginal`][torchregress.distributions.marginal]`(p, dims)` | some of several targets |
+| [`mixture(members)`][torchregress.distributions.mixture] | a draw from one of the members, such as an ensemble |
+| [`convolve(p, noise)`][torchregress.distributions.convolve] | \(Y + \varepsilon\), a measurement with a known error |
+| [`propagate(f, p)`][torchregress.distributions.propagate] | \(f(Y)\), such as a change of units: `AffineTransform(273.15, 1.0)` to kelvin, `AffineTransform(22.5, -2.5)` from the log10 of a flux to a magnitude |
+| [`censor(p, low, high)`][torchregress.distributions.censor] | \(Y\) reported at the limit when it is beyond it |
+| [`truncate(p, low, high)`][torchregress.distributions.truncate] | \(Y\), given that it is between the limits |
+| [`marginal(p, dims)`][torchregress.distributions.marginal] | some of several targets |
+| [`condition(p, dims, values)`][torchregress.distributions.condition] | the other targets, once some are known |
 
 A noise scale, a limit or the weights of a mixture can differ from row to row. For one target their shape
 is `[N]` or `[N, 1]`, whichever of the two the prediction has.
@@ -23,8 +25,12 @@ is `[N]` or `[N, 1]`, whichever of the two the prediction has.
 
 ```python
 import torch
-from torch.distributions import AffineTransform, ExpTransform, Normal, Poisson
-from torchregress.distributions import cdf, censor, convolve, mixture, propagate, truncate
+from torch.distributions import (
+    AffineTransform, ExpTransform, MultivariateNormal, Normal, Poisson
+)
+from torchregress.distributions import (
+    cdf, censor, condition, convolve, mixture, propagate, truncate
+)
 
 torch.manual_seed(0)
 x = torch.linspace(-1, 1, 100)[:, None]
@@ -48,6 +54,11 @@ counts = convolve(Poisson(p.mean.exp()), Normal(0.0, 3.0))
 # p minus q, if they are independent, and the chance that p is the larger one
 gap = convolve(p, propagate(AffineTransform(0.0, -1.0), q))
 larger = 1 - cdf(gap, 0.0)
+
+# the second of two linked targets, once the first is measured
+link = torch.tensor([[0.09, 0.07], [0.07, 0.10]])
+both = MultivariateNormal(torch.cat([p.mean, q.mean], -1), link)
+second = condition(both, 0, p.sample()[:, 0])
 
 # p for large x, q for small x
 gated = mixture([p, q], torch.cat([x, -x], -1))
@@ -192,6 +203,8 @@ mixture with batch shape `[n, 1]` ([ensembles](ensembles.md)).
 ## Post-hoc steps in a chain
 
 ```python
+from textwrap import fill
+
 from torchregress.calibration import VarianceTemperatureScaler
 from torchregress.conformal import CQR
 from torchregress.metrics import coverage
@@ -207,17 +220,26 @@ vts = VarianceTemperatureScaler().fit(measured(x[cal], err[cal]), y[cal])
 try:
     CQR(alpha=0.1).fit(vts(measured(x[cal], err[cal])), y[cal])
 except ValueError as error:
-    print(error)  # the rows were already used upstream
+    print(fill(str(error), 88))
 
 cqr = CQR(alpha=0.1).fit(vts(measured(x[cal], err[cal])), y[cal], folds=5)
 out = cqr(vts(measured(x[test], err[test])))
-print(coverage(out, y[test]))  # about 0.9
+print(f"90% intervals hold {coverage(out, y[test]):.0%}")
+```
+
+```text
+CQR: 500 of 500 calibration rows were already used to fit an object upstream of this
+prediction, which voids the coverage guarantee. Fit each post-hoc step on its own rows,
+or cross-fit them with folds=.
+90% intervals hold 88%
 ```
 
 A fitted object takes a prediction and returns one, so a chain is nested calls. A
 conformal fit refuses rows that a step upstream was fitted on: its guarantee needs
 fresh rows. With `folds=5` it cross-fits the temperature instead (CV+), so both steps
-use all 500 rows ([intervals](intervals.md)).
+use all 500 rows ([intervals](intervals.md)). The example
+[From raw networks to intervals you can report](../examples/repair-chain.md) shows each step of such a
+chain on real data.
 
 ## Tables
 

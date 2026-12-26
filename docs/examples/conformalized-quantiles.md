@@ -2,65 +2,68 @@
 icon: lucide/chart-no-axes-column
 ---
 
-# Conformalized quantile regression
+# Repair the quantiles of any model
 
-Quantile regression gives intervals whose width follows the data, but no guarantee; CQR moves both ends by one calibrated amount.
+Quantile regression gives intervals whose width follows the data, but they hold too few new rows. Conformalized quantile regression (CQR) moves both ends by one calibrated amount.
 
-**Data.** The [diabetes data](https://scikit-learn.org/stable/datasets/toy_dataset.html#diabetes-dataset) of scikit-learn: 442 patients, 10 inputs, disease progression one year later.
+**Data.** The [diabetes data](https://scikit-learn.org/stable/datasets/toy_dataset.html#diabetes-dataset) of scikit-learn: 442 patients, 10 inputs, disease progression one year later. 240 train, 100 calibrate, 102 test.
 
 ```python
 import matplotlib.pyplot as plt
+import numpy as np
 import torch
 from sklearn.datasets import load_diabetes
-from torch.distributions import AffineTransform
+from sklearn.ensemble import GradientBoostingRegressor
 
 from torchregress.conformal import CQR
-from torchregress.distributions import interval, propagate
-from torchregress.losses import MultiQuantileLoss
+from torchregress.distributions import QuantileDistribution, interval
 from torchregress.metrics import coverage
 
-X, y = (torch.tensor(a, dtype=torch.float32) for a in load_diabetes(return_X_y=True))
-X, y = X * len(X) ** 0.5, y[:, None]  # inputs of unit spread, one column for the target
-
-torch.manual_seed(3)
-train, cal, test = torch.randperm(442).split([250, 100, 92])
-
-
-def fit(x, y, loss_fn, n_outputs, seed=0, steps=100):
-    """Train a small network; return the function from inputs to predictions."""
-    torch.manual_seed(seed)
-    units = AffineTransform(y.mean(), y.std())  # train on targets of unit spread
-    net = torch.nn.Sequential(
-        torch.nn.Linear(x.shape[1], 64), torch.nn.SiLU(), torch.nn.Linear(64, n_outputs)
-    )
-    opt = torch.optim.AdamW(net.parameters(), lr=3e-3, weight_decay=1e-2)
-    for _ in range(steps):  # few: with so few rows it soon overfits
-        opt.zero_grad()
-        loss_fn(net(x), units.inv(y)).backward()
-        opt.step()
-    return lambda x_new: propagate(units, loss_fn.distribution(net(x_new).detach()))
+X, y = load_diabetes(return_X_y=True)
+train, cal, test = np.split(np.random.default_rng(5).permutation(442), [240, 340])
+trees = [
+    GradientBoostingRegressor(loss="quantile", alpha=level, random_state=0)
+    .fit(X[train], y[train])
+    for level in (0.05, 0.95)
+]
 
 
-predict = fit(X[train], y[train], MultiQuantileLoss([0.05, 0.95]), 2, steps=300)
-raw = interval(predict(X[test]), alpha=0.1)
-cqr = interval(CQR(alpha=0.1).fit(predict(X[cal]), y[cal])(predict(X[test])))
+def predict(rows):
+    ends = np.stack([tree.predict(X[rows]) for tree in trees], -1)
+    return QuantileDistribution([0.05, 0.95], torch.tensor(ends))
 
+
+y = torch.tensor(y)
+cqr = CQR(alpha=0.1).fit(predict(cal), y[cal])
+raw, repaired = interval(predict(test), alpha=0.1), interval(cqr(predict(test)))
+for name, pred in {"trees": raw, "after CQR": repaired}.items():
+    print(f"{name}: {coverage(pred, y[test]):.0%} inside")
+print(f"both ends move by {cqr.threshold_:.0f}")
+```
+
+```text
+trees: 79% inside
+after CQR: 89% inside
+both ends move by 14
+```
+
+```python
 order = (raw[0] + raw[1]).argsort()
 fig, ax = plt.subplots(figsize=(7, 3.6))
-low, high = (end[order] for end in cqr)
-label = f"after CQR: coverage {coverage(cqr, y[test]):.2f}"
-ax.fill_between(range(92), low, high, alpha=0.25, lw=0, label=label)
-low, high = (end[order] for end in raw)
-ax.plot(low, c="C1", lw=1, label=f"5% and 95% quantiles: coverage {coverage(raw, y[test]):.2f}")
-ax.plot(high, c="C1", lw=1)
-ax.scatter(range(92), y[test][order], s=10, c="k")
-ax.set(xlabel="test patients, sorted by interval centre", ylabel="disease progression")
+low, high = (end[order] for end in repaired)
+ax.fill_between(range(102), low, high, alpha=0.25, lw=0, label="after CQR")
+for end, label in zip(raw, ("5% and 95% quantiles of the trees", None)):
+    ax.plot(end[order], c="C1", lw=1, label=label)
+ax.scatter(range(102), y[test][order], s=10, c="k")
+ax.set_xlabel("test patients, sorted by the middle of the interval")
+ax.set_ylabel("disease progression")
 ax.legend(loc="upper left")
 ```
 
-![Quantile intervals of 92 test patients, before and after CQR](../assets/gallery/conformalized-quantiles.png)
+![Quantile intervals of 102 test patients, before and after CQR](../assets/gallery/conformalized-quantiles.png){ width="620" }
 
-- The quantiles alone hold 76% of these test patients instead of 90%; CQR moves both ends by the same amount and reaches 89%. Over twelve random splits the averages are 76% and 90%.
-- The width still follows the data, which an interval of constant width cannot do.
+- The trees have seen their training patients, so their quantiles lie too close together for new ones. Over eight random splits they hold 80% on average, and 91% after CQR.
+- The width still follows the data: every interval changes by the same amount, not by the same factor.
+- Only the quantiles matter, so the model may come from LightGBM, from a network trained with [`MultiQuantileLoss`][torchregress.losses.MultiQuantileLoss], or from a file.
 
-**Used here:** [`MultiQuantileLoss`][torchregress.losses.MultiQuantileLoss], [`CQR`][torchregress.conformal.CQR], [pinball loss](../math/quantiles.md#eq-pinball).
+**Used here:** [`CQR`][torchregress.conformal.CQR], [`QuantileDistribution`][torchregress.distributions.QuantileDistribution], [intervals with coverage](../guide/intervals.md), [pinball loss](../math/quantiles.md#eq-pinball).

@@ -133,7 +133,7 @@ def _panel_levels(ax: Axes, curves: Mapping[str, Tensor]) -> None:
     ax.plot([0, 1], [0, 1], color=GREY, lw=1.0, ls="--")
     outside = []
     for (name, levels), colour, line in zip(
-        curves.items(), (MAIN, ALERT), ("-", "-."), strict=False
+        curves.items(), (MAIN, PALETTE[2]), ("-", "-."), strict=False
     ):
         gap = float(pit_ks(levels))
         label = f"{name} (gap {gap:.3f})"
@@ -467,7 +467,7 @@ def plot_joint_diagnostics(
         f"{n} rows, {d} targets, {n_samples} draws per row. Read top to bottom: joint calibration "
         f"and dependence, ranks of all the targets, {pits}"
         + (", regions." if region is not None else ".")
-        + " Red: a departure at the 5% level.",
+        + " Orange: a departure at the 5% level.",
         fontsize=8.5,
         color="#444444",
         va="top",

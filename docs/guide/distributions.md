@@ -68,7 +68,7 @@ heads = {
     "Gaussian": (losses.GaussianNLLLoss(), 2),
     "sinh-arcsinh": (losses.DistributionNLLLoss(SinhArcsinh), 4),
     "mixture of 3": (losses.MixtureDensityLoss(3), 9),
-    "spline flow": (losses.NormalizingFlowLoss(create_flow_model(1, 16, n_transforms=1)), 16),
+    "flow": (losses.NormalizingFlowLoss(create_flow_model(1, 16, n_transforms=1)), 16),
 }
 preds = {name: fit(loss_fn, n_outputs) for name, (loss_fn, n_outputs) in heads.items()}
 for name, pred in preds.items():
@@ -76,20 +76,19 @@ for name, pred in preds.items():
     print(f"{name:13s} NLL {scores['nll']:.3f}  CRPS {scores['crps']:.3f}")
 
 low, high = interval(preds["mixture of 3"], alpha=0.1)  # its central 90% interval
-median = quantile(preds["mixture of 3"], 0.5)           # or any other quantiles: [0.16, 0.84]
+median = quantile(preds["mixture of 3"], 0.5)  # or any others: [0.16, 0.84]
 ```
 
-On this run:
-
-| Head | NLL | CRPS |
-|:--|--:|--:|
-| Gaussian | 0.672 | 0.270 |
-| sinh-arcsinh | 0.595 | 0.269 |
-| mixture of 3 | 0.614 | 0.270 |
-| spline flow | 0.614 | 0.271 |
+```text
+Gaussian      NLL 0.672  CRPS 0.270
+sinh-arcsinh  NLL 0.595  CRPS 0.269
+mixture of 3  NLL 0.614  CRPS 0.270
+flow          NLL 0.614  CRPS 0.271
+```
 
 The heads that can be skewed win. The CRPS barely sees the difference, since it scores the
-bulk of the distribution; the likelihood sees the tails.
+bulk of the distribution; the likelihood sees the tails. How sure is such a ranking?
+[Resample it](../examples/compare-models.md).
 
 ## Families
 
@@ -132,7 +131,12 @@ from torchregress.distributions import tree_map
 
 pred = preds["mixture of 3"]
 far = x_test[:, 0].abs() > 1
-print(report(tree_map(lambda t: t[far], pred), y_test[far])["crps"])
+score = report(tree_map(lambda t: t[far], pred), y_test[far])["crps"]
+print(f"CRPS of the rows far from zero: {score:.3f}")
+```
+
+```text
+CRPS of the rows far from zero: 0.355
 ```
 
 ## Notes

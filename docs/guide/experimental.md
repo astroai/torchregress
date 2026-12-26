@@ -35,22 +35,28 @@ from torchregress.experimental.drift import (
 )
 
 torch.manual_seed(0)
-site = torch.randint(0, 5, (10_000,))                     # five sites, some noisier
+site = torch.randint(0, 5, (10_000,))         # five sites, some noisier
 noise = 1 + 0.15 * site
-scores = (noise * torch.randn(10_000)).abs()              # absolute errors on old rows
-new_scores = (1.6 * torch.randn(1000)).abs()              # a sixth site, as bad as the worst
+scores = (noise * torch.randn(10_000)).abs()  # absolute errors on old rows
+new_scores = (1.6 * torch.randn(1000)).abs()  # a sixth site, as bad as the worst
 
 budget = worst_subgroup_budget(scores, site, "kl", alpha=0.1).budget
 for name, declared in {"plain": DriftBudget.none(), "drift": budget}.items():
     cp = DriftRobustConformal(alpha=0.1, budget=declared).fit(scores)
     lower, upper = cp.interval(torch.zeros(1000))
     covered = new_scores <= upper
-    print(name, upper[0], covered.float().mean(), check_budget(covered[:300], alpha=0.1).rejected)
+    verdict = check_budget(covered[:300], alpha=0.1)  # 300 labels from the new site
+    print(f"{name}: ±{upper[0]:.2f} holds {covered.float().mean():.0%} "
+          f"of the new site, {'rejected' if verdict.rejected else 'not rejected'}")
 ```
 
-The plain threshold covers 83% of the new site, the other one 91%. `check_budget` tests the claim with
-labels from the new site, 300 here, and rejects the plain one. `DriftRobustConformal` also takes weights,
-when the inputs move as well.
+```text
+plain: ±2.17 holds 83% of the new site, rejected
+drift: ±2.67 holds 91% of the new site, not rejected
+```
+
+`check_budget` tests the claim of 90% with labels from the new site. `DriftRobustConformal` also takes
+weights, when the inputs move as well.
 
 ## Several sources for one label
 
@@ -64,17 +70,23 @@ from torch.distributions import Normal, Uniform
 from torchregress.experimental.latent import LabelSource, LatentLabelLoss
 
 x = 4 * torch.rand(2000, 1) - 2
-y = torch.sin(1.5 * x[:, 0]) + 0.25 * torch.randn(2000)
-nan = torch.tensor(math.nan)
-precise = torch.where(torch.rand(2000) < 0.2, y + 0.05 * torch.randn(2000), nan)
-precise = torch.where(torch.rand(2000) < 0.05, 6 * torch.rand(2000) - 3, precise)  # wrong labels
-cheap = y + 0.4 + 0.3 * torch.randn(2000)                 # for every row, with an offset
+curve = torch.sin(1.5 * x[:, 0])
+y = curve + 0.25 * torch.randn(2000)
 
-labels = {"precise": Normal(precise, 0.05), "cheap": Normal(cheap, 0.3)}  # NaN: no label
-loss_fn = LatentLabelLoss(
-    {"precise": LabelSource(bias=False, outliers=Uniform(-3.0, 3.0)), "cheap": LabelSource()}
+some, bad = torch.rand(2000) < 0.2, torch.rand(2000) < 0.05
+precise = torch.where(some, y + 0.05 * torch.randn(2000), math.nan)  # NaN: no label
+precise = torch.where(bad, 6 * torch.rand(2000) - 3, precise)        # wrong labels
+cheap = y + 0.4 + 0.3 * torch.randn(2000)  # for every row, with an offset
+
+labels = {"precise": Normal(precise, 0.05), "cheap": Normal(cheap, 0.3)}
+sources = {
+    "precise": LabelSource(bias=False, outliers=Uniform(-3.0, 3.0)),
+    "cheap": LabelSource(),
+}
+loss_fn = LatentLabelLoss(sources)
+net = torch.nn.Sequential(
+    torch.nn.Linear(1, 32), torch.nn.SiLU(), torch.nn.Linear(32, 2)
 )
-net = torch.nn.Sequential(torch.nn.Linear(1, 32), torch.nn.SiLU(), torch.nn.Linear(32, 2))
 opt = torch.optim.Adam([*net.parameters(), *loss_fn.parameters()], lr=1e-2)
 for _ in range(200):
     mean, raw = net(x).unbind(-1)
@@ -83,10 +95,18 @@ for _ in range(200):
     loss_fn(pred, labels).backward()
     opt.step()
 
-print((mean - torch.sin(1.5 * x[:, 0])).square().mean().sqrt())  # against the true curve
-print(loss_fn.sources["cheap"].bias)                      # the offset was 0.4
-denoised = loss_fn.posterior(pred, labels).mean           # the true label given all sources
-wrong = loss_fn.outlier_probability(pred, labels)["precise"]
+offset = loss_fn.sources["cheap"].bias.item()
+print(f"offset of the cheap source {offset:.2f} (in truth 0.40)")
+print(f"error of the curve {(mean - curve).square().mean().sqrt():.3f}")
+
+with torch.no_grad():
+    denoised = loss_fn.posterior(pred, labels).mean  # the label, given all sources
+    wrong = loss_fn.outlier_probability(pred, labels)["precise"]
+```
+
+```text
+offset of the cheap source 0.39 (in truth 0.40)
+error of the curve 0.023
 ```
 
 A label can be any distribution: a mixture, a `Histogram`, quantiles or posterior draws

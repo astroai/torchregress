@@ -4,65 +4,65 @@ icon: lucide/brackets
 
 # Intervals with guaranteed coverage
 
-The intervals of a model cover what they claim only if the model is right; split conformal fixes the coverage with 100 held-out rows.
+Take any point predictor and 100 rows that it has not seen: split conformal turns them into intervals that hold the share of new rows that you ask for.
 
-**Data.** The [diabetes data](https://scikit-learn.org/stable/datasets/toy_dataset.html#diabetes-dataset) of scikit-learn: 442 patients, 10 inputs, disease progression one year later.
+**Data.** The [diabetes data](https://scikit-learn.org/stable/datasets/toy_dataset.html#diabetes-dataset) of scikit-learn: 442 patients, 10 inputs, disease progression one year later. 250 train a random forest.
 
 ```python
 import matplotlib.pyplot as plt
 import torch
 from sklearn.datasets import load_diabetes
-from torch.distributions import AffineTransform
+from sklearn.ensemble import RandomForestRegressor
+from torch.distributions import Normal
 
 from torchregress.conformal import SplitConformal
-from torchregress.distributions import propagate, tree_map
-from torchregress.losses import GaussianNLLLoss
-from torchregress.metrics import coverage
+from torchregress.distributions import interval
+from torchregress.metrics import coverage, rmse
 
-X, y = (torch.tensor(a, dtype=torch.float32) for a in load_diabetes(return_X_y=True))
-X, y = X * len(X) ** 0.5, y[:, None]  # inputs of unit spread, one column for the target
+X, y = load_diabetes(return_X_y=True)
+forest = RandomForestRegressor(random_state=0).fit(X[:250], y[:250])
+pred, y = torch.tensor(forest.predict(X)), torch.tensor(y)
 
+cp = SplitConformal(alpha=0.1).fit(pred[250:350], y[250:350])
+inside = coverage(cp(pred[350:]), y[350:])
+print(f"prediction ± {cp.threshold_:.0f} holds {inside:.0%} of the other patients")
+```
 
-def fit(x, y, loss_fn, n_outputs, seed=0, steps=100):
-    """Train a small network; return the function from inputs to predictions."""
-    torch.manual_seed(seed)
-    units = AffineTransform(y.mean(), y.std())  # train on targets of unit spread
-    net = torch.nn.Sequential(
-        torch.nn.Linear(x.shape[1], 64), torch.nn.SiLU(), torch.nn.Linear(64, n_outputs)
-    )
-    opt = torch.optim.AdamW(net.parameters(), lr=3e-3, weight_decay=1e-2)
-    for _ in range(steps):  # few: with so few rows it soon overfits
-        opt.zero_grad()
-        loss_fn(net(x), units.inv(y)).backward()
-        opt.step()
-    return lambda x_new: propagate(units, loss_fn.distribution(net(x_new).detach()))
+```text
+prediction ± 105 holds 95% of the other patients
+```
 
+Is that luck? Below, 200 random splits of the 192 patients that the forest never saw, at ten levels, next to intervals from the error on the training patients:
 
-# trained for too long, on purpose
-predict = fit(X[:250], y[:250], GaussianNLLLoss(), 2, steps=500)
-pred, y_new = predict(X[250:]), y[250:]  # 192 unseen patients
-
+```python
 levels = torch.linspace(0.5, 0.95, 10)
-model, conformal = torch.zeros(10), torch.zeros(10)
-for _ in range(50):  # 50 random splits into calibration and test rows
-    cal, test = torch.randperm(192).split([100, 92])
-    pred_cal, pred_test = (tree_map(lambda t, rows=rows: t[rows], pred) for rows in (cal, test))
+seen = rmse(pred[:250], y[:250])  # on patients that the forest knows
+conformal, naive = torch.zeros(200, 10), torch.zeros(200, 10)
+torch.manual_seed(0)
+for split in range(200):
+    cal, test = (250 + torch.randperm(192)).split([100, 92])
     for i, level in enumerate(levels.tolist()):
-        cp = SplitConformal(alpha=1 - level).fit(pred_cal, y_new[cal])
-        model[i] += coverage(pred_test, y_new[test], alpha=1 - level) / 50
-        conformal[i] += coverage(cp(pred_test), y_new[test]) / 50
+        cp = SplitConformal(alpha=1 - level).fit(pred[cal], y[cal])
+        conformal[split, i] = coverage(cp(pred[test]), y[test])
+        naive[split, i] = coverage(Normal(pred[test], seen), y[test], alpha=1 - level)
 
-fig, ax = plt.subplots(figsize=(5, 4))
+fig, ax = plt.subplots(figsize=(5.4, 4.2))
 ax.plot([0.5, 0.95], [0.5, 0.95], "k:", lw=1, label="as claimed")
-ax.plot(levels, model, "o-", label="Gaussian head")
-ax.plot(levels, conformal, "s-", label="split conformal")
-ax.set(xlabel="claimed coverage", ylabel="coverage of the test rows, mean of 50 splits")
+for name, share, color in [
+    ("split conformal", conformal, "C0"),
+    ("error on the training rows", naive, "C2"),
+]:
+    low, high = share.quantile(torch.tensor([0.05, 0.95]), 0)
+    ax.fill_between(levels, low, high, color=color, alpha=0.2)
+    ax.plot(levels, share.mean(0), "o-", c=color, label=name)
+ax.set(xlabel="claimed coverage", ylabel="share of the test patients inside")
 ax.legend()
 ```
 
-![Coverage against the claimed level, for the network and after split conformal](../assets/gallery/split-conformal.png)
+![Share of patients inside their intervals against the claimed one, over 200 random splits](../assets/gallery/split-conformal.png){ width="491" }
 
-- Trained for too long, the network is far too sure of itself: its 90% intervals hold 67% of the patients. Split conformal is on the diagonal at every level.
-- Split conformal divides the residuals by the predicted spread, so the intervals stay narrow where the network is sure.
+- On average the share is as claimed, at each level and for any model. The bands hold nine splits in ten: 100 calibration rows and 92 test rows leave that much to luck.
+- The error on the training patients says little about new ones, because a forest nearly knows its patients by heart.
+- All intervals have the same width here. Give the predictor a spread, or start from [quantiles](conformalized-quantiles.md), and the width follows the data.
 
-**Used here:** [`SplitConformal`][torchregress.conformal.SplitConformal], [`coverage`][torchregress.metrics.coverage], [the guarantee](../math/conformal.md#eq-conformal-coverage).
+**Used here:** [`SplitConformal`][torchregress.conformal.SplitConformal], [`coverage`][torchregress.metrics.coverage], [`interval`][torchregress.distributions.interval], [the guarantee](../math/conformal.md#eq-conformal-coverage).

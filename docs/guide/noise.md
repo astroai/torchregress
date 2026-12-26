@@ -22,7 +22,7 @@ from torchregress.metrics import nll, rmse
 torch.manual_seed(0)
 x = 4 * torch.rand(3000, 1) - 2
 truth = torch.sin(2 * x)
-err = 0.1 + torch.rand_like(x)                        # the error bar of each label
+err = 0.1 + torch.rand_like(x)  # the error bar of each label
 y = truth + 0.1 * torch.randn_like(x) + err * torch.randn_like(x)
 
 head = GaussianNLLLoss().distribution
@@ -43,9 +43,15 @@ def train(loss, n_outputs=2, steps=500):
 
 ignored = train(lambda net: nll(head(net(x)), y))
 modelled = train(lambda net: nll(convolve(head(net(x)), Normal(0.0, err)), y))
-for net in (ignored, modelled):
+for name, net in {"errors ignored": ignored, "with convolve": modelled}.items():
     pred = head(net(x))
-    print(rmse(pred.mean, truth), pred.stddev.mean())  # the true scatter is 0.1
+    print(f"{name:14}  error of the mean {rmse(pred.mean, truth):.3f}, "
+          f"scatter {pred.stddev.mean():.2f} (in truth 0.10)")
+```
+
+```text
+errors ignored  error of the mean 0.034, scatter 0.68 (in truth 0.10)
+with convolve   error of the mean 0.030, scatter 0.10 (in truth 0.10)
 ```
 
 Any noise distribution works, not only a Gaussian one: for labels of which some are far off, add a
@@ -55,6 +61,8 @@ Several errors go one around the other, in any order: `convolve(convolve(source,
 When what is measured is a function of the target, such as a flux for its logarithm, put it in
 between: `convolve(propagate(ExpTransform(), pred), Normal(0.0, err))`. Around it, `censor` adds the
 detection limit of the instrument: [See through noise and limits](../examples/measurement-model.md).
+An instrument whose scale nobody calibrated can still teach: [Learn from two instruments at
+once](../examples/two-instruments.md).
 
 ## Noisy inputs
 
@@ -67,19 +75,24 @@ times the noise variance, and extrapolates the predictions back to no noise.
 from torchregress.algorithms import simex
 
 clean = torch.randn(2000, 1)
-x_obs = clean + 0.3 * torch.randn_like(clean)               # error bar of the inputs: 0.3
+x_obs = clean + 0.3 * torch.randn_like(clean)   # error bar of the inputs: 0.3
 y_obs = torch.sin(2 * clean) + 0.1 * torch.randn_like(clean)
-grid = torch.linspace(-1.5, 1.5, 100)[:, None]              # clean inputs
+grid = torch.linspace(-1.5, 1.5, 100)[:, None]  # clean inputs
 truth = torch.sin(2 * grid)
 
 
 def curve(inputs):
-    fit = train(lambda net: (net(inputs) - y_obs).square().mean(), n_outputs=1, steps=300)
-    return fit(grid)
+    squares = lambda net: (net(inputs) - y_obs).square().mean()  # noqa: E731
+    return train(squares, n_outputs=1, steps=300)(grid)
 
 
 corrected = simex(curve, Normal(x_obs, 0.3), levels=(0.0, 1.0, 2.0), n_replicates=2)
-print(rmse(curve(x_obs), truth), rmse(corrected["estimate"], truth))
+print(f"error of the curve: a plain fit {rmse(curve(x_obs), truth):.3f}, "
+      f"with simex {rmse(corrected['estimate'], truth):.3f}")
+```
+
+```text
+error of the curve: a plain fit 0.117, with simex 0.045
 ```
 
 For a line, or a curve with a few parameters, one fit is enough: on
@@ -100,7 +113,7 @@ from torch.distributions import LowRankMultivariateNormal
 
 t = torch.linspace(-1, 1, 80)
 peak = torch.exp(-0.5 * (t / 0.1) ** 2)
-basis = torch.stack([t**0, t, t**2], dim=-1)                 # any parabola
+basis = torch.stack([t**0, t, t**2], dim=-1)  # any parabola
 
 rows = x[:1000]
 height = 2 + torch.sin(2 * rows)
@@ -112,21 +125,25 @@ def squares(net):
     return (net(rows) * peak - curves).square().mean()
 
 
-def any_baseline(net):                                       # each coefficient is 0, give or take 10
+def any_baseline(net):  # each coefficient is 0, give or take 10
     noise = torch.full((80,), 0.1**2)
     return nll(LowRankMultivariateNormal(net(rows) * peak, 10 * basis, noise), curves)
 
 
 for loss in (squares, any_baseline):
     net = train(loss, n_outputs=1, steps=200)
-    print(rmse(net(rows), height))
+    print(f"{loss.__name__:13} error of the height {rmse(net(rows), height):.2f}")
 
-rest = curves - net(rows) * peak                             # the baselines come back too:
+rest = curves - net(rows) * peak  # the baselines come back too
 smooth = torch.linalg.lstsq(basis, rest.T).solution.T @ basis.T
-print(rmse(smooth, baseline))
+print(f"error of the baselines {rmse(smooth, baseline):.3f}")
 ```
 
-The error of the height falls from 1.5 to 0.09.
+```text
+squares       error of the height 1.48
+any_baseline  error of the height 0.09
+error of the baselines 0.025
+```
 
 ## From measurements back to labels
 
@@ -144,13 +161,17 @@ from torchregress.algorithms import (
 from torchregress.metrics import coverage
 
 
-def measure(labels):                                         # position and height of a peak
+def measure(labels):  # position and height of a peak
     return labels[:, 1:] * torch.exp(-0.5 * ((t - labels[:, :1]) / 0.3) ** 2)
 
 
 labels = torch.stack([torch.rand(1000) - 0.5, 1 + torch.rand(1000)], dim=-1)
-decoder = torch.nn.Sequential(torch.nn.Linear(2, 32), torch.nn.Tanh(), torch.nn.Linear(32, 80))
-opt = torch.optim.LBFGS(decoder.parameters(), max_iter=400, line_search_fn="strong_wolfe")
+decoder = torch.nn.Sequential(
+    torch.nn.Linear(2, 32), torch.nn.Tanh(), torch.nn.Linear(32, 80)
+)
+opt = torch.optim.LBFGS(
+    decoder.parameters(), max_iter=400, line_search_fn="strong_wolfe"
+)
 
 
 def closure():
@@ -164,17 +185,22 @@ opt.step(closure)
 decoder.requires_grad_(False)
 
 new = labels[:500]
-sigma = 0.1 + 0.2 * torch.rand(500, 80)                      # the error bar of each point
+sigma = 0.1 + 0.2 * torch.rand(500, 80)  # the error bar of each point
 observed = measure(new) + sigma * torch.randn(500, 80)
 fit = batched_iteratively_reweighted_fit(
     BatchedIRLSProblem.gauss_newton(lambda theta, rows: decoder(theta)),
-    labels.mean(0).expand(500, 2),                           # where every fit starts
+    labels.mean(0).expand(500, 2),  # where every fit starts
     observed,
     sigma**-2,
     config=BatchedIRLSFitConfig(weight_params={"nu": math.inf}),
 )
 pred = Normal(fit.theta, fit.standard_errors)
-print(rmse(pred.mean, new), coverage(pred, new, alpha=0.1))
+print(f"error of the labels {rmse(pred.mean, new):.3f}, "
+      f"90% intervals hold {coverage(pred, new, alpha=0.1):.0%}")
+```
+
+```text
+error of the labels 0.027, 90% intervals hold 91%
 ```
 
 `nu` infinite means Gaussian errors. The default is a Student-t

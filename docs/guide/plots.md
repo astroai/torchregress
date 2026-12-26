@@ -9,7 +9,7 @@ matplotlib: `pip install "torchregress[viz]"`. Saving, styling and titles stay w
 
 | Function | What it shows |
 |:--|:--|
-| [`plot_intervals`][torchregress.viz.plot_intervals] | Prediction intervals with the observed values, misses in red |
+| [`plot_intervals`][torchregress.viz.plot_intervals] | Prediction intervals with the observed values, misses in orange |
 | [`plot_pit`][torchregress.viz.plot_pit] | Histogram of the PIT values: flat when calibrated |
 | [`plot_calibration`][torchregress.viz.plot_calibration] | Share of targets below each predicted quantile: on the diagonal when calibrated |
 | [`plot_uncertainty`][torchregress.viz.plot_uncertainty] | Error against predicted spread, in bins of the spread |
@@ -26,7 +26,12 @@ import matplotlib.pyplot as plt
 import torch
 from torch.distributions import Normal
 
-from torchregress.viz import plot_calibration, plot_intervals, plot_pit, plot_uncertainty
+from torchregress.viz import (
+    plot_calibration,
+    plot_intervals,
+    plot_pit,
+    plot_uncertainty,
+)
 
 torch.manual_seed(0)
 x = 10 * torch.rand(400)
@@ -44,7 +49,7 @@ plot_uncertainty(exact, y, label="Exact", ax=axes[1, 1])
 plot_uncertainty(narrow, y, label="Half the spread", color="C2", ax=axes[1, 1])
 ```
 
-![The four one-panel plots for a prediction with half the true spread](../assets/images/plots/one-target.png)
+![The four one-panel plots for a prediction with half the true spread](../assets/images/plots/one-target.png){ width="911" }
 
 - **Intervals:** the 90% intervals cover far less than 90%.
 - **PIT:** a U shape means too narrow, a hump too wide, a slope biased. The band holds 95% of the
@@ -85,7 +90,7 @@ fig, axes = plot_corner(
 )
 ```
 
-![Corner plot of a correlated prediction with its true value, a conformal region and a prior](../assets/images/plots/corner.png)
+![Corner plot of a correlated prediction with its true value, a conformal region and a prior](../assets/images/plots/corner.png){ width="695" }
 
 A contour of mass 68% encloses 68% of the draws. The 1σ and 2σ ellipses of a two-dimensional Gaussian
 hold less, 39.3% and 86.5%: for contours in that convention, the default of `corner`, pass
@@ -98,7 +103,7 @@ probabilities for this row. They agree only when the model is right.
 ## Diagnostics of a joint prediction
 
 [`plot_joint_diagnostics`][torchregress.viz.plot_joint_diagnostics] runs every check of a joint
-prediction on held-out rows. Red marks a departure at the 5% level.
+prediction on held-out rows. Orange marks a departure at the 5% level.
 
 ```python
 from torchregress.viz import plot_joint_diagnostics
@@ -107,7 +112,7 @@ features = torch.randn(300, 2)
 fig, axes = plot_joint_diagnostics(test, y3[300:], x=features, region=region)
 ```
 
-![Diagnostics of a calibrated joint prediction](../assets/images/plots/joint-diagnostics.png)
+![Diagnostics of a calibrated joint prediction](../assets/images/plots/joint-diagnostics.png){ width="1602" }
 
 | Panel | Computed by |
 |:------|:------------|

@@ -33,7 +33,7 @@ into this MIT library.
 
 | Package | Holds |
 |:--|:--|
-| `distributions/` | families, the six operators, `quantile`, `interval`, `to_table`; `pytree.py` registers every distribution |
+| `distributions/` | families, the seven operators, `quantile`, `interval`, `to_table`; `pytree.py` registers every distribution |
 | `losses/`, `metrics/`, `models/` | what trains, what scores, and the networks that some losses need |
 | `conformal/`, `calibration/`, `ensemble/`, `test_time/` | steps after training; `estimators.py` is the scikit-learn interface |
 | `joint/` | several targets: `JointPredictive`, copulas, regions, recalibration, `JointRegressor` |
@@ -60,7 +60,8 @@ its parameters.
 - **Check every arXiv id and DOI** against its title and authors. An audit in December 2026 found about 30 that
   pointed at other papers, or at none.
 - `docs/api/` is generated: `python scripts/gen_api_pages.py`. `docs/benchmarks/` is generated in the harness.
-- `docs/assets/` holds figures that `tools/render_figures.py` writes; run it for the pages you changed.
+- `docs/assets/` holds figures that `tools/render_figures.py` writes, with the printed outputs of the pages, and
+  pictures of `tools/draw_pictures.py`; run the first for the pages you changed.
 
 ## Before you push
 

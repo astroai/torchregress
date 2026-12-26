@@ -26,6 +26,7 @@ icon: lucide/chart-area
 | [`ZeroInflatedPoisson`][torchregress.distributions.ZeroInflatedPoisson] | Zero-inflated Poisson: an extra zero with probability ``sigmoid(gate_logits)``. |
 | [`cdf`][torchregress.distributions.cdf] | Probability \(F(x) = P(Y \le x)\) of a predictive distribution. |
 | [`censor`][torchregress.distributions.censor] | ``dist`` with values below ``low`` reported at ``low`` and above ``high`` at ``high``. |
+| [`condition`][torchregress.distributions.condition] | Distribution of the other event components once the components ``dims`` are known. |
 | [`contains`][torchregress.distributions.contains] | Whether ``y`` lies in the prediction set of ``dist``. |
 | [`convolve`][torchregress.distributions.convolve] | Distribution of ``y = f + e`` for independent ``f ~ dist`` and ``e ~ noise``. |
 | [`from_table`][torchregress.distributions.from_table] | Rebuild the distribution that [`to_table`][torchregress.distributions.to_table] stored. |
@@ -100,6 +101,10 @@ icon: lucide/chart-area
       heading_level: 2
 
 ::: torchregress.distributions.censor
+    options:
+      heading_level: 2
+
+::: torchregress.distributions.condition
     options:
       heading_level: 2
 

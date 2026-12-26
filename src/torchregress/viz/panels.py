@@ -29,7 +29,7 @@ def plot_intervals(
     alpha: Optional[float] = None,
     ax: Optional[Axes] = None,
 ) -> Axes:
-    r"""Prediction intervals with the observed values, misses in red.
+    r"""Prediction intervals with the observed values, misses in orange.
 
     Args:
         pred: A one-target predictive distribution, or an interval ``(lower, upper)``.

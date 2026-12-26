@@ -11,7 +11,7 @@ icon: lucide/wrench
    visits of one patient, go to the same side.
 2. **Standardize** the inputs and the targets with the mean and scale of the training rows. A torch
    `Transform` holds the units: `units.inv(y)` for training, and
-   [`propagate`][torchregress.distributions.propagate]`(units, pred)` for the prediction. For dates
+   [`propagate(units, pred)`][torchregress.distributions.propagate] for the prediction. For dates
    and positions, whose digits single precision does not hold, compute the units and
    `units.inv(y)` in double precision: the prediction then has it too.
 3. **Fit a baseline** with squared error, and check that it beats a constant and a linear model.
@@ -31,14 +31,18 @@ from torchregress.metrics import coverage, interval_width, report
 
 torch.manual_seed(0)
 x = torch.randn(4000, 3)
-y = 500 + 80 * (x[:, :1] + 0.5 * x[:, 1:2] ** 2) + 20 * x[:, 2:].exp() * torch.randn(4000, 1)
-y[::10] = float("nan")                                   # 10% of the targets are missing
+curve = 500 + 80 * (x[:, :1] + 0.5 * x[:, 1:2] ** 2)
+y = curve + 20 * x[:, 2:].exp() * torch.randn(4000, 1)
+y[::10] = float("nan")  # 10% of the targets are missing
 seen = y.isfinite()
 fit, cal, test = slice(0, 2500), slice(2500, 3250), slice(3250, None)
 
-units = AffineTransform(y[fit][seen[fit]].mean(), y[fit][seen[fit]].std())   # standardized -> y
+known = y[fit][seen[fit]]
+units = AffineTransform(known.mean(), known.std())  # from standardized values to y
 loss_fn = GaussianNLLLoss()
-net = torch.nn.Sequential(torch.nn.Linear(3, 64), torch.nn.SiLU(), torch.nn.Linear(64, 2))
+net = torch.nn.Sequential(
+    torch.nn.Linear(3, 64), torch.nn.SiLU(), torch.nn.Linear(64, 2)
+)
 opt = torch.optim.AdamW(net.parameters(), lr=1e-2, weight_decay=1e-3)
 for _ in range(300):
     opt.zero_grad()
@@ -47,7 +51,7 @@ for _ in range(300):
 
 
 @torch.no_grad()
-def predict(x):                                          # in the units of y
+def predict(x):  # in the units of y
     return propagate(units, loss_fn.distribution(net(x)))
 
 
@@ -57,12 +61,31 @@ for name, score in report(pred, y[test], mask=seen[test]).items():
 
 rows = seen[cal][:, 0]
 out = SplitConformal(alpha=0.1).fit(predict(x[cal][rows]), y[cal][rows])(pred)
-print(coverage(out, y[test], mask=seen[test]), interval_width(out, mask=seen[test]))
+inside = coverage(out, y[test], mask=seen[test])
+width = interval_width(out, mask=seen[test])
+print(f"calibrated 90% intervals hold {inside:.1%}, mean width {width:.0f}")
 ```
 
-Compare models by the scores of their own predictions, and use the conformal step for the intervals:
-here they cover about 90% of the test targets, with a mean width near 105. Every loss and metric takes
-`mask` (true where the target was observed; the other values may be NaN) and `weights`.
+```text
+nll                4.413
+crps               17.964
+calibration_error  0.007
+pit_ks             0.021
+rmse               47.053
+r2                 0.804
+bias               -0.983
+mae                25.622
+nmad               18.409
+alpha              0.100
+coverage           0.902
+interval_width     110.287
+interval_score     132.684
+calibrated 90% intervals hold 89.0%, mean width 105
+```
+
+Compare models by the scores of their own predictions, and use the conformal step for the intervals.
+Every loss and metric takes `mask` (true where the target was observed; the other values may be NaN)
+and `weights`.
 
 Any `torch.nn.Module` can take the place of the small network. For a table,
 [`JointRegressor`][torchregress.joint.JointRegressor] takes all five steps in

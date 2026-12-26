@@ -8,11 +8,11 @@ A prediction \(p(y \given x)\) of all \(d\) targets together. Scores for it:
 [energy](scores.md#eq-energy), [variogram](scores.md#eq-variogram) and
 [log score](scores.md#eq-log-score).
 
-## Gaussians: marginals and conditionals
+## Marginals and conditionals
 
 Split the targets into \(A\) and \(B\). For \(y \sim \N(\mu, \Sigma)\)
 ([`marginal`][torchregress.distributions.marginal],
-[`JointPredictive.condition`][torchregress.joint.JointPredictive]):
+[`condition`][torchregress.distributions.condition]):
 
 <a id="eq-joint-conditional"></a>
 
@@ -24,8 +24,18 @@ y_A \given y_B \sim \N\big( \mu_A + \Sigma_{AB} \Sigma_{BB}^{-1} (y_B - \mu_B),\
 \tag{J1}
 $$
 
+![Joint densities of a Gaussian, a Student-t and a mixture, with the marginal of the second target and its density once the first target is known](../assets/math/conditional.png){ width="861" }
+
 With \(\Sigma = L L^\top\), a QR decomposition of the rows of \(L\) gives the factors of both,
-without the products that square the condition number.
+without the products that square the condition number. The other conditionals follow from (J1), with
+\(q = (y_B - \mu_B)^\top \Sigma_{BB}^{-1} (y_B - \mu_B)\) and \(b\) the number of targets in \(B\):
+
+| \(p(y)\) | \(p(y_A \given y_B)\) |
+|:--|:--|
+| Student-t with \(\nu\) degrees of freedom | Student-t with \(\nu + b\), the mean of (J1), and its scale matrix times \((\nu + q) / (\nu + b)\) |
+| mixture \(\sum_k w_k\, p_k(y)\) | mixture of the \(p_k(y_A \given y_B)\), with weights \(\propto w_k\, p_k(y_B)\) |
+| low rank, \(\Sigma = W W^\top + D\) | low rank, with \(W_A\) times a root of \((I + W_B^\top D_B^{-1} W_B)^{-1}\) and \(D_A\) |
+| [copula](#eq-sklar) with scores \(z \sim q\) | the same marginals \(F_A\), with scores \(z_A \given z_B\) |
 
 **Missing targets.** A row where only the targets \(O\) were observed is scored by the
 marginal \(-\log p(y_O \given x)\), which is exact for Gaussians and their mixtures. It is
@@ -45,8 +55,11 @@ $$
 \tag{J2}
 $$
 
-A draw is \(y_j = F_j^{-1}(\Phi(z_j))\) with \(z \sim q\). The dependence models are choices
-of \(q\):
+A draw is \(y_j = F_j^{-1}(\Phi(z_j))\) with \(z \sim q\):
+
+![Draws of the normal scores, their levels between 0 and 1, and the targets with a skewed marginal each](../assets/math/copula.png){ width="861" }
+
+The dependence models are choices of \(q\):
 
 | Model | \(q(z \given x)\) |
 |:--|:--|
@@ -67,11 +80,12 @@ at least \(1 - d\alpha\) only. A region comes from one score of the whole vector
 
 $$
 R(x) = \{ y : s(x, y) \le \hat q \},
-\qquad \hat q \text{ the conformal quantile (C1) of } s(x_i, y_i),
-\qquad \Prob\big( y \in R(x) \big) \ge 1 - \alpha .
+\qquad \Prob\big( y \in R(x) \big) \ge 1 - \alpha ,
 \tag{J3}
 $$
 
+with \(\hat q\) the [conformal quantile](conformal.md#eq-conformal-quantile) of the scores
+\(s(x_i, y_i)\) of the calibration rows.
 [Dheur et al. 2025](https://arxiv.org/abs/2501.10533) compare such scores. Every one below gives
 (J3); they differ in the size and the shape of the region:
 
@@ -82,6 +96,10 @@ $$
 | [`DensityScore`][torchregress.joint.DensityScore] | \(-\log p(y \given x)\) | highest density, the same level for every row |
 | [`LatentScore`][torchregress.joint.LatentScore] | \(\lVert T(y; x) \rVert\), with \(T\) the map to a standard normal | image of a ball |
 | [`MaxResidualScore`][torchregress.joint.MaxResidualScore] | \(\max_j \lvert y_j - \mu_j \rvert / \sigma_j\) | box |
+
+![Regions of one prediction with two branches: an ellipsoid of area 12, two regions of highest density of area 8, and a box of area 16](../assets/math/regions.png){ width="861" }
+
+All three hold 90% of the rows. A score that follows the density gives the smallest region.
 
 With missing targets, the Mahalanobis score of the observed ones is put on one scale by
 their number, \(-\log\big(1 - F_{\chi^2_{\lvert O \rvert}}(s^2)\big)\).

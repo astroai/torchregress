@@ -58,8 +58,13 @@ Losses and fitted steps run under `torch.compile(..., fullgraph=True)`: check th
 ## Docs
 
 - **Guides** start with code that runs, then say which method to use. The tests run every Python block, from top
-  to bottom of its page. Numbers in the text come from these runs. After changing a plot, run
-  `pixi run python tools/render_figures.py guide/plots`.
+  to bottom of its page. Code lines have at most 88 characters.
+- **Examples** show one problem, most often on real data: a short program, a figure, and two or three things to take
+  away. A new page goes into `GALLERY` of `tools/render_figures.py` and into `zensical.toml`.
+- **Outputs and figures** come from these runs. An empty `text` block below a Python block receives what it prints,
+  an image below it the figure in `fig`: `pixi run python tools/render_figures.py guide/plots` writes both. Let the
+  code say what a number is, as in `print(f"90% intervals hold {share:.0%}")`, and do not repeat it in the text.
+- **Pictures** without their code on the page (home, concepts, math) come from `tools/draw_pictures.py`.
 - **Math pages** are complete: the formula with its number, the property that justifies it, its conditions and its
   reference. Inline math is `\(x\)`; display math is `$$` on lines of its own.
 - **API pages** come from the docstrings alone. These are reST for math and links (`:math:`, `:class:`) with

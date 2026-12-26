@@ -9,7 +9,7 @@ One entry per public name: its signature, what it computes, its arguments and an
 | Package | What it holds | Names |
 |:--|:--|--:|
 | :lucide-waves: [Losses](losses.md) | Losses to predict a value, quantiles, a distribution, a region or a likelihood ratio. | 37 |
-| :lucide-chart-area: [Distributions](distributions.md) | Predictive distributions, and the operators that combine them. | 25 |
+| :lucide-chart-area: [Distributions](distributions.md) | Predictive distributions, and the operators that combine them. | 26 |
 | :lucide-ruler: [Metrics](metrics.md) | Scores for regression: point predictions, intervals and predictive distributions. | 38 |
 | :lucide-brackets: [Conformal prediction](conformal.md) | Conformal prediction: sets with a guaranteed coverage, for any model. | 6 |
 | :lucide-gauge: [Calibration](calibration.md) | Post-hoc calibration of predictive distributions. | 5 |

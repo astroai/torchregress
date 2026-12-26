@@ -14,12 +14,30 @@ from torchregress.metrics import coverage, crps, report, rmse
 
 torch.manual_seed(0)
 x = torch.randn(1000)
-y = x + (0.5 + 0.5 * x.abs()) * torch.randn(1000)        # noisier away from zero
-pred = Normal(x, 1.0)                                    # one spread for every row
+y = x + (0.5 + 0.5 * x.abs()) * torch.randn(1000)  # noisier away from zero
+pred = Normal(x, 1.0)                              # one spread for every row
 
-print(rmse(pred, y), crps(pred, y), coverage(pred, y, alpha=0.1))
+error, score, inside = rmse(pred, y), crps(pred, y), coverage(pred, y, alpha=0.1)
+print(f"RMSE {error:.3f}, CRPS {score:.3f}, 90% intervals hold {inside:.0%}")
 for name, value in report(pred, y).items():
     print(f"{name:18} {value:.3f}")
+```
+
+```text
+RMSE 0.948, CRPS 0.515, 90% intervals hold 92%
+nll                1.369
+crps               0.515
+calibration_error  0.032
+pit_ks             0.067
+rmse               0.948
+r2                 0.535
+bias               -0.011
+mae                0.700
+nmad               0.823
+alpha              0.100
+coverage           0.917
+interval_width     3.290
+interval_score     4.255
 ```
 
 ## Which one
@@ -48,14 +66,24 @@ for name, value in report(pred, y).items():
 ```python
 from torchregress.metrics import coverage_by_group
 
-print(rmse(pred, y, mask=y > y.quantile(0.9)))               # the largest 10% of the targets
+print(f"RMSE of the largest 10%: {rmse(pred, y, mask=y > y.quantile(0.9)):.2f}")
 inside = coverage(pred, y, alpha=0.1, reduction="none")
-bins = coverage_by_group(inside, torch.bucketize(x.abs(), torch.tensor([0.5, 1.0, 1.5])))
-print(bins["coverage"])                                      # near zero to far from it
+far = torch.bucketize(x.abs(), torch.tensor([0.5, 1.0, 1.5]))
+shares = coverage_by_group(inside, far)["coverage"]
+for name, share in zip(["below 0.5", "0.5 to 1.0", "1.0 to 1.5", "above 1.5"], shares):
+    print(f"|x| {name:10}: 90% intervals hold {share:.0%}")
 ```
 
-The intervals cover 92% of the rows: 99% near zero and 75% far from it. `mask` (true where
-the target was observed) and `weights` work in every metric, as in the losses.
+```text
+RMSE of the largest 10%: 1.42
+|x| below 0.5 : 90% intervals hold 99%
+|x| 0.5 to 1.0: 90% intervals hold 93%
+|x| 1.0 to 1.5: 90% intervals hold 87%
+|x| above 1.5 : 90% intervals hold 75%
+```
+
+92% on average hides 99% near zero and 75% far from it. `mask` (true where the target was observed)
+and `weights` work in every metric, as in the losses.
 
 ## Is the difference real?
 
@@ -65,12 +93,19 @@ be the difference of two models:
 ```python
 from torchregress.metrics import block_bootstrap_ci
 
-field = torch.arange(1000) // 25                         # 40 fields of 25 rows
-better = Normal(x, 0.5 + 0.5 * x.abs())                  # the right spread for each row
+field = torch.arange(1000) // 25         # 40 fields of 25 rows
+better = Normal(x, 0.5 + 0.5 * x.abs())  # the right spread for each row
 gain = crps(pred, y, reduction="none") - crps(better, y, reduction="none")
 out = block_bootstrap_ci(lambda rows: gain[rows].mean(), field)
-print(out["value"], out["lower"], out["upper"])
+print(f"gain {out['value']:.3f}, 95% between {out['lower']:.3f} and {out['upper']:.3f}")
 ```
+
+```text
+gain 0.018, 95% between 0.013 and 0.024
+```
+
+The example [Is one law better, or only luckier?](../examples/compare-models.md) shows what goes wrong
+when rows of one block count as independent.
 
 ## Is the posterior right?
 
@@ -81,13 +116,20 @@ then look like one more draw of it:
 from torchregress.distributions import Empirical
 from torchregress.metrics import pit_ks, rank_pvalues, sbc_ranks, tarp_level
 
-truth = torch.randn(2000, 2)                             # prior N(0, 1)
-data = truth + torch.randn(2000, 2)                      # the posterior is N(data / 2, 1 / 2)
-reference = torch.randn(2000, 2)                         # any points that ignore the truth
-for scale in (0.5**0.5, 0.5 * 0.5**0.5):                 # exact, then half the width
+truth = torch.randn(2000, 2)              # prior N(0, 1)
+data = truth + torch.randn(2000, 2)       # the posterior is N(data / 2, 1 / 2)
+reference = torch.randn(2000, 2)          # any points that ignore the truth
+for name, scale in {"exact": 0.5**0.5, "half as wide": 0.5 * 0.5**0.5}.items():
     posterior = Empirical(data / 2 + scale * torch.randn(100, 2000, 2), event_dims=1)
-    ranks = sbc_ranks(posterior, truth)
-    print(rank_pvalues(ranks, n_samples=100), pit_ks(tarp_level(posterior, truth, reference)))
+    p0, p1 = rank_pvalues(sbc_ranks(posterior, truth), n_samples=100)
+    distance = pit_ks(tarp_level(posterior, truth, reference))
+    print(f"{name:12}  p-values {p0:.2f} and {p1:.2f}, "
+          f"TARP {distance:.2f} from uniform")
+```
+
+```text
+exact         p-values 0.33 and 0.96, TARP 0.02 from uniform
+half as wide  p-values 0.00 and 0.00, TARP 0.24 from uniform
 ```
 
 Thin an MCMC chain first: the draws must be independent. A pass says that the posterior is right for

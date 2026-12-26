@@ -18,7 +18,8 @@ import torchregress as tr
 from sklearn.datasets import load_diabetes
 
 X, y = (torch.tensor(a, dtype=torch.float32) for a in load_diabetes(return_X_y=True))
-X, y = (X - X.mean(0)) / X.std(0), ((y - y.mean()) / y.std())[:, None]  # [n, 10] and [n, 1]
+X = (X - X.mean(0)) / X.std(0)                # [442, 10]
+y = ((y - y.mean()) / y.std()).unsqueeze(-1)  # [442, 1]
 
 torch.manual_seed(0)
 train, cal, test = torch.randperm(len(X)).split([240, 100, 102])
@@ -48,15 +49,25 @@ def predict(rows):
 
 
 pred = predict(test)
-print(pred.mean[:3, 0], pred.stddev[:3, 0])
-print("CRPS", tr.crps(pred, y[test]), "coverage", tr.coverage(pred, y[test], alpha=0.1))
+for i in range(3):
+    print(f"patient {i}: {pred.mean[i, 0]:5.2f} ± {pred.stddev[i, 0]:.2f}, "
+          f"observed {y[test][i, 0]:5.2f}")
+print(f"CRPS {tr.crps(pred, y[test]):.3f}, "
+      f"90% intervals hold {tr.coverage(pred, y[test], alpha=0.1):.0%} of the patients")
+```
+
+```text
+patient 0:  0.67 ± 0.81, observed -0.69
+patient 1: -0.60 ± 0.51, observed  0.37
+patient 2:  1.31 ± 0.50, observed  1.30
+CRPS 0.399, 90% intervals hold 84% of the patients
 ```
 
 A prediction is a [`torch.distributions`](https://pytorch.org/docs/stable/distributions.html)
 object: it has a mean, quantiles and draws, and [the scores](../guide/metrics.md) take it as it is.
 
-The 90% intervals of this one contain 84% of the new patients: a network trained on 240 rows is a
-little too sure of itself.
+The intervals should hold 90% of the new patients. A network trained on 240 rows is a little too sure
+of itself.
 
 ## Guarantee
 
@@ -65,10 +76,18 @@ network has not seen. They then contain at least 90% of new ones on average, how
 is ([why](../math/conformal.md#eq-conformal-coverage)):
 
 ```python
+from torchregress.metrics import interval_width
+
 cp = tr.SplitConformal(alpha=0.1).fit(predict(cal), y[cal])
 safe = cp(pred)                # the same prediction, with intervals that hold
 low, high = tr.interval(safe)  # each [102, 1]
-print("coverage", tr.coverage(safe, y[test]), "width", (high - low).mean())
+wider = interval_width(safe) / interval_width(pred, alpha=0.1) - 1
+print(f"90% intervals now hold {tr.coverage(safe, y[test]):.0%}, "
+      f"and are {wider:.0%} wider")
+```
+
+```text
+90% intervals now hold 92%, and are 22% wider
 ```
 
 ```python
@@ -80,10 +99,9 @@ plot_intervals(pred, y[test], ax=axes[0])
 plot_intervals(safe, y[test], ax=axes[1])
 ```
 
-![90% intervals of the test patients, from the network and after conformal prediction](../assets/images/plots/quickstart.png)
+![90% intervals of the test patients, from the network and after conformal prediction](../assets/images/plots/quickstart.png){ width="903" }
 
-The coverage is now 92%, with intervals that are a fifth wider. They stay widest for the patients
-that the network was least sure about.
+They stay widest for the patients that the network was least sure about.
 
 ## Or in one call
 
@@ -94,9 +112,14 @@ aside for the guarantee.
 ```python
 rows = torch.cat([train, cal])
 model = tr.JointRegressor("gaussian").fit(X[rows], y[rows])
-auto = model.predict(X[test])                              # a distribution per patient
-low, high = tr.interval(model.region(X[test], alpha=0.1))  # intervals that hold
-print("CRPS", tr.crps(auto, y[test]), "coverage", tr.coverage((low, high), y[test]))
+auto = model.predict(X[test])              # a distribution per patient
+region = model.region(X[test], alpha=0.1)  # intervals that hold
+print(f"CRPS {tr.crps(auto, y[test]):.3f}, "
+      f"90% intervals hold {tr.coverage(region, y[test]):.0%}")
+```
+
+```text
+CRPS 0.403, 90% intervals hold 90%
 ```
 
 `"mixture"` allows skewed and two-peaked predictions. `JointRegressor()`, with no argument, trains

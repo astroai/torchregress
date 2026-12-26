@@ -86,9 +86,22 @@ body,
   font-weight: 600;
 }
 
+/* A line of 84 characters fits beside both sidebars from 1,280 pixels on */
+.md-grid {
+  max-width: 66rem;
+}
+
 .md-typeset pre > code {
-  font-size: 0.8rem;
+  font-size: 0.68rem;
   border-radius: var(--tr-radius);
+}
+
+/* A short expression such as `[n, 1]` stays on one line */
+@media (min-width: 45em) {
+  .md-typeset :is(p, li, td) > code,
+  .md-typeset :is(p, li, td) > a > code {
+    white-space: nowrap;
+  }
 }
 
 .md-typeset h1 code,
@@ -170,6 +183,12 @@ body,
 
 .md-typeset .grid.cards .lg {
   color: var(--md-accent-fg-color);
+}
+
+/* Home page: a small drawing on each card */
+.md-typeset .tr-shots img {
+  display: block;
+  width: 100%;
 }
 
 /* Example gallery: thumbnail cards */
@@ -391,7 +410,51 @@ body,
   background-color: var(--md-accent-fg-color--transparent);
 }
 
+/* ── What the code above prints ─────────────────────────────── */
+
+.md-typeset .language-python.highlight:has(+ .language-text.highlight),
+.md-typeset .language-python.highlight:has(+ .language-text.highlight) pre {
+  margin-bottom: 0;
+}
+
+.md-typeset .language-python.highlight + .language-text.highlight {
+  margin-top: 0.4em;
+  border-left: 0.15rem solid var(--tr-teal);
+}
+
+.md-typeset .language-python.highlight + .language-text.highlight pre {
+  margin-top: 0;
+}
+
+.md-typeset .language-python.highlight + .language-text.highlight code {
+  background-color: transparent;
+}
+
+/* Figures are drawn on white */
+.md-typeset img[src*="assets/"] {
+  border-radius: 0.3rem;
+}
+
 /* ── Math ───────────────────────────────────────────────────── */
+
+.md-typeset div.arithmatex > span {
+  display: block;
+  width: auto;
+}
+
+@media (min-width: 45em) {
+  .md-typeset div.arithmatex > span {
+    padding: 0;
+  }
+}
+
+/* On a phone the number of an equation follows it, and does not cover its end */
+@media (max-width: 44.98em) {
+  .md-typeset .katex-display > .katex > .katex-html > .katex-tag {
+    position: static;
+    margin-left: 1.5em;
+  }
+}
 
 .md-typeset .katex-display {
   margin: 0.6em 0;
@@ -415,15 +478,4 @@ body,
   position: relative;
   top: -4.5rem;
   visibility: hidden;
-}
-
-/* Equation labels: \tag{L1} renders on the right; anchors scroll below the header */
-.md-typeset .tr-eq {
-  scroll-margin-top: 4rem;
-}
-
-/* Collapsible derivations */
-.md-typeset details.proof,
-.md-typeset details.derivation {
-  border-left-color: var(--tr-navy-mid);
 }

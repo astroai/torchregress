@@ -37,10 +37,14 @@ with torch.no_grad():
 conformal = SplitConformal(alpha=0.1).fit(pred_cal, y[cal])
 out = conformal(pred)      # a distribution again, moved onto the conformal interval
 low, high = interval(out)  # at the calibrated level
-print(coverage(interval(pred, alpha=0.1), y[test]), coverage((low, high), y[test]))
+print(f"the network alone covers {coverage(pred, y[test], alpha=0.1):.1%}")
+print(f"with the conformal step, {coverage((low, high), y[test]):.1%}")
 ```
 
-The network alone covers 88.2% of the test rows, the calibrated intervals 91.5%.
+```text
+the network alone covers 88.2%
+with the conformal step, 91.5%
+```
 
 ## Which predictor
 
@@ -63,28 +67,32 @@ from torchregress.distributions import contains
 from torchregress.metrics import coverage_by_group, interval_width
 
 points_cal, points = pred_cal.mean, pred.mean
+local = SplitConformal(0.1).fit(points_cal, y[cal], x=x[cal])
 calibrated = {
     "points": SplitConformal(0.1).fit(points_cal, y[cal])(points),
-    "points, local": SplitConformal(0.1).fit(points_cal, y[cal], x=x[cal])(points, x=x[test]),
+    "points, local": local(points, x=x[test]),
     "mean and spread": out,
     "CQR": CQR(0.1).fit(pred_cal, y[cal])(pred),
     "DistributionalConformal": DistributionalConformal(0.1).fit(pred_cal, y[cal])(pred),
     "CTI": CTI(0.1).fit(pred_cal, y[cal])(pred),
 }
-noisy = x[test, 0].abs() > 1.5
+noisy = (x[test, 0].abs() > 1.5).long()
+print(f"{'coverage':23}  all    quiet  noisy  width")
 for name, c in calibrated.items():
-    split = coverage_by_group(contains(c, y[test]), noisy.long())["coverage"]
-    print(f"{name:25s} {coverage(c, y[test]):.3f} {split[0]:.3f} {split[1]:.3f} {interval_width(c):.2f}")
+    quiet, loud = coverage_by_group(contains(c, y[test]), noisy)["coverage"]
+    every, width = coverage(c, y[test]), interval_width(c)
+    print(f"{name:23}  {every:.1%}  {quiet:.1%}  {loud:.1%}  {width:.2f}")
 ```
 
-| | All rows | Quiet | Noisy | Width |
-|:--|--:|--:|--:|--:|
-| points | 0.923 | 0.963 | 0.799 | 1.61 |
-| points, local | 0.922 | 0.921 | 0.924 | 1.50 |
-| mean and spread | 0.915 | 0.913 | 0.921 | 1.40 |
-| `CQR` | 0.922 | 0.926 | 0.909 | 1.42 |
-| `DistributionalConformal` | 0.915 | 0.913 | 0.921 | 1.40 |
-| `CTI` | 0.924 | 0.936 | 0.885 | 1.38 |
+```text
+coverage                 all    quiet  noisy  width
+points                   92.3%  96.3%  79.9%  1.61
+points, local            92.2%  92.1%  92.4%  1.50
+mean and spread          91.5%  91.3%  92.1%  1.40
+CQR                      92.2%  92.6%  90.9%  1.42
+DistributionalConformal  91.5%  91.3%  92.1%  1.40
+CTI                      92.4%  93.6%  88.5%  1.38
+```
 
 With points alone, the noisy inputs pay for the quiet ones. A model of the noise repairs this, and
 gives narrower intervals.
@@ -119,9 +127,13 @@ from sklearn.ensemble import RandomForestRegressor
 from torchregress import ConformalRegressor
 
 forest = RandomForestRegressor(min_samples_leaf=10, random_state=0)
-model = ConformalRegressor(forest, SplitConformal(alpha=0.1), cv=5).fit(x[:200], y[:200, 0])
-low, high = model.predict_interval(x[test])
-print(coverage((low, high), y[test]))
+model = ConformalRegressor(forest, SplitConformal(alpha=0.1), cv=5)
+low, high = model.fit(x[:200], y[:200, 0]).predict_interval(x[test])
+print(f"trained and calibrated on 200 rows: {coverage((low, high), y[test]):.0%}")
+```
+
+```text
+trained and calibrated on 200 rows: 89%
 ```
 
 [`CVPlus`][torchregress.conformal.CVPlus] does the same for networks that you train yourself. If

@@ -19,7 +19,9 @@ u = F(y \given x) .
 $$
 
 If the predictions are right, \(u\) is uniform on \([0, 1]\). A U-shaped histogram means too
-narrow, a hump too wide, a slope biased.
+narrow, a hump too wide, a slope biased ([Read a PIT histogram](../examples/pit-diagnostics.md)):
+
+![PIT histograms of four predictions: too sure, as fitted, not sure enough, and too high](../assets/gallery/pit-diagnostics.png){ width="1111" }
 
 **Jumps.** Where \(F\) jumps at \(y\), \(u\) is drawn uniformly over the jump, which keeps it exactly
 uniform ([Czado, Gneiting and Held 2009](https://doi.org/10.1111/j.1541-0420.2009.01191.x)):
