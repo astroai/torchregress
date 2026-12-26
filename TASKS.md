@@ -3,10 +3,12 @@
 Handoff log for work driven from the pixels-to-cosmo project (cosmodist,
 torchsky, torchregress). Newest first.
 
-## 2026-12-26: 0.7.0 is frozen
+## 2026-12-26: candidates of 0.7.0
 
-The release is made from this day's `main`. What comes now goes under
-`## [Unreleased]` in `CHANGELOG.md`, for 0.7.1.
+`v0.7.0rc1` is tagged on `sfabbro/torchregress`, where a tag tests the package and
+publishes nothing. Reviews and repairs go on until the maintainer releases 0.7.0
+from `astroai/torchregress`. What comes now goes under `## [0.7.0]` in
+`CHANGELOG.md`, and a change of the library gets a new candidate.
 
 ## 2026-12-26: several effects at once, and neighbours that are alike
 
