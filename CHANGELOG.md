@@ -533,6 +533,8 @@ Repeat the run if you used one of these in 0.5.0.
 - On a GPU, the CDF of the Student-t and the density of the skew-t were `NaN` in the tails from 1e7 degrees of freedom,
   which a network can reach on Gaussian data. One formula now serves every device, and the `Beta`, `Binomial` and
   `NegativeBinomial` CDFs too: it is right to 1e-9 for counts up to 1e12.
+- Spline flows and `GaussianCopulaSplineLoss` could give `NaN` in single precision, for a few targets near the knots of
+  a steep spline: its inverse took the square root of a difference that rounding made negative.
 - `RankSimLoss` had almost no effect at its default strength, because its gradient shrank with the loss.
 - `BalancedMSEBMC` counted the density of the targets twice with its default prior.
 - `SWAG` sampled from twice the covariance of the paper. The members of `BatchEnsembleLinear` started almost equal and

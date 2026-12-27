@@ -41,6 +41,7 @@ import copy
 import inspect
 import math
 from collections.abc import Callable, Iterable, Sequence
+from functools import partial
 from numbers import Number
 from typing import Any, TypeVar, cast
 
@@ -52,7 +53,7 @@ from torch import Tensor
 from torch.distributions import Distribution
 from torch.types import _size
 
-from .._zuko import MonotonicRQSTransform
+from .._zuko import MonotonicRQSTransform, ZukoRQSTransform
 from ..utils.numerics import matvec, not_half, row_blocks, to_tensor, traced
 from ..utils.validation import match_rows
 from ._support import (
@@ -815,18 +816,19 @@ def _register_transforms() -> None:
 
     knots = ("horizontal", "vertical", "derivatives")
 
-    def spline_build(children: list[Any], cache_size: Any) -> Any:
-        t = object.__new__(MonotonicRQSTransform)  # its constructor takes unconstrained values
+    def spline_build(children: list[Any], cache_size: Any, cls: type) -> Any:
+        t: Any = object.__new__(cls)  # its constructor takes unconstrained values
         T.Transform.__init__(t, cache_size=cache_size)
         for name, value in zip(knots, children, strict=True):
             setattr(t, name, value)
         return t
 
-    _register(
-        MonotonicRQSTransform,
-        lambda t: (knots, [getattr(t, name) for name in knots], t._cache_size),
-        spline_build,
-    )
+    for spline in (MonotonicRQSTransform, ZukoRQSTransform):
+        _register(
+            spline,
+            lambda t: (knots, [getattr(t, name) for name in knots], t._cache_size),
+            partial(spline_build, cls=spline),
+        )
 
 
 def _register_torchregress() -> None:
