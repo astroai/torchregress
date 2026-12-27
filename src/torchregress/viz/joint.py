@@ -42,21 +42,15 @@ from ._common import ALERT, BAND, GREY, MAIN, PALETTE, as_numpy
 
 __all__ = ["plot_joint_diagnostics"]
 
-# Title and one-line reading aid of each pre-rank.
+# Title and reading aid of the summaries that see different faults. The other two of
+# ``multivariate_ranks`` see those of ``location`` and ``energy``.
 _PRERANKS = {
-    "location": ("Location", "Slope: mean bias. U shape: too narrow; hump: too wide."),
-    "scale": ("Scale", "Not flat: the spread of the targets around their average is off."),
-    "dependence": (
-        "Dependence",
-        "High ranks: targets move together more than predicted; low: less.",
-    ),
-    "energy": ("Energy", "High ranks: observations outlying (too narrow); low: too wide."),
-    "average_rank": ("Average rank", "Slope: mean bias. U shape: too narrow; hump: too wide."),
-    "band_depth": (
-        "Band depth",
-        "Low ranks: observations outlying (too narrow); high: too wide.",
-    ),
+    "location": ("Location", "Slope: off centre. U: too narrow. Hump: too wide."),
+    "scale": ("Scale", "Not flat: wrong spread between the targets."),
+    "dependence": ("Dependence", "Rising: targets linked more than predicted. Falling: less."),
+    "energy": ("Energy", "Rising: too narrow. Falling: too wide."),
 }
+_COLUMNS = 4  # panels in a row
 _GRID = np.linspace(0.0, 1.0, 201)
 
 
@@ -85,32 +79,15 @@ def _ecdf(levels: np.ndarray) -> np.ndarray:
 
 
 def _style(ax: Axes, title: str, aid: str, xlabel: str = "", ylabel: str = "") -> None:
-    """Bold title above an italic reading aid, both wrapped to the panel."""
-    ax.set_xlabel(xlabel, fontsize=8.5)
-    ax.set_ylabel(ylabel, fontsize=8.5)
+    """Title, and under it two lines on how to read the panel."""
+    ax.set_xlabel(xlabel, fontsize=9)
+    ax.set_ylabel(ylabel, fontsize=9)
     ax.spines[["top", "right"]].set_visible(False)
-    ax.tick_params(labelsize=7.5, direction="out", length=3)
-    width_in = ax.get_position().width * ax.figure.get_figwidth()
-    aid_text = ax.text(
-        0.0,
-        1.03,
-        textwrap.fill(aid, max(24, int(width_in * 15.5))),
-        transform=ax.transAxes,
-        fontsize=7.3,
-        style="italic",
-        color="#444444",
-        va="bottom",
-    )
-    ax.annotate(
-        textwrap.fill(title, max(20, int(width_in * 13.5))),
-        xy=(0.0, 1.0),
-        xycoords=aid_text,
-        xytext=(0, 2),
-        textcoords="offset points",
-        fontsize=9.2,
-        fontweight="bold",
-        va="bottom",
-    )
+    ax.tick_params(labelsize=8, direction="out", length=3)
+    place = dict(xy=(0.0, 1.0), xycoords="axes fraction", textcoords="offset points")
+    aid = textwrap.fill(aid, 38)
+    ax.annotate(aid, xytext=(0, 27), fontsize=8, color="#555555", va="top", **place)
+    ax.annotate(title, xytext=(0, 30), fontsize=10, fontweight="bold", va="bottom", **place)
 
 
 # ---------------------------------------------------------------------------
@@ -131,40 +108,42 @@ def _panel_levels(ax: Axes, curves: Mapping[str, Tensor]) -> None:
         label="95% band",
     )
     ax.plot([0, 1], [0, 1], color=GREY, lw=1.0, ls="--")
-    outside = []
     for (name, levels), colour, line in zip(
         curves.items(), (MAIN, PALETTE[2]), ("-", "-."), strict=False
     ):
         gap = float(pit_ks(levels))
+        colour = ALERT if gap > eps else colour
         label = f"{name} (gap {gap:.3f})"
         ax.plot(_GRID, _ecdf(as_numpy(levels)), color=colour, lw=2.0, ls=line, label=label)
-        if gap > eps:
-            outside.append(name)
     ax.set(xlim=(0, 1), ylim=(0, 1), aspect="equal")
-    ax.legend(fontsize=7, loc="upper left", frameon=False)
-    verdict = f"{' and '.join(outside)} outside the band" if outside else "inside the band"
+    ax.legend(fontsize=8, loc="upper left", frameon=False, borderaxespad=0.1)
     _style(
         ax,
-        f"Joint coverage ({verdict})",
-        "Below the diagonal: regions too small (over-confident); above: too large.",
+        "Joint coverage",
+        "Below the line: regions too small. Above: too large.",
         "Nominal mass",
-        "Fraction of observations inside",
+        "Share inside",
     )
 
 
-def _panel_matrix(ax: Axes, m: np.ndarray, names: Sequence[str], limit: float, cmap: str) -> None:
+def _panel_matrix(
+    ax: Axes, names: Sequence[str], m: np.ndarray, cmap: str, title: str, aid: str
+) -> None:
+    """Numbers between -1 and 1 for each pair of targets."""
     d = len(m)
-    image = ax.imshow(m, cmap=cmap, vmin=-limit, vmax=limit, interpolation="nearest")
-    ax.figure.colorbar(image, ax=ax, fraction=0.046, pad=0.03).ax.tick_params(labelsize=7)
+    pairs = np.where(np.eye(d, dtype=bool), np.nan, m)
+    image = ax.imshow(pairs, cmap=cmap, vmin=-1.0, vmax=1.0, interpolation="nearest")
+    if d <= 8:  # with more targets, a colour bar in the place of the numbers
+        for (i, j), v in np.ndenumerate(pairs):
+            if i != j:
+                colour = "white" if abs(v) > 0.6 else "#222222"
+                text = f"{round(float(v), 2) + 0.0:.2f}"  # no "-0.00"
+                size = 9 if d <= 3 else 8 if d <= 5 else 6.5
+                ax.text(j, i, text, ha="center", va="center", fontsize=size, color=colour)
+    else:
+        ax.figure.colorbar(image, ax=ax, fraction=0.046, pad=0.03).ax.tick_params(labelsize=8)
     ax.set_xticks(range(d), names if d <= 10 else [""] * d)
     ax.set_yticks(range(d), names if d <= 10 else [""] * d)
-    for (i, j), v in np.ndenumerate(m) if d <= 8 else ():
-        colour = "white" if abs(v) > 0.6 * limit else "#222222"
-        size = 6.8 if d > 5 else 7.5
-        ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=size, color=colour)
-
-
-def _finish_matrix(ax: Axes, title: str, aid: str) -> None:
     _style(ax, title, aid)
     ax.tick_params(length=0)
     ax.spines[:].set_visible(False)
@@ -191,22 +170,21 @@ def _panel_ranks(ax: Axes, name: str, ranks: np.ndarray, n_draws: int, p_holm: f
     ax.axhline(1.0, color=GREY, lw=1.0, ls="--")
     ax.set(xlim=(0, 1), ylim=(0, max(2.0, 1.1 * float(counts.max()))))
     title, aid = _PRERANKS[name]
-    _style(ax, f"{title} (Holm {_p(p_holm)})", aid, "Normalised rank")
+    _style(ax, f"{title}, {_p(p_holm)}", aid, "Rank of the observation")
 
 
-def _panel_pit(ax: Axes, levels: np.ndarray, name: str, p_holm: float, eps: float) -> None:
+def _panel_pit(
+    ax: Axes, levels: np.ndarray, name: str, p_holm: float, eps: float, *, first: bool
+) -> None:
     gap = _ecdf(levels) - _GRID
     ax.fill_between(_GRID, -eps, eps, color=BAND, lw=0)
     ax.axhline(0.0, color=GREY, lw=1.0, ls="--")
     ax.plot(_GRID, gap, color=ALERT if p_holm < 0.05 else MAIN, lw=1.8)
     limit = max(1.6 * eps, 1.15 * float(np.abs(gap).max()))
     ax.set(xlim=(0, 1), ylim=(-limit, limit))
-    _style(
-        ax,
-        f"PIT of {name} (KS, Holm {_p(p_holm)})",
-        "∩ above 0: predictive too high; ∪: too low; +/− S: too narrow; −/+ S: too wide.",
-        "PIT",
-    )
+    ax.locator_params(axis="y", nbins=5)
+    aid = "Hill: predicted too high. Valley: too low. Wave: wrong spread."
+    _style(ax, f"PIT of {name}, {_p(p_holm)}", aid if first else "", "PIT")
 
 
 def _panel_coverage(ax: Axes, covered: Tensor, nominal: np.ndarray) -> None:
@@ -223,10 +201,10 @@ def _panel_coverage(ax: Axes, covered: Tensor, nominal: np.ndarray) -> None:
     ax.set(xlim=(low, 1.0), ylim=(low, 1.0), aspect="equal")
     _style(
         ax,
-        "Region coverage by level",
-        "On the diagonal: the conformal guarantee holds on these rows.",
-        "Nominal coverage 1 − α",
-        "Empirical coverage",
+        "Coverage of the regions",
+        "On the line: the guarantee holds on these rows.",
+        "Nominal coverage",
+        "Share inside",
     )
 
 
@@ -236,20 +214,21 @@ def _panel_volume(ax: Axes, log_volume: np.ndarray, nominal: np.ndarray) -> None
     if finite.any():
         low, high = float(log_volume[finite].min()), float(log_volume[finite].max())
     pad = max(0.5 - (high - low) / 2, 1e-9)  # the panel is at least one unit wide
+    colours = [c for c in PALETTE if c != ALERT]
     bins = np.linspace(low - pad, high + pad, 35)
     for k, (v, seen) in enumerate(zip(log_volume.T, finite.T, strict=True)):
         if seen.any():
-            label = f"{100 * nominal[k]:.3g}% (median {np.median(v[seen]):.2f})"
-            colour = PALETTE[k % len(PALETTE)]
+            label = f"{100 * nominal[k]:.3g}%, median {np.median(v[seen]):.2f}"
+            colour = colours[k % len(colours)]
             ax.hist(v[seen], bins=bins, histtype="step", lw=1.6, color=colour, label=label)
-    ax.set_ylim(0, 1.3 * ax.get_ylim()[1])  # room for the legend
-    ax.legend(fontsize=7, frameon=False, loc="upper left")
+    ax.set_ylim(0, 1.4 * ax.get_ylim()[1])  # room for the legend
+    ax.legend(fontsize=8, frameon=False, loc="upper left", borderaxespad=0.1)
     unbounded = int((~finite).sum())
     _style(
         ax,
-        "Region size" + (f" ({unbounded} unbounded)" if unbounded else ""),
-        "Smaller is sharper at equal coverage; a long right tail: very uncertain rows.",
-        "log volume of the region",
+        "Size of the regions" + (f", {unbounded} unbounded" if unbounded else ""),
+        "At equal coverage, smaller is better.",
+        "Log volume",
         "Rows",
     )
 
@@ -259,31 +238,30 @@ def _panel_slab(ax: Axes, slab: Mapping[str, Tensor], n: int, nominal: float) ->
     errors = 1.96 * np.array([math.sqrt(every * (1 - every) / n), float(slab["standard_error"])])
     colours = [MAIN, ALERT if worst + errors[1] < nominal else MAIN]
     ax.bar([0, 1], [every, worst], yerr=errors, color=colours, alpha=0.85, capsize=4, width=0.55)
-    ax.axhline(nominal, color=GREY, ls="--", lw=1.0, label=f"Nominal {100 * nominal:.3g}%")
+    ax.axhline(nominal, color=GREY, ls="--", lw=1.0)
     share = 100 * float(slab["mass"])
-    ax.set_xticks([0, 1], ["All rows\n(evaluation half)", f"Worst slab\n({share:.0f}% of rows)"])
-    ax.set_ylim(0.0, 1.12)
-    ax.legend(fontsize=7, frameon=False, loc="upper right")
+    ax.set_xticks([0, 1], ["all rows", f"worst slab\n({share:.0f}% of rows)"])
+    ax.set_ylim(0.0, 1.05)
     _style(
         ax,
-        f"Worst-slab coverage (gap {every - worst:+.3f})",
-        "Slab well below nominal: coverage depends on x (slab chosen on the other half).",
-        ylabel="Coverage",
+        "Coverage in slabs of x",
+        "Worst slab far below the line: coverage depends on x.",
+        ylabel="Share inside",
     )
 
 
 def _panel_gap(ax: Axes, gap: Mapping[str, Tensor], nominal: float) -> None:
+    p = float(gap["p_value"])
     bins = np.linspace(0, 1, 41)
-    ax.hist(as_numpy(gap["coverage"]), bins=bins, color=MAIN, alpha=0.8, edgecolor="white", lw=0.4)
-    ax.axvline(nominal, color=GREY, ls="--", lw=1.0, label=f"Nominal {100 * nominal:.3g}%")
+    colour = ALERT if p < 0.05 else MAIN
+    ax.hist(as_numpy(gap["coverage"]), bins=bins, color=colour, alpha=0.8, ec="white", lw=0.4)
+    ax.axvline(nominal, color=GREY, ls="--", lw=1.0)
     ax.set_xlim(0, 1)
-    ax.legend(fontsize=7, frameon=False, loc="upper left")
     _style(
         ax,
-        f"Conditional coverage gap {float(gap['gap']):.4f} ± {float(gap['standard_error']):.4f} "
-        f"({_p(float(gap['p_value']))})",
-        "Mass away from the nominal line, gap > 0: coverage varies with x.",
-        "Out-of-fold P(covered | x)",
+        f"Coverage given x, {_p(p)}",
+        "Spread around the line: coverage depends on x.",
+        "Predicted share inside",
         "Rows",
     )
 
@@ -311,7 +289,7 @@ def plot_joint_diagnostics(
     region: JointRegion | None = None,
     names: Sequence[str] | None = None,
     n_samples: int = 256,
-    max_targets: int = 6,
+    max_targets: int = 8,
     seed: int = 0,
 ) -> tuple[Figure, dict[str, Axes]]:
     r"""Calibration of a joint prediction in one figure, read top to bottom.
@@ -320,17 +298,21 @@ def plot_joint_diagnostics(
        mass, by :func:`~torchregress.metrics.hpd_level` (if the prediction has a density) and
        by :func:`~torchregress.metrics.tarp_level` (balls around another row's targets),
        with a band that holds a calibrated curve with probability 95%. Next to it, the
-       predicted and empirical correlations (:func:`~torchregress.metrics.dependence_error`).
-    2. **Ranks of six summaries of all the targets**
+       correlations predicted on average, those of the standardised residuals, and their
+       difference (:func:`~torchregress.metrics.dependence_error`), which wrong marginals
+       move too.
+    2. **Ranks of four summaries of all the targets**
        (:func:`~torchregress.metrics.multivariate_ranks`), relative to a uniform rank.
     3. **PIT of each target**, as the empirical CDF minus the uniform one, with a 95% band
        for all the targets shown: the ``max_targets`` with the smallest p-values.
-    4. With ``region``: its **coverage by level** and its **log-volumes**. With ``x`` too:
-       its :func:`~torchregress.metrics.worst_slab_coverage` and
-       :func:`~torchregress.metrics.conditional_coverage_gap` at its highest coverage.
+    4. With ``region``: its **coverage** at each level and its **size**. With ``x`` too: its
+       :func:`~torchregress.metrics.worst_slab_coverage`, on the half of the rows that did
+       not choose the slab, and the out-of-fold coverage of
+       :func:`~torchregress.metrics.conditional_coverage_gap`, both at its highest level.
 
-    P-values are adjusted for the number of panels in their row (Holm). All of it is about
-    calibration on average over the rows, or over slabs of ``x``, never at one ``x``.
+    Orange marks a departure at the 5% level, with p-values adjusted for the number of
+    tests of their kind (Holm). All of it is about calibration on average over the rows, or
+    over slabs of ``x``, never at one ``x``.
 
     Args:
         pred: Distribution of ``n`` held-out rows over ``d >= 2`` targets.
@@ -374,6 +356,7 @@ def plot_joint_diagnostics(
         with seeded(seed + 1), torch.no_grad():
             curves = {"HPD": hpd_level(joint, y, n_samples=n_samples), **curves}
     ranks = multivariate_ranks(draws, y, seed=seed)
+    ranks = {name: ranks[name] for name in _PRERANKS}
     rank_p = _holm([float(rank_pvalues(r, n_samples)) for r in ranks.values()])
     noise = np.random.default_rng(seed).random((n, d))
     pit = (as_numpy(sbc_ranks(draws, y, seed=seed + 1)) + noise) / (n_samples + 1)
@@ -381,94 +364,68 @@ def plot_joint_diagnostics(
     shown = sorted(np.argsort(pit_p, kind="stable")[:max_targets].tolist())
     correlation = {k: as_numpy(v) for k, v in dependence_error(draws, y).items()}
 
-    # Layout.
-    heights = [3.6, 2.5, 2.5] + ([3.4] if region is not None else [])
-    height = sum(heights) + 0.75 * len(heights) + 0.3
-    fig = plt.figure(figsize=(16.0, height))
-    rows = fig.add_gridspec(
-        len(heights),
-        1,
-        height_ratios=heights,
-        hspace=0.5,
-        left=0.05,
-        right=0.98,
-        bottom=0.05,
-        top=1 - 1.0 / height,
-    )
+    # Layout, in inches: every row has room for its titles above and for its labels below.
+    wide, left, right, gap = 11.0, 0.7, 0.1 if d <= 8 else 0.5, 0.55
+    width = (wide - left - right - (_COLUMNS - 1) * gap) / _COLUMNS
+    heights = [width] + [1.6] * (1 - (-len(shown) // _COLUMNS))
+    if region is not None:
+        heights.append(1.8)
+    top, above, below = 0.3, 0.7, 0.5
+    height = top + sum(heights) + (above + below) * len(heights)
+    fig = plt.figure(figsize=(wide, height))
     axes: dict[str, Axes] = {}
 
-    cells = rows[0].subgridspec(1, 4, wspace=0.42)
-    axes["coverage"] = fig.add_subplot(cells[0])
-    _panel_levels(axes["coverage"], curves)
-    difference = correlation["empirical"] - correlation["predicted"]
-    limit = max(float(np.abs(difference).max()), 0.05)
+    def add(name: str, row: int, column: int) -> Axes:
+        bottom = height - top - sum(heights[: row + 1]) - above * (row + 1) - below * row
+        start = left + column * (width + gap)
+        box = (start / wide, bottom / height, width / wide, heights[row] / height)
+        axes[name] = fig.add_axes(box)
+        return axes[name]
+
+    _panel_levels(add("coverage", 0, 0), curves)
+    predicted, observed = correlation["predicted"], correlation["empirical"]
+    residual = "Of the standardised residuals."
     matrices = {
-        "predicted": (correlation["predicted"], 1.0, "RdBu_r"),
-        "empirical": (correlation["empirical"], 1.0, "RdBu_r"),
-        "difference": (difference, limit, "PuOr_r"),
+        "predicted": (predicted, "RdBu_r", "Predicted correlation", "Mean over the rows."),
+        "empirical": (observed, "RdBu_r", "Observed correlation", residual),
+        "difference": (observed - predicted, "PuOr_r", "Observed − predicted", "Near 0: right."),
     }
-    for cell, (key, matrix) in zip([cells[k] for k in (1, 2, 3)], matrices.items(), strict=True):
-        axes[f"corr_{key}"] = fig.add_subplot(cell)
-        _panel_matrix(axes[f"corr_{key}"], matrix[0], names, *matrix[1:])
-    _finish_matrix(
-        axes["corr_predicted"],
-        "Predicted correlation",
-        "Average over rows of the predictive correlation.",
-    )
-    _finish_matrix(
-        axes["corr_empirical"],
-        "Empirical correlation",
-        "Correlation of the standardised residuals.",
-    )
-    _finish_matrix(
-        axes["corr_difference"],
-        f"Empirical − predicted (Frobenius {float(correlation['frobenius']):.2f})",
-        "Near 0: dependence right. Marginal errors also move it: read with the PITs.",
-    )
+    for k, (name, matrix) in enumerate(matrices.items(), start=1):
+        _panel_matrix(add(f"corr_{name}", 0, k), names, *matrix)
 
-    cells = rows[1].subgridspec(1, len(ranks), wspace=0.32)
-    for cell, (name, r), p in zip(cells, ranks.items(), rank_p, strict=True):
-        axes[f"rank_{name}"] = fig.add_subplot(cell)
-        _panel_ranks(axes[f"rank_{name}"], name, as_numpy(r), n_samples, p)
-    axes["rank_location"].set_ylabel("Count / uniform", fontsize=8.5)
+    for k, ((name, r), p) in enumerate(zip(ranks.items(), rank_p, strict=True)):
+        _panel_ranks(add(f"rank_{name}", 1, k), name, as_numpy(r), n_samples, p)
+    axes["rank_location"].set_ylabel("Count / uniform", fontsize=9)
 
-    cells = rows[2].subgridspec(1, max(len(shown), 4), wspace=0.32)
-    for cell, j in zip(cells, shown, strict=False):
-        axes[f"pit_{j}"] = fig.add_subplot(cell)
-        _panel_pit(axes[f"pit_{j}"], pit[:, j], names[j], pit_p[j], _dkw(n, len(shown)))
-    axes[f"pit_{shown[0]}"].set_ylabel("ECDF − uniform", fontsize=8.5)
+    for k, j in enumerate(shown):
+        ax = add(f"pit_{j}", 2 + k // _COLUMNS, k % _COLUMNS)
+        _panel_pit(ax, pit[:, j], names[j], pit_p[j], _dkw(n, len(shown)), first=k == 0)
+        if k % _COLUMNS == 0:
+            ax.set_ylabel("ECDF − uniform", fontsize=9)
 
     if region is not None:
+        last = len(heights) - 1
         with seeded(seed + 2), torch.no_grad():
             covered = region.contains(y).reshape(n, -1)
             log_volume = as_numpy(region.log_volume()[0]).reshape(n, -1)
         alphas = np.atleast_1d(np.asarray(region.alpha, dtype=float))
-        cells = rows[3].subgridspec(1, 4, wspace=0.42)
-        axes["region_coverage"] = fig.add_subplot(cells[0])
-        _panel_coverage(axes["region_coverage"], covered, 1.0 - alphas)
-        axes["region_volume"] = fig.add_subplot(cells[1])
-        _panel_volume(axes["region_volume"], log_volume, 1.0 - alphas)
+        _panel_coverage(add("region_coverage", last, 0), covered, 1.0 - alphas)
+        _panel_volume(add("region_volume", last, 1), log_volume, 1.0 - alphas)
         if x is not None:
             alpha = float(alphas.min())
             inside = covered[:, int(alphas.argmin())]
-            axes["slab"] = fig.add_subplot(cells[2])
             slab = worst_slab_coverage(inside, x, seed=seed)
-            _panel_slab(axes["slab"], slab, n - n // 2, 1.0 - alpha)
-            axes["gap"] = fig.add_subplot(cells[3])
-            gap = conditional_coverage_gap(inside, x, alpha=alpha, seed=seed)
-            _panel_gap(axes["gap"], gap, 1.0 - alpha)
+            _panel_slab(add("slab", last, 2), slab, n - n // 2, 1.0 - alpha)
+            gaps = conditional_coverage_gap(inside, x, alpha=alpha, seed=seed)
+            _panel_gap(add("gap", last, 3), gaps, 1.0 - alpha)
 
-    pits = f"the PITs of {len(shown)} targets" + (
-        f" (of {d}, those with the smallest p-values)" if len(shown) < d else ""
-    )
+    note = f" PIT of the {len(shown)} with the smallest p-values." if len(shown) < d else ""
     fig.text(
-        0.05,
-        1 - 0.15 / height,
-        f"{n} rows, {d} targets, {n_samples} draws per row. Read top to bottom: joint calibration "
-        f"and dependence, ranks of all the targets, {pits}"
-        + (", regions." if region is not None else ".")
-        + " Orange: a departure at the 5% level.",
-        fontsize=8.5,
+        left / wide,
+        1 - 0.1 / height,
+        f"{n} rows, {d} targets, {n_samples} draws per row.{note} "
+        "Orange: a departure at the 5% level.",
+        fontsize=9,
         color="#444444",
         va="top",
     )

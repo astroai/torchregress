@@ -504,6 +504,9 @@ The names stay, but the numbers differ from 0.5.0.
 - A conformal fit with `weights=` needs the weight of each new row, or one bound for all of them, as `test_weights=`. It
   took the mean weight of the calibration rows, with which 80% intervals covered 73% in our test.
   `experimental.drift.DriftRobustConformal` takes their largest weight instead of the mean.
+- `plot_joint_diagnostics` fits on a page. It draws four of the six summaries of `multivariate_ranks`, since
+  `average_rank` and `band_depth` show the faults of `location` and `energy` again, and up to 8 targets; curves of the
+  joint coverage outside their band are orange like the other departures.
 
 ### Fixed
 

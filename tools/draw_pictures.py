@@ -669,6 +669,8 @@ def main(names: list[str]) -> None:
             fig = draw()
             if path.suffix == ".svg":
                 fig.savefig(path, transparent=True, metadata={"Date": None})
+                lines = path.read_text().splitlines()  # matplotlib leaves spaces at their ends
+                path.write_text("".join(f"{line.rstrip()}\n" for line in lines))
                 print(f"assets/{file}")
             else:
                 print(f'assets/{file}  width="{save(fig, path)}"')

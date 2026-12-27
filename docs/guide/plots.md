@@ -112,15 +112,15 @@ features = torch.randn(300, 2)
 fig, axes = plot_joint_diagnostics(test, y3[300:], x=features, region=region)
 ```
 
-![Diagnostics of a calibrated joint prediction](../assets/images/plots/joint-diagnostics.png){ width="1602" }
+![Diagnostics of a calibrated joint prediction](../assets/images/plots/joint-diagnostics.png){ width="1097" }
 
 | Panel | Computed by |
 |:------|:------------|
 | Joint coverage: highest-density and TARP curves | [`hpd_level`][torchregress.metrics.hpd_level], [`tarp_level`][torchregress.metrics.tarp_level] |
 | Predicted and observed correlation | [`dependence_error`][torchregress.metrics.dependence_error] |
-| Pre-rank histograms and per-target PIT | [`multivariate_ranks`][torchregress.metrics.multivariate_ranks], [`pit`][torchregress.metrics.pit] |
-| Region coverage and size | [`JointRegion`][torchregress.joint.JointRegion] |
-| Conditional coverage (with `x`) | [`worst_slab_coverage`][torchregress.metrics.worst_slab_coverage], [`conditional_coverage_gap`][torchregress.metrics.conditional_coverage_gap] |
+| Location, scale, dependence and energy; PIT of each target | [`multivariate_ranks`][torchregress.metrics.multivariate_ranks], [`pit`][torchregress.metrics.pit] |
+| Coverage and size of the regions (with `region`) | [`JointRegion`][torchregress.joint.JointRegion] |
+| Coverage in slabs of `x` and given `x` (with `x`) | [`worst_slab_coverage`][torchregress.metrics.worst_slab_coverage], [`conditional_coverage_gap`][torchregress.metrics.conditional_coverage_gap] |
 
 These checks average over rows, or over slabs of `x`. None certifies the prediction at one `x`.
 [Several targets](several-targets.md) shows the same figure for a model that is wrong.

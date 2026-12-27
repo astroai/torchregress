@@ -672,7 +672,7 @@ utils.HistogramBasis.n_features
 viz.plot_calibration(pred, y_true, *, label='Prediction', color='#0f9d8f', ax=None)
 viz.plot_corner(samples, *, row=0, n_samples=10000, dims=None, names=None, truth=None, label='Prediction', others=None, region=None, levels=(0.68, 0.95), smooth=1.0)
 viz.plot_intervals(pred, y_true, *, x=None, alpha=None, ax=None)
-viz.plot_joint_diagnostics(pred, y_true, *, x=None, region=None, names=None, n_samples=256, max_targets=6, seed=0)
+viz.plot_joint_diagnostics(pred, y_true, *, x=None, region=None, names=None, n_samples=256, max_targets=8, seed=0)
 viz.plot_pit(pred, y_true, *, bins=20, ax=None)
 viz.plot_uncertainty(pred, y_true, *, bins=10, label='Prediction', color='#0f9d8f', ax=None)
 top level: CQR, ConformalRegressor, GaussianNLLLoss, JointRegressor, MultiQuantileLoss, SplitConformal, cdf, coverage, crps, interval, interval_score, mixture, nll, quantile, rmse
