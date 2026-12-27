@@ -359,8 +359,9 @@ def _resolved(
     def error(start: Tensor, end: Tensor, mass: Tensor) -> tuple[Tensor, Tensor]:
         x, weight = _gauss(start, end)
         missed = (mass - (weight * density(x)).sum(0)).abs()
-        inside = jumps(d) and _inside(d, start, end)[1]
-        return missed, missed > (torch.where(inside, _HELD, _MISSED) if jumps(d) else _MISSED)
+        if not jumps(d):
+            return missed, missed > _MISSED
+        return missed, missed > torch.where(_inside(d, start, end)[1], _HELD, _MISSED)
 
     with torch.no_grad():
         start, end, first, last = panels

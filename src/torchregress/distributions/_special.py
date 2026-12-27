@@ -248,12 +248,13 @@ class _WithSlopes(torch.autograd.Function):
         return value
 
     @staticmethod
-    def backward(ctx: Any, grad: Tensor) -> Any:  # type: ignore[override]
+    def backward(ctx: Any, *grads: Any) -> Any:
         both, needed = ctx.saved_tensors, ctx.needs_input_grad[1:]
         args, slopes = both[: len(needed)], both[len(needed) :]
         if torch.is_grad_enabled():  # the slopes with a graph, for a second derivative
             slopes = ctx.fn(*args)[1:]
-        return None, *(grad * s if need else None for s, need in zip(slopes, needed, strict=True))
+        pairs = zip(slopes, needed, strict=True)
+        return None, *(grads[0] * slope if need else None for slope, need in pairs)
 
 
 def _entrywise(fn: Callable[..., tuple[Tensor, ...]], *args: Tensor) -> Tensor:

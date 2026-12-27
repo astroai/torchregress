@@ -326,16 +326,17 @@ def _implicit_gradient(
     if not (level.requires_grad or q.requires_grad or at.requires_grad):
         return x
     with torch.no_grad():
-        density, jump = density_of_parts(d, x), jumps(d) and (at == x) | massive(d, x)
+        density = density_of_parts(d, x)
         some = density > torch.finfo(density.dtype).tiny
-        some = some & ~jump if jumps(d) else some
+        if jumps(d):
+            some &= ~((at == x) | massive(d, x))
     step = torch.where(some, (q - level) / torch.where(some, density, 1.0), 0.0)
     if jumps(d):
         step = step + torch.where(at == x, at, 0.0)
     return x + (step - step.detach())
 
 
-def density_of_parts(d: Distribution, x: Tensor) -> Tensor:
+def density_of_parts(d: Any, x: Tensor) -> Tensor:
     """The slope of the CDF of ``d`` at ``x``, without a gradient: its density, or that of its other
     parts where some of them are point masses or draws."""
     if not jumps(d):
