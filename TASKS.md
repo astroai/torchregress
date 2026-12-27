@@ -31,9 +31,17 @@ holds it.
 ## 2026-12-26: candidates of 0.7.0
 
 The candidates are commits of the main branch of `sfabbro/torchregress`; the version
-in `pyproject.toml` says which one (now `0.7.0rc3`). Reviews and repairs go on until
+in `pyproject.toml` says which one (now `0.7.0rc4`). Reviews and repairs go on until
 the maintainer releases 0.7.0 from `astroai/torchregress`. What comes now goes under
 `## [0.7.0]` in `CHANGELOG.md`, and a change of the library gets a new candidate.
+
+In `0.7.0rc4`: the gradient of a CRPS, a mean or a spread that has no formula. It was wrong, or
+zero, where a density is infinite at a limit, for a narrow component, for a target beyond a
+limit, and for predicted draws or counts in other units. Models trained with `CRPSLoss` on
+truncated, censored, shifted or mixed laws will change; the scores move by less than 0.1%, except
+for log-normal laws with a log-spread above 4. Every `fit` works under `torch.no_grad()`, and
+predictions in half precision are scored in single precision. `concordance_index` also counts
+the pairs whose first target is an upper limit.
 
 In `0.7.0rc3`: `condition(p, dims, values)` gives the other targets once some are known.
 `JointRegressor()` with at most 2,000 rows trains in five folds and adds a Gaussian process; it
