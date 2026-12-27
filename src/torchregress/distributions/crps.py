@@ -226,14 +226,17 @@ def _crps_mixture(d: Any, y: Tensor) -> Tensor | None:
         from .operators import _crps_with_noise
 
         return _crps_with_noise(d, y)
-    if w.shape[-1] > 50:  # more pairs than nodes
+    k = w.shape[-1]
+    if k > 128:  # more pairs than components at the nodes of an integral
         return None
     mu, sd = comp.loc, comp.scale
-    t1 = (w * _a_term(y.unsqueeze(-1) - mu, sd)).sum(-1)
-    dm = mu.unsqueeze(-1) - mu.unsqueeze(-2)
-    ds = torch.sqrt(sd.unsqueeze(-1).square() + sd.unsqueeze(-2).square())
-    t2 = (w.unsqueeze(-1) * w.unsqueeze(-2) * _a_term(dm, ds)).sum((-1, -2))
-    return t1 - 0.5 * t2
+    score = (w * (_a_term(y.unsqueeze(-1) - mu, sd) - w * sd * _INV_SQRT_PI)).sum(-1)
+    first, other = torch.triu_indices(k, k, 1, device=w.device)
+    for b in row_blocks(len(first), w[..., 0].numel()):
+        i, j = first[b], other[b]
+        apart = _a_term(mu[..., i] - mu[..., j], (sd[..., i].square() + sd[..., j].square()).sqrt())
+        score = score - (w[..., i] * w[..., j] * apart).sum(-1)
+    return score
 
 
 @closed_form(Independent)

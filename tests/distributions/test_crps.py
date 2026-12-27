@@ -338,18 +338,22 @@ def test_crps_of_censored_counts(bounds: tuple[float | None, float | None]) -> N
         torch.testing.assert_close(got, want, rtol=3e-5, atol=0)
 
 
-def test_crps_of_many_normals_is_that_of_every_pair() -> None:
+@pytest.mark.parametrize(("parts", "rtol"), [(60, 1e-12), (150, 1e-4)])
+def test_crps_of_many_normals_is_that_of_every_pair(parts: int, rtol: float) -> None:
+    """In closed form, and by the integral of the CDF for more of them."""
+
     def mean_abs(n: D.Normal) -> torch.Tensor:
         zero = torch.zeros_like(n.loc)
         return 2.0 * n.variance * n.log_prob(zero).exp() + n.loc * (1.0 - 2.0 * n.cdf(zero))
 
     torch.manual_seed(0)
-    loc, scale = torch.randn(3, 60, dtype=F64), 0.05 + torch.rand(3, 60, dtype=F64)
-    y = _t(-2.0, 0.1, 1.0)
+    loc, scale = torch.randn(3, parts, dtype=F64), 0.05 + torch.rand(3, parts, dtype=F64)
+    y, w = _t(-2.0, 0.1, 1.0), torch.randn(3, parts, dtype=F64).softmax(-1)
     pairs = D.Normal(loc[:, :, None] - loc[:, None], torch.hypot(scale[:, :, None], scale[:, None]))
-    want = mean_abs(D.Normal(y[:, None] - loc, scale)).mean(1) - 0.5 * mean_abs(pairs).mean((1, 2))
-    got = crps(mixture(D.Normal(loc, scale), dim=1), y, reduction="none")
-    torch.testing.assert_close(got, want, rtol=1e-4, atol=0)
+    apart = (w[:, :, None] * w[:, None] * mean_abs(pairs)).sum((1, 2))
+    want = (w * mean_abs(D.Normal(y[:, None] - loc, scale))).sum(1) - 0.5 * apart
+    got = crps(mixture(D.Normal(loc, scale), w.log(), dim=1), y, reduction="none")
+    torch.testing.assert_close(got, want, rtol=rtol, atol=0)
 
 
 def test_crps_by_quadrature_trains_a_distribution() -> None:
