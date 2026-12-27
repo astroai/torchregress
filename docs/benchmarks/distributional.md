@@ -7,16 +7,16 @@ compact_tables: true
 
 Flows, mixtures, binned densities, likelihood families, Bayesian heads and ensembles against sbi (with zuko flows), pzflow, BoTorch, SciPy, CatBoost, LightGBM and scikit-learn.
 
-!!! info "Run of 2026-12-25 with torchregress 0.7.0rc1+`40e5fe7`"
-    Seeds 0, 1, 2, 60 epochs; `sbi`, `tabular` on cpu.
+!!! info "Run of 2026-12-25 to 2026-12-27 with torchregress 0.7.0rc2+`b133578`"
+    Seeds 0, 1, 2, 60 epochs; `fm`, `image`, `tabular_big` on cuda; `sbi`, `tabular` on cpu.
     Method names are labels of the benchmark, not names of the API.
-    This is the CPU part of the run. The suites that need a GPU have not run with this version yet.
-    Each suite ran on the last commit that moves its numbers, 746f1c6 to c081257.
+    Each suite ran on the last commit that moves its numbers, 746f1c6 to b133578.
+    The suites on images and most foundation models ran on an NVIDIA L4, up to three jobs at a time, so their times are upper limits. TabPFN outside of `fm_uq_scenarios` ran on CPUs.
     scikit-learn is held at 1.9.1, because EconML 0.17.1 does not work with 1.10.
 
 ## Conditional density estimators
 
-`density_parity`: 6 datasets, 16 methods.
+`density_parity`: 7 datasets, 16 methods.
 
 === "california_housing"
 
@@ -143,6 +143,27 @@ Flows, mixtures, binned densities, likelihood families, Bayesian heads and ensem
     | `torchregress_MDN` | torchregress | -0.7980 ± 0.1080 † | 1.2092 ± 0.0563 | 8.6028 ± 0.3607 | 0.2483 ± 0.0123 | 0.7950 ± 0.0182 | 0.1256 ± 0.0234 | 0.8903 ± 0.0100 | 27.8986 |
     | `torchregress_NSF` | torchregress | -2.5269 ± 0.2101 † | 0.9539 ± 0.0232 | 6.4285 ± 0.1663 | 0.1916 ± 0.0045 | 0.7273 ± 0.0123 | 0.2104 ± 0.0146 | 0.8620 ± 0.0030 | 58.7485 |
     | `torchregress_cINN` | torchregress | -0.9637 ± 0.3294 † | 0.9873 ± 0.0626 | 6.7958 ± 0.4172 | 0.1999 ± 0.0134 | 0.7330 ± 0.0425 | 0.1766 ± 0.0431 | 0.8698 ± 0.0131 | 22.3857 |
+
+=== "synthetic_multitarget_big"
+
+    | Method | Library | NLL ↓ | EnergyScore ↓ | VariogramScore ↓ | CRPS ↓ | HPDCoverage | HPD_KS ↓ | Coverage | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `sbi_MAF` | sbi | 1.0765 ± 0.0682 † | 0.7646 ± 0.0113 | 1.3774 ± 0.0168 | 0.2517 ± 0.0036 | 0.8990 ± 0.0026 | 0.0661 ± 0.0121 | 0.9084 ± 0.0039 | 266.4 |
+    | `sbi_MDN` | sbi | 1.1295 ± 0.1011 † | 0.7675 ± 0.0101 | 1.3855 ± 0.0166 | 0.2529 ± 0.0030 | 0.8983 ± 0.0042 | 0.0487 ± 0.0118 | 0.9104 ± 0.0021 | 159.5 |
+    | `sbi_NSF` | sbi | 0.9796 ± 0.0451 | 0.7654 ± 0.0111 | 1.3780 ± 0.0162 | 0.2518 ± 0.0033 | 0.9010 ± 0.0062 | 0.0337 ± 0.0061 | 0.9001 ± 0.0050 | 620.8 |
+    | `sbi_zuko_MAF` | sbi | 1.0880 ± 0.0650 † | 6.2282 ± 9.4615 | 8.533e+05 ± 1.478e+06 | 0.2596 ± 0.0133 | 0.8887 ± 0.0085 | 0.0481 ± 0.0124 | 0.9033 ± 0.0051 | 230.3 |
+    | `sbi_zuko_NSF` | sbi | 1.0094 ± 0.0483 | 0.7656 ± 0.0090 | 1.3770 ± 0.0156 | 0.2516 ± 0.0033 | 0.9020 ± 0.0017 | **0.0234 ± 0.0043** | 0.8995 ± 0.0056 | 685.7 |
+    | `torchregress_BPF` | torchregress | 0.8993 ± 0.0439 | 0.7624 ± 0.0109 | 1.3705 ± 0.0182 | 0.2510 ± 0.0035 | 0.9110 ± 0.0035 | 0.0313 ± 0.0088 | 0.9010 ± 0.0027 | 692.0 |
+    | `torchregress_CFM` | torchregress | 0.9610 ± 0.0740 † | 0.7639 ± 0.0102 | 1.3756 ± 0.0144 | 0.2515 ± 0.0032 | 0.9077 ± 0.0095 | 0.0383 ± 0.0093 | 0.9018 ± 0.0040 | 120.9 |
+    | `torchregress_CopulaSpline` | torchregress | 1.7139 ± 0.0878 † | 0.7721 ± 0.0114 | 1.3902 ± 0.0166 | 0.2532 ± 0.0037 | 0.8883 ± 0.0142 | 0.1154 ± 0.0041 | 0.9058 ± 0.0065 | 219.5 |
+    | `torchregress_Gaussian` | torchregress | 2.5919 ± 0.1142 | 0.7792 ± 0.0101 | 1.4104 ± 0.0188 | 0.2579 ± 0.0029 | 0.8993 ± 0.0127 | 0.2415 ± 0.0168 | 0.9198 ± 0.0022 | 91.4751 |
+    | `torchregress_JointRegressor` | torchregress | **0.4347 ± 0.0805** † | **0.7495 ± 0.0109** | **1.3447 ± 0.0196** | **0.2465 ± 0.0033** | 0.9117 ± 0.0045 | 0.0283 ± 0.0052 | 0.9017 ± 0.0046 | 2399.7 |
+    | `torchregress_MAF` | torchregress | 1.0718 ± 0.0763 † | 0.7668 ± 0.0102 | 1.3800 ± 0.0138 | 0.2521 ± 0.0031 | 0.9010 ± 0.0072 | 0.0614 ± 0.0169 | 0.9106 ± 0.0061 | 174.3 |
+    | `torchregress_MDN` | torchregress | 1.1410 ± 0.0400 | 0.7681 ± 0.0098 | 1.3876 ± 0.0112 | 0.2527 ± 0.0029 | 0.9023 ± 0.0055 | 0.0361 ± 0.0074 | 0.9100 ± 0.0040 | 100.9 |
+    | `torchregress_NSF` | torchregress | 0.8790 ± 0.0155 | 0.7650 ± 0.0110 | 1.3774 ± 0.0144 | 0.2516 ± 0.0030 | 0.9067 ± 0.0070 | 0.0321 ± 0.0065 | 0.9032 ± 0.0017 | 335.3 |
+    | `torchregress_cINN` | torchregress | 1.1954 ± 0.0649 † | 0.7679 ± 0.0093 | 1.3825 ± 0.0128 | 0.2530 ± 0.0028 | 0.9053 ± 0.0057 | 0.0707 ± 0.0062 | 0.9108 ± 0.0031 | 185.3 |
+
+    Not shown: `pzflow_NSF` (skipped), `sbi_NPE_NSF` (skipped).
 
 ??? note "Methods in `density_parity`"
 
@@ -279,7 +300,9 @@ Flows, mixtures, binned densities, likelihood families, Bayesian heads and ensem
 
 ## Likelihood families
 
-`likelihoods`: 6 datasets, 6 methods.
+`likelihoods`: 8 datasets, 16 methods.
+
+On tlc_fare, the networks for `JohnsonSU` and `SinhArcsinh` give a few rows a tail so long that its mean overflows; their NLL and coverage are not affected.
 
 === "lik_beta"
 
@@ -347,12 +370,49 @@ Flows, mixtures, binned densities, likelihood families, Bayesian heads and ensem
     | `scipy_Linear` | scipy | 0.5651 ± 0.0093 | 0.0050 ± 0.0021 | 0.0296 ± 0.0199 | 0.0414 ± 0.0165 | 7.5111 |
     | `scipy_Unconditional` | scipy | 1.5780 ± 0.0112 | 1.0179 ± 0.0171 | 1.1509 ± 0.0332 | 0.8550 ± 0.2045 | 0.4290 |
 
+=== "folktables_all"
+
+    | Method | Library | NLL ↓ | RMSE ↓ | CRPS ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: |
+    | `AsymmetricLaplace` | torchregress | 11.4031 ± 0.0003 | 57101.5 ± 40.5 | 19276.9 ± 14.3 | 16.4483 |
+    | `CatBoost_Uncertainty` | catboost | 11.9009 ± 0.0017 | 57711.6 ± 13.6 | 21338.9 ± 16.3 | 19.4376 |
+    | `FTT_GaussianNLL` | torchregress | 11.9534 ± 0.0186 | 57170.5 ± 166.6 | 20733.9 ± 118.4 | 3161.5 |
+    | `GaussianNLL` | torchregress | 11.9364 ± 0.0076 | 57767.9 ± 33.5 | 21134.5 ± 146.3 | 16.7379 |
+    | `JohnsonSU` | torchregress | 11.3661 ± 0.0012 | 57150.1 ± 12.8 | 19165.3 ± 4.5 | 17.0840 |
+    | `LightGBM_Point` | lightgbm | - | **55461.8 ± 14.0** | - | 4.0136 |
+    | `MDN_K3` | torchregress | 11.3728 ± 0.0029 | 56968.3 ± 25.0 | 19060.4 ± 12.5 | 27.7249 |
+    | `NSF` | torchregress | **11.3217 ± 0.0029** | 56622.9 ± 47.8 | **18876.1 ± 23.2** | 125.9 |
+    | `SinhArcsinh` | torchregress | 11.3991 ± 0.0009 | 57241.3 ± 48.3 | 19268.6 ± 17.4 | 18.7092 |
+    | `SkewNormal` | torchregress | 11.6107 ± 0.0034 | 58300.7 ± 359.0 | 20567.9 ± 202.9 | 22.0545 |
+    | `SkewT` | torchregress | 11.3601 ± 0.0025 | 56981.7 ± 31.8 | 19105.2 ± 32.4 | 98.2907 |
+
+=== "tlc_fare"
+
+    | Method | Library | NLL ↓ | RMSE ↓ | CRPS ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: |
+    | `AsymmetricLaplace` | torchregress | 1.0188 ± 0.0007 | 5.3026 ± 0.7550 | 0.6957 ± 0.0134 | 24.6167 |
+    | `CatBoost_Uncertainty` | catboost | 1.8425 ± 0.0060 | 3.6903 ± 0.0077 | 0.7984 ± 0.0017 | 29.3316 |
+    | `FTT_GaussianNLL` | torchregress | 2.5314 ± 0.2632 † | 5.9017 ± 0.1394 | 0.8678 ± 0.0585 | 3068.9 |
+    | `GaussianNLL` | torchregress | 1.9894 ± 0.0061 | 4.9027 ± 0.0465 | 0.9302 ± 0.0232 | 24.6312 |
+    | `JohnsonSU` | torchregress | 0.8914 ± 0.0193 | 8.464e+28 ± 1.197e+29 (n=2) (1 non-finite) | 1.589e+13 (n=1) (2 non-finite) | 25.5475 |
+    | `LightGBM_Point` | lightgbm | - | **3.4747 ± 0.0089** | - | 3.0865 |
+    | `MDN_K3` | torchregress | 0.8519 ± 0.0667 † | 4.4418 ± 0.4453 | 0.6853 ± 0.0559 | 43.2652 |
+    | `NSF` | torchregress | **0.6471 ± 0.1286** † | 3.6888 ± 0.1992 | **0.6019 ± 0.0185** | 202.2 |
+    | `SinhArcsinh` | torchregress | 0.9591 ± 0.0110 | 1.357e+05 ± 2.034e+05 | 2.5116 ± 2.4839 | 28.3739 |
+    | `SkewNormal` | torchregress | 1.6956 ± 0.0184 | 4.3259 ± 0.2052 | 0.8846 ± 0.0421 | 29.6862 |
+    | `SkewT` | torchregress | 0.8823 ± 0.0299 | 4.1828 ± 0.0807 | 0.6844 ± 0.0164 | 157.7 |
+
 ??? note "Methods in `likelihoods`"
 
     | Method | Library | Description |
     | --- | --- | ---: |
+    | `CatBoost_Uncertainty` | catboost | loss RMSEWithUncertainty, 300 trees |
+    | `FTT_GaussianNLL` | torchregress | FT-Transformer; the FT_* columns say whether the epochs were capped |
+    | `JohnsonSU` | torchregress | inf-intervals: 0.0% of rows have an infinite bound (calibration set too small for alpha); Width/IntervalScore are over … |
+    | `LightGBM_Point` | lightgbm | squared error, 200 trees |
     | `Linear` | torchregress | torchregress loss and gradients, parameters linear in the inputs, L-BFGS-B |
     | `MLP` | torchregress | torchregress loss on the harness MLP |
+    | `NSF` | torchregress | neural spline flow, 3 transforms |
     | `TrueModel` | scipy | SciPy density at the true parameters |
     | `scipy_Linear` | scipy | SciPy density, numerical gradients, same model and optimizer |
     | `scipy_Unconditional` | scipy | SciPy density, parameters without inputs, L-BFGS-B |

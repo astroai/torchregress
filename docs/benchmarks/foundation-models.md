@@ -7,11 +7,1366 @@ compact_tables: true
 
 TabICL, TabPFN, TabDPT, KumoTabular, TabFM and LimiX as base models, torchregress calibration layers on top of them in eight data scenarios, and a model of the dependence between several targets.
 
-!!! info "Run of 2026-12-25 with torchregress 0.7.0rc1+`40e5fe7`"
-    Seeds 0, 1, 2, 60 epochs; `sbi`, `tabular` on cpu.
+!!! info "Run of 2026-12-25 to 2026-12-27 with torchregress 0.7.0rc2+`b133578`"
+    Seeds 0, 1, 2, 60 epochs; `fm`, `image`, `tabular_big` on cuda; `sbi`, `tabular` on cpu.
     Method names are labels of the benchmark, not names of the API.
-    This is the CPU part of the run. The suites that need a GPU have not run with this version yet.
-    Each suite ran on the last commit that moves its numbers, 746f1c6 to c081257.
+    Each suite ran on the last commit that moves its numbers, 746f1c6 to b133578.
+    The suites on images and most foundation models ran on an NVIDIA L4, up to three jobs at a time, so their times are upper limits. TabPFN outside of `fm_uq_scenarios` ran on CPUs.
     scikit-learn is held at 1.9.1, because EconML 0.17.1 does not work with 1.10.
 
-These benchmarks have not run with this version yet.
+## Foundation models as base learners
+
+`foundation_model`: 4 datasets, 13 methods.
+
+=== "california_housing"
+
+    | Method | Library | RMSE ↓ | R2 ↑ | NLL ↓ | CRPS ↓ | Coverage | IntervalScore ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `GP` | scikit-learn | 0.5992 ± 0.0062 | 0.7304 ± 0.0056 | 0.8600 ± 0.0141 | 0.3060 ± 0.0022 | 0.9109 ± 0.0095 | 2.7598 ± 0.0370 | 22.7476 |
+    | `GaussianNLL` | torchregress | 0.5866 ± 0.0050 | 0.7416 ± 0.0044 | 0.7519 ± 0.0205 | 0.2805 ± 0.0019 | 0.9087 ± 0.0123 | 2.3496 ± 0.0282 | 10.1310 |
+    | `JointRegressor` | torchregress | 0.5531 ± 0.0039 | 0.7703 ± 0.0032 | 0.3387 ± 0.0029 | 0.2493 ± 0.0017 | 0.9162 ± 0.0062 | 2.0902 ± 0.0345 | 35.6034 |
+    | `JointRegressor_Gaussian` | torchregress | 0.5769 ± 0.0070 | 0.7501 ± 0.0060 | 0.6311 ± 0.0218 | 0.2763 ± 0.0056 | 0.9264 ± 0.0127 | 2.2969 ± 0.0693 | 0.7580 |
+    | `KumoTabular` | structured-data-models | **0.4323 ± 0.0035** | **0.8597 ± 0.0023** | 0.0458 ± 0.0090 | **0.1775 ± 0.0011** | 0.9062 ± 0.0010 | 1.4676 ± 0.0228 | 3.6494 |
+    | `LightGBM` | lightgbm | 0.5703 ± 0.0000 | 0.7558 ± 0.0000 | 0.2417 ± 0.0000 | 0.2594 ± 0.0000 | 0.8207 ± 0.0000 | 2.4551 ± 0.0000 | 1.5036 |
+    | `LimiX` | ldm-limix | 0.4641 ± 0.0004 | 0.8383 ± 0.0003 | - | - | - | - | 0.6214 |
+    | `MDN` | torchregress | 0.5835 ± 0.0051 | 0.7444 ± 0.0045 | 0.5130 ± 0.0175 | 0.2740 ± 0.0025 | 0.8893 ± 0.0024 | 2.2918 ± 0.0337 | 13.7482 |
+    | `TabDPT` | tabdpt | 0.4693 ± 0.0003 | 0.8346 ± 0.0002 | 0.0781 ± 0.0006 | 0.1962 ± 0.0002 | 0.9144 ± 0.0010 | 1.6377 ± 0.0055 | 3.0528 |
+    | `TabFM` | structured-data-models | 0.4415 ± 0.0005 | 0.8537 ± 0.0003 | - | - | - | - | 14.8062 |
+    | `TabICL` | tabicl | 0.4715 ± 0.0014 | 0.8331 ± 0.0010 | 0.0127 ± 0.0045 | 0.1964 ± 0.0008 | 0.9049 ± 0.0039 | 1.6291 ± 0.0107 | 1.3567 |
+    | `TabPFN` | tabpfn | 0.4345 ± 0.0003 | 0.8582 ± 0.0002 | **-0.0931 ± 0.0005** | 0.1792 ± 0.0001 | 0.9107 ± 0.0018 | **1.4599 ± 0.0025** | 1.7197 |
+    | `TabularMLP` | torchregress | 0.5686 ± 0.0009 | 0.7573 ± 0.0008 | 0.5650 ± 0.0060 | 0.2681 ± 0.0007 | 0.9233 ± 0.0029 | 2.2561 ± 0.0113 | 18.5153 |
+
+=== "diabetes"
+
+    | Method | Library | RMSE ↓ | R2 ↑ | NLL ↓ | CRPS ↓ | Coverage | IntervalScore ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `GP` | scikit-learn | 51.8194 ± 0.0000 | 0.5026 ± 0.0000 | 5.3728 ± 0.0000 | 29.3299 ± 0.0000 | 0.9173 ± 0.0000 | 215.4 ± 0.0 | 0.4456 |
+    | `GaussianNLL` | torchregress | 52.4500 ± 0.8021 | 0.4903 ± 0.0157 | 5.4358 ± 0.0361 | 29.4658 ± 0.3248 | 0.7920 ± 0.0304 | 230.8 ± 4.7 | 2.9378 |
+    | `JointRegressor` | torchregress | 52.6787 ± 0.6882 | 0.4859 ± 0.0134 | 5.2981 ± 0.0159 | 28.9410 ± 0.3569 | 0.9123 ± 0.0189 | 201.2 ± 2.2 | 21.8547 |
+    | `JointRegressor_Gaussian` | torchregress | 52.3611 ± 0.5941 | 0.4921 ± 0.0115 | 5.3428 ± 0.0178 | 29.2649 ± 0.3656 | 0.9248 ± 0.0419 | 207.3 ± 5.6 | 0.9574 |
+    | `KumoTabular` | structured-data-models | 51.3268 ± 0.3085 | 0.5120 ± 0.0059 | 5.3382 ± 0.0267 | 28.2350 ± 0.1761 | 0.9198 ± 0.0043 | **192.0 ± 1.0** | 2.3470 |
+    | `LightGBM` | lightgbm | 51.5156 ± 0.0000 | 0.5084 ± 0.0000 | 5.8415 ± 0.0000 | 29.9433 ± 0.0000 | 0.6767 ± 0.0000 | 242.8 ± 0.0 | 0.7555 |
+    | `LimiX` | ldm-limix | 51.3018 ± 0.3012 | 0.5125 ± 0.0057 | - | - | - | - | 0.5317 |
+    | `MDN` | torchregress | 53.4801 ± 0.2421 | 0.4702 ± 0.0048 | 5.5576 ± 0.1679 | 30.2854 ± 0.4981 | 0.7920 ± 0.0157 | 228.1 ± 3.5 | 1.3035 |
+    | `TabDPT` | tabdpt | 51.5259 ± 0.0378 | 0.5082 ± 0.0007 | 5.2805 ± 0.0181 | 28.2420 ± 0.0343 | 0.9424 ± 0.0043 | 193.5 ± 0.1 | 4.8651 |
+    | `TabFM` | structured-data-models | **51.2376 ± 0.0328** | **0.5137 ± 0.0006** | - | - | - | - | 5.1181 |
+    | `TabICL` | tabicl | 51.4051 ± 0.0698 | 0.5105 ± 0.0013 | 5.2699 ± 0.0029 | 28.3697 ± 0.0266 | 0.9248 ± 0.0000 | 195.8 ± 0.4 | 2.0758 |
+    | `TabPFN` | tabpfn | 51.2791 ± 0.0757 | 0.5129 ± 0.0014 | **5.2612 ± 0.0053** | **28.1937 ± 0.0507** | 0.9348 ± 0.0043 | 194.1 ± 0.5 | 1.6376 |
+    | `TabularMLP` | torchregress | 52.3215 ± 0.2793 | 0.4929 ± 0.0054 | 5.3333 ± 0.0078 | 29.0063 ± 0.1734 | 0.9173 ± 0.0075 | 206.8 ± 2.5 | 4.3793 |
+
+=== "house_sales"
+
+    | Method | Library | RMSE ↓ | R2 ↑ | NLL ↓ | CRPS ↓ | Coverage | IntervalScore ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `GP` | scikit-learn | 1.843e+05 ± 7.481e+03 | 0.7502 ± 0.0201 | 13.2012 ± 0.0081 | 77748.0 ± 1031.9 | 0.9037 ± 0.0074 | 7.123e+05 ± 5.623e+03 | 47.4994 |
+    | `GaussianNLL` | torchregress | 1.274e+05 ± 9.335e+02 | 0.8808 ± 0.0018 | 12.6894 ± 0.0046 | 51124.3 ± 1073.9 | 0.8558 ± 0.0095 | 4.220e+05 ± 1.878e+03 | 34.0622 |
+    | `JointRegressor` | torchregress | 1.196e+05 ± 1.851e+03 | 0.8948 ± 0.0033 | 12.5078 ± 0.0057 | 47110.6 ± 319.6 | 0.9012 ± 0.0074 | 3.808e+05 ± 3.051e+03 | 56.1327 |
+    | `JointRegressor_Gaussian` | torchregress | 1.332e+05 ± 2.507e+03 | 0.8695 ± 0.0049 | 12.5851 ± 0.0080 | 49397.4 ± 557.0 | 0.9031 ± 0.0028 | 3.986e+05 ± 4.269e+03 | 1.7087 |
+    | `KumoTabular` | structured-data-models | 1.007e+05 ± 1.876e+03 | 0.9255 ± 0.0028 | 12.5207 ± 0.0026 | 39231.9 ± 42.2 | 0.8934 ± 0.0012 | 3.161e+05 ± 4.964e+02 | 3.8361 |
+    | `LightGBM` | lightgbm | 1.376e+05 ± 0.000e+00 | 0.8609 ± 0.0000 | 12.8046 ± 0.0000 | 49797.4 ± 0.0 | 0.8568 ± 0.0000 | 4.304e+05 ± 0.000e+00 | 4.5286 |
+    | `LimiX` | ldm-limix | 1.084e+05 ± 4.711e+02 | 0.9136 ± 0.0008 | - | - | - | - | 0.5863 |
+    | `MDN` | torchregress | 1.245e+05 ± 8.710e+02 | 0.8861 ± 0.0016 | 12.6254 ± 0.0215 | 49916.1 ± 160.6 | 0.8546 ± 0.0103 | 4.145e+05 ± 1.991e+03 | 54.3918 |
+    | `TabDPT` | tabdpt | 1.107e+05 ± 2.220e+02 | 0.9099 ± 0.0004 | 12.4094 ± 0.0150 | 41501.7 ± 74.8 | 0.8986 ± 0.0008 | 3.436e+05 ± 4.359e+02 | 3.5980 |
+    | `TabFM` | structured-data-models | **98746.3 ± 154.2** | **0.9283 ± 0.0002** | - | - | - | - | 24.4162 |
+    | `TabICL` | tabicl | 1.118e+05 ± 6.018e+02 | 0.9080 ± 0.0010 | 12.3879 ± 0.0036 | 42457.2 ± 176.4 | 0.8961 ± 0.0015 | 3.422e+05 ± 9.565e+02 | 1.8245 |
+    | `TabPFN` | tabpfn | 1.001e+05 ± 6.117e+02 | 0.9264 ± 0.0009 | **12.3200 ± 0.0020** | **39033.3 ± 58.2** | 0.9028 ± 0.0007 | **3.149e+05 ± 1.005e+03** | 2.0050 |
+    | `TabularMLP` | torchregress | 1.104e+05 ± 9.861e+01 | 0.9104 ± 0.0002 | 12.4976 ± 0.0026 | 44752.9 ± 53.3 | 0.9047 ± 0.0068 | 3.610e+05 ± 2.096e+03 | 70.0291 |
+
+=== "openml_year"
+
+    | Method | Library | RMSE ↓ | R2 ↑ | NLL ↓ | CRPS ↓ | Coverage | IntervalScore ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `GP` | scikit-learn | 9.4729 ± 0.0352 | 0.2479 ± 0.0056 | 3.6551 ± 0.0026 | 4.9902 ± 0.0053 | 0.9136 ± 0.0055 | 44.9269 ± 0.2473 | 33.8093 |
+    | `GaussianNLL` | torchregress | 10.1658 ± 0.1151 | 0.1337 ± 0.0196 | 11.4982 ± 1.8218 | 5.4106 ± 0.0815 | 0.5683 ± 0.0150 | 61.7366 ± 2.3645 | 17.6780 |
+    | `JointRegressor` | torchregress | 9.0948 ± 0.0330 | 0.3067 ± 0.0050 | 3.1988 ± 0.0022 | 4.3203 ± 0.0128 | 0.9072 ± 0.0115 | 32.4601 ± 0.0658 | 19.4571 |
+    | `JointRegressor_Gaussian` | torchregress | 9.2822 ± 0.0362 | 0.2778 ± 0.0056 | 3.4671 ± 0.0041 | 4.5906 ± 0.0193 | 0.9217 ± 0.0066 | 38.0348 ± 0.5606 | 0.6871 |
+    | `KumoTabular` | structured-data-models | **8.7591 ± 0.0070** | **0.3569 ± 0.0010** | 3.1929 ± 0.0058 | **4.0933 ± 0.0087** | 0.9018 ± 0.0042 | **30.6200 ± 0.0744** | 6.7759 |
+    | `LightGBM` | lightgbm | 9.5695 ± 0.0000 | 0.2325 ± 0.0000 | 3.2823 ± 0.0000 | 4.6061 ± 0.0000 | 0.8450 ± 0.0000 | 39.3526 ± 0.0000 | 9.7181 |
+    | `LimiX` | ldm-limix | 9.2246 ± 0.0028 | 0.2868 ± 0.0004 | - | - | - | - | 0.5695 |
+    | `MDN` | torchregress | 9.9471 ± 0.1369 | 0.1706 ± 0.0228 | 5.0243 ± 0.2607 | 5.1822 ± 0.0961 | 0.6480 ± 0.0275 | 49.3878 ± 2.7856 | 26.9698 |
+    | `TabDPT` | tabdpt | 8.8779 ± 0.0039 | 0.3394 ± 0.0006 | 3.1906 ± 0.0008 | 4.1886 ± 0.0011 | 0.9102 ± 0.0018 | 31.7441 ± 0.0193 | 2.4342 |
+    | `TabFM` | structured-data-models | 8.8231 ± 0.0088 | 0.3475 ± 0.0013 | - | - | - | - | 13.5961 |
+    | `TabICL` | tabicl | 8.9006 ± 0.0143 | 0.3360 ± 0.0021 | 3.1598 ± 0.0027 | 4.1876 ± 0.0071 | 0.8999 ± 0.0025 | 31.9626 ± 0.1245 | 2.5358 |
+    | `TabPFN` | tabpfn | 8.7710 ± 0.0103 | 0.3552 ± 0.0015 | **1.6462 ± 0.0067** | 4.0951 ± 0.0031 | 0.9114 ± 0.0024 | 30.7819 ± 0.0773 | 1.7276 |
+    | `TabularMLP` | torchregress | 9.4924 ± 0.0109 | 0.2448 ± 0.0017 | 3.4854 ± 0.0037 | 4.7189 ± 0.0133 | 0.9347 ± 0.0057 | 40.3676 ± 0.2310 | 17.0497 |
+
+??? note "Methods in `foundation_model`"
+
+    | Method | Library | Description |
+    | --- | --- | ---: |
+    | `GP` | scikit-learn | RBF kernel and white noise, at most 2,000 training rows |
+    | `GaussianNLL` | torchregress | MLP with a Gaussian head |
+    | `JointRegressor` | torchregress | its defaults: stacked heads, own splits and trainer |
+    | `JointRegressor_Gaussian` | torchregress | JointRegressor('gaussian') |
+    | `KumoTabular` | structured-data-models | large (NVIDIA), 999 predictive quantiles |
+    | `LightGBM` | lightgbm | quantile regressions at 15 levels |
+    | `LimiX` | ldm-limix | LimiX-1 2M without retrieval, point predictions only; upstream fits its preprocessing on the training and the test inpu… |
+    | `MDN` | torchregress | MLP with a mixture of 3 Gaussians |
+    | `TabDPT` | tabdpt | 8 passes, 103 quantiles of its binned law |
+    | `TabFM` | structured-data-models | point predictions only; weights under a non-commercial licence |
+    | `TabICL` | tabicl | v2 checkpoint, 103 predictive quantiles |
+    | `TabPFN` | tabpfn | 103 predictive quantiles; the weights need an accepted licence |
+    | `TabularMLP` | torchregress | mixture of 5 Gaussian networks, trtabular's defaults |
+
+## Foundation models, multi-target
+
+`fm_multitarget`: 4 datasets, 15 methods.
+
+=== "mt_enb"
+
+    | Method | Library | NLL ↓ | EnergyScore ↓ | VariogramScore ↓ | CRPS ↓ | HPDCoverage | HPD_KS ↓ | DependenceErr ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `Independence+KumoTabular` | structured-data-models | -3.8116 ± 0.0320 | **0.0327 ± 0.0012** | 0.0050 ± 0.0000 | **0.0203 ± 0.0007** | 0.7597 ± 0.0337 | 0.4062 ± 0.0229 | 0.0456 ± 0.0302 | 0.0066 |
+    | `Independence+LightGBM` | lightgbm | -1.7373 ± 0.0000 | 0.0732 ± 0.0009 | 0.0107 ± 0.0000 | 0.0436 ± 0.0000 | 0.7013 ± 0.0065 | 0.4108 ± 0.0082 | **0.0146 ± 0.0000** | 1.6213 |
+    | `Independence+TabDPT` | tabdpt | -3.1535 ± 0.0124 | 0.0794 ± 0.0013 | 0.0105 ± 0.0002 | 0.0468 ± 0.0002 | 0.9567 ± 0.0037 | 0.1065 ± 0.0049 | 0.3879 ± 0.0141 | 0.0068 |
+    | `Independence+TabICL` | tabicl | -3.7448 ± 0.0245 | 0.0760 ± 0.0012 | 0.0094 ± 0.0001 | 0.0444 ± 0.0001 | 0.9351 ± 0.0065 | 0.0629 ± 0.0034 | 0.4008 ± 0.0088 | 0.0108 |
+    | `Independence+TabPFN` | tabpfn | -3.5657 ± 0.0131 | 0.0786 ± 0.0004 | 0.0087 ± 0.0001 | 0.0459 ± 0.0000 | 0.9481 ± 0.0112 | 0.1038 ± 0.0080 | 0.4032 ± 0.0076 | 3.635e-04 |
+    | `Independence+TabularMLP` | torchregress | -2.0386 ± 0.0041 | 0.1001 ± 0.0006 | 0.0176 ± 0.0003 | 0.0605 ± 0.0002 | 0.9892 ± 0.0037 | 0.2634 ± 0.0039 | 0.0784 ± 0.0085 | 13.6298 |
+    | `JointRegressor+KumoTabular` | torchregress | **-3.9792 ± 0.0595** | 0.0347 ± 0.0011 | 0.0052 ± 0.0000 | 0.0215 ± 0.0006 | 0.8939 ± 0.0150 | 0.2087 ± 0.0168 | 0.1083 ± 0.0558 | 200.9 |
+    | `JointRegressor+LightGBM` | torchregress | -2.6515 ± 0.0575 | 0.0903 ± 0.0008 | 0.0213 ± 0.0015 | 0.0515 ± 0.0002 | 0.9978 ± 0.0037 | 0.1807 ± 0.0256 | 0.4688 ± 0.0820 | 54.2528 |
+    | `JointRegressor+TabDPT` | torchregress | -3.2649 ± 0.0136 | 0.0817 ± 0.0008 | 0.0108 ± 0.0009 | 0.0484 ± 0.0003 | 0.9610 ± 0.0065 | 0.1072 ± 0.0148 | 0.2477 ± 0.0419 | 650.9 |
+    | `JointRegressor+TabICL` | torchregress | -3.6459 ± 0.0248 | 0.0772 ± 0.0006 | 0.0095 ± 0.0005 | 0.0455 ± 0.0004 | 0.9481 ± 0.0065 | 0.1206 ± 0.0233 | 0.3159 ± 0.0123 | 173.8 |
+    | `JointRegressor+TabPFN` | torchregress | -3.5082 ± 0.0101 | 0.0785 ± 0.0019 | 0.0093 ± 0.0004 | 0.0463 ± 0.0006 | 0.9437 ± 0.0075 | 0.1061 ± 0.0234 | 0.3065 ± 0.0656 | 122.7 |
+    | `JointRegressor+TabularMLP` | torchregress | -2.2960 ± 0.1226 † | 0.0986 ± 0.0011 | 0.0171 ± 0.0021 | 0.0598 ± 0.0013 | 0.9545 ± 0.0260 | 0.1360 ± 0.0015 | 0.0705 ± 0.0493 | 215.2 |
+    | `torchregress_JointRegressor` | torchregress | -3.8473 ± 0.0394 | 0.0393 ± 0.0012 | **0.0043 ± 0.0002** | 0.0250 ± 0.0008 | 0.9307 ± 0.0391 | 0.1065 ± 0.0516 | 0.3824 ± 0.0840 | 143.7 |
+    | `torchregress_MDN` | torchregress | -0.9806 ± 0.3655 † | 0.2389 ± 0.0118 | 0.0229 ± 0.0037 | 0.1597 ± 0.0086 | 0.9199 ± 0.0099 | **0.0593 ± 0.0058** | 0.0392 ± 0.0090 | 3.5315 |
+    | `torchregress_NSF` | torchregress | -1.7462 ± 0.1864 † | 0.1970 ± 0.0124 | 0.0201 ± 0.0013 | 0.1287 ± 0.0087 | 0.9026 ± 0.0298 | 0.0835 ± 0.0339 | 0.0319 ± 0.0239 | 16.7836 |
+
+=== "mt_jura"
+
+    | Method | Library | NLL ↓ | EnergyScore ↓ | VariogramScore ↓ | CRPS ↓ | HPDCoverage | HPD_KS ↓ | DependenceErr ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `Independence+KumoTabular` | structured-data-models | 1.0550 ± 0.1680 † | 0.4589 ± 0.0061 | 0.2984 ± 0.0094 | 0.2134 ± 0.0019 | 0.8472 ± 0.0000 | 0.3128 ± 0.0123 | 0.2646 ± 0.0145 | 0.0060 |
+    | `Independence+LightGBM` | lightgbm | 2.8671 ± 0.0000 | 0.4916 ± 0.0026 | 0.3106 ± 0.0040 | 0.2356 ± 0.0000 | 0.3657 ± 0.0289 | 0.6457 ± 0.0125 | 0.3847 ± 0.0000 | 2.5031 |
+    | `Independence+TabDPT` | tabdpt | 0.6367 ± 0.0259 | **0.4355 ± 0.0036** | **0.2655 ± 0.0041** | **0.2039 ± 0.0004** | 0.9167 ± 0.0000 | **0.0697 ± 0.0082** | 0.3474 ± 0.0040 | 0.0055 |
+    | `Independence+TabICL` | tabicl | 0.7179 ± 0.0206 | 0.4551 ± 0.0026 | 0.2809 ± 0.0037 | 0.2132 ± 0.0004 | 0.8981 ± 0.0080 | 0.1139 ± 0.0163 | 0.2913 ± 0.0063 | 0.0134 |
+    | `Independence+TabPFN` | tabpfn | **0.6140 ± 0.0078** | 0.4436 ± 0.0042 | 0.2837 ± 0.0027 | 0.2076 ± 0.0002 | 0.8935 ± 0.0080 | 0.0878 ± 0.0071 | 0.2602 ± 0.0072 | 3.897e-04 |
+    | `Independence+TabularMLP` | torchregress | 1.6074 ± 0.0748 | 0.5320 ± 0.0024 | 0.3288 ± 0.0048 | 0.2520 ± 0.0016 | 0.9398 ± 0.0080 | 0.2580 ± 0.0484 | 0.5021 ± 0.0127 | 10.0490 |
+    | `JointRegressor+KumoTabular` | torchregress | 0.8353 ± 0.0366 | 0.4616 ± 0.0018 | 0.2977 ± 0.0066 | 0.2140 ± 0.0003 | 0.9028 ± 0.0000 | 0.1633 ± 0.0258 | 0.2709 ± 0.0155 | 274.2 |
+    | `JointRegressor+LightGBM` | torchregress | 2.1053 ± 0.1700 † | 0.5969 ± 0.0352 | 0.4523 ± 0.0644 | 0.2684 ± 0.0141 | 0.9954 ± 0.0080 | 0.1989 ± 0.0161 | 0.2960 ± 0.0436 | 59.9702 |
+    | `JointRegressor+TabDPT` | torchregress | 0.6693 ± 0.0075 | 0.4452 ± 0.0047 | 0.2734 ± 0.0067 | 0.2076 ± 0.0015 | 0.9444 ± 0.0139 | 0.1050 ± 0.0339 | 0.3926 ± 0.0142 | 602.6 |
+    | `JointRegressor+TabICL` | torchregress | 0.7490 ± 0.0281 | 0.4645 ± 0.0042 | 0.2865 ± 0.0075 | 0.2161 ± 0.0019 | 0.9537 ± 0.0080 | 0.1551 ± 0.0085 | 0.3288 ± 0.0152 | 257.0 |
+    | `JointRegressor+TabPFN` | torchregress | 0.6509 ± 0.0209 | 0.4528 ± 0.0022 | 0.2884 ± 0.0046 | 0.2109 ± 0.0007 | 0.9306 ± 0.0241 | 0.1293 ± 0.0208 | 0.2896 ± 0.0218 | 116.3 |
+    | `JointRegressor+TabularMLP` | torchregress | 1.5045 ± 0.0488 | 0.5337 ± 0.0029 | 0.3277 ± 0.0022 | 0.2529 ± 0.0024 | 0.9583 ± 0.0000 | 0.2869 ± 0.0142 | 0.5304 ± 0.0089 | 218.8 |
+    | `torchregress_JointRegressor` | torchregress | 1.1585 ± 0.0989 † | 0.5038 ± 0.0073 | 0.2979 ± 0.0058 | 0.2373 ± 0.0044 | 0.9306 ± 0.0139 | 0.1748 ± 0.0484 | 0.4553 ± 0.0531 | 31.7344 |
+    | `torchregress_MDN` | torchregress | 2.0577 ± 0.3829 † | 0.6107 ± 0.0225 | 0.3767 ± 0.0081 | 0.2869 ± 0.0119 | 0.8611 ± 0.0139 | 0.1655 ± 0.0645 | **0.2549 ± 0.1129** | 2.1818 |
+    | `torchregress_NSF` | torchregress | 1.7053 ± 0.1527 † | 0.5760 ± 0.0363 | 0.3575 ± 0.0289 | 0.2722 ± 0.0138 | 0.8287 ± 0.0685 | 0.1842 ± 0.0494 | 0.3282 ± 0.0740 | 7.1139 |
+
+=== "mt_rf1"
+
+    | Method | Library | NLL ↓ | EnergyScore ↓ | VariogramScore ↓ | CRPS ↓ | HPDCoverage | HPD_KS ↓ | DependenceErr ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `Independence+KumoTabular` | structured-data-models | -25.0813 ± 0.0357 | **0.0245 ± 0.0001** | **0.0115 ± 0.0002** | **0.0059 ± 0.0000** | 0.3910 ± 0.0075 | 0.6269 ± 0.0080 | 0.2504 ± 0.0142 | 0.0011 |
+    | `Independence+LightGBM` | lightgbm | -15.2634 ± 0.0681 | 0.2120 ± 0.0011 | 0.3312 ± 0.0087 | 0.0399 ± 0.0003 | 0.9320 ± 0.0035 | 0.0720 ± 0.0041 | 2.5669 ± 0.0680 | 56.4621 |
+    | `Independence+TabDPT` | tabdpt | -23.9596 ± 0.0697 | 0.0277 ± 0.0002 | 0.0130 ± 0.0001 | 0.0072 ± 0.0000 | 0.8030 ± 0.0095 | 0.1675 ± 0.0100 | 0.2903 ± 0.0081 | 0.0015 |
+    | `Independence+TabICL` | tabicl | -26.0976 ± 0.0691 | 0.0261 ± 0.0000 | 0.0126 ± 0.0003 | 0.0063 ± 0.0000 | 0.5657 ± 0.0093 | 0.4739 ± 0.0036 | **0.2474 ± 0.0294** | 0.0052 |
+    | `Independence+TabPFN` | tabpfn | -26.6247 ± 0.0828 | 0.0266 ± 0.0003 | 0.0124 ± 0.0000 | 0.0065 ± 0.0001 | 0.9710 ± 0.0020 | 0.3039 ± 0.0170 | 0.2548 ± 0.0305 | 3.122e-04 |
+    | `Independence+TabularMLP` | torchregress | -15.0386 ± 0.0635 | 0.1118 ± 0.0022 | 0.1253 ± 0.0049 | 0.0261 ± 0.0004 | 0.9967 ± 0.0021 | 0.6292 ± 0.0186 | 0.8571 ± 0.0228 | 285.6 |
+    | `JointRegressor+KumoTabular` | torchregress | -25.4527 ± 0.2094 | 0.0274 ± 0.0005 | 0.0143 ± 0.0009 | 0.0065 ± 0.0001 | 0.3297 ± 0.0181 | 0.6505 ± 0.0026 | 0.2937 ± 0.0408 | 420.1 |
+    | `JointRegressor+LightGBM` | torchregress | -16.5510 ± 0.3194 | 0.1118 ± 0.0041 | 0.1385 ± 0.0088 | 0.0243 ± 0.0012 | 0.7373 ± 0.0556 | 0.2996 ± 0.0675 | 0.5532 ± 0.1549 | 199.2 |
+    | `JointRegressor+TabDPT` | torchregress | -25.0741 ± 0.0913 | 0.0292 ± 0.0002 | 0.0154 ± 0.0004 | 0.0072 ± 0.0001 | 0.8200 ± 0.0110 | 0.1374 ± 0.0181 | 0.2897 ± 0.0620 | 508.5 |
+    | `JointRegressor+TabICL` | torchregress | -25.8310 ± 0.0322 | 0.0289 ± 0.0006 | 0.0150 ± 0.0006 | 0.0070 ± 0.0001 | 0.5603 ± 0.0236 | 0.4680 ± 0.0102 | 0.3155 ± 0.0719 | 450.2 |
+    | `JointRegressor+TabPFN` | torchregress | **-26.7328 ± 0.3283** | 0.0289 ± 0.0001 | 0.0148 ± 0.0004 | 0.0070 ± 0.0001 | 0.8593 ± 0.0299 | 0.0703 ± 0.0235 | 0.3224 ± 0.0708 | 1819.0 |
+    | `JointRegressor+TabularMLP` | torchregress | -16.6133 ± 0.2204 | 0.1161 ± 0.0053 | 0.1392 ± 0.0096 | 0.0274 ± 0.0012 | 0.8707 ± 0.0562 | 0.1440 ± 0.0380 | 0.5067 ± 0.0630 | 702.8 |
+    | `torchregress_JointRegressor` | torchregress | -22.0852 ± 0.0531 | 0.0497 ± 0.0006 | 0.0347 ± 0.0011 | 0.0121 ± 0.0001 | 0.8627 ± 0.0067 | 0.1010 ± 0.0011 | 0.6989 ± 0.1117 | 191.7 |
+    | `torchregress_MDN` | torchregress | -13.4805 ± 0.3422 | 0.2060 ± 0.0050 | 0.3401 ± 0.0134 | 0.0523 ± 0.0015 | 0.8877 ± 0.0114 | **0.0447 ± 0.0085** | 0.8757 ± 0.0990 | 83.7801 |
+    | `torchregress_NSF` | torchregress | -13.7574 ± 2.3401 † | 0.1846 ± 0.0610 | 0.2971 ± 0.1435 | 0.0452 ± 0.0150 | 0.9123 ± 0.0070 | 0.0855 ± 0.0177 | 0.6392 ± 0.1879 | 154.4 |
+
+=== "mt_scm20d"
+
+    | Method | Library | NLL ↓ | EnergyScore ↓ | VariogramScore ↓ | CRPS ↓ | HPDCoverage | HPD_KS ↓ | DependenceErr ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `Independence+KumoTabular` | structured-data-models | -5.0866 ± 0.2315 | **0.5811 ± 0.0091** | **4.0224 ± 0.1006** | **0.1070 ± 0.0021** | 0.4003 ± 0.0112 | 0.5920 ± 0.0132 | 2.3767 ± 0.1259 | 0.0014 |
+    | `Independence+LightGBM` | lightgbm | 10.6244 ± 0.2052 | 1.2990 ± 0.0142 | 10.0939 ± 0.1320 | 0.2389 ± 0.0029 | 0.6000 ± 0.0121 | 0.3527 ± 0.0165 | 7.1610 ± 0.2578 | 110.8 |
+    | `Independence+TabDPT` | tabdpt | -6.9225 ± 0.2865 | 0.6131 ± 0.0089 | 4.2804 ± 0.0902 | 0.1131 ± 0.0021 | 0.8470 ± 0.0095 | 0.1210 ± 0.0119 | 2.6594 ± 0.1452 | 0.0016 |
+    | `Independence+TabICL` | tabicl | -7.1871 ± 0.2998 | 0.6191 ± 0.0119 | 4.3391 ± 0.1269 | 0.1145 ± 0.0024 | 0.8233 ± 0.0067 | 0.1333 ± 0.0067 | 2.5822 ± 0.1244 | 0.0084 |
+    | `Independence+TabPFN` | tabpfn | **-7.9564 ± 0.2507** | 0.5992 ± 0.0104 | 4.1845 ± 0.1176 | 0.1106 ± 0.0022 | 0.8697 ± 0.0050 | 0.1937 ± 0.0087 | 2.5009 ± 0.1280 | 5.788e-04 |
+    | `Independence+TabularMLP` | torchregress | 0.4954 ± 0.2182 † | 0.8360 ± 0.0150 | 6.1985 ± 0.1547 | 0.1634 ± 0.0027 | 0.8433 ± 0.0165 | 0.2847 ± 0.0110 | 4.6605 ± 0.0983 | 409.5 |
+    | `JointRegressor+KumoTabular` | torchregress | -4.9105 ± 0.3452 † | 0.6105 ± 0.0113 | 4.2815 ± 0.1185 | 0.1138 ± 0.0024 | 0.3950 ± 0.0030 | 0.5824 ± 0.0065 | **0.5666 ± 0.0102** | 715.1 |
+    | `JointRegressor+LightGBM` | torchregress | 4.4919 ± 0.2731 † | 1.0791 ± 0.0167 | 7.7477 ± 0.1401 | 0.2115 ± 0.0036 | 0.5297 ± 0.0186 | 0.4693 ± 0.0156 | 1.0278 ± 0.2073 | 397.5 |
+    | `JointRegressor+TabDPT` | torchregress | -6.9698 ± 0.3034 | 0.6460 ± 0.0092 | 4.5331 ± 0.0940 | 0.1207 ± 0.0019 | 0.8227 ± 0.0105 | 0.0934 ± 0.0039 | 0.5884 ± 0.0299 | 1016.7 |
+    | `JointRegressor+TabICL` | torchregress | -7.0921 ± 0.3619 † | 0.6539 ± 0.0129 | 4.6167 ± 0.1320 | 0.1223 ± 0.0027 | 0.8063 ± 0.0038 | 0.1206 ± 0.0083 | 0.5964 ± 0.0175 | 887.8 |
+    | `JointRegressor+TabPFN` | torchregress | -7.7922 ± 0.3009 | 0.6293 ± 0.0139 | 4.4231 ± 0.1387 | 0.1176 ± 0.0027 | 0.8423 ± 0.0119 | 0.1679 ± 0.0171 | 0.5680 ± 0.0030 | 3867.7 |
+    | `JointRegressor+TabularMLP` | torchregress | -0.4658 ± 0.6081 † | 0.9299 ± 0.0183 | 6.6675 ± 0.2351 | 0.1856 ± 0.0035 | 0.8193 ± 0.0248 | 0.2423 ± 0.0255 | 0.9644 ± 0.1589 | 1041.5 |
+    | `torchregress_JointRegressor` | torchregress | -4.7795 ± 0.2236 | 0.8110 ± 0.0201 | 5.4749 ± 0.1743 | 0.1597 ± 0.0039 | 0.9050 ± 0.0050 | **0.0810 ± 0.0086** | 0.8404 ± 0.0479 | 58.9704 |
+    | `torchregress_MDN` | torchregress | 0.0583 ± 0.3102 † | 1.3400 ± 0.0660 | 9.7908 ± 0.4385 | 0.2756 ± 0.0142 | 0.8013 ± 0.0093 | 0.1154 ± 0.0080 | 0.8070 ± 0.1623 | 37.6308 |
+    | `torchregress_NSF` | torchregress | -1.7582 ± 0.2991 † | 1.0074 ± 0.0459 | 6.8314 ± 0.2256 | 0.2033 ± 0.0105 | 0.7397 ± 0.0628 | 0.1965 ± 0.0612 | 0.5929 ± 0.0472 | 157.6 |
+
+??? note "Methods in `fm_multitarget`"
+
+    | Method | Library | Description |
+    | --- | --- | ---: |
+    | `Independence+KumoTabular` | structured-data-models | one fit per target |
+    | `Independence+LightGBM` | lightgbm | one fit per target |
+    | `Independence+TabDPT` | tabdpt | one fit per target |
+    | `Independence+TabICL` | tabicl | one fit per target |
+    | `Independence+TabPFN` | tabpfn | one fit per target |
+    | `Independence+TabularMLP` | torchregress | one fit per target |
+    | `JointRegressor+KumoTabular` | torchregress | dependence: independence; cv=5 |
+    | `JointRegressor+LightGBM` | torchregress | dependence: independence; cv=5 |
+    | `JointRegressor+TabDPT` | torchregress | dependence: affine_independence; cv=5 |
+    | `JointRegressor+TabICL` | torchregress | dependence: independence; cv=5 |
+    | `JointRegressor+TabPFN` | torchregress | dependence: independence; cv=5 |
+    | `JointRegressor+TabularMLP` | torchregress | dependence: affine_independence; cv=5 |
+    | `torchregress_JointRegressor` | torchregress | defaults: stacked heads, own splits and trainer |
+    | `torchregress_MDN` | torchregress | 10 full covariances; shared encoder and trainer |
+    | `torchregress_NSF` | torchregress | zuko; shared encoder and trainer |
+
+## Foundation models under data scenarios
+
+`fm_uq_scenarios`: 6 datasets, 78 methods.
+
+=== "california_housing"
+
+    === "clean"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `Raw+KumoTabular` | structured-data-models | 0.8953 ± 0.0035 | 0.8883 ± 0.0250 | **1.2477 ± 0.0592** | **0.1524 ± 0.0089** | 0.8185 ± 0.0353 | 0.0015 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.8877 ± 0.0123 | 0.8777 ± 0.0074 | 1.2490 ± 0.0597 | - | 0.8151 ± 0.0499 | 0.0305 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.8883 ± 0.0081 | 0.8787 ± 0.0082 | 1.2508 ± 0.0610 | 0.1524 ± 0.0089 | 0.8001 ± 0.0406 | 0.1917 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.8903 ± 0.0058 | 0.8806 ± 0.0076 | 1.2518 ± 0.0624 | 0.1525 ± 0.0090 | 0.7967 ± 0.0440 | 0.4698 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.8910 ± 0.0078 | 0.8670 ± 0.0163 | 1.2539 ± 0.0612 | 0.1525 ± 0.0090 | 0.8151 ± 0.0411 | 0.0194 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.8900 ± 0.0090 | 0.8667 ± 0.0105 | 1.2561 ± 0.0649 † | - | 0.8109 ± 0.0401 | 0.0370 |
+        | `Raw+TabPFN` | tabpfn | 0.8920 ± 0.0044 | 0.9036 ± 0.0215 | 1.2756 ± 0.0643 † | 0.1551 ± 0.0081 | 0.8100 ± 0.0344 | 9.913e-04 |
+        | `tr_CQR+TabPFN` | torchregress | 0.8843 ± 0.0055 | 0.8831 ± 0.0154 | 1.2781 ± 0.0650 † | - | 0.7858 ± 0.0443 | 0.0067 |
+        | `tr_VTS+TabPFN` | torchregress | 0.8897 ± 0.0086 | 0.8936 ± 0.0172 | 1.2814 ± 0.0677 † | 0.1551 ± 0.0081 | 0.8035 ± 0.0346 | 0.0285 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.8907 ± 0.0085 | 0.8943 ± 0.0170 | 1.2821 ± 0.0688 † | 0.1551 ± 0.0081 | 0.8035 ± 0.0346 | 0.0852 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.8857 ± 0.0084 | 0.8805 ± 0.0267 | 1.2823 ± 0.0658 † | 0.1555 ± 0.0078 | 0.7876 ± 0.0466 | 0.0064 |
+        | `tr_DCP+TabPFN` | torchregress | 0.8830 ± 0.0053 | 0.8648 ± 0.0111 | 1.2826 ± 0.0718 † | - | 0.7866 ± 0.0453 | 0.0083 |
+        | `Raw+TabICL` | tabicl | 0.8940 ± 0.0026 | 0.9827 ± 0.0069 | 1.3896 ± 0.0747 † | 0.1697 ± 0.0109 | 0.8096 ± 0.0137 | 0.0013 |
+        | `Raw+TabDPT` | tabdpt | 0.9047 ± 0.0065 | 1.0209 ± 0.0213 | 1.4092 ± 0.0821 † | 0.1698 ± 0.0093 | 0.8037 ± 0.0505 | 0.0011 |
+        | `Raw+LightGBM` | lightgbm | 0.8597 ± 0.0402 | 1.9489 ± 1.0472 | 2.4691 ± 0.7748 † | 0.2235 ± 0.0167 | 0.5613 ± 0.0293 | 0.0024 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "extrapolate"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9350 ± 0.0120 | 1.5163 ± 0.2101 | 1.6844 ± 0.1825 † | 0.2053 ± 0.0264 | 0.8390 ± 0.0282 | 0.1944 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9350 ± 0.0120 | 1.5163 ± 0.2101 | **1.6844 ± 0.1825** † | 0.2053 ± 0.0264 | 0.8390 ± 0.0282 | 0.5535 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9370 ± 0.0079 | 1.5187 ± 0.2217 | 1.6857 ± 0.1891 † | 0.2053 ± 0.0266 | 0.8439 ± 0.0245 | 0.0014 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9380 ± 0.0069 | 1.5231 ± 0.2184 | 1.6871 ± 0.1881 † | - | 0.8489 ± 0.0235 | 0.0290 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9390 ± 0.0062 | 1.5311 ± 0.2094 | 1.6911 ± 0.1852 † | - | 0.8489 ± 0.0235 | 0.0395 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.9360 ± 0.0100 | 1.5264 ± 0.2061 | 1.6942 ± 0.1906 † | **0.2050 ± 0.0260** | 0.8340 ± 0.0337 | 0.0216 |
+        | `Raw+TabPFN` | tabpfn | 0.9373 ± 0.0031 | 1.5577 ± 0.2471 | 1.7311 ± 0.2080 † | 0.2073 ± 0.0277 | 0.8375 ± 0.0250 | 0.0012 |
+        | `tr_CQR+TabPFN` | torchregress | 0.9390 ± 0.0020 | 1.5641 ± 0.2296 | 1.7335 ± 0.2014 † | - | 0.8299 ± 0.0188 | 0.0075 |
+        | `tr_DCP+TabPFN` | torchregress | 0.9383 ± 0.0032 | 1.5692 ± 0.1975 | 1.7355 ± 0.1824 † | - | 0.8299 ± 0.0188 | 0.0095 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.9357 ± 0.0118 | 1.5626 ± 0.2011 | 1.7355 ± 0.1859 † | 0.2070 ± 0.0268 | 0.8191 ± 0.0553 | 0.0074 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9410 ± 0.0090 | 1.5780 ± 0.2216 | 1.7426 ± 0.1920 † | 0.2078 ± 0.0271 | 0.8487 ± 0.0325 | 0.0296 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9410 ± 0.0090 | 1.5780 ± 0.2216 | 1.7427 ± 0.1921 † | 0.2078 ± 0.0271 | 0.8487 ± 0.0325 | 0.1140 |
+        | `Raw+TabDPT` | tabdpt | 0.9397 ± 0.0145 | 1.6614 ± 0.1347 | 1.8741 ± 0.1750 † | 0.2205 ± 0.0216 | 0.7200 ± 0.1409 | 0.0011 |
+        | `Raw+TabICL` | tabicl | 0.9360 ± 0.0060 | 1.6942 ± 0.3009 | 1.9144 ± 0.2798 † | 0.2273 ± 0.0242 | 0.7321 ± 0.1228 | 0.0011 |
+        | `Raw+LightGBM` | lightgbm | 0.8460 ± 0.0838 | 2.1616 ± 1.0787 | 2.9435 ± 0.5231 † | 0.2743 ± 0.0334 | 0.4932 ± 0.2473 | 0.0023 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "heavy_tail"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `Raw+KumoTabular` | structured-data-models | 0.8937 ± 0.0090 | 0.8148 ± 0.0509 | **1.2251 ± 0.1274** † | 0.1382 ± 0.0031 | 0.8192 ± 0.0383 | 0.0013 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.8870 ± 0.0156 | 0.8100 ± 0.0463 | 1.2261 ± 0.1278 † | - | 0.8035 ± 0.0398 | 0.0282 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.8913 ± 0.0131 | 0.8100 ± 0.0445 | 1.2266 ± 0.1279 † | 0.1382 ± 0.0031 | 0.7967 ± 0.0294 | 0.4946 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.8890 ± 0.0147 | 0.8080 ± 0.0420 | 1.2267 ± 0.1279 † | **0.1382 ± 0.0031** | 0.8035 ± 0.0315 | 0.2220 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.8900 ± 0.0147 | 0.7936 ± 0.0406 | 1.2325 ± 0.1278 † | - | 0.8104 ± 0.0373 | 0.0417 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.8893 ± 0.0164 | 0.7957 ± 0.0500 | 1.2355 ± 0.1299 † | 0.1383 ± 0.0031 | 0.8070 ± 0.0340 | 0.0217 |
+        | `Raw+TabPFN` | tabpfn | 0.8907 ± 0.0021 | 0.7892 ± 0.0412 | 1.2410 ± 0.1094 † | 0.1383 ± 0.0027 | 0.8163 ± 0.0254 | 0.0017 |
+        | `tr_VTS+TabPFN` | torchregress | 0.8903 ± 0.0067 | 0.7880 ± 0.0384 | 1.2422 ± 0.1086 † | 0.1382 ± 0.0027 | 0.8136 ± 0.0204 | 0.0397 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.8903 ± 0.0067 | 0.7880 ± 0.0384 | 1.2422 ± 0.1086 † | 0.1382 ± 0.0027 | 0.8136 ± 0.0204 | 0.1323 |
+        | `tr_CQR+TabPFN` | torchregress | 0.8810 ± 0.0075 | 0.7761 ± 0.0503 | 1.2430 ± 0.1114 † | - | 0.7940 ± 0.0492 | 0.0070 |
+        | `tr_DCP+TabPFN` | torchregress | 0.8807 ± 0.0085 | 0.7548 ± 0.0655 | 1.2479 ± 0.1165 † | - | 0.7994 ± 0.0450 | 0.0103 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.8793 ± 0.0110 | 0.7474 ± 0.0676 | 1.2487 ± 0.1191 † | 0.1387 ± 0.0025 | 0.7800 ± 0.0301 | 0.0068 |
+        | `Raw+TabDPT` | tabdpt | 0.9170 ± 0.0017 | 0.9118 ± 0.0288 | 1.3483 ± 0.0719 † | 0.1478 ± 0.0032 | 0.8271 ± 0.0182 | 0.0010 |
+        | `Raw+TabICL` | tabicl | 0.8980 ± 0.0036 | 0.9264 ± 0.0139 | 1.4306 ± 0.1217 † | 0.1541 ± 0.0064 | 0.8204 ± 0.0201 | 0.0010 |
+        | `Raw+LightGBM` | lightgbm | 0.8413 ± 0.0482 | 1.3564 ± 0.9185 | 2.3969 ± 0.6123 † | 0.1936 ± 0.0070 | 0.5773 ± 0.0161 | 0.0020 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "imbalance"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_DCP+KumoTabular` | torchregress | 0.8730 ± 0.0164 | 0.8411 ± 0.0120 | **1.5467 ± 0.1544** † | - | 0.7724 ± 0.0397 | 0.0344 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.8720 ± 0.0191 | 0.8430 ± 0.0212 | 1.5498 ± 0.1651 † | **0.1773 ± 0.0087** | 0.7710 ± 0.0439 | 0.0186 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.8707 ± 0.0150 | 0.8290 ± 0.0071 | 1.5568 ± 0.1451 † | - | 0.7645 ± 0.0294 | 0.0300 |
+        | `Raw+KumoTabular` | structured-data-models | 0.8627 ± 0.0081 | 0.8157 ± 0.0208 | 1.5600 ± 0.1413 † | 0.1781 ± 0.0091 | 0.7619 ± 0.0283 | 0.0012 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.8570 ± 0.0353 | 0.8189 ± 0.0218 | 1.5682 ± 0.1558 † | 0.1783 ± 0.0093 | 0.7455 ± 0.0615 | 0.1391 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.8547 ± 0.0339 | 0.8170 ± 0.0224 | 1.5769 ± 0.1633 † | 0.1784 ± 0.0094 | 0.7216 ± 0.0737 | 0.2776 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.8583 ± 0.0217 | 0.8369 ± 0.0336 | 1.6081 ± 0.2054 † | 0.1805 ± 0.0097 | 0.7357 ± 0.0486 | 0.0060 |
+        | `tr_DCP+TabPFN` | torchregress | 0.8590 ± 0.0208 | 0.8349 ± 0.0327 | 1.6128 ± 0.2000 † | - | 0.7357 ± 0.0449 | 0.0083 |
+        | `tr_VTS+TabPFN` | torchregress | 0.8570 ± 0.0251 | 0.8353 ± 0.0351 | 1.6147 ± 0.1976 † | 0.1814 ± 0.0106 | 0.7320 ± 0.0475 | 0.0296 |
+        | `tr_CQR+TabPFN` | torchregress | 0.8593 ± 0.0197 | 0.8328 ± 0.0230 | 1.6151 ± 0.1879 † | - | 0.7344 ± 0.0427 | 0.0065 |
+        | `Raw+TabPFN` | tabpfn | 0.8533 ± 0.0085 | 0.8267 ± 0.0123 | 1.6162 ± 0.1829 † | 0.1814 ± 0.0104 | 0.7306 ± 0.0361 | 0.0010 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.8580 ± 0.0250 | 0.8342 ± 0.0357 | 1.6181 ± 0.2012 † | 0.1815 ± 0.0107 | 0.7306 ± 0.0487 | 0.0864 |
+        | `Raw+TabICL` | tabicl | 0.8450 ± 0.0066 | 0.8907 ± 0.0083 | 1.7034 ± 0.1741 † | 0.1920 ± 0.0134 | 0.7063 ± 0.0134 | 0.0011 |
+        | `Raw+TabDPT` | tabdpt | 0.8627 ± 0.0121 | 0.9323 ± 0.0189 | 1.7850 ± 0.1798 † | 0.1978 ± 0.0120 | 0.7349 ± 0.0249 | 0.0012 |
+        | `Raw+LightGBM` | lightgbm | 0.7113 ± 0.0032 | 1.1217 ± 0.0239 | 3.2379 ± 0.1733 † | 0.2841 ± 0.0145 | 0.3163 ± 0.0227 | 0.0018 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "noise_all"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.9057 ± 0.0133 | 2.1309 ± 0.0431 | **2.6972 ± 0.1449** † | **0.3554 ± 0.0095** | 0.6958 ± 0.0536 | 0.0224 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9003 ± 0.0222 | 2.1442 ± 0.0628 | 2.7011 ± 0.1397 † | 0.3555 ± 0.0091 | 0.6869 ± 0.0517 | 0.4061 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9047 ± 0.0099 | 2.1444 ± 0.0466 | 2.7012 ± 0.1430 † | 0.3555 ± 0.0092 | 0.6725 ± 0.0272 | 0.0015 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9033 ± 0.0167 | 2.1430 ± 0.0643 | 2.7024 ± 0.1425 † | - | 0.6715 ± 0.0461 | 0.0306 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.9003 ± 0.0136 | 2.1235 ± 0.0628 | 2.7029 ± 0.1492 † | 0.3558 ± 0.0098 | 0.7126 ± 0.0231 | 0.0082 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9007 ± 0.0224 | 2.1401 ± 0.0671 | 2.7031 ± 0.1407 † | 0.3556 ± 0.0091 | 0.6733 ± 0.0658 | 0.1878 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9040 ± 0.0159 | 2.1399 ± 0.0869 | 2.7067 ± 0.1447 † | - | 0.6683 ± 0.0322 | 0.0403 |
+        | `Raw+TabPFN` | tabpfn | 0.9067 ± 0.0103 | 2.1662 ± 0.0582 | 2.7103 ± 0.1398 † | 0.3559 ± 0.0094 | 0.7023 ± 0.0129 | 0.0013 |
+        | `tr_CQR+TabPFN` | torchregress | 0.9020 ± 0.0151 | 2.1521 ± 0.0792 | 2.7110 ± 0.1402 † | - | 0.6955 ± 0.0078 | 0.0080 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9037 ± 0.0206 | 2.1622 ± 0.0941 | 2.7144 ± 0.1343 | 0.3560 ± 0.0093 | 0.6963 ± 0.0437 | 0.1063 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9040 ± 0.0207 | 2.1605 ± 0.0954 | 2.7150 ± 0.1347 | 0.3560 ± 0.0093 | 0.6966 ± 0.0470 | 0.0362 |
+        | `tr_DCP+TabPFN` | torchregress | 0.9020 ± 0.0171 | 2.1328 ± 0.1166 | 2.7185 ± 0.1518 † | - | 0.6955 ± 0.0078 | 0.0105 |
+        | `Raw+TabDPT` | tabdpt | 0.8940 ± 0.0122 | 2.1498 ± 0.0626 | 2.7319 ± 0.1359 | 0.3583 ± 0.0070 | 0.6665 ± 0.0461 | 0.0012 |
+        | `Raw+TabICL` | tabicl | 0.9003 ± 0.0133 | 2.1774 ± 0.0803 | 2.7475 ± 0.1341 | 0.3596 ± 0.0074 | 0.6995 ± 0.0276 | 0.0013 |
+        | `Raw+LightGBM` | lightgbm | 0.8527 ± 0.0439 | 2.4568 ± 0.8128 | 3.1222 ± 0.4432 † | 0.3733 ± 0.0118 | 0.3642 ± 0.0442 | 0.0023 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "noise_test"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_PITRecal+LightGBM` | torchregress | 0.8683 ± 0.0352 | 2.4443 ± 0.2748 | **3.0894 ± 0.0701** | **0.4238 ± 0.0074** | 0.5104 ± 0.1156 | 0.0300 |
+        | `tr_DCP+LightGBM` | torchregress | 0.8663 ± 0.0071 | 2.8807 ± 0.4722 | 3.3985 ± 0.3615 † | - | 0.4746 ± 0.0780 | 0.0138 |
+        | `tr_CQR+LightGBM` | torchregress | 0.8263 ± 0.0405 | 2.3161 ± 0.8617 | 3.4605 ± 0.3962 † | - | 0.5649 ± 0.1314 | 0.0070 |
+        | `tr_VTS+LightGBM` | torchregress | 0.8173 ± 0.0506 | 2.3386 ± 0.9034 | 3.5310 ± 0.3780 † | 0.4349 ± 0.0073 | 0.5262 ± 0.0924 | 0.0310 |
+        | `tr_VTS_Floor_Robust+LightGBM` | torchregress | 0.8173 ± 0.0506 | 2.3386 ± 0.9034 | 3.5310 ± 0.3780 † | 0.4349 ± 0.0073 | 0.5262 ± 0.0924 | 0.0823 |
+        | `Raw+LightGBM` | lightgbm | 0.7783 ± 0.0664 | 2.2026 ± 0.9326 | 3.5859 ± 0.3208 † | 0.4358 ± 0.0066 | 0.4416 ± 0.0506 | 0.0018 |
+        | `tr_PITRecal+TabICL` | torchregress | 0.8783 ± 0.0478 | 2.6629 ± 0.2215 | 3.6207 ± 0.1296 | 0.4732 ± 0.0248 | 0.7801 ± 0.0699 | 0.0099 |
+        | `Raw+TabICL` | tabicl | 0.8750 ± 0.0382 | 2.6303 ± 0.2026 | 3.6218 ± 0.1389 | 0.4722 ± 0.0245 | 0.7780 ± 0.0209 | 0.0013 |
+        | `tr_CQR+TabICL` | torchregress | 0.8767 ± 0.0427 | 2.6392 ± 0.2114 | 3.6224 ± 0.1364 | - | 0.7793 ± 0.0455 | 0.0096 |
+        | `tr_DCP+TabICL` | torchregress | 0.8757 ± 0.0456 | 2.6607 ± 0.2457 | 3.6272 ± 0.1337 | - | 0.7728 ± 0.0450 | 0.0160 |
+        | `tr_VTS_Floor_Robust+TabICL` | torchregress | 0.8743 ± 0.0529 | 2.6440 ± 0.2904 | 3.6431 ± 0.0985 | 0.4730 ± 0.0226 | 0.7699 ± 0.0779 | 0.1114 |
+        | `tr_VTS+TabICL` | torchregress | 0.8750 ± 0.0526 | 2.6492 ± 0.2867 | 3.6458 ± 0.1005 | 0.4731 ± 0.0226 | 0.7767 ± 0.0754 | 0.0368 |
+        | `Raw+TabPFN` | tabpfn | 0.8590 ± 0.0390 | 2.5094 ± 0.1360 | 3.7298 ± 0.1917 † | 0.4901 ± 0.0339 | 0.7656 ± 0.0617 | 0.0013 |
+        | `Raw+TabDPT` | tabdpt | 0.8397 ± 0.0327 | 2.3879 ± 0.1023 | 3.8151 ± 0.2400 † | 0.4861 ± 0.0328 | 0.7366 ± 0.0459 | 0.0010 |
+        | `Raw+KumoTabular` | structured-data-models | 0.8653 ± 0.0373 | 2.6691 ± 0.1204 | 3.8153 ± 0.1761 | 0.5070 ± 0.0279 | 0.7856 ± 0.0533 | 0.0018 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "outliers"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.9387 ± 0.0081 | 1.1040 ± 0.0679 | **1.3566 ± 0.0455** | 0.1646 ± 0.0081 | 0.8803 ± 0.0493 | 0.0068 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.9403 ± 0.0091 | 1.1347 ± 0.0476 | 1.3569 ± 0.0369 | **0.1632 ± 0.0079** | 0.8882 ± 0.0264 | 0.0211 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9453 ± 0.0072 | 1.1500 ± 0.0265 | 1.3610 ± 0.0510 | - | 0.9038 ± 0.0126 | 0.0396 |
+        | `tr_DCP+TabPFN` | torchregress | 0.9477 ± 0.0057 | 1.1715 ± 0.1050 | 1.4039 ± 0.0390 | - | 0.8864 ± 0.0251 | 0.0094 |
+        | `tr_CQR+TabPFN` | torchregress | 0.9443 ± 0.0087 | 1.3115 ± 0.0449 | 1.4975 ± 0.0042 | - | 0.8153 ± 0.0933 | 0.0080 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9587 ± 0.0035 | 1.3236 ± 0.0588 | 1.5055 ± 0.0121 | 0.1645 ± 0.0087 | 0.9075 ± 0.0181 | 0.0949 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9580 ± 0.0036 | 1.3246 ± 0.0566 | 1.5064 ± 0.0118 | 0.1645 ± 0.0088 | 0.9075 ± 0.0181 | 0.0441 |
+        | `Raw+TabPFN` | tabpfn | 0.9633 ± 0.0021 | 1.3449 ± 0.0388 | 1.5168 ± 0.0011 | 0.1647 ± 0.0090 | 0.9184 ± 0.0098 | 0.0011 |
+        | `tr_PITRecal+TabDPT` | torchregress | 0.9443 ± 0.0133 | 1.5189 ± 0.0279 | 1.7334 ± 0.0690 | 0.1872 ± 0.0124 | 0.8748 ± 0.0145 | 0.0064 |
+        | `tr_DCP+TabDPT` | torchregress | 0.9500 ± 0.0075 | 1.5713 ± 0.1044 | 1.7613 ± 0.1155 † | - | 0.8810 ± 0.0203 | 0.0087 |
+        | `tr_Mondrian+KumoTabular` | torchregress | 0.9430 ± 0.0171 | 1.4094 ± 0.0922 | 1.7650 ± 0.0938 † | - | 0.8605 ± 0.0407 | 0.0032 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9383 ± 0.0071 | 1.6751 ± 0.1121 | 1.8017 ± 0.0930 † | - | 0.6750 ± 0.1254 | 0.0349 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9733 ± 0.0055 | 1.7420 ± 0.0861 | 1.8425 ± 0.0798 | 0.1672 ± 0.0088 | 0.9266 ± 0.0268 | 0.0022 |
+        | `Raw+TabDPT` | tabdpt | 0.9603 ± 0.0055 | 1.7359 ± 0.0787 | 1.8890 ± 0.0945 † | 0.1837 ± 0.0119 | 0.8991 ± 0.0093 | 0.0010 |
+        | `Raw+TabICL` | tabicl | 0.9560 ± 0.0030 | 1.8844 ± 0.2023 | 2.0828 ± 0.2259 † | 0.1826 ± 0.0114 | 0.9010 ± 0.0070 | 0.0011 |
+        | `Raw+LightGBM` | lightgbm | 0.9077 ± 0.0029 | 2.4250 ± 0.0627 | 2.9297 ± 0.1918 † | 0.2393 ± 0.0139 | 0.7363 ± 0.0258 | 0.0026 |
+
+        _Best 16 of 64 methods by IntervalScore shown._
+
+    === "shift"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_WeightedCQR+KumoTabular` | torchregress | 0.8997 ± 0.0075 | 0.9390 ± 0.0123 | **1.3100 ± 0.0807** † | - | 0.8249 ± 0.0747 | 0.0320 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9000 ± 0.0036 | 0.9498 ± 0.0356 | 1.3503 ± 0.0922 † | **0.1637 ± 0.0098** | 0.8406 ± 0.0394 | 0.1839 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9000 ± 0.0036 | 0.9498 ± 0.0356 | 1.3503 ± 0.0922 † | 0.1637 ± 0.0098 | 0.8406 ± 0.0394 | 0.5335 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.8993 ± 0.0083 | 0.9526 ± 0.0326 | 1.3510 ± 0.0921 † | - | 0.8263 ± 0.0662 | 0.0335 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9073 ± 0.0101 | 0.9630 ± 0.0411 | 1.3515 ± 0.0911 † | 0.1638 ± 0.0098 | 0.8472 ± 0.0360 | 0.0023 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.8960 ± 0.0108 | 0.9202 ± 0.0183 | 1.3533 ± 0.1011 † | 0.1638 ± 0.0099 | 0.8225 ± 0.0727 | 0.0211 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9013 ± 0.0115 | 0.9404 ± 0.0250 | 1.3536 ± 0.0959 † | - | 0.8293 ± 0.0590 | 0.0381 |
+        | `tr_WeightedCQR+TabPFN` | torchregress | 0.8887 ± 0.0203 | 0.9408 ± 0.0105 | 1.3558 ± 0.0912 † | - | 0.7805 ± 0.0924 | 0.0119 |
+        | `tr_VTS+TabPFN` | torchregress | 0.8993 ± 0.0047 | 0.9905 ± 0.0672 | 1.3901 ± 0.0962 † | 0.1658 ± 0.0114 | 0.8343 ± 0.0442 | 0.0319 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.8993 ± 0.0047 | 0.9905 ± 0.0672 | 1.3901 ± 0.0962 † | 0.1658 ± 0.0114 | 0.8343 ± 0.0442 | 0.1105 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.8917 ± 0.0163 | 0.9627 ± 0.0324 | 1.3910 ± 0.1004 † | 0.1658 ± 0.0116 | 0.8095 ± 0.0821 | 0.0073 |
+        | `Raw+TabPFN` | tabpfn | 0.9070 ± 0.0056 | 1.0095 ± 0.0580 | 1.3913 ± 0.0947 † | 0.1659 ± 0.0113 | 0.8401 ± 0.0485 | 0.0013 |
+        | `Raw+TabDPT` | tabdpt | 0.9123 ± 0.0117 | 1.1070 ± 0.0405 | 1.5123 ± 0.1001 † | 0.1785 ± 0.0115 | 0.8394 ± 0.0676 | 0.0012 |
+        | `Raw+TabICL` | tabicl | 0.9003 ± 0.0124 | 1.0984 ± 0.0701 | 1.5161 ± 0.0952 † | 0.1810 ± 0.0117 | 0.8165 ± 0.0579 | 0.0016 |
+        | `Raw+LightGBM` | lightgbm | 0.8370 ± 0.0284 | 1.3743 ± 0.0582 | 2.1363 ± 0.1515 † | 0.2340 ± 0.0121 | 0.5906 ± 0.0759 | 0.0021 |
+
+        _Best 15 of 78 methods by IntervalScore shown._
+
+=== "diabetes"
+
+    === "clean"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `Raw+KumoTabular` | structured-data-models | 0.9318 ± 0.0227 | 2.2637 ± 0.0883 | **2.5546 ± 0.0996** | 0.3582 ± 0.0304 | 0.7381 ± 0.0206 | 8.166e-04 |
+        | `Raw+TabPFN` | tabpfn | 0.9318 ± 0.0227 | 2.2830 ± 0.0949 | 2.5870 ± 0.0805 | 0.3589 ± 0.0318 | 0.7381 ± 0.0206 | 7.764e-04 |
+        | `Raw+TabDPT` | tabdpt | 0.9091 ± 0.0495 | 2.2913 ± 0.0931 | 2.5907 ± 0.0942 | 0.3649 ± 0.0354 | 0.6863 ± 0.1143 | 8.396e-04 |
+        | `tr_DCP+TabPFN` | torchregress | 0.9280 ± 0.0561 | 2.2591 ± 0.1783 | 2.5911 ± 0.1329 † | - | 0.7130 ± 0.1971 | 0.0062 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9318 ± 0.0341 | 2.3130 ± 0.1732 | 2.5918 ± 0.0909 | - | 0.7548 ± 0.0431 | 0.0140 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9167 ± 0.0656 | 2.2601 ± 0.2228 | 2.5990 ± 0.1311 † | **0.3581 ± 0.0299** | 0.6845 ± 0.2303 | 0.1043 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9129 ± 0.0626 | 2.2607 ± 0.2232 | 2.5995 ± 0.1319 † | 0.3582 ± 0.0300 | 0.6637 ± 0.2060 | 0.0400 |
+        | `Raw+TabICL` | tabicl | 0.9242 ± 0.0399 | 2.2612 ± 0.0722 | 2.5996 ± 0.0949 | 0.3589 ± 0.0328 | 0.7143 ± 0.0619 | 8.354e-04 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.9280 ± 0.0473 | 2.3140 ± 0.2162 | 2.6003 ± 0.1717 † | 0.3607 ± 0.0300 | 0.7756 ± 0.0535 | 0.0079 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9091 ± 0.0795 | 2.2706 ± 0.1933 | 2.6060 ± 0.0913 | - | 0.6327 ± 0.3006 | 0.0088 |
+        | `tr_VTS_Floor_Robust+TabDPT` | torchregress | 0.9091 ± 0.0710 | 2.2628 ± 0.2297 | 2.6106 ± 0.0992 | 0.3641 ± 0.0345 | 0.6565 ± 0.2594 | 0.0417 |
+        | `tr_CQR+TabDPT` | torchregress | 0.9356 ± 0.0430 | 2.3902 ± 0.0827 | 2.6107 ± 0.1113 | - | 0.7726 ± 0.1185 | 0.0054 |
+        | `Raw+LightGBM` | lightgbm | 0.6288 ± 0.0646 | 1.3456 ± 0.0727 | 3.5718 ± 0.5666 † | 0.3948 ± 0.0494 | 0.1488 ± 0.0916 | 0.0014 |
+
+        _Best 13 of 64 methods by IntervalScore shown._
+
+    === "extrapolate"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9167 ± 0.0347 | 1.9800 ± 0.3014 | **2.3021 ± 0.4952** † | - | 0.7700 ± 0.1473 | 0.0136 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9205 ± 0.0197 | 2.0450 ± 0.4195 | 2.3057 ± 0.5126 † | 0.3351 ± 0.0819 | 0.7700 ± 0.1473 | 7.576e-04 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9205 ± 0.0301 | 1.9975 ± 0.3158 | 2.3135 ± 0.5059 † | - | 0.7700 ± 0.1473 | 0.0077 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9129 ± 0.0399 | 1.9852 ± 0.2338 | 2.3268 ± 0.5108 † | 0.3358 ± 0.0816 | 0.7602 ± 0.1398 | 0.0353 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.9129 ± 0.0512 | 1.9926 ± 0.3086 | 2.3345 ± 0.4676 † | 0.3371 ± 0.0893 | 0.7894 ± 0.0353 | 0.0075 |
+        | `tr_DCP+TabICL` | torchregress | 0.9242 ± 0.0237 | 2.0371 ± 0.3260 | 2.3425 ± 0.4342 † | - | 0.7760 ± 0.1528 | 0.0060 |
+        | `tr_CQR+TabICL` | torchregress | 0.9205 ± 0.0227 | 2.0424 ± 0.3420 | 2.3533 ± 0.4485 † | - | 0.7343 ± 0.1272 | 0.0046 |
+        | `Raw+TabICL` | tabicl | 0.9242 ± 0.0131 | 2.0743 ± 0.4700 | 2.3585 ± 0.4773 † | **0.3339 ± 0.0809** | 0.7441 ± 0.1413 | 7.711e-04 |
+        | `tr_VTS+TabICL` | torchregress | 0.9129 ± 0.0365 | 2.0189 ± 0.3021 | 2.3606 ± 0.4373 † | 0.3344 ± 0.0799 | 0.7343 ± 0.1272 | 0.0160 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9318 ± 0.0495 | 2.0581 ± 0.1330 | 2.3641 ± 0.4871 † | 0.3380 ± 0.0802 | 0.7840 ± 0.1678 | 0.0797 |
+        | `tr_VTS_Floor_Robust+TabICL` | torchregress | 0.9205 ± 0.0410 | 2.0403 ± 0.2227 | 2.3718 ± 0.4357 † | 0.3351 ± 0.0797 | 0.7644 ± 0.1452 | 0.0407 |
+        | `tr_DCP+TabPFN` | torchregress | 0.9205 ± 0.0341 | 2.0351 ± 0.3858 | 2.3730 ± 0.4368 † | - | 0.8010 ± 0.0515 | 0.0058 |
+        | `Raw+TabPFN` | tabpfn | 0.9280 ± 0.0174 | 2.1419 ± 0.4930 | 2.3933 ± 0.4982 † | 0.3374 ± 0.0736 | 0.7441 ± 0.1413 | 7.396e-04 |
+        | `Raw+TabDPT` | tabdpt | 0.9432 ± 0.0197 | 2.1753 ± 0.4294 | 2.3941 ± 0.4921 † | 0.3355 ± 0.0721 | 0.8108 ± 0.0668 | 7.644e-04 |
+        | `Raw+LightGBM` | lightgbm | 0.6553 ± 0.1568 | 1.3653 ± 0.1536 | 3.3565 ± 1.8117 † | 0.3763 ± 0.1014 | 0.3076 ± 0.1149 | 0.0012 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "heavy_tail"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `Raw+KumoTabular` | structured-data-models | 0.9205 ± 0.0341 | 2.0266 ± 0.1431 | **3.3950 ± 1.0507** † | 0.3143 ± 0.0925 | 0.6905 ± 0.1031 | 7.757e-04 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9167 ± 0.0399 | 2.0463 ± 0.1811 | 3.4126 ± 1.0935 † | **0.3140 ± 0.0930** | 0.6905 ± 0.1031 | 0.0371 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9167 ± 0.0399 | 2.0463 ± 0.1811 | 3.4126 ± 1.0935 † | 0.3140 ± 0.0930 | 0.6905 ± 0.1031 | 0.1142 |
+        | `tr_PITRecal+TabDPT` | torchregress | 0.9167 ± 0.0399 | 1.9785 ± 0.3556 | 3.4321 ± 1.3152 † | 0.3180 ± 0.0933 | 0.6786 ± 0.0945 | 0.0044 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9280 ± 0.0399 | 2.1576 ± 0.1882 | 3.4360 ± 1.0259 † | - | 0.7071 ± 0.1202 | 0.0087 |
+        | `Raw+TabPFN` | tabpfn | 0.9129 ± 0.0365 | 1.9815 ± 0.1674 | 3.4474 ± 1.1296 † | 0.3180 ± 0.0937 | 0.6577 ± 0.0759 | 7.347e-04 |
+        | `tr_CQR+TabDPT` | torchregress | 0.9167 ± 0.0459 | 2.0254 ± 0.1829 | 3.4495 ± 1.2137 † | - | 0.6863 ± 0.1143 | 0.0046 |
+        | `Raw+TabDPT` | tabdpt | 0.9205 ± 0.0410 | 2.0485 ± 0.1670 | 3.4656 ± 1.1539 † | 0.3195 ± 0.0917 | 0.6863 ± 0.1143 | 7.650e-04 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9091 ± 0.0521 | 1.9897 ± 0.1968 | 3.4657 ± 1.1974 † | 0.3179 ± 0.0943 | 0.6339 ± 0.1168 | 0.0503 |
+        | `tr_VTS+TabDPT` | torchregress | 0.9167 ± 0.0512 | 2.0162 ± 0.2386 | 3.4660 ± 1.2388 † | 0.3192 ± 0.0926 | 0.6863 ± 0.1143 | 0.0187 |
+        | `tr_VTS_Floor_Robust+TabDPT` | torchregress | 0.9167 ± 0.0512 | 2.0162 ± 0.2386 | 3.4660 ± 1.2389 † | 0.3192 ± 0.0926 | 0.6863 ± 0.1143 | 0.0566 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9053 ± 0.0473 | 1.9872 ± 0.1952 | 3.4665 ± 1.1962 † | 0.3178 ± 0.0944 | 0.6339 ± 0.1168 | 0.0186 |
+        | `Raw+TabICL` | tabicl | 0.9242 ± 0.0473 | 2.2205 ± 0.1752 | 3.6115 ± 1.0808 † | 0.3223 ± 0.0960 | 0.7101 ± 0.0810 | 7.496e-04 |
+        | `Raw+LightGBM` | lightgbm | 0.7765 ± 0.0806 | 1.1553 ± 0.0869 | 3.8109 ± 1.7474 † | 0.3260 ± 0.0935 | 0.3810 ± 0.1091 | 0.0012 |
+
+        _Best 14 of 64 methods by IntervalScore shown._
+
+    === "imbalance"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.8561 ± 0.0328 | 2.0087 ± 0.1973 | **2.8309 ± 0.3499** † | 0.4187 ± 0.0330 | 0.5552 ± 0.0874 | 0.0049 |
+        | `tr_PITRecal+TabularMLP` | torchregress | 0.8636 ± 0.0227 | 2.0799 ± 0.1158 | 2.8400 ± 0.1736 † | 0.4451 ± 0.0306 | 0.5905 ± 0.1532 | 0.0067 |
+        | `tr_PITRecal+TabICL` | torchregress | 0.8485 ± 0.0365 | 1.9669 ± 0.1875 | 2.8705 ± 0.4551 † | 0.4151 ± 0.0329 | 0.5960 ± 0.0174 | 0.0044 |
+        | `tr_VTS+TabICL` | torchregress | 0.8674 ± 0.0399 | 2.0561 ± 0.1035 | 2.8730 ± 0.4141 † | 0.4059 ± 0.0418 | 0.6550 ± 0.0445 | 0.0157 |
+        | `tr_VTS+TabPFN` | torchregress | 0.8712 ± 0.0262 | 2.0648 ± 0.1111 | 2.8742 ± 0.3468 † | 0.4083 ± 0.0371 | 0.6658 ± 0.0740 | 0.0149 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.8712 ± 0.0262 | 2.0622 ± 0.1067 | 2.8786 ± 0.3514 † | 0.4084 ± 0.0372 | 0.6658 ± 0.0740 | 0.0571 |
+        | `tr_VTS_Floor_Robust+TabICL` | torchregress | 0.8712 ± 0.0399 | 2.0480 ± 0.0936 | 2.8872 ± 0.4204 † | 0.4062 ± 0.0421 | 0.6597 ± 0.0518 | 0.0435 |
+        | `tr_CQR+TabPFN` | torchregress | 0.8674 ± 0.0347 | 1.9992 ± 0.1578 | 2.9010 ± 0.3566 † | - | 0.6658 ± 0.0740 | 0.0046 |
+        | `Raw+TabPFN` | tabpfn | 0.8598 ± 0.0430 | 2.0142 ± 0.0614 | 2.9099 ± 0.3887 † | 0.4097 ± 0.0391 | 0.6529 ± 0.0628 | 7.468e-04 |
+        | `tr_CQR+TabICL` | torchregress | 0.8523 ± 0.0394 | 1.9918 ± 0.1719 | 2.9117 ± 0.4561 † | - | 0.6156 ± 0.0861 | 0.0046 |
+        | `tr_DCP+TabPFN` | torchregress | 0.8485 ± 0.0237 | 1.9777 ± 0.1653 | 2.9272 ± 0.2984 † | - | 0.5751 ± 0.1644 | 0.0060 |
+        | `tr_DCP+TabICL` | torchregress | 0.8447 ± 0.0328 | 1.9428 ± 0.1783 | 2.9333 ± 0.4064 † | - | 0.6108 ± 0.0780 | 0.0060 |
+        | `Raw+TabICL` | tabicl | 0.8485 ± 0.0722 | 1.9648 ± 0.1283 | 2.9693 ± 0.4878 † | 0.4083 ± 0.0442 | 0.6235 ± 0.0855 | 7.703e-04 |
+        | `Raw+KumoTabular` | structured-data-models | 0.8523 ± 0.0495 | 2.0076 ± 0.0672 | 2.9868 ± 0.4131 † | 0.4184 ± 0.0401 | 0.6088 ± 0.0079 | 7.501e-04 |
+        | `Raw+TabDPT` | tabdpt | 0.8220 ± 0.0774 | 2.0205 ± 0.0830 | 3.1295 ± 0.4778 † | 0.4176 ± 0.0446 | 0.5338 ± 0.0783 | 7.902e-04 |
+        | `Raw+LightGBM` | lightgbm | 0.5530 ± 0.0537 | 1.1992 ± 0.0433 | 5.1177 ± 0.9972 † | 0.4729 ± 0.0486 | 0.1525 ± 0.0559 | 0.0014 |
+
+        _Best 16 of 64 methods by IntervalScore shown._
+
+    === "noise_all"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `Raw+KumoTabular` | structured-data-models | 0.9280 ± 0.0347 | 2.4191 ± 0.0921 | **2.6279 ± 0.0561** | 0.4050 ± 0.0247 | 0.7071 ± 0.1202 | 7.988e-04 |
+        | `Raw+TabPFN` | tabpfn | 0.9280 ± 0.0399 | 2.4433 ± 0.1053 | 2.6514 ± 0.0809 | **0.4027 ± 0.0202** | 0.7310 ± 0.0803 | 8.122e-04 |
+        | `Raw+TabICL` | tabicl | 0.9318 ± 0.0301 | 2.4629 ± 0.0923 | 2.6590 ± 0.0774 | 0.4044 ± 0.0238 | 0.7310 ± 0.0803 | 8.522e-04 |
+        | `Raw+TabDPT` | tabdpt | 0.9129 ± 0.0399 | 2.4485 ± 0.1309 | 2.6701 ± 0.1282 | 0.4042 ± 0.0121 | 0.6339 ± 0.1168 | 8.117e-04 |
+        | `tr_VTS_Floor_Robust+TabICL` | torchregress | 0.9205 ± 0.0787 | 2.4558 ± 0.2163 | 2.7051 ± 0.0874 | 0.4042 ± 0.0231 | 0.6774 ± 0.2799 | 0.0432 |
+        | `tr_VTS+TabICL` | torchregress | 0.9242 ± 0.0722 | 2.4545 ± 0.2260 | 2.7075 ± 0.0677 | 0.4042 ± 0.0231 | 0.6804 ± 0.2181 | 0.0179 |
+        | `tr_CQR+LightGBM` | torchregress | 0.9470 ± 0.0237 | 2.4962 ± 0.1630 | 2.7081 ± 0.0643 | - | 0.7806 ± 0.1055 | 0.0050 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9280 ± 0.0757 | 2.4615 ± 0.2192 | 2.7116 ± 0.0465 | 0.4052 ± 0.0230 | 0.6774 ± 0.2799 | 0.0367 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9280 ± 0.0757 | 2.4667 ± 0.2157 | 2.7128 ± 0.0670 | 0.4053 ± 0.0233 | 0.6774 ± 0.2799 | 0.0888 |
+        | `tr_Normalized+KumoTabular` | torchregress | 0.9508 ± 0.0237 | 2.4758 ± 0.0812 | 2.7352 ± 0.0613 | - | 0.7987 ± 0.0481 | 0.0027 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9318 ± 0.0787 | 2.4847 ± 0.2332 | 2.7378 ± 0.0668 | 0.4031 ± 0.0191 | 0.6774 ± 0.2799 | 0.0403 |
+        | `tr_VTS_Floor_Robust+TabularMLP` | torchregress | 0.9280 ± 0.0174 | 2.4495 ± 0.0983 | 2.7402 ± 0.0407 | 0.4074 ± 0.0164 | 0.7917 ± 0.0722 | 0.0408 |
+        | `Raw+LightGBM` | lightgbm | 0.6326 ± 0.0798 | 1.5779 ± 0.0745 | 3.6414 ± 0.4357 † | 0.4340 ± 0.0282 | 0.0923 ± 0.0440 | 0.0013 |
+
+        _Best 13 of 64 methods by IntervalScore shown._
+
+    === "noise_test"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `Raw+TabICL` | tabicl | 0.9015 ± 0.0459 | 2.3825 ± 0.0836 | **2.6642 ± 0.1514** † | 0.4042 ± 0.0291 | 0.7173 ± 0.1563 | 7.910e-04 |
+        | `tr_CQR+TabICL` | torchregress | 0.9167 ± 0.0365 | 2.4354 ± 0.2069 | 2.6794 ± 0.1596 † | - | 0.7176 ± 0.1946 | 0.0048 |
+        | `tr_VTS+TabICL` | torchregress | 0.8977 ± 0.0710 | 2.4192 ± 0.2540 | 2.6797 ± 0.1431 † | 0.4045 ± 0.0279 | 0.6938 ± 0.2348 | 0.0162 |
+        | `tr_VTS_Floor_Robust+TabICL` | torchregress | 0.9015 ± 0.0572 | 2.4036 ± 0.2494 | 2.6817 ± 0.1553 † | 0.4045 ± 0.0279 | 0.7321 ± 0.1526 | 0.0448 |
+        | `tr_DCP+TabICL` | torchregress | 0.9167 ± 0.0365 | 2.4698 ± 0.2628 | 2.6824 ± 0.2021 † | - | 0.7321 ± 0.1526 | 0.0062 |
+        | `tr_PITRecal+TabICL` | torchregress | 0.9394 ± 0.0286 | 2.5520 ± 0.2613 | 2.7182 ± 0.2029 † | 0.4063 ± 0.0288 | 0.7981 ± 0.0673 | 0.0047 |
+        | `tr_VTS_Floor_Robust+TabularMLP` | torchregress | 0.9053 ± 0.0174 | 2.2723 ± 0.1073 | 2.7465 ± 0.2460 † | **0.3951 ± 0.0321** | 0.6944 ± 0.0481 | 0.0323 |
+        | `tr_VTS_Floor_Robust+TabDPT` | torchregress | 0.9318 ± 0.0521 | 2.5517 ± 0.3267 | 2.7565 ± 0.1730 † | 0.4031 ± 0.0322 | 0.7083 ± 0.1909 | 0.0397 |
+        | `tr_VTS+TabDPT` | torchregress | 0.9280 ± 0.0626 | 2.5909 ± 0.3080 | 2.7694 ± 0.1383 | 0.4035 ± 0.0322 | 0.6700 ± 0.2752 | 0.0178 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9242 ± 0.0365 | 2.5411 ± 0.1366 | 2.7712 ± 0.1277 | 0.4050 ± 0.0377 | 0.7652 ± 0.1166 | 7.961e-04 |
+        | `tr_VTS+TabularMLP` | torchregress | 0.9167 ± 0.0066 | 2.4159 ± 0.1609 | 2.7756 ± 0.2635 † | 0.3952 ± 0.0317 | 0.6944 ± 0.0481 | 0.0105 |
+        | `Raw+TabDPT` | tabdpt | 0.9432 ± 0.0410 | 2.6281 ± 0.1344 | 2.7800 ± 0.0791 | 0.4038 ± 0.0314 | 0.7798 ± 0.0844 | 8.290e-04 |
+        | `Raw+TabPFN` | tabpfn | 0.9470 ± 0.0365 | 2.7378 ± 0.0915 | 2.8384 ± 0.0228 | 0.4126 ± 0.0324 | 0.7766 ± 0.1331 | 7.853e-04 |
+        | `Raw+LightGBM` | lightgbm | 0.5758 ± 0.0739 | 1.3961 ± 0.0654 | 3.8924 ± 0.5404 † | 0.4287 ± 0.0440 | 0.0655 ± 0.0627 | 0.0013 |
+
+        _Best 14 of 64 methods by IntervalScore shown._
+
+    === "outliers"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_VTS_Floor_Robust+TabularMLP` | torchregress | 0.9432 ± 0.0227 | 2.6653 ± 0.1331 | **2.9047 ± 0.1203** | 0.3991 ± 0.0472 | 0.7042 ± 0.1769 | 0.0201 |
+        | `tr_Normalized+KumoTabular` | torchregress | 0.9697 ± 0.0237 | 3.1088 ± 0.2730 | 3.2322 ± 0.1964 † | - | 0.8194 ± 0.0621 | 0.0027 |
+        | `tr_Split+TabularMLP` | torchregress | 0.9773 ± 0.0227 | 3.1414 ± 0.2955 | 3.2361 ± 0.2332 † | 0.4229 ± 0.0621 | 0.9167 ± 0.0722 | 0.0020 |
+        | `tr_Split+TabFM` | torchregress | 0.9735 ± 0.0237 | 3.0630 ± 0.2325 | 3.2592 ± 0.0816 | 0.3928 ± 0.0525 | 0.8860 ± 0.1154 | 0.0018 |
+        | `tr_Split+KumoTabular` | torchregress | 0.9621 ± 0.0399 | 3.0856 ± 0.3033 | 3.2950 ± 0.0803 | 0.3943 ± 0.0397 | 0.8860 ± 0.1154 | 0.0020 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9735 ± 0.0365 | 3.1761 ± 0.2551 | 3.3091 ± 0.4297 † | 0.3741 ± 0.0261 | 0.9022 ± 0.1194 | 0.0645 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9735 ± 0.0286 | 3.2001 ± 0.2776 | 3.3166 ± 0.4277 † | 0.3735 ± 0.0262 | 0.8814 ± 0.1155 | 0.0353 |
+        | `tr_Split+TabDPT` | torchregress | 0.9659 ± 0.0341 | 3.1044 ± 0.2276 | 3.3303 ± 0.1086 | 0.3978 ± 0.0480 | 0.8796 ± 0.1253 | 0.0020 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9735 ± 0.0066 | 3.2658 ± 0.6311 | 3.3304 ± 0.6623 † | 0.3737 ± 0.0261 | 0.8361 ± 0.0376 | 8.111e-04 |
+        | `tr_Normalized+TabDPT` | torchregress | 0.9773 ± 0.0114 | 3.2276 ± 0.1207 | 3.3381 ± 0.0803 | - | 0.8130 ± 0.0703 | 0.0018 |
+        | `tr_Normalized+TabPFN` | torchregress | 0.9697 ± 0.0328 | 3.2022 ± 0.2722 | 3.3447 ± 0.1940 † | - | 0.8292 ± 0.0971 | 0.0018 |
+        | `tr_VTS_Floor_Robust+TabDPT` | torchregress | 0.9697 ± 0.0328 | 3.1583 ± 0.1037 | 3.3489 ± 0.1195 | 0.3781 ± 0.0315 | 0.8542 ± 0.0955 | 0.0327 |
+        | `Raw+TabPFN` | tabpfn | 0.9735 ± 0.0174 | 3.2507 ± 0.3985 | 3.3547 ± 0.4351 † | 0.3694 ± 0.0329 | 0.8361 ± 0.0376 | 7.632e-04 |
+        | `Raw+TabDPT` | tabdpt | 0.9659 ± 0.0114 | 3.3441 ± 0.3765 | 3.4321 ± 0.3360 † | 0.3798 ± 0.0304 | 0.8153 ± 0.0168 | 7.391e-04 |
+        | `Raw+LightGBM` | lightgbm | 0.7576 ± 0.0066 | 2.6643 ± 0.1548 | 3.7233 ± 0.2675 † | 0.4142 ± 0.0344 | 0.3522 ± 0.0776 | 0.0012 |
+        | `Raw+TabICL` | tabicl | 0.9773 ± 0.0114 | 3.7978 ± 0.3881 | 3.8934 ± 0.4587 † | 0.3814 ± 0.0286 | 0.8564 ± 0.0622 | 7.258e-04 |
+
+        _Best 16 of 64 methods by IntervalScore shown._
+
+    === "shift"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_DCP+TabDPT` | torchregress | 0.8939 ± 0.0399 | 2.2236 ± 0.2145 | **2.5686 ± 0.3792** † | - | 0.7162 ± 0.0730 | 0.0059 |
+        | `tr_DCP+TabPFN` | torchregress | 0.8977 ± 0.0455 | 2.1868 ± 0.2119 | 2.5754 ± 0.4433 † | - | 0.8020 ± 0.0304 | 0.0060 |
+        | `tr_VTS+TabDPT` | torchregress | 0.8977 ± 0.0301 | 2.2676 ± 0.1546 | 2.5810 ± 0.3468 † | 0.4055 ± 0.0839 | 0.7845 ± 0.0512 | 0.0173 |
+        | `tr_VTS_Floor_Robust+TabDPT` | torchregress | 0.8977 ± 0.0301 | 2.2663 ± 0.1524 | 2.5830 ± 0.3500 † | 0.4055 ± 0.0840 | 0.7845 ± 0.0512 | 0.0476 |
+        | `tr_CQR+TabPFN` | torchregress | 0.8939 ± 0.0512 | 2.1754 ± 0.1998 | 2.5841 ± 0.4581 † | - | 0.8020 ± 0.0304 | 0.0046 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.8939 ± 0.0512 | 2.2144 ± 0.1567 | 2.5841 ± 0.4290 † | 0.3988 ± 0.0795 | 0.8020 ± 0.0304 | 0.0381 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.8939 ± 0.0512 | 2.2144 ± 0.1567 | 2.5841 ± 0.4290 † | **0.3988 ± 0.0795** | 0.8020 ± 0.0304 | 0.1086 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9242 ± 0.0347 | 2.2681 ± 0.1799 | 2.5899 ± 0.4168 † | 0.3988 ± 0.0806 | 0.8172 ± 0.0167 | 0.0168 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9242 ± 0.0347 | 2.2681 ± 0.1799 | 2.5899 ± 0.4168 † | 0.3988 ± 0.0806 | 0.8172 ± 0.0167 | 0.0573 |
+        | `tr_PITRecal+TabDPT` | torchregress | 0.8674 ± 0.0572 | 2.1511 ± 0.1408 | 2.5923 ± 0.4614 † | 0.4116 ± 0.0852 | 0.6876 ± 0.0243 | 0.0045 |
+        | `tr_CQR+TabDPT` | torchregress | 0.8826 ± 0.0365 | 2.2011 ± 0.1799 | 2.5950 ± 0.3730 † | - | 0.7403 ± 0.0591 | 0.0046 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.8826 ± 0.0365 | 2.1360 ± 0.1565 | 2.5958 ± 0.4698 † | - | 0.7909 ± 0.0157 | 0.0128 |
+        | `Raw+TabDPT` | tabdpt | 0.8712 ± 0.0666 | 2.1941 ± 0.1046 | 2.6114 ± 0.3958 † | 0.4064 ± 0.0851 | 0.7542 ± 0.1028 | 7.550e-04 |
+        | `Raw+KumoTabular` | structured-data-models | 0.8864 ± 0.0633 | 2.1447 ± 0.1019 | 2.6220 ± 0.4803 † | 0.3998 ± 0.0808 | 0.7869 ± 0.0542 | 7.749e-04 |
+        | `Raw+TabPFN` | tabpfn | 0.8939 ± 0.0739 | 2.1757 ± 0.1010 | 2.6302 ± 0.4808 † | 0.4001 ± 0.0823 | 0.7717 ± 0.0796 | 7.779e-04 |
+        | `Raw+TabICL` | tabicl | 0.8826 ± 0.0459 | 2.1578 ± 0.1118 | 2.6374 ± 0.5500 † | 0.4019 ± 0.0833 | 0.7798 ± 0.0504 | 7.440e-04 |
+        | `Raw+LightGBM` | lightgbm | 0.5606 ± 0.0473 | 1.3131 ± 0.1067 | 4.3237 ± 1.0896 † | 0.4594 ± 0.0840 | 0.2597 ± 0.0591 | 0.0012 |
+
+        _Best 17 of 78 methods by IntervalScore shown._
+
+=== "house_sales"
+
+    === "clean"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `Raw+KumoTabular` | structured-data-models | 0.9075 ± 0.0112 | 0.6470 ± 0.0392 | **0.8812 ± 0.1165** † | **0.1083 ± 0.0113** | 0.8393 ± 0.0114 | 0.0025 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9019 ± 0.0155 | 0.6396 ± 0.0435 | 0.8813 ± 0.1171 † | - | 0.8393 ± 0.0114 | 0.0327 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.8992 ± 0.0087 | 0.6380 ± 0.0454 | 0.8813 ± 0.1157 † | 0.1083 ± 0.0112 | 0.8345 ± 0.0212 | 0.0220 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9028 ± 0.0151 | 0.6379 ± 0.0484 | 0.8820 ± 0.1166 † | - | 0.8339 ± 0.0022 | 0.0414 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.9006 ± 0.0092 | 0.6333 ± 0.0425 | 0.8829 ± 0.1233 † | 0.1094 ± 0.0131 | 0.8331 ± 0.0227 | 0.0070 |
+        | `tr_DCP+TabPFN` | torchregress | 0.8975 ± 0.0074 | 0.6364 ± 0.0518 | 0.8834 ± 0.1237 † | - | 0.8229 ± 0.0186 | 0.0095 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9128 ± 0.0178 | 0.6611 ± 0.0243 | 0.8834 ± 0.1151 † | 0.1083 ± 0.0113 | 0.8512 ± 0.0233 | 0.1966 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9128 ± 0.0178 | 0.6611 ± 0.0243 | 0.8834 ± 0.1151 † | 0.1083 ± 0.0113 | 0.8512 ± 0.0233 | 0.6416 |
+        | `tr_CQR+TabPFN` | torchregress | 0.8975 ± 0.0060 | 0.6450 ± 0.0481 | 0.8852 ± 0.1227 † | - | 0.8230 ± 0.0256 | 0.0076 |
+        | `Raw+TabPFN` | tabpfn | 0.9103 ± 0.0113 | 0.6622 ± 0.0437 | 0.8862 ± 0.1215 † | 0.1095 ± 0.0131 | 0.8489 ± 0.0282 | 0.0012 |
+        | `tr_Normalized+TabPFN` | torchregress | 0.8958 ± 0.0055 | 0.6386 ± 0.0545 | 0.8878 ± 0.1308 † | - | 0.8282 ± 0.0218 | 0.0041 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9092 ± 0.0218 | 0.6582 ± 0.0200 | 0.8880 ± 0.1210 † | 0.1095 ± 0.0132 | 0.8397 ± 0.0500 | 0.0318 |
+        | `Raw+TabDPT` | tabdpt | 0.9028 ± 0.0135 | 0.6840 ± 0.0433 | 0.9338 ± 0.1191 † | 0.1172 ± 0.0099 | 0.8203 ± 0.0266 | 0.0012 |
+        | `Raw+TabICL` | tabicl | 0.9092 ± 0.0124 | 0.7261 ± 0.0448 | 0.9592 ± 0.1306 † | 0.1201 ± 0.0142 | 0.8571 ± 0.0328 | 0.0014 |
+        | `Raw+LightGBM` | lightgbm | 0.8297 ± 0.0221 | 0.7246 ± 0.0411 | 1.2567 ± 0.2243 † | 0.1355 ± 0.0163 | 0.6514 ± 0.0143 | 0.0022 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "extrapolate"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `Raw+TabPFN` | tabpfn | 0.9286 ± 0.0335 | 1.9275 ± 1.1820 | **2.1282 ± 1.1565** † | 0.2144 ± 0.1001 | 0.5893 ± 0.2401 | 0.0012 |
+        | `tr_CQR+TabPFN` | torchregress | 0.9297 ± 0.0357 | 1.9265 ± 1.1825 | 2.1285 ± 1.1561 † | - | 0.5813 ± 0.2293 | 0.0072 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9264 ± 0.0380 | 1.9187 ± 1.1956 | 2.1293 ± 1.1530 † | 0.2144 ± 0.1000 | 0.5893 ± 0.2401 | 0.0357 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9269 ± 0.0371 | 1.9191 ± 1.1948 | 2.1295 ± 1.1527 † | 0.2144 ± 0.1000 | 0.5893 ± 0.2401 | 0.0917 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.9314 ± 0.0351 | 1.9310 ± 1.2077 | 2.1316 ± 1.1751 † | **0.2118 ± 0.0978** | 0.5813 ± 0.2293 | 0.0067 |
+        | `tr_DCP+TabPFN` | torchregress | 0.9292 ± 0.0361 | 1.9346 ± 1.1977 | 2.1373 ± 1.1654 † | - | 0.5813 ± 0.2293 | 0.0092 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9411 ± 0.0151 | 1.9396 ± 1.1326 | 2.1410 ± 1.1597 † | - | 0.5694 ± 0.2369 | 0.0410 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.9425 ± 0.0112 | 1.9494 ± 1.1284 | 2.1468 ± 1.1613 † | 0.2211 ± 0.1062 | 0.5694 ± 0.2369 | 0.0240 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9397 ± 0.0165 | 1.9585 ± 1.1892 | 2.1607 ± 1.1981 † | 0.2205 ± 0.1062 | 0.5774 ± 0.2502 | 0.4676 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9386 ± 0.0185 | 1.9697 ± 1.1939 | 2.1694 ± 1.2038 † | 0.2208 ± 0.1065 | 0.5774 ± 0.2502 | 0.2012 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9411 ± 0.0147 | 1.9795 ± 1.1859 | 2.1749 ± 1.2048 † | - | 0.5694 ± 0.2369 | 0.0350 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9394 ± 0.0170 | 1.9814 ± 1.1958 | 2.1765 ± 1.2091 † | 0.2211 ± 0.1067 | 0.5774 ± 0.2502 | 0.0014 |
+        | `Raw+TabDPT` | tabdpt | 0.9106 ± 0.0091 | 1.3072 ± 0.6066 | 2.5207 ± 1.4639 † | 0.2490 ± 0.1237 | 0.5357 ± 0.3051 | 0.0011 |
+        | `Raw+TabICL` | tabicl | 0.9183 ± 0.0117 | 1.7103 ± 0.8805 | 2.9655 ± 1.8154 † | 0.3014 ± 0.1693 | 0.5361 ± 0.2536 | 0.0011 |
+        | `Raw+LightGBM` | lightgbm | 0.7578 ± 0.0424 | 1.1649 ± 0.4360 | 5.4888 ± 3.7533 † | 0.3977 ± 0.2435 | 0.4703 ± 0.2716 | 0.0019 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "heavy_tail"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.8981 ± 0.0150 | 0.7832 ± 0.0359 | **1.2753 ± 0.2083** † | **0.1398 ± 0.0131** | 0.8435 ± 0.0184 | 0.0208 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9003 ± 0.0168 | 0.7914 ± 0.0231 | 1.2770 ± 0.2146 † | - | 0.8509 ± 0.0182 | 0.0390 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9033 ± 0.0181 | 0.7989 ± 0.0100 | 1.2802 ± 0.2102 † | 0.1399 ± 0.0133 | 0.8510 ± 0.0165 | 0.1868 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9047 ± 0.0157 | 0.7992 ± 0.0098 | 1.2802 ± 0.2102 † | 0.1399 ± 0.0133 | 0.8510 ± 0.0165 | 0.4776 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9011 ± 0.0140 | 0.7904 ± 0.0083 | 1.2804 ± 0.2125 † | 0.1398 ± 0.0133 | 0.8433 ± 0.0153 | 0.0020 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.8983 ± 0.0138 | 0.7915 ± 0.0007 | 1.2807 ± 0.2132 † | - | 0.8406 ± 0.0106 | 0.0328 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9164 ± 0.0178 | 0.7840 ± 0.0118 | 1.3162 ± 0.2440 † | 0.1409 ± 0.0136 | 0.8503 ± 0.0274 | 0.0298 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9164 ± 0.0178 | 0.7840 ± 0.0118 | 1.3162 ± 0.2440 † | 0.1409 ± 0.0136 | 0.8503 ± 0.0274 | 0.1016 |
+        | `tr_CQR+TabPFN` | torchregress | 0.8947 ± 0.0106 | 0.7470 ± 0.0126 | 1.3166 ± 0.2470 † | - | 0.8354 ± 0.0157 | 0.0064 |
+        | `Raw+TabPFN` | tabpfn | 0.9119 ± 0.0097 | 0.7667 ± 0.0148 | 1.3172 ± 0.2467 † | 0.1409 ± 0.0134 | 0.8405 ± 0.0213 | 9.341e-04 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.8961 ± 0.0104 | 0.7180 ± 0.0187 | 1.3252 ± 0.2429 † | 0.1411 ± 0.0134 | 0.8304 ± 0.0131 | 0.0061 |
+        | `tr_DCP+TabPFN` | torchregress | 0.8967 ± 0.0101 | 0.7129 ± 0.0128 | 1.3318 ± 0.2545 † | - | 0.8278 ± 0.0161 | 0.0081 |
+        | `Raw+TabDPT` | tabdpt | 0.9153 ± 0.0076 | 0.8099 ± 0.0071 | 1.3659 ± 0.2594 † | 0.1452 ± 0.0143 | 0.8290 ± 0.0270 | 0.0012 |
+        | `Raw+TabICL` | tabicl | 0.9092 ± 0.0112 | 0.8546 ± 0.0188 | 1.3659 ± 0.2439 † | 0.1487 ± 0.0138 | 0.8454 ± 0.0305 | 0.0010 |
+        | `Raw+LightGBM` | lightgbm | 0.8297 ± 0.0187 | 0.6649 ± 0.0200 | 1.8265 ± 0.3632 † | 0.1662 ± 0.0182 | 0.6644 ± 0.0097 | 0.0019 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "imbalance"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `Raw+TabPFN` | tabpfn | 0.8861 ± 0.0113 | 0.6844 ± 0.0535 | **0.9875 ± 0.1583** † | 0.1253 ± 0.0145 | 0.8003 ± 0.0042 | 0.0011 |
+        | `tr_VTS+TabPFN` | torchregress | 0.8856 ± 0.0111 | 0.6799 ± 0.0605 | 0.9878 ± 0.1576 † | 0.1253 ± 0.0145 | 0.7982 ± 0.0083 | 0.0278 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.8856 ± 0.0111 | 0.6799 ± 0.0605 | 0.9878 ± 0.1576 † | 0.1253 ± 0.0145 | 0.7982 ± 0.0083 | 0.0990 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.8806 ± 0.0106 | 0.6753 ± 0.0564 | 0.9886 ± 0.1599 † | **0.1251 ± 0.0145** | 0.7983 ± 0.0051 | 0.0062 |
+        | `tr_CQR+TabPFN` | torchregress | 0.8828 ± 0.0180 | 0.6782 ± 0.0430 | 0.9898 ± 0.1613 † | - | 0.7968 ± 0.0150 | 0.0066 |
+        | `tr_DCP+TabPFN` | torchregress | 0.8822 ± 0.0192 | 0.6728 ± 0.0341 | 0.9985 ± 0.1756 † | - | 0.7968 ± 0.0150 | 0.0084 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.8836 ± 0.0111 | 0.6993 ± 0.0419 | 1.0030 ± 0.1352 † | 0.1255 ± 0.0138 | 0.8031 ± 0.0176 | 0.0176 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.8900 ± 0.0124 | 0.7148 ± 0.0510 | 1.0096 ± 0.1373 † | 0.1257 ± 0.0136 | 0.8102 ± 0.0086 | 0.4200 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.8903 ± 0.0123 | 0.7165 ± 0.0484 | 1.0097 ± 0.1372 † | 0.1258 ± 0.0136 | 0.8123 ± 0.0056 | 0.1549 |
+        | `Raw+KumoTabular` | structured-data-models | 0.8872 ± 0.0136 | 0.7046 ± 0.0304 | 1.0106 ± 0.1406 † | 0.1258 ± 0.0135 | 0.8130 ± 0.0129 | 0.0015 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.8839 ± 0.0138 | 0.6981 ± 0.0336 | 1.0116 ± 0.1411 † | - | 0.8100 ± 0.0052 | 0.0306 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.8822 ± 0.0138 | 0.6925 ± 0.0335 | 1.0143 ± 0.1426 † | - | 0.8018 ± 0.0061 | 0.0359 |
+        | `Raw+TabDPT` | tabdpt | 0.8828 ± 0.0135 | 0.6961 ± 0.0537 | 1.1316 ± 0.1903 † | 0.1323 ± 0.0122 | 0.7941 ± 0.0198 | 9.648e-04 |
+        | `Raw+TabICL` | tabicl | 0.8853 ± 0.0198 | 0.7996 ± 0.0363 | 1.2230 ± 0.1713 † | 0.1468 ± 0.0185 | 0.8091 ± 0.0304 | 0.0011 |
+        | `Raw+LightGBM` | lightgbm | 0.7386 ± 0.0207 | 0.6962 ± 0.0126 | 2.1738 ± 0.4648 † | 0.1899 ± 0.0281 | 0.4295 ± 0.0587 | 0.0019 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "noise_all"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_DCP+KumoTabular` | torchregress | 0.8919 ± 0.0027 | 1.1496 ± 0.0666 | **1.5592 ± 0.1241** † | - | 0.7793 ± 0.0110 | 0.0393 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.8892 ± 0.0000 | 1.1472 ± 0.0654 | 1.5594 ± 0.1218 † | 0.1962 ± 0.0151 | 0.7719 ± 0.0152 | 0.0206 |
+        | `Raw+KumoTabular` | structured-data-models | 0.8975 ± 0.0052 | 1.1768 ± 0.0732 | 1.5595 ± 0.1241 † | **0.1960 ± 0.0151** | 0.7852 ± 0.0129 | 0.0014 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.8914 ± 0.0024 | 1.1609 ± 0.0647 | 1.5602 ± 0.1247 † | - | 0.7696 ± 0.0112 | 0.0315 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.8953 ± 0.0092 | 1.1790 ± 0.0659 | 1.5607 ± 0.1232 † | 0.1960 ± 0.0151 | 0.7816 ± 0.0281 | 0.1930 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.8953 ± 0.0092 | 1.1790 ± 0.0659 | 1.5607 ± 0.1232 † | 0.1960 ± 0.0151 | 0.7816 ± 0.0281 | 0.6204 |
+        | `tr_DCP+TabPFN` | torchregress | 0.8897 ± 0.0039 | 1.1597 ± 0.0700 | 1.5700 ± 0.1182 † | - | 0.7677 ± 0.0084 | 0.0089 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.8933 ± 0.0022 | 1.1697 ± 0.0650 | 1.5707 ± 0.1158 † | 0.1972 ± 0.0149 | 0.7812 ± 0.0153 | 0.0069 |
+        | `Raw+TabPFN` | tabpfn | 0.9011 ± 0.0017 | 1.2114 ± 0.0597 | 1.5721 ± 0.1182 † | 0.1971 ± 0.0151 | 0.7838 ± 0.0197 | 0.0011 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9022 ± 0.0055 | 1.2175 ± 0.0397 | 1.5735 ± 0.1167 † | 0.1971 ± 0.0150 | 0.7896 ± 0.0212 | 0.0333 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9022 ± 0.0055 | 1.2175 ± 0.0397 | 1.5735 ± 0.1167 † | 0.1971 ± 0.0150 | 0.7896 ± 0.0212 | 0.1111 |
+        | `tr_CQR+TabPFN` | torchregress | 0.8892 ± 0.0051 | 1.1771 ± 0.0650 | 1.5738 ± 0.1177 † | - | 0.7493 ± 0.0203 | 0.0070 |
+        | `Raw+TabDPT` | tabdpt | 0.8936 ± 0.0049 | 1.2054 ± 0.0523 | 1.5906 ± 0.1308 † | 0.1995 ± 0.0146 | 0.7639 ± 0.0249 | 9.584e-04 |
+        | `Raw+TabICL` | tabicl | 0.9019 ± 0.0061 | 1.2298 ± 0.0574 | 1.5955 ± 0.1124 † | 0.2006 ± 0.0141 | 0.7924 ± 0.0202 | 0.0010 |
+        | `Raw+LightGBM` | lightgbm | 0.8136 ± 0.0046 | 1.0429 ± 0.0460 | 1.9114 ± 0.2452 † | 0.2177 ± 0.0184 | 0.5208 ± 0.0302 | 0.0018 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "noise_test"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.9447 ± 0.0135 | 1.6791 ± 0.0874 | **1.9079 ± 0.0377** | **0.2341 ± 0.0153** | 0.8642 ± 0.0510 | 0.0061 |
+        | `tr_DCP+TabPFN` | torchregress | 0.9469 ± 0.0110 | 1.7053 ± 0.0437 | 1.9154 ± 0.0417 | - | 0.8774 ± 0.0410 | 0.0093 |
+        | `tr_CQR+TabPFN` | torchregress | 0.9525 ± 0.0101 | 1.7855 ± 0.0344 | 1.9670 ± 0.0349 | - | 0.8894 ± 0.0490 | 0.0072 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9519 ± 0.0190 | 1.7936 ± 0.0937 | 1.9762 ± 0.0540 | 0.2354 ± 0.0146 | 0.8888 ± 0.0618 | 0.1048 |
+        | `Raw+TabPFN` | tabpfn | 0.9556 ± 0.0097 | 1.8028 ± 0.0357 | 1.9764 ± 0.0360 | 0.2352 ± 0.0148 | 0.8974 ± 0.0473 | 0.0011 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9522 ± 0.0186 | 1.7952 ± 0.0909 | 1.9769 ± 0.0528 | 0.2354 ± 0.0146 | 0.8888 ± 0.0618 | 0.0286 |
+        | `tr_IsoMean+VTS+TabPFN` | torchregress | 0.9553 ± 0.0104 | 1.8221 ± 0.0351 | 1.9995 ± 0.0123 | 0.2376 ± 0.0146 | 0.8871 ± 0.0544 | 0.0368 |
+        | `tr_CQR+LightGBM` | torchregress | 0.8131 ± 0.0336 | 1.3366 ± 0.1166 | 2.1581 ± 0.1422 † | - | 0.6442 ± 0.0740 | 0.0068 |
+        | `tr_PITRecal+LightGBM` | torchregress | 0.8317 ± 0.0228 | 1.4932 ± 0.2124 | 2.1625 ± 0.1373 † | 0.3299 ± 0.0287 | 0.6123 ± 0.0777 | 0.0062 |
+        | `tr_DCP+LightGBM` | torchregress | 0.8319 ± 0.0272 | 1.5184 ± 0.1780 | 2.1691 ± 0.1123 † | - | 0.5968 ± 0.0944 | 0.0101 |
+        | `tr_PITRecal+TabDPT` | torchregress | 0.9544 ± 0.0116 | 1.9859 ± 0.2226 | 2.1890 ± 0.1573 † | 0.2533 ± 0.0184 | 0.9111 ± 0.0316 | 0.0070 |
+        | `tr_VTS+LightGBM` | torchregress | 0.7911 ± 0.0454 | 1.3062 ± 0.1448 | 2.2152 ± 0.1184 † | 0.3367 ± 0.0260 | 0.5982 ± 0.1113 | 0.0307 |
+        | `Raw+LightGBM` | lightgbm | 0.7533 ± 0.0376 | 1.2262 ± 0.1156 | 2.2842 ± 0.1643 † | 0.3381 ± 0.0266 | 0.5383 ± 0.1049 | 0.0020 |
+        | `Raw+TabDPT` | tabdpt | 0.9592 ± 0.0079 | 2.1218 ± 0.1596 | 2.2867 ± 0.1192 † | 0.2539 ± 0.0165 | 0.9184 ± 0.0291 | 0.0011 |
+        | `Raw+TabICL` | tabicl | 0.9950 ± 0.0030 | 9.9148 ± 0.6380 | 9.9368 ± 0.6211 † | 0.7528 ± 0.0799 | 0.9863 ± 0.0045 | 0.0014 |
+        | `Raw+KumoTabular` | structured-data-models | 1.0000 ± 0.0000 | 14.6225 ± 4.5076 | 14.6225 ± 4.5076 † | 0.6357 ± 0.2617 | 1.0000 ± 0.0000 | 0.0012 |
+
+        _Best 16 of 64 methods by IntervalScore shown._
+
+    === "outliers"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_DCP+TabPFN` | torchregress | 0.9506 ± 0.0099 | 0.8079 ± 0.0596 | **0.9511 ± 0.1127** † | - | 0.9071 ± 0.0227 | 0.0093 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.9489 ± 0.0104 | 0.8089 ± 0.0764 | 0.9519 ± 0.1228 † | **0.1200 ± 0.0131** | 0.9013 ± 0.0223 | 0.0073 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.9456 ± 0.0142 | 0.7966 ± 0.0294 | 0.9536 ± 0.0976 † | 0.1217 ± 0.0107 | 0.8970 ± 0.0228 | 0.0223 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9481 ± 0.0086 | 0.8129 ± 0.0431 | 0.9616 ± 0.0961 † | - | 0.9118 ± 0.0094 | 0.0425 |
+        | `tr_CQR+TabPFN` | torchregress | 0.9489 ± 0.0054 | 0.9762 ± 0.1093 | 1.1010 ± 0.1204 † | - | 0.9047 ± 0.0161 | 0.0075 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9706 ± 0.0113 | 1.0476 ± 0.1371 | 1.1433 ± 0.1324 † | 0.1205 ± 0.0129 | 0.9437 ± 0.0164 | 0.0757 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9692 ± 0.0121 | 1.0508 ± 0.1362 | 1.1471 ± 0.1324 † | 0.1205 ± 0.0130 | 0.9437 ± 0.0164 | 0.0346 |
+        | `Raw+TabPFN` | tabpfn | 0.9733 ± 0.0098 | 1.0839 ± 0.1276 | 1.1690 ± 0.1314 † | 0.1210 ± 0.0132 | 0.9519 ± 0.0074 | 0.0011 |
+        | `tr_Mondrian+KumoTabular` | torchregress | 0.9556 ± 0.0205 | 1.0105 ± 0.0430 | 1.2023 ± 0.1010 † | - | 0.9075 ± 0.0447 | 0.0033 |
+        | `tr_Mondrian+TabPFN` | torchregress | 0.9553 ± 0.0142 | 1.0507 ± 0.0239 | 1.2258 ± 0.1058 † | - | 0.9053 ± 0.0261 | 0.0033 |
+        | `tr_DCP+TabDPT` | torchregress | 0.9428 ± 0.0155 | 1.0928 ± 0.0466 | 1.2326 ± 0.0664 † | - | 0.8713 ± 0.0161 | 0.0091 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9536 ± 0.0138 | 1.1341 ± 0.0223 | 1.2458 ± 0.0462 | - | 0.9211 ± 0.0119 | 0.0349 |
+        | `Raw+TabDPT` | tabdpt | 0.9539 ± 0.0079 | 1.2224 ± 0.0684 | 1.3341 ± 0.1071 † | 0.1247 ± 0.0112 | 0.8823 ± 0.0106 | 0.0011 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9806 ± 0.0071 | 1.2937 ± 0.0430 | 1.3614 ± 0.0511 | 0.1238 ± 0.0120 | 0.9516 ± 0.0219 | 0.0016 |
+        | `Raw+TabICL` | tabicl | 0.9625 ± 0.0133 | 1.4242 ± 0.0141 | 1.5321 ± 0.0514 | 0.1307 ± 0.0137 | 0.9219 ± 0.0225 | 0.0012 |
+        | `Raw+LightGBM` | lightgbm | 0.9281 ± 0.0051 | 1.8998 ± 0.0340 | 2.1945 ± 0.0984 | 0.1546 ± 0.0158 | 0.8388 ± 0.0433 | 0.0021 |
+
+        _Best 16 of 64 methods by IntervalScore shown._
+
+    === "shift"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_WeightedCQR+KumoTabular` | torchregress | 0.9247 ± 0.0294 | 0.9130 ± 0.2981 | **1.1627 ± 0.3058** † | - | 0.8071 ± 0.1222 | 0.0371 |
+        | `tr_WeightedCQR+TabPFN` | torchregress | 0.9092 ± 0.0088 | 0.8975 ± 0.2751 | 1.1689 ± 0.3044 † | - | 0.7426 ± 0.0758 | 0.0115 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9078 ± 0.0084 | 0.8886 ± 0.2933 | 1.1929 ± 0.3302 † | - | 0.7597 ± 0.0647 | 0.0466 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.9089 ± 0.0100 | 0.8945 ± 0.2962 | 1.1950 ± 0.3321 † | 0.1510 ± 0.0446 | 0.7597 ± 0.0647 | 0.0237 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9047 ± 0.0104 | 0.8929 ± 0.3009 | 1.1956 ± 0.3345 † | - | 0.7597 ± 0.0647 | 0.0362 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9194 ± 0.0106 | 0.9241 ± 0.2978 | 1.1965 ± 0.3339 † | 0.1514 ± 0.0450 | 0.7597 ± 0.0647 | 0.2142 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9194 ± 0.0106 | 0.9241 ± 0.2978 | 1.1965 ± 0.3339 † | 0.1514 ± 0.0450 | 0.7597 ± 0.0647 | 0.6328 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9086 ± 0.0138 | 0.8992 ± 0.2939 | 1.1966 ± 0.3351 † | 0.1514 ± 0.0450 | 0.7597 ± 0.0647 | 0.0012 |
+        | `tr_DCP+TabPFN` | torchregress | 0.9072 ± 0.0067 | 0.9209 ± 0.3048 | 1.2077 ± 0.3343 † | - | 0.7409 ± 0.0178 | 0.0099 |
+        | `tr_CQR+TabPFN` | torchregress | 0.9089 ± 0.0096 | 0.9388 ± 0.3183 | 1.2151 ± 0.3421 † | - | 0.7409 ± 0.0178 | 0.0073 |
+        | `tr_Normalized+KumoTabular` | torchregress | 0.9153 ± 0.0076 | 0.9167 ± 0.3067 | 1.2163 ± 0.3460 † | - | 0.7692 ± 0.0484 | 0.0110 |
+        | `Raw+TabPFN` | tabpfn | 0.9122 ± 0.0116 | 0.9485 ± 0.3191 | 1.2165 ± 0.3433 † | 0.1490 ± 0.0425 | 0.7501 ± 0.0074 | 0.0011 |
+        | `Raw+TabICL` | tabicl | 0.9039 ± 0.0083 | 0.9989 ± 0.3238 | 1.7248 ± 0.7344 † | 0.1915 ± 0.0729 | 0.7608 ± 0.0528 | 0.0012 |
+        | `Raw+TabDPT` | tabdpt | 0.9061 ± 0.0128 | 0.8910 ± 0.2556 | 1.7425 ± 0.7828 † | 0.1770 ± 0.0634 | 0.7011 ± 0.0300 | 0.0012 |
+        | `Raw+LightGBM` | lightgbm | 0.8047 ± 0.0225 | 0.8789 ± 0.2285 | 2.8232 ± 1.5275 † | 0.2453 ± 0.1102 | 0.5795 ± 0.1092 | 0.0021 |
+
+        _Best 15 of 78 methods by IntervalScore shown._
+
+=== "insurance_claims"
+
+    === "clean"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_CQR+KumoTabular` | torchregress | 0.8956 ± 0.0082 | 1.8568 ± 0.5446 | **3.9408 ± 0.2296** † | - | 0.0061 ± 0.0105 | 0.0355 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9522 ± 0.0048 | 1.8597 ± 0.5449 | 3.9422 ± 0.2295 † | 0.2053 ± 0.0098 | 0.0061 ± 0.0105 | 0.0020 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9519 ± 0.0046 | 1.8577 ± 0.5437 | 3.9422 ± 0.2295 † | 0.2053 ± 0.0098 | 0.0000 ± 0.0000 | 0.2692 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9519 ± 0.0046 | 1.8576 ± 0.5439 | 3.9423 ± 0.2294 † | **0.2053 ± 0.0098** | 0.0000 ± 0.0000 | 0.8820 |
+        | `Raw+LightGBM` | lightgbm | 0.9528 ± 0.0046 | 1.2531 ± 0.8767 | 4.1019 ± 0.3621 † | 0.2133 ± 0.0098 | 0.0173 ± 0.0182 | 0.0017 |
+        | `tr_CQR+LightGBM` | torchregress | 0.9528 ± 0.0046 | 1.2531 ± 0.8767 | 4.1019 ± 0.3621 † | - | 0.0173 ± 0.0182 | 0.0063 |
+        | `tr_VTS+LightGBM` | torchregress | 0.9528 ± 0.0046 | 1.2531 ± 0.8767 | 4.1019 ± 0.3621 † | 0.2133 ± 0.0098 | 0.0173 ± 0.0182 | 0.0688 |
+        | `tr_VTS_Floor_Robust+LightGBM` | torchregress | 0.9528 ± 0.0046 | 1.2531 ± 0.8767 | 4.1019 ± 0.3621 † | 0.2133 ± 0.0098 | 0.0173 ± 0.0182 | 0.1772 |
+        | `tr_CQR+TabDPT` | torchregress | 0.8936 ± 0.0104 | 1.0957 ± 0.1780 | 4.1243 ± 0.3639 † | - | 0.0303 ± 0.0525 | 0.0074 |
+        | `Raw+TabDPT` | tabdpt | 0.9533 ± 0.0060 | 1.1142 ± 0.1773 | 4.1330 ± 0.3631 † | 0.2084 ± 0.0099 | 0.0303 ± 0.0525 | 0.0010 |
+        | `tr_VTS+TabDPT` | torchregress | 0.9539 ± 0.0065 | 1.1331 ± 0.1828 | 4.1357 ± 0.3645 † | 0.2078 ± 0.0099 | 0.0425 ± 0.0584 | 0.0393 |
+        | `tr_VTS_Floor_Robust+TabDPT` | torchregress | 0.9539 ± 0.0065 | 1.1331 ± 0.1828 | 4.1357 ± 0.3645 † | 0.2078 ± 0.0099 | 0.0425 ± 0.0584 | 0.1423 |
+        | `Raw+TabICL` | tabicl | 0.9469 ± 0.0024 | 1.0070 ± 0.2382 | 4.1400 ± 0.3315 † | 0.2083 ± 0.0107 | 0.0173 ± 0.0182 | 0.0012 |
+        | `Raw+TabPFN` | tabpfn | 0.9519 ± 0.0046 | 0.0792 ± 0.0330 | 4.2812 ± 0.2505 † | 0.2082 ± 0.0104 | 0.0000 ± 0.0000 | 0.0013 |
+
+        _Best 14 of 64 methods by IntervalScore shown._
+
+    === "extrapolate"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `Raw+LightGBM` | lightgbm | 0.9483 ± 0.0060 | 1.4156 ± 0.2501 | **4.2902 ± 0.3402** † | 0.2401 ± 0.0338 | 0.0407 ± 0.0559 | 0.0022 |
+        | `tr_CQR+LightGBM` | torchregress | 0.9483 ± 0.0060 | 1.4156 ± 0.2501 | **4.2902 ± 0.3402** † | - | 0.0407 ± 0.0559 | 0.0081 |
+        | `tr_VTS+LightGBM` | torchregress | 0.9483 ± 0.0060 | 1.4156 ± 0.2501 | **4.2902 ± 0.3402** † | 0.2401 ± 0.0338 | 0.0407 ± 0.0559 | 0.0820 |
+        | `tr_VTS_Floor_Robust+LightGBM` | torchregress | 0.9483 ± 0.0060 | 1.4156 ± 0.2501 | **4.2902 ± 0.3402** † | 0.2401 ± 0.0338 | 0.0407 ± 0.0559 | 0.1881 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.8742 ± 0.0406 | 1.8152 ± 0.4590 | 4.4468 ± 0.2931 † | **0.2301 ± 0.0318** | 0.0429 ± 0.0742 | 0.0220 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.7708 ± 0.1208 | 1.9125 ± 0.9249 | 4.4572 ± 0.4675 † | 0.2307 ± 0.0327 | 0.1550 ± 0.1684 | 0.0090 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.8703 ± 0.0615 | 1.7661 ± 0.3188 | 4.4687 ± 0.3494 † | - | 0.0476 ± 0.0825 | 0.0341 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9489 ± 0.0043 | 1.7665 ± 0.3181 | 4.4696 ± 0.3494 † | 0.2305 ± 0.0315 | 0.0476 ± 0.0825 | 0.2674 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9489 ± 0.0043 | 1.7665 ± 0.3181 | 4.4696 ± 0.3494 † | 0.2305 ± 0.0315 | 0.0476 ± 0.0825 | 1.0871 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9489 ± 0.0043 | 1.7689 ± 0.3187 | 4.4698 ± 0.3492 † | 0.2305 ± 0.0315 | 0.0476 ± 0.0825 | 0.0017 |
+        | `tr_PITRecal+TabICL` | torchregress | 0.8519 ± 0.0588 | 1.6740 ± 0.1121 | 4.4930 ± 0.4810 † | 0.2324 ± 0.0328 | 0.0824 ± 0.0739 | 0.0146 |
+        | `tr_PITRecal+LightGBM` | torchregress | 0.9825 ± 0.0274 | 3.8675 ± 0.8049 | 4.5206 ± 0.1326 | 0.2317 ± 0.0311 | 0.6863 ± 0.4911 | 0.0324 |
+        | `Raw+TabICL` | tabicl | 0.9383 ± 0.0058 | 1.1556 ± 0.1639 | 4.5585 ± 0.5132 † | 0.2348 ± 0.0332 | 0.0238 ± 0.0412 | 0.0010 |
+        | `Raw+TabDPT` | tabdpt | 0.9475 ± 0.0051 | 1.1150 ± 0.2283 | 4.6059 ± 0.4967 † | 0.2335 ± 0.0323 | 0.0249 ± 0.0293 | 0.0011 |
+        | `Raw+TabPFN` | tabpfn | 0.9469 ± 0.0048 | 0.2940 ± 0.2210 | 4.7043 ± 0.5290 † | 0.2334 ± 0.0325 | 0.0143 ± 0.0247 | 9.862e-04 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "heavy_tail"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_CQR+KumoTabular` | torchregress | 0.8992 ± 0.0066 | 1.1504 ± 0.3088 | **3.2080 ± 0.1302** | - | 0.0489 ± 0.0424 | 0.0348 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9542 ± 0.0065 | 1.1525 ± 0.3086 | 3.2089 ± 0.1304 | 0.1639 ± 0.0109 | 0.0489 ± 0.0424 | 0.0013 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9542 ± 0.0065 | 1.1533 ± 0.3086 | 3.2089 ± 0.1303 | 0.1639 ± 0.0109 | 0.0489 ± 0.0424 | 0.2221 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9542 ± 0.0065 | 1.1532 ± 0.3086 | 3.2089 ± 0.1304 | **0.1639 ± 0.0109** | 0.0489 ± 0.0424 | 0.8937 |
+        | `Raw+LightGBM` | lightgbm | 0.9547 ± 0.0063 | 0.8869 ± 0.5746 | 3.2244 ± 0.0971 | 0.1696 ± 0.0117 | 0.0589 ± 0.0766 | 0.0019 |
+        | `tr_CQR+LightGBM` | torchregress | 0.9547 ± 0.0063 | 0.8869 ± 0.5746 | 3.2244 ± 0.0971 | - | 0.0589 ± 0.0766 | 0.0071 |
+        | `tr_VTS+LightGBM` | torchregress | 0.9547 ± 0.0063 | 0.8869 ± 0.5746 | 3.2244 ± 0.0971 | 0.1696 ± 0.0117 | 0.0589 ± 0.0766 | 0.0783 |
+        | `tr_VTS_Floor_Robust+LightGBM` | torchregress | 0.9547 ± 0.0063 | 0.8869 ± 0.5746 | 3.2244 ± 0.0971 | 0.1696 ± 0.0117 | 0.0589 ± 0.0766 | 0.3115 |
+        | `tr_CQR+TabDPT` | torchregress | 0.8936 ± 0.0076 | 1.1199 ± 0.3740 | 3.2435 ± 0.0746 | - | 0.0547 ± 0.0792 | 0.0097 |
+        | `Raw+TabDPT` | tabdpt | 0.9544 ± 0.0072 | 1.1387 ± 0.3761 | 3.2524 ± 0.0755 | 0.1677 ± 0.0107 | 0.0547 ± 0.0792 | 0.0011 |
+        | `tr_VTS+TabDPT` | torchregress | 0.9544 ± 0.0072 | 1.1645 ± 0.3804 | 3.2553 ± 0.0733 | 0.1668 ± 0.0105 | 0.0547 ± 0.0792 | 0.0429 |
+        | `tr_VTS_Floor_Robust+TabDPT` | torchregress | 0.9544 ± 0.0072 | 1.1645 ± 0.3804 | 3.2553 ± 0.0733 | 0.1668 ± 0.0105 | 0.0547 ± 0.0792 | 0.1405 |
+        | `Raw+TabICL` | tabicl | 0.9556 ± 0.0079 | 0.8418 ± 0.2838 | 3.3048 ± 0.1165 | 0.1658 ± 0.0102 | 0.0906 ± 0.0740 | 0.0011 |
+        | `Raw+TabPFN` | tabpfn | 0.9519 ± 0.0046 | 0.0650 ± 0.0400 | 3.3980 ± 0.2276 † | 0.1653 ± 0.0114 | 0.0000 ± 0.0000 | 0.0010 |
+
+        _Best 14 of 64 methods by IntervalScore shown._
+
+    === "imbalance"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_CQR+TabDPT` | torchregress | 0.8706 ± 0.0106 | 0.0200 ± 0.0103 | **4.2924 ± 0.2331** † | - | 0.0000 ± 0.0000 | 0.0076 |
+        | `Raw+TabDPT` | tabdpt | 0.9519 ± 0.0046 | 0.0220 ± 0.0102 | 4.2934 ± 0.2328 † | 0.2159 ± 0.0116 | 0.0000 ± 0.0000 | 0.0010 |
+        | `tr_VTS+TabDPT` | torchregress | 0.9519 ± 0.0046 | 0.0235 ± 0.0113 | 4.2940 ± 0.2333 † | 0.2158 ± 0.0116 | 0.0000 ± 0.0000 | 0.0657 |
+        | `tr_VTS_Floor_Robust+TabDPT` | torchregress | 0.9519 ± 0.0046 | 0.0245 ± 0.0097 | 4.2945 ± 0.2341 † | 0.2158 ± 0.0116 | 0.0000 ± 0.0000 | 0.1271 |
+        | `tr_DCP+TabDPT` | torchregress | 0.8722 ± 0.0118 | 0.0077 ± 0.0037 | 4.2978 ± 0.2296 † | - | 0.0000 ± 0.0000 | 0.0119 |
+        | `tr_PITRecal+LightGBM` | torchregress | 0.9519 ± 0.0046 | 0.0353 ± 0.0076 | 4.3028 ± 0.2189 † | 0.2137 ± 0.0110 | 0.0000 ± 0.0000 | 0.0371 |
+        | `tr_DCP+LightGBM` | torchregress | 0.9519 ± 0.0046 | 4.694e-16 ± 6.601e-17 | 4.3091 ± 0.2122 | - | 0.0000 ± 0.0000 | 0.0148 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.8647 ± 0.0080 | 1.789e-04 ± 1.992e-05 | 4.3092 ± 0.2121 | **0.2133 ± 0.0112** | 0.0000 ± 0.0000 | 0.0317 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.8447 ± 0.0114 | 5.378e-05 ± 2.517e-05 | 4.3092 ± 0.2121 | 0.2150 ± 0.0096 | 0.0000 ± 0.0000 | 0.0098 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.8708 ± 0.0093 | 5.784e-04 ± 2.870e-04 | 4.3093 ± 0.2121 | - | 0.0000 ± 0.0000 | 0.0352 |
+        | `tr_CQR+TabPFN` | torchregress | 0.8586 ± 0.0047 | 2.993e-04 ± 2.492e-04 | 4.3093 ± 0.2124 | - | 0.0000 ± 0.0000 | 0.0090 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.8628 ± 0.0138 | 2.770e-04 ± 1.003e-04 | 4.3093 ± 0.2121 | - | 0.0000 ± 0.0000 | 0.0443 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9519 ± 0.0046 | 0.0011 ± 0.0004 | 4.3095 ± 0.2120 | 0.2148 ± 0.0111 | 0.0000 ± 0.0000 | 0.0013 |
+        | `Raw+LightGBM` | lightgbm | 0.9525 ± 0.0043 | 0.0893 ± 0.0170 | 4.3099 ± 0.2359 † | 0.2137 ± 0.0104 | 0.0113 ± 0.0098 | 0.0021 |
+        | `Raw+TabPFN` | tabpfn | 0.9519 ± 0.0046 | 0.0018 ± 0.0002 | 4.3101 ± 0.2121 | 0.2146 ± 0.0109 | 0.0000 ± 0.0000 | 0.0011 |
+        | `Raw+TabICL` | tabicl | 0.9500 ± 0.0044 | 0.0289 ± 0.0213 | 4.3157 ± 0.2115 | 0.2157 ± 0.0105 | 0.0000 ± 0.0000 | 0.0012 |
+
+        _Best 16 of 64 methods by IntervalScore shown._
+
+    === "noise_all"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_CQR+TabDPT` | torchregress | 0.8992 ± 0.0145 | 1.1687 ± 0.2030 | **4.1915 ± 0.1447** | - | 0.0000 ± 0.0000 | 0.0071 |
+        | `Raw+TabDPT` | tabdpt | 0.9519 ± 0.0046 | 1.1891 ± 0.2035 | 4.2018 ± 0.1443 | 0.2081 ± 0.0091 | 0.0000 ± 0.0000 | 0.0011 |
+        | `tr_VTS+TabDPT` | torchregress | 0.9519 ± 0.0046 | 1.2078 ± 0.2087 | 4.2036 ± 0.1441 | 0.2076 ± 0.0091 | 0.0000 ± 0.0000 | 0.0346 |
+        | `tr_VTS_Floor_Robust+TabDPT` | torchregress | 0.9519 ± 0.0046 | 1.2064 ± 0.2094 | 4.2040 ± 0.1439 | 0.2076 ± 0.0091 | 0.0000 ± 0.0000 | 0.1429 |
+        | `Raw+TabICL` | tabicl | 0.9175 ± 0.0079 | 1.4329 ± 0.3769 | 4.2305 ± 0.1837 | 0.2082 ± 0.0096 | 0.0061 ± 0.0105 | 0.0011 |
+        | `tr_CQR+TabICL` | torchregress | 0.9039 ± 0.0111 | 1.4324 ± 0.3769 | 4.2305 ± 0.1837 | - | 0.0061 ± 0.0105 | 0.0099 |
+        | `tr_VTS+TabICL` | torchregress | 0.9406 ± 0.0063 | 1.4371 ± 0.3795 | 4.2308 ± 0.1836 | 0.2081 ± 0.0096 | 0.0061 ± 0.0105 | 0.0472 |
+        | `tr_VTS_Floor_Robust+TabICL` | torchregress | 0.9406 ± 0.0063 | 1.4371 ± 0.3795 | 4.2308 ± 0.1836 | 0.2081 ± 0.0096 | 0.0061 ± 0.0105 | 0.1756 |
+        | `tr_DCP+TabICL` | torchregress | 0.9044 ± 0.0099 | 0.6325 ± 0.3365 | 4.2521 ± 0.2314 † | - | 0.0000 ± 0.0000 | 0.0177 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9028 ± 0.0104 | 2.0344 ± 0.6812 | 4.2902 ± 0.1025 | - | 0.0000 ± 0.0000 | 0.0319 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9519 ± 0.0046 | 2.0347 ± 0.6806 | 4.2913 ± 0.1027 | 0.2063 ± 0.0092 | 0.0000 ± 0.0000 | 0.2909 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9519 ± 0.0046 | 2.0346 ± 0.6806 | 4.2913 ± 0.1027 | **0.2063 ± 0.0092** | 0.0000 ± 0.0000 | 1.5718 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9519 ± 0.0046 | 2.0377 ± 0.6808 | 4.2918 ± 0.1025 | 0.2064 ± 0.0091 | 0.0000 ± 0.0000 | 0.0013 |
+        | `Raw+LightGBM` | lightgbm | 0.9525 ± 0.0052 | 1.2921 ± 0.1557 | 4.2956 ± 0.2039 | 0.2271 ± 0.0110 | 0.0123 ± 0.0214 | 0.0026 |
+        | `Raw+TabPFN` | tabpfn | 0.9519 ± 0.0046 | 0.0200 ± 0.0126 | 4.3149 ± 0.2177 † | 0.2090 ± 0.0102 | 0.0000 ± 0.0000 | 0.0011 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "noise_test"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_CQR+TabPFN` | torchregress | 0.9519 ± 0.0046 | 0.1699 ± 0.0160 | **4.2934 ± 0.2388** † | - | 0.0000 ± 0.0000 | 0.0076 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9519 ± 0.0046 | 0.1757 ± 0.0154 | 4.2959 ± 0.2377 † | 0.2078 ± 0.0100 | 0.0000 ± 0.0000 | 0.1601 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9519 ± 0.0046 | 0.1757 ± 0.0153 | 4.2960 ± 0.2377 † | 0.2078 ± 0.0100 | 0.0000 ± 0.0000 | 0.0471 |
+        | `Raw+TabPFN` | tabpfn | 0.9519 ± 0.0046 | 0.1764 ± 0.0161 | 4.2968 ± 0.2385 † | **0.2077 ± 0.0100** | 0.0000 ± 0.0000 | 0.0011 |
+        | `tr_DCP+TabPFN` | torchregress | 0.8292 ± 0.2100 | 0.0015 ± 0.0008 | 4.3101 ± 0.2127 | - | 0.0000 ± 0.0000 | 0.0111 |
+        | `tr_DCP+TabDPT` | torchregress | 0.7933 ± 0.2537 | 0.0149 ± 0.0011 | 4.3123 ± 0.2103 | - | 0.0000 ± 0.0000 | 0.0088 |
+        | `tr_CQR+TabDPT` | torchregress | 0.9558 ± 0.0068 | 2.7494 ± 0.5360 | 4.3124 ± 0.0195 | - | 0.0835 ± 0.0705 | 0.0070 |
+        | `Raw+TabDPT` | tabdpt | 0.9558 ± 0.0068 | 2.7678 ± 0.5352 | 4.3227 ± 0.0195 | 0.2101 ± 0.0089 | 0.0835 ± 0.0705 | 0.0013 |
+        | `tr_VTS+TabDPT` | torchregress | 0.9581 ± 0.0077 | 2.8150 ± 0.5519 | 4.3349 ± 0.0250 | 0.2093 ± 0.0090 | 0.1319 ± 0.0744 | 0.0402 |
+        | `tr_VTS_Floor_Robust+TabDPT` | torchregress | 0.9581 ± 0.0077 | 2.8150 ± 0.5519 | 4.3349 ± 0.0250 | 0.2093 ± 0.0090 | 0.1319 ± 0.0744 | 0.1529 |
+        | `Raw+LightGBM` | lightgbm | 0.9544 ± 0.0010 | 1.5701 ± 0.8634 | 4.3553 ± 0.3126 † | 0.2304 ± 0.0232 | 0.0477 ± 0.0675 | 0.0019 |
+        | `tr_CQR+LightGBM` | torchregress | 0.9544 ± 0.0010 | 1.5701 ± 0.8634 | 4.3553 ± 0.3126 † | - | 0.0477 ± 0.0675 | 0.0064 |
+        | `Raw+TabICL` | tabicl | 0.9992 ± 0.0008 | 11.0244 ± 1.7618 | 11.0300 ± 1.7558 † | 1.1179 ± 0.3659 | 0.9817 ± 0.0182 | 0.0012 |
+        | `Raw+KumoTabular` | structured-data-models | 1.0000 ± 0.0000 | 14.1397 ± 3.9272 | 14.1397 ± 3.9272 † | 0.5298 ± 0.0354 | 1.0000 ± 0.0000 | 0.0014 |
+
+        _Best 14 of 64 methods by IntervalScore shown._
+
+    === "outliers"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_DCP+TabDPT` | torchregress | 0.9447 ± 0.0104 | 0.4030 ± 0.6376 | **4.2771 ± 0.2455** † | - | 0.0062 ± 0.0107 | 0.0091 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.9372 ± 0.0057 | 3.6747 ± 0.7289 | 4.2802 ± 0.2936 † | **0.2113 ± 0.0089** | 0.2561 ± 0.1051 | 0.0067 |
+        | `tr_DCP+TabICL` | torchregress | 0.9389 ± 0.0186 | 0.7224 ± 0.7613 | 4.2809 ± 0.2454 † | - | 0.0431 ± 0.0596 | 0.0159 |
+        | `tr_DCP+TabPFN` | torchregress | 0.9439 ± 0.0124 | 0.9729 ± 1.6815 | 4.3058 ± 0.2136 | - | 0.0185 ± 0.0321 | 0.0094 |
+        | `tr_DCP+LightGBM` | torchregress | 0.9517 ± 0.0055 | 0.1942 ± 0.3293 | 4.3693 ± 0.1295 | - | 0.0185 ± 0.0321 | 0.0146 |
+        | `tr_CQR+TabPFN` | torchregress | 0.9436 ± 0.0141 | 3.9355 ± 0.1196 | 4.3865 ± 0.1654 | - | 0.2274 ± 0.1385 | 0.0071 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.9292 ± 0.0096 | 3.9423 ± 0.2285 | 4.3880 ± 0.2327 † | 0.2123 ± 0.0089 | 0.2152 ± 0.1126 | 0.0219 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9639 ± 0.0081 | 3.9562 ± 0.1190 | 4.3969 ± 0.1620 | 0.2140 ± 0.0100 | 0.2542 ± 0.0978 | 0.1452 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9644 ± 0.0072 | 3.9562 ± 0.1193 | 4.3975 ± 0.1623 | 0.2140 ± 0.0100 | 0.2646 ± 0.0826 | 0.0360 |
+        | `Raw+TabPFN` | tabpfn | 0.9631 ± 0.0097 | 3.9539 ± 0.1205 | 4.3979 ± 0.1660 | 0.2140 ± 0.0100 | 0.2387 ± 0.1305 | 0.0010 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9447 ± 0.0135 | 1.3569 ± 2.2247 | 4.4410 ± 0.2677 † | - | 0.0309 ± 0.0535 | 0.0415 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9525 ± 0.0088 | 4.1555 ± 0.1691 | 4.4426 ± 0.1651 | - | 0.4547 ± 0.3069 | 0.0338 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9764 ± 0.0158 | 4.1873 ± 0.1918 | 4.4681 ± 0.1553 | 0.2158 ± 0.0102 | 0.4860 ± 0.3594 | 0.0011 |
+        | `Raw+LightGBM` | lightgbm | 0.9581 ± 0.0049 | 3.1565 ± 0.0475 | 4.5387 ± 0.1256 | 0.2305 ± 0.0090 | 0.1283 ± 0.0194 | 0.0021 |
+        | `Raw+TabICL` | tabicl | 0.9656 ± 0.0087 | 3.4026 ± 0.4262 | 4.8658 ± 0.1270 | 0.2258 ± 0.0065 | 0.2894 ± 0.1142 | 0.0012 |
+        | `Raw+TabDPT` | tabdpt | 0.9850 ± 0.0126 | 4.5189 ± 0.5712 | 5.0000 ± 0.0694 | 0.2269 ± 0.0067 | 0.6846 ± 0.2768 | 0.0011 |
+
+        _Best 16 of 64 methods by IntervalScore shown._
+
+    === "shift"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_WeightedCQR+LightGBM` | torchregress | 0.9608 ± 0.0025 | 1.4752 ± 0.2522 | **4.1878 ± 0.6429** † | - | 0.2367 ± 0.0202 | 0.0162 |
+        | `tr_WeightedCQR+KumoTabular` | torchregress | 0.9011 ± 0.0198 | 1.8107 ± 0.5013 | 4.2487 ± 0.5271 † | - | 0.1743 ± 0.1377 | 0.0377 |
+        | `Raw+LightGBM` | lightgbm | 0.9550 ± 0.0052 | 1.4586 ± 0.2979 | 4.2853 ± 0.4892 † | 0.2360 ± 0.0192 | 0.1204 ± 0.1210 | 0.0022 |
+        | `tr_CQR+LightGBM` | torchregress | 0.9550 ± 0.0052 | 1.4586 ± 0.2979 | 4.2853 ± 0.4892 † | - | 0.1204 ± 0.1210 | 0.0082 |
+        | `tr_VTS+LightGBM` | torchregress | 0.9550 ± 0.0052 | 1.4586 ± 0.2979 | 4.2853 ± 0.4892 † | 0.2360 ± 0.0192 | 0.1204 ± 0.1210 | 0.0886 |
+        | `tr_VTS_Floor_Robust+LightGBM` | torchregress | 0.9550 ± 0.0052 | 1.4586 ± 0.2979 | 4.2853 ± 0.4892 † | 0.2360 ± 0.0192 | 0.1204 ± 0.1210 | 0.1629 |
+        | `tr_WeightedCQR+TabICL` | torchregress | 0.9078 ± 0.0186 | 1.0492 ± 0.0691 | 4.3667 ± 0.5311 † | - | 0.1624 ± 0.1267 | 0.0181 |
+        | `tr_WeightedCQR+TabPFN` | torchregress | 0.9119 ± 0.0153 | 0.2007 ± 0.0892 | 4.4219 ± 0.5369 † | - | 0.1461 ± 0.1266 | 0.0176 |
+        | `tr_WeightedCQR+TabDPT` | torchregress | 0.9047 ± 0.0171 | 1.5675 ± 0.1118 | 4.4228 ± 0.2988 † | - | 0.2066 ± 0.1793 | 0.0139 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.8961 ± 0.0047 | 1.8143 ± 0.4894 | 4.4234 ± 0.4259 † | - | 0.0461 ± 0.0529 | 0.0363 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9503 ± 0.0065 | 1.8150 ± 0.4898 | 4.4246 ± 0.4261 † | 0.2257 ± 0.0215 | 0.0461 ± 0.0529 | 0.2249 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9500 ± 0.0068 | 1.8150 ± 0.4898 | 4.4246 ± 0.4262 † | **0.2257 ± 0.0215** | 0.0411 ± 0.0578 | 0.9077 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9508 ± 0.0068 | 1.8172 ± 0.4895 | 4.4247 ± 0.4259 † | 0.2258 ± 0.0215 | 0.0461 ± 0.0529 | 0.0016 |
+        | `Raw+TabICL` | tabicl | 0.9453 ± 0.0073 | 1.0961 ± 0.1659 | 4.5082 ± 0.4783 † | 0.2286 ± 0.0222 | 0.0282 ± 0.0220 | 0.0011 |
+        | `Raw+TabDPT` | tabdpt | 0.9519 ± 0.0070 | 1.5719 ± 0.1424 | 4.5950 ± 0.1675 | 0.2292 ± 0.0207 | 0.0725 ± 0.0715 | 0.0015 |
+        | `Raw+TabPFN` | tabpfn | 0.9486 ± 0.0046 | 0.1624 ± 0.0832 | 4.6621 ± 0.4483 † | 0.2281 ± 0.0230 | 0.0000 ± 0.0000 | 0.0018 |
+
+        _Best 16 of 78 methods by IntervalScore shown._
+
+=== "openml_year"
+
+    === "clean"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `Raw+KumoTabular` | structured-data-models | 0.8961 ± 0.0032 | 2.2654 ± 0.0628 | **2.9716 ± 0.0979** | **0.3908 ± 0.0076** | 0.5382 ± 0.0121 | 0.0023 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9053 ± 0.0071 | 2.3069 ± 0.0539 | 2.9724 ± 0.0971 | - | 0.6041 ± 0.0676 | 0.0358 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9067 ± 0.0065 | 2.3597 ± 0.0625 | 2.9726 ± 0.0959 | - | 0.5659 ± 0.0344 | 0.0436 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9111 ± 0.0032 | 2.3352 ± 0.0464 | 2.9732 ± 0.0985 | 0.3910 ± 0.0074 | 0.6182 ± 0.0392 | 0.1915 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9111 ± 0.0032 | 2.3351 ± 0.0464 | 2.9732 ± 0.0985 | 0.3910 ± 0.0074 | 0.6182 ± 0.0392 | 0.6557 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.9033 ± 0.0022 | 2.3735 ± 0.0850 | 2.9815 ± 0.0974 | 0.3917 ± 0.0080 | 0.5516 ± 0.0528 | 0.0220 |
+        | `tr_DCP+TabPFN` | torchregress | 0.9072 ± 0.0041 | 2.3859 ± 0.0265 | 3.0124 ± 0.0700 | - | 0.5552 ± 0.0435 | 0.0098 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9075 ± 0.0068 | 2.3408 ± 0.0443 | 3.0142 ± 0.0713 | 0.3943 ± 0.0086 | 0.5836 ± 0.0273 | 0.0450 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9075 ± 0.0068 | 2.3408 ± 0.0443 | 3.0142 ± 0.0713 | 0.3943 ± 0.0086 | 0.5836 ± 0.0273 | 0.1346 |
+        | `Raw+TabPFN` | tabpfn | 0.8983 ± 0.0017 | 2.3160 ± 0.0485 | 3.0146 ± 0.0716 | 0.3942 ± 0.0087 | 0.5237 ± 0.0455 | 0.0011 |
+        | `tr_CQR+TabPFN` | torchregress | 0.9067 ± 0.0025 | 2.3477 ± 0.0409 | 3.0158 ± 0.0724 | - | 0.5799 ± 0.0366 | 0.0074 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.9014 ± 0.0085 | 2.3669 ± 0.0699 | 3.0211 ± 0.0742 | 0.3951 ± 0.0096 | 0.5238 ± 0.0861 | 0.0070 |
+        | `Raw+TabICL` | tabicl | 0.8964 ± 0.0065 | 2.3563 ± 0.0498 | 3.0251 ± 0.0799 | 0.3989 ± 0.0076 | 0.4608 ± 0.0526 | 0.0012 |
+        | `Raw+TabDPT` | tabdpt | 0.9028 ± 0.0038 | 2.3373 ± 0.0402 | 3.0439 ± 0.0717 | 0.3974 ± 0.0081 | 0.5666 ± 0.0276 | 0.0011 |
+        | `Raw+LightGBM` | lightgbm | 0.8444 ± 0.0496 | 2.3221 ± 0.0774 | 3.7960 ± 0.1003 | 0.4369 ± 0.0105 | 0.0845 ± 0.1279 | 0.0030 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "extrapolate"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9200 ± 0.0088 | 2.5438 ± 0.4301 | **3.0349 ± 0.5131** † | 0.3934 ± 0.0756 | 0.5273 ± 0.1338 | 0.1837 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9189 ± 0.0083 | 2.5404 ± 0.4202 | 3.0354 ± 0.5123 † | **0.3934 ± 0.0757** | 0.5238 ± 0.1332 | 0.4874 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9222 ± 0.0096 | 2.5568 ± 0.4294 | 3.0381 ± 0.5114 † | 0.3935 ± 0.0755 | 0.5402 ± 0.1475 | 0.0016 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9208 ± 0.0211 | 2.5611 ± 0.4087 | 3.0428 ± 0.5068 † | - | 0.5090 ± 0.2336 | 0.0353 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9175 ± 0.0255 | 2.5410 ± 0.3798 | 3.0478 ± 0.5002 † | - | 0.5158 ± 0.2095 | 0.0430 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.9219 ± 0.0268 | 2.6005 ± 0.3475 | 3.0676 ± 0.4751 † | 0.3935 ± 0.0752 | 0.5058 ± 0.2181 | 0.0230 |
+        | `tr_DCP+TabPFN` | torchregress | 0.9197 ± 0.0205 | 2.5793 ± 0.4797 | 3.1011 ± 0.5684 † | - | 0.5310 ± 0.1616 | 0.0094 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9239 ± 0.0075 | 2.6310 ± 0.5175 | 3.1037 ± 0.5726 † | 0.3948 ± 0.0771 | 0.5328 ± 0.1111 | 0.1044 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9253 ± 0.0071 | 2.6327 ± 0.5188 | 3.1038 ± 0.5726 † | 0.3948 ± 0.0771 | 0.5497 ± 0.1049 | 0.0373 |
+        | `tr_CQR+TabPFN` | torchregress | 0.9219 ± 0.0159 | 2.6345 ± 0.5130 | 3.1048 ± 0.5704 † | - | 0.5011 ± 0.2076 | 0.0076 |
+        | `Raw+TabPFN` | tabpfn | 0.9269 ± 0.0084 | 2.6371 ± 0.5152 | 3.1052 ± 0.5707 † | 0.3948 ± 0.0770 | 0.5625 ± 0.1151 | 0.0012 |
+        | `tr_IsoMean+VTS+KumoTabular` | torchregress | 0.9128 ± 0.0209 | 2.5946 ± 0.3807 | 3.1178 ± 0.5024 † | 0.3984 ± 0.0807 | 0.5233 ± 0.1920 | 0.2404 |
+        | `Raw+TabDPT` | tabdpt | 0.9328 ± 0.0017 | 2.7279 ± 0.5407 | 3.2006 ± 0.6280 † | 0.3978 ± 0.0775 | 0.6081 ± 0.0837 | 0.0011 |
+        | `Raw+TabICL` | tabicl | 0.9347 ± 0.0024 | 2.8379 ± 0.5603 | 3.2438 ± 0.6221 † | 0.4059 ± 0.0805 | 0.5679 ± 0.0724 | 0.0012 |
+        | `Raw+LightGBM` | lightgbm | 0.8528 ± 0.0060 | 2.5409 ± 0.2036 | 3.8597 ± 0.8492 † | 0.4402 ± 0.0755 | 0.0783 ± 0.0790 | 0.0023 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "heavy_tail"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_DCP+TabPFN` | torchregress | 0.9089 ± 0.0046 | 2.1802 ± 0.0741 | **3.5965 ± 0.2586** † | - | 0.5238 ± 0.0415 | 0.0094 |
+        | `tr_CQR+TabPFN` | torchregress | 0.9058 ± 0.0071 | 2.0201 ± 0.0505 | 3.6016 ± 0.2566 † | - | 0.5450 ± 0.0335 | 0.0079 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9006 ± 0.0043 | 2.0083 ± 0.0487 | 3.6017 ± 0.2553 † | 0.3381 ± 0.0119 | 0.5199 ± 0.0597 | 0.0450 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9006 ± 0.0043 | 2.0083 ± 0.0487 | 3.6017 ± 0.2553 † | 0.3381 ± 0.0119 | 0.5199 ± 0.0597 | 0.1116 |
+        | `Raw+TabPFN` | tabpfn | 0.8931 ± 0.0120 | 1.9892 ± 0.0620 | 3.6022 ± 0.2567 † | 0.3381 ± 0.0119 | 0.4651 ± 0.0212 | 0.0011 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.8981 ± 0.0013 | 2.0447 ± 0.0368 | 3.6438 ± 0.2468 † | 0.3381 ± 0.0125 | 0.5314 ± 0.0050 | 0.2192 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9094 ± 0.0013 | 2.0948 ± 0.0147 | 3.6444 ± 0.2507 † | - | 0.5419 ± 0.0050 | 0.0347 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.8983 ± 0.0014 | 2.0450 ± 0.0372 | 3.6447 ± 0.2482 † | 0.3381 ± 0.0125 | 0.5314 ± 0.0050 | 0.6264 |
+        | `Raw+KumoTabular` | structured-data-models | 0.8897 ± 0.0086 | 1.9763 ± 0.0144 | 3.6451 ± 0.2554 † | **0.3379 ± 0.0125** | 0.5004 ± 0.0241 | 0.0011 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.9000 ± 0.0017 | 2.1606 ± 0.1458 | 3.6522 ± 0.2254 † | 0.3387 ± 0.0120 | 0.5378 ± 0.0803 | 0.0067 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9083 ± 0.0036 | 2.2461 ± 0.1508 | 3.6659 ± 0.2596 † | - | 0.5730 ± 0.0306 | 0.0409 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.9017 ± 0.0033 | 2.2114 ± 0.1103 | 3.6963 ± 0.2629 † | 0.3392 ± 0.0118 | 0.5482 ± 0.0595 | 0.0228 |
+        | `Raw+TabDPT` | tabdpt | 0.9031 ± 0.0019 | 2.0409 ± 0.0049 | 3.7236 ± 0.2330 † | 0.3418 ± 0.0126 | 0.5275 ± 0.0297 | 0.0012 |
+        | `Raw+TabICL` | tabicl | 0.9011 ± 0.0029 | 2.1645 ± 0.0383 | 3.7766 ± 0.2232 † | 0.3440 ± 0.0119 | 0.5103 ± 0.0414 | 0.0013 |
+        | `Raw+LightGBM` | lightgbm | 0.8428 ± 0.0459 | 1.6865 ± 0.2545 | 4.4720 ± 0.2041 | 0.3631 ± 0.0134 | 0.1254 ± 0.1158 | 0.0022 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "imbalance"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_CQR+KumoTabular` | torchregress | 0.7953 ± 0.0019 | 2.2158 ± 0.0558 | **3.1808 ± 0.0822** | - | 0.0137 ± 0.0031 | 0.0334 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.7908 ± 0.0014 | 2.2005 ± 0.0605 | 3.2037 ± 0.0972 | **0.3970 ± 0.0086** | 0.0060 ± 0.0062 | 0.6762 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.7911 ± 0.0017 | 2.2007 ± 0.0606 | 3.2043 ± 0.0974 | 0.3970 ± 0.0086 | 0.0060 ± 0.0062 | 0.1787 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.7942 ± 0.0017 | 2.2321 ± 0.0648 | 3.2089 ± 0.1041 | - | 0.0118 ± 0.0005 | 0.0406 |
+        | `Raw+KumoTabular` | structured-data-models | 0.7894 ± 0.0034 | 2.1891 ± 0.0758 | 3.2098 ± 0.1059 | 0.3971 ± 0.0084 | 0.0060 ± 0.0062 | 0.0033 |
+        | `tr_VTS_Floor_Robust+TabICL` | torchregress | 0.8033 ± 0.0008 | 2.3288 ± 0.0378 | 3.2164 ± 0.0637 | 0.4045 ± 0.0101 | 0.0174 ± 0.0113 | 0.1084 |
+        | `tr_VTS+TabICL` | torchregress | 0.8036 ± 0.0013 | 2.3284 ± 0.0381 | 3.2180 ± 0.0638 | 0.4046 ± 0.0101 | 0.0174 ± 0.0113 | 0.0386 |
+        | `Raw+TabDPT` | tabdpt | 0.7967 ± 0.0022 | 2.2962 ± 0.0450 | 3.2293 ± 0.0658 | 0.4025 ± 0.0093 | 0.0098 ± 0.0036 | 0.0013 |
+        | `tr_VTS+TabDPT` | torchregress | 0.7975 ± 0.0085 | 2.2996 ± 0.0502 | 3.2308 ± 0.0644 | 0.4025 ± 0.0097 | 0.0116 ± 0.0055 | 0.0335 |
+        | `tr_VTS_Floor_Robust+TabDPT` | torchregress | 0.7975 ± 0.0085 | 2.2996 ± 0.0502 | 3.2308 ± 0.0644 | 0.4025 ± 0.0097 | 0.0116 ± 0.0055 | 0.1124 |
+        | `tr_Normalized+KumoTabular` | torchregress | 0.8989 ± 0.0142 | 2.2553 ± 0.0825 | 3.2315 ± 0.0564 | - | 0.4846 ± 0.0256 | 0.0099 |
+        | `Raw+TabICL` | tabicl | 0.7972 ± 0.0047 | 2.2978 ± 0.0580 | 3.2323 ± 0.0718 | 0.4050 ± 0.0098 | 0.0116 ± 0.0055 | 0.0015 |
+        | `Raw+TabPFN` | tabpfn | 0.8000 ± 0.0022 | 2.2254 ± 0.0408 | 3.2474 ± 0.0471 | 0.3998 ± 0.0107 | 0.0328 ± 0.0179 | 0.0011 |
+        | `Raw+LightGBM` | lightgbm | 0.7103 ± 0.0117 | 2.3211 ± 0.0549 | 4.0313 ± 0.0442 | 0.4469 ± 0.0102 | 0.0040 ± 0.0034 | 0.0031 |
+
+        _Best 14 of 64 methods by IntervalScore shown._
+
+    === "noise_all"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9117 ± 0.0096 | 2.6612 ± 0.0325 | **3.2816 ± 0.0185** | - | 0.5308 ± 0.0412 | 0.0417 |
+        | `Raw+KumoTabular` | structured-data-models | 0.8911 ± 0.0021 | 2.5382 ± 0.0174 | 3.2852 ± 0.0135 | **0.4399 ± 0.0101** | 0.4582 ± 0.0234 | 0.0013 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9067 ± 0.0118 | 2.5909 ± 0.0396 | 3.2856 ± 0.0142 | 0.4401 ± 0.0099 | 0.5426 ± 0.0618 | 0.1860 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9067 ± 0.0118 | 2.5909 ± 0.0396 | 3.2856 ± 0.0142 | 0.4401 ± 0.0099 | 0.5426 ± 0.0618 | 0.6286 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9119 ± 0.0104 | 2.5998 ± 0.0262 | 3.2889 ± 0.0140 | - | 0.5686 ± 0.0273 | 0.0330 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.9083 ± 0.0055 | 2.6531 ± 0.1011 | 3.2940 ± 0.0221 | 0.4407 ± 0.0099 | 0.5352 ± 0.0485 | 0.0222 |
+        | `Raw+TabPFN` | tabpfn | 0.8992 ± 0.0079 | 2.5938 ± 0.0149 | 3.3106 ± 0.0257 | 0.4412 ± 0.0115 | 0.4753 ± 0.0655 | 0.0011 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9144 ± 0.0091 | 2.6329 ± 0.0428 | 3.3130 ± 0.0287 | 0.4414 ± 0.0113 | 0.5783 ± 0.0257 | 0.0384 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9144 ± 0.0091 | 2.6329 ± 0.0428 | 3.3130 ± 0.0287 | 0.4414 ± 0.0113 | 0.5783 ± 0.0257 | 0.1189 |
+        | `tr_DCP+TabPFN` | torchregress | 0.9103 ± 0.0082 | 2.6720 ± 0.0162 | 3.3131 ± 0.0321 | - | 0.5413 ± 0.0506 | 0.0090 |
+        | `tr_CQR+TabPFN` | torchregress | 0.9097 ± 0.0099 | 2.6230 ± 0.0112 | 3.3141 ± 0.0290 | - | 0.5548 ± 0.0523 | 0.0072 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.9111 ± 0.0080 | 2.6498 ± 0.1116 | 3.3295 ± 0.0392 | 0.4422 ± 0.0122 | 0.5543 ± 0.0535 | 0.0065 |
+        | `Raw+TabICL` | tabicl | 0.9011 ± 0.0019 | 2.6425 ± 0.0205 | 3.3587 ± 0.0346 | 0.4441 ± 0.0111 | 0.4652 ± 0.0178 | 0.0012 |
+        | `Raw+TabDPT` | tabdpt | 0.9017 ± 0.0036 | 2.6270 ± 0.0149 | 3.3873 ± 0.0128 | 0.4444 ± 0.0118 | 0.5178 ± 0.0189 | 0.0011 |
+        | `Raw+LightGBM` | lightgbm | 0.8306 ± 0.0151 | 2.3999 ± 0.0502 | 3.9626 ± 0.1475 | 0.4666 ± 0.0140 | 0.0278 ± 0.0113 | 0.0021 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "noise_test"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `Raw+TabICL` | tabicl | 0.9042 ± 0.0065 | 2.6846 ± 0.0595 | **3.3541 ± 0.0594** | 0.4499 ± 0.0105 | 0.5179 ± 0.0380 | 0.0015 |
+        | `tr_CQR+TabICL` | torchregress | 0.9100 ± 0.0063 | 2.7144 ± 0.0586 | 3.3562 ± 0.0606 | - | 0.5773 ± 0.0228 | 0.0098 |
+        | `tr_DCP+TabICL` | torchregress | 0.9125 ± 0.0051 | 2.7637 ± 0.0483 | 3.3567 ± 0.0612 | - | 0.5565 ± 0.0396 | 0.0170 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9119 ± 0.0077 | 2.6461 ± 0.1284 | 3.3603 ± 0.0923 | - | 0.5950 ± 0.0402 | 0.0401 |
+        | `tr_DCP+TabPFN` | torchregress | 0.9086 ± 0.0021 | 2.6609 ± 0.0580 | 3.3610 ± 0.0679 | - | 0.5385 ± 0.0112 | 0.0088 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.9122 ± 0.0064 | 2.6705 ± 0.1772 | 3.3667 ± 0.0993 | 0.4507 ± 0.0132 | 0.5820 ± 0.0524 | 0.0227 |
+        | `tr_VTS+TabICL` | torchregress | 0.9225 ± 0.0008 | 2.7788 ± 0.0370 | 3.3668 ± 0.0671 | 0.4502 ± 0.0103 | 0.6339 ± 0.0476 | 0.0378 |
+        | `tr_VTS_Floor_Robust+TabICL` | torchregress | 0.9225 ± 0.0008 | 2.7788 ± 0.0371 | 3.3668 ± 0.0671 | 0.4502 ± 0.0103 | 0.6339 ± 0.0476 | 0.1178 |
+        | `tr_PITRecal+TabICL` | torchregress | 0.9089 ± 0.0106 | 2.6739 ± 0.1365 | 3.3713 ± 0.0654 | 0.4511 ± 0.0118 | 0.5643 ± 0.0501 | 0.0093 |
+        | `Raw+TabPFN` | tabpfn | 0.9011 ± 0.0041 | 2.5730 ± 0.0586 | 3.3716 ± 0.0678 | **0.4484 ± 0.0111** | 0.5177 ± 0.0174 | 0.0022 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9100 ± 0.0025 | 2.6005 ± 0.0508 | 3.3724 ± 0.0695 | 0.4484 ± 0.0110 | 0.5806 ± 0.0432 | 0.0410 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9100 ± 0.0025 | 2.6005 ± 0.0508 | 3.3724 ± 0.0695 | 0.4484 ± 0.0110 | 0.5806 ± 0.0432 | 0.1238 |
+        | `Raw+KumoTabular` | structured-data-models | 0.8986 ± 0.0104 | 2.5304 ± 0.0960 | 3.3766 ± 0.0863 | 0.4507 ± 0.0110 | 0.5625 ± 0.0589 | 0.0017 |
+        | `Raw+TabDPT` | tabdpt | 0.9111 ± 0.0082 | 2.6279 ± 0.0899 | 3.3894 ± 0.0757 | 0.4491 ± 0.0120 | 0.5674 ± 0.0057 | 0.0011 |
+        | `Raw+LightGBM` | lightgbm | 0.8378 ± 0.0497 | 2.2859 ± 0.0891 | 3.9250 ± 0.1466 | 0.4653 ± 0.0140 | 0.0962 ± 0.1024 | 0.0021 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "outliers"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9492 ± 0.0060 | 2.8062 ± 0.0870 | **3.1580 ± 0.0631** | - | 0.7168 ± 0.0654 | 0.0489 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.9500 ± 0.0085 | 2.8406 ± 0.1033 | 3.1741 ± 0.0376 | 0.4050 ± 0.0077 | 0.7029 ± 0.0813 | 0.0229 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.9511 ± 0.0107 | 2.8276 ± 0.0960 | 3.1889 ± 0.0886 | 0.4049 ± 0.0081 | 0.7411 ± 0.0928 | 0.0075 |
+        | `tr_DCP+TabPFN` | torchregress | 0.9519 ± 0.0077 | 2.8406 ± 0.0693 | 3.1920 ± 0.0520 | - | 0.7422 ± 0.0699 | 0.0101 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9483 ± 0.0036 | 2.9288 ± 0.0848 | 3.2312 ± 0.0539 | - | 0.6534 ± 0.0758 | 0.0430 |
+        | `tr_DCP+TabDPT` | torchregress | 0.9492 ± 0.0065 | 2.8278 ± 0.0443 | 3.2623 ± 0.0952 | - | 0.8121 ± 0.0088 | 0.0091 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9611 ± 0.0054 | 3.0080 ± 0.0649 | 3.2747 ± 0.0503 | **0.4033 ± 0.0083** | 0.7720 ± 0.0869 | 0.0028 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9617 ± 0.0044 | 3.0201 ± 0.0830 | 3.2825 ± 0.0546 | 0.4034 ± 0.0084 | 0.7790 ± 0.0751 | 0.2060 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9667 ± 0.0074 | 3.0295 ± 0.0711 | 3.2875 ± 0.0496 | 0.4036 ± 0.0084 | 0.7791 ± 0.0777 | 0.5573 |
+        | `tr_PITRecal+TabDPT` | torchregress | 0.9506 ± 0.0077 | 2.9560 ± 0.1723 | 3.3402 ± 0.1522 | 0.4105 ± 0.0055 | 0.7806 ± 0.0597 | 0.0067 |
+        | `tr_CQR+TabPFN` | torchregress | 0.9536 ± 0.0071 | 3.1271 ± 0.1674 | 3.3824 ± 0.0729 | - | 0.6574 ± 0.0692 | 0.0081 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9683 ± 0.0022 | 3.1829 ± 0.1628 | 3.4125 ± 0.0787 | 0.4056 ± 0.0080 | 0.8049 ± 0.0590 | 0.0899 |
+        | `Raw+TabPFN` | tabpfn | 0.9692 ± 0.0055 | 3.1942 ± 0.1589 | 3.4222 ± 0.0775 | 0.4057 ± 0.0079 | 0.8192 ± 0.0642 | 0.0017 |
+        | `Raw+TabDPT` | tabdpt | 0.9753 ± 0.0055 | 3.3016 ± 0.0139 | 3.5562 ± 0.0677 | 0.4066 ± 0.0068 | 0.8989 ± 0.0300 | 0.0012 |
+        | `Raw+TabICL` | tabicl | 0.9667 ± 0.0068 | 3.5189 ± 0.1480 | 3.7744 ± 0.0608 | 0.4105 ± 0.0091 | 0.8227 ± 0.0583 | 0.0015 |
+        | `Raw+LightGBM` | lightgbm | 0.8511 ± 0.0170 | 2.9631 ± 0.1044 | 4.1403 ± 0.1039 | 0.4476 ± 0.0072 | 0.3788 ± 0.0090 | 0.0020 |
+
+        _Best 16 of 64 methods by IntervalScore shown._
+
+    === "shift"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_DCP+KumoTabular` | torchregress | 0.8975 ± 0.0058 | 2.3605 ± 0.2169 | **3.0956 ± 0.1898** † | - | 0.4954 ± 0.0503 | 0.0413 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9017 ± 0.0051 | 2.3909 ± 0.2511 | 3.0960 ± 0.1887 † | **0.3987 ± 0.0287** | 0.5086 ± 0.0456 | 0.0020 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.8961 ± 0.0082 | 2.3780 ± 0.2381 | 3.0963 ± 0.1891 † | - | 0.4484 ± 0.0928 | 0.0354 |
+        | `tr_WeightedCQR+KumoTabular` | torchregress | 0.9078 ± 0.0154 | 2.4016 ± 0.2031 | 3.0981 ± 0.1856 † | - | 0.5074 ± 0.1418 | 0.0424 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.8969 ± 0.0091 | 2.3943 ± 0.2080 | 3.0988 ± 0.1950 † | 0.3995 ± 0.0285 | 0.4529 ± 0.0675 | 0.0226 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.8886 ± 0.0233 | 2.3472 ± 0.2098 | 3.1029 ± 0.1971 † | 0.3988 ± 0.0287 | 0.4101 ± 0.1773 | 0.1823 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.8906 ± 0.0237 | 2.3480 ± 0.2074 | 3.1055 ± 0.1977 † | 0.3988 ± 0.0287 | 0.4308 ± 0.1616 | 0.4616 |
+        | `Raw+TabPFN` | tabpfn | 0.9086 ± 0.0061 | 2.4156 ± 0.2526 | 3.1095 ± 0.2095 † | 0.4005 ± 0.0305 | 0.5048 ± 0.0533 | 0.0011 |
+        | `tr_CQR+TabPFN` | torchregress | 0.8933 ± 0.0080 | 2.4111 ± 0.2470 | 3.1095 ± 0.2094 † | - | 0.3431 ± 0.1369 | 0.0072 |
+        | `tr_DCP+TabPFN` | torchregress | 0.8964 ± 0.0069 | 2.3424 ± 0.1707 | 3.1097 ± 0.2108 † | - | 0.4448 ± 0.0785 | 0.0094 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.8961 ± 0.0093 | 2.3666 ± 0.1761 | 3.1117 ± 0.2104 † | 0.4012 ± 0.0292 | 0.4254 ± 0.0720 | 0.0068 |
+        | `tr_WeightedCQR+TabPFN` | torchregress | 0.8986 ± 0.0195 | 2.4157 ± 0.1971 | 3.1126 ± 0.2072 † | - | 0.3824 ± 0.2559 | 0.0173 |
+        | `Raw+TabDPT` | tabdpt | 0.9108 ± 0.0065 | 2.4606 ± 0.2512 | 3.1872 ± 0.2645 † | 0.4035 ± 0.0317 | 0.5602 ± 0.0575 | 0.0010 |
+        | `Raw+TabICL` | tabicl | 0.9047 ± 0.0099 | 2.5114 ± 0.2780 | 3.1931 ± 0.2320 † | 0.4064 ± 0.0320 | 0.4348 ± 0.0820 | 0.0011 |
+        | `Raw+LightGBM` | lightgbm | 0.8436 ± 0.0481 | 2.4529 ± 0.0994 | 3.9046 ± 0.4075 † | 0.4458 ± 0.0342 | 0.0526 ± 0.0832 | 0.0019 |
+
+        _Best 15 of 78 methods by IntervalScore shown._
+
+=== "zurich_delays"
+
+    === "clean"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `Raw+TabPFN` | tabpfn | 0.8981 ± 0.0099 | 2.1472 ± 0.1119 | **3.0527 ± 0.1125** | 0.3489 ± 0.0069 | 0.4857 ± 0.0215 | 0.0011 |
+        | `tr_CQR+TabPFN` | torchregress | 0.8986 ± 0.0125 | 2.1518 ± 0.1300 | 3.0539 ± 0.1125 | - | 0.4912 ± 0.0338 | 0.0068 |
+        | `tr_VTS+TabPFN` | torchregress | 0.8975 ± 0.0139 | 2.1355 ± 0.1484 | 3.0558 ± 0.1105 | **0.3489 ± 0.0068** | 0.4910 ± 0.0368 | 0.0320 |
+        | `tr_DCP+TabPFN` | torchregress | 0.8983 ± 0.0145 | 2.1643 ± 0.1522 | 3.0575 ± 0.1134 | - | 0.4942 ± 0.0350 | 0.0086 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9006 ± 0.0135 | 2.1435 ± 0.1447 | 3.0614 ± 0.1077 | 0.3489 ± 0.0068 | 0.5159 ± 0.0442 | 0.0709 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.8978 ± 0.0154 | 2.1303 ± 0.1803 | 3.0646 ± 0.1082 | 0.3491 ± 0.0070 | 0.5056 ± 0.0361 | 0.0066 |
+        | `tr_IsoMean+VTS+TabPFN` | torchregress | 0.8942 ± 0.0073 | 2.1287 ± 0.1703 | 3.0869 ± 0.0966 | 0.3552 ± 0.0066 | 0.4738 ± 0.0602 | 0.0429 |
+        | `Raw+KumoTabular` | structured-data-models | 0.8961 ± 0.0072 | 2.1720 ± 0.0934 | 3.0996 ± 0.0616 | 0.3514 ± 0.0062 | 0.4761 ± 0.0274 | 0.0016 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9053 ± 0.0122 | 2.1932 ± 0.1187 | 3.1023 ± 0.0632 | 0.3516 ± 0.0063 | 0.5389 ± 0.0558 | 0.4529 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9053 ± 0.0154 | 2.2140 ± 0.1244 | 3.1027 ± 0.0635 | - | 0.5445 ± 0.0611 | 0.0331 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.8981 ± 0.0114 | 2.1838 ± 0.1165 | 3.1031 ± 0.0632 | 0.3515 ± 0.0062 | 0.4855 ± 0.0330 | 0.1965 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9033 ± 0.0137 | 2.2489 ± 0.1545 | 3.1206 ± 0.0831 | - | 0.5062 ± 0.0345 | 0.0413 |
+        | `Raw+TabICL` | tabicl | 0.8964 ± 0.0079 | 2.1527 ± 0.0982 | 3.1380 ± 0.1057 | 0.3527 ± 0.0077 | 0.5131 ± 0.0331 | 0.0012 |
+        | `Raw+TabDPT` | tabdpt | 0.8978 ± 0.0085 | 2.2774 ± 0.1577 | 3.1969 ± 0.0404 | 0.3541 ± 0.0073 | 0.4778 ± 0.0201 | 0.0012 |
+        | `Raw+LightGBM` | lightgbm | 0.8319 ± 0.0079 | 1.6858 ± 0.0689 | 3.3978 ± 0.0344 | 0.3609 ± 0.0065 | 0.2410 ± 0.0048 | 0.0028 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "extrapolate"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `Raw+TabPFN` | tabpfn | 0.9044 ± 0.0065 | 1.9568 ± 0.1319 | **2.8505 ± 0.2406** † | **0.3219 ± 0.0157** | 0.3424 ± 0.0817 | 0.0010 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9086 ± 0.0067 | 1.9804 ± 0.1296 | 2.8511 ± 0.2400 † | 0.3219 ± 0.0158 | 0.3770 ± 0.0411 | 0.0343 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9086 ± 0.0067 | 1.9804 ± 0.1296 | 2.8511 ± 0.2400 † | 0.3219 ± 0.0158 | 0.3770 ± 0.0411 | 0.1071 |
+        | `tr_CQR+TabPFN` | torchregress | 0.9081 ± 0.0133 | 1.9792 ± 0.1695 | 2.8550 ± 0.2380 † | - | 0.3423 ± 0.0946 | 0.0072 |
+        | `tr_DCP+TabPFN` | torchregress | 0.9086 ± 0.0142 | 2.0015 ± 0.2127 | 2.8620 ± 0.2358 † | - | 0.3466 ± 0.1010 | 0.0088 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.9108 ± 0.0115 | 1.9770 ± 0.2125 | 2.8637 ± 0.2409 † | 0.3224 ± 0.0156 | 0.3769 ± 0.0623 | 0.0066 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9017 ± 0.0146 | 1.9928 ± 0.2662 | 2.8743 ± 0.2398 † | 0.3229 ± 0.0170 | 0.3498 ± 0.0900 | 0.5100 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9017 ± 0.0146 | 1.9928 ± 0.2662 | 2.8749 ± 0.2397 † | 0.3229 ± 0.0170 | 0.3498 ± 0.0900 | 0.1873 |
+        | `Raw+KumoTabular` | structured-data-models | 0.8931 ± 0.0186 | 1.9542 ± 0.2785 | 2.8755 ± 0.2380 † | 0.3229 ± 0.0171 | 0.3204 ± 0.1134 | 0.0018 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.8958 ± 0.0268 | 1.9751 ± 0.3211 | 2.8827 ± 0.2477 † | - | 0.3042 ± 0.1402 | 0.0334 |
+        | `Raw+TabDPT` | tabdpt | 0.9017 ± 0.0096 | 1.9543 ± 0.1264 | 2.8860 ± 0.3042 † | 0.3247 ± 0.0171 | 0.3016 ± 0.0139 | 0.0012 |
+        | `tr_VTS+TabDPT` | torchregress | 0.9075 ± 0.0044 | 1.9794 ± 0.1105 | 2.8863 ± 0.3046 † | 0.3246 ± 0.0172 | 0.3102 ± 0.0110 | 0.0339 |
+        | `Raw+TabICL` | tabicl | 0.9028 ± 0.0159 | 2.0148 ± 0.1954 | 2.9261 ± 0.1560 † | 0.3248 ± 0.0143 | 0.3249 ± 0.0636 | 0.0017 |
+        | `Raw+LightGBM` | lightgbm | 0.8211 ± 0.0293 | 1.5979 ± 0.2016 | 3.0857 ± 0.3003 † | 0.3323 ± 0.0138 | 0.1652 ± 0.1295 | 0.0046 |
+
+        _Best 14 of 64 methods by IntervalScore shown._
+
+    === "heavy_tail"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_IsoMean+VTS+TabPFN` | torchregress | 0.8997 ± 0.0071 | 1.9648 ± 0.1836 | **3.7599 ± 0.1531** | 0.3415 ± 0.0083 | 0.5013 ± 0.0498 | 0.0437 |
+        | `Raw+KumoTabular` | structured-data-models | 0.8975 ± 0.0146 | 1.9170 ± 0.0494 | 3.7654 ± 0.2033 † | 0.3349 ± 0.0101 | 0.4809 ± 0.0641 | 0.0013 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9081 ± 0.0150 | 2.0147 ± 0.0494 | 3.7679 ± 0.1944 † | - | 0.5041 ± 0.0576 | 0.0330 |
+        | `tr_IsoMean+VTS+KumoTabular` | torchregress | 0.8928 ± 0.0143 | 1.9093 ± 0.2208 | 3.7681 ± 0.1863 | 0.3416 ± 0.0102 | 0.4884 ± 0.0668 | 0.2422 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9033 ± 0.0151 | 1.9686 ± 0.0902 | 3.7685 ± 0.2001 † | 0.3350 ± 0.0100 | 0.4892 ± 0.0670 | 0.3496 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.8992 ± 0.0161 | 1.9566 ± 0.0906 | 3.7709 ± 0.2013 † | 0.3349 ± 0.0101 | 0.4866 ± 0.0629 | 0.2326 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9078 ± 0.0121 | 2.0592 ± 0.0576 | 3.7762 ± 0.1956 † | - | 0.5169 ± 0.0464 | 0.0457 |
+        | `Raw+TabPFN` | tabpfn | 0.8983 ± 0.0106 | 1.9282 ± 0.0582 | 3.7786 ± 0.1945 † | 0.3340 ± 0.0089 | 0.4882 ± 0.0249 | 0.0011 |
+        | `tr_CQR+TabPFN` | torchregress | 0.8975 ± 0.0118 | 1.9270 ± 0.1011 | 3.7819 ± 0.1973 † | - | 0.4858 ± 0.0270 | 0.0081 |
+        | `tr_VTS+TabPFN` | torchregress | 0.8969 ± 0.0113 | 1.8972 ± 0.0831 | 3.7822 ± 0.1977 † | **0.3340 ± 0.0089** | 0.4835 ± 0.0296 | 0.0418 |
+        | `tr_DCP+TabPFN` | torchregress | 0.8972 ± 0.0119 | 1.9299 ± 0.1139 | 3.7855 ± 0.2004 † | - | 0.4835 ± 0.0296 | 0.0098 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.8983 ± 0.0116 | 1.9093 ± 0.0874 | 3.7856 ± 0.1971 † | 0.3341 ± 0.0089 | 0.4887 ± 0.0280 | 0.0636 |
+        | `Raw+TabICL` | tabicl | 0.8964 ± 0.0157 | 1.9620 ± 0.0815 | 3.8411 ± 0.2078 † | 0.3372 ± 0.0109 | 0.4909 ± 0.0671 | 0.0013 |
+        | `Raw+TabDPT` | tabdpt | 0.8964 ± 0.0042 | 1.9385 ± 0.0892 | 3.8872 ± 0.1151 | 0.3386 ± 0.0092 | 0.4661 ± 0.0200 | 0.0010 |
+        | `Raw+LightGBM` | lightgbm | 0.8331 ± 0.0039 | 1.4162 ± 0.0314 | 4.1422 ± 0.1697 | 0.3437 ± 0.0098 | 0.2726 ± 0.0339 | 0.0052 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "imbalance"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `Raw+TabularMLP` | torchregress | 0.8356 ± 0.0239 | 1.5663 ± 0.0846 | **4.2174 ± 0.0734** | 0.3863 ± 0.0021 | 0.4305 ± 0.0407 | 0.0106 |
+        | `tr_VTS+TabICL` | torchregress | 0.7778 ± 0.0126 | 1.2701 ± 0.1108 | 4.2388 ± 0.1007 | 0.3880 ± 0.0044 | 0.3068 ± 0.0599 | 0.0398 |
+        | `tr_VTS+TabularMLP` | torchregress | 0.8292 ± 0.0398 | 1.5524 ± 0.2810 | 4.2506 ± 0.1787 | 0.3872 ± 0.0006 | 0.4100 ± 0.1021 | 0.0190 |
+        | `tr_VTS_Floor_Robust+TabICL` | torchregress | 0.7800 ± 0.0144 | 1.2642 ± 0.1100 | 4.2580 ± 0.1100 | 0.3881 ± 0.0044 | 0.3103 ± 0.0555 | 0.0704 |
+        | `Raw+TabICL` | tabicl | 0.7750 ± 0.0095 | 1.2528 ± 0.0929 | 4.2587 ± 0.0787 | 0.3882 ± 0.0047 | 0.3025 ± 0.0550 | 0.0012 |
+        | `tr_CQR+TabICL` | torchregress | 0.7739 ± 0.0208 | 1.2504 ± 0.1211 | 4.2654 ± 0.1197 | - | 0.2975 ± 0.0791 | 0.0104 |
+        | `tr_DCP+TabICL` | torchregress | 0.7714 ± 0.0226 | 1.2537 ± 0.1385 | 4.2781 ± 0.1649 | - | 0.2893 ± 0.0972 | 0.0174 |
+        | `tr_IsoMean+VTS+TabICL` | torchregress | 0.7669 ± 0.0186 | 1.2298 ± 0.1113 | 4.3276 ± 0.1202 | 0.3945 ± 0.0097 | 0.2772 ± 0.0281 | 0.0486 |
+        | `tr_Normalized+TabPFN` | torchregress | 0.7750 ± 0.0188 | 1.3217 ± 0.1899 | 4.3301 ± 0.1702 | - | 0.3006 ± 0.0887 | 0.0033 |
+        | `tr_IsoMean+VTS+TabularMLP` | torchregress | 0.8097 ± 0.0422 | 1.4718 ± 0.2876 | 4.3545 ± 0.1757 | 0.3907 ± 0.0051 | 0.3566 ± 0.0984 | 0.0197 |
+        | `tr_Normalized+KumoTabular` | torchregress | 0.7789 ± 0.0126 | 1.3052 ± 0.1341 | 4.3590 ± 0.0781 | - | 0.3177 ± 0.0612 | 0.0095 |
+        | `tr_Mondrian+LimiX` | torchregress | 0.7703 ± 0.0236 | 1.1920 ± 0.0638 | 4.4030 ± 0.1067 | - | 0.3205 ± 0.0697 | 0.0033 |
+        | `Raw+TabPFN` | tabpfn | 0.7522 ± 0.0120 | 1.1543 ± 0.0570 | 4.5386 ± 0.0991 | 0.3919 ± 0.0067 | 0.2070 ± 0.0459 | 0.0012 |
+        | `Raw+KumoTabular` | structured-data-models | 0.7528 ± 0.0013 | 1.1503 ± 0.0402 | 4.5429 ± 0.0785 | 0.3913 ± 0.0086 | 0.2148 ± 0.0407 | 0.0019 |
+        | `Raw+TabDPT` | tabdpt | 0.7533 ± 0.0153 | 1.1581 ± 0.0516 | 4.5651 ± 0.1191 | 0.3948 ± 0.0064 | 0.2127 ± 0.0439 | 0.0012 |
+        | `Raw+LightGBM` | lightgbm | 0.6886 ± 0.0121 | 0.9654 ± 0.0482 | 5.0622 ± 0.0796 | 0.4025 ± 0.0059 | 0.1255 ± 0.0503 | 0.0020 |
+
+        _Best 16 of 64 methods by IntervalScore shown._
+
+    === "noise_all"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.9003 ± 0.0067 | 2.2182 ± 0.1987 | **3.3420 ± 0.0361** | 0.3660 ± 0.0057 | 0.4940 ± 0.0568 | 0.0064 |
+        | `tr_CQR+TabPFN` | torchregress | 0.8992 ± 0.0090 | 2.2803 ± 0.0809 | 3.3428 ± 0.0230 | - | 0.4694 ± 0.0174 | 0.0078 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9028 ± 0.0108 | 2.3061 ± 0.1038 | 3.3432 ± 0.0222 | **0.3659 ± 0.0053** | 0.4835 ± 0.0298 | 0.0448 |
+        | `Raw+TabPFN` | tabpfn | 0.9006 ± 0.0116 | 2.2835 ± 0.0963 | 3.3436 ± 0.0221 | 0.3659 ± 0.0053 | 0.4753 ± 0.0255 | 0.0011 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9058 ± 0.0071 | 2.3132 ± 0.0957 | 3.3441 ± 0.0237 | 0.3659 ± 0.0054 | 0.5054 ± 0.0202 | 0.0914 |
+        | `tr_DCP+TabPFN` | torchregress | 0.9011 ± 0.0101 | 2.2905 ± 0.0644 | 3.3442 ± 0.0234 | - | 0.4777 ± 0.0216 | 0.0102 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.9025 ± 0.0076 | 2.2870 ± 0.1411 | 3.3444 ± 0.0232 | 0.3663 ± 0.0048 | 0.5007 ± 0.0860 | 0.0214 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.9003 ± 0.0067 | 2.2890 ± 0.0418 | 3.3464 ± 0.0330 | - | 0.4821 ± 0.0585 | 0.0307 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9011 ± 0.0064 | 2.3123 ± 0.0222 | 3.3464 ± 0.0348 | - | 0.4814 ± 0.0513 | 0.0422 |
+        | `Raw+KumoTabular` | structured-data-models | 0.8975 ± 0.0082 | 2.2721 ± 0.0815 | 3.3472 ± 0.0344 | 0.3661 ± 0.0045 | 0.4625 ± 0.0209 | 0.0012 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.9003 ± 0.0086 | 2.2933 ± 0.0904 | 3.3476 ± 0.0344 | 0.3661 ± 0.0045 | 0.4809 ± 0.0395 | 0.2083 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.9056 ± 0.0034 | 2.3031 ± 0.0824 | 3.3497 ± 0.0317 | 0.3661 ± 0.0045 | 0.5037 ± 0.0547 | 0.4060 |
+        | `Raw+TabICL` | tabicl | 0.9036 ± 0.0063 | 2.4403 ± 0.1101 | 3.5519 ± 0.1024 | 0.3712 ± 0.0076 | 0.4947 ± 0.0151 | 0.0012 |
+        | `Raw+TabDPT` | tabdpt | 0.9092 ± 0.0073 | 2.6124 ± 0.1813 | 3.5563 ± 0.0598 | 0.3702 ± 0.0070 | 0.4821 ± 0.0066 | 0.0012 |
+        | `Raw+LightGBM` | lightgbm | 0.8069 ± 0.0063 | 1.6013 ± 0.0384 | 3.8884 ± 0.0292 | 0.3793 ± 0.0054 | 0.0898 ± 0.0191 | 0.0023 |
+
+        _Best 15 of 64 methods by IntervalScore shown._
+
+    === "noise_test"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_PITRecal+TabularMLP` | torchregress | 0.8839 ± 0.0144 | 2.0822 ± 0.1439 | **3.5016 ± 0.1127** | **0.3729 ± 0.0080** | 0.3971 ± 0.0517 | 0.0178 |
+        | `tr_IsoMean+VTS+TabularMLP` | torchregress | 0.9058 ± 0.0170 | 2.1070 ± 0.1471 | 3.6805 ± 0.0431 | 0.3847 ± 0.0149 | 0.3289 ± 0.0896 | 0.0248 |
+        | `tr_CQR+TabularMLP` | torchregress | 0.8814 ± 0.0140 | 2.0041 ± 0.0907 | 3.6880 ± 0.0653 | - | 0.2901 ± 0.0305 | 0.0374 |
+        | `tr_VTS_Floor_Robust+TabularMLP` | torchregress | 0.8767 ± 0.0051 | 1.7771 ± 0.0741 | 3.6896 ± 0.0318 | 0.3803 ± 0.0081 | 0.2075 ± 0.0281 | 0.0378 |
+        | `tr_Mondrian+TabDPT` | torchregress | 0.9072 ± 0.0067 | 2.1911 ± 0.0843 | 3.6952 ± 0.0488 | - | 0.3874 ± 0.0166 | 0.0032 |
+        | `tr_VTS+TabularMLP` | torchregress | 0.9172 ± 0.0184 | 2.2084 ± 0.1923 | 3.6968 ± 0.1100 | 0.3813 ± 0.0100 | 0.3508 ± 0.0745 | 0.0244 |
+        | `tr_DCP+TabularMLP` | torchregress | 0.8828 ± 0.0171 | 1.9086 ± 0.1344 | 3.6971 ± 0.0414 | - | 0.2407 ± 0.0339 | 0.0292 |
+        | `Raw+TabularMLP` | torchregress | 0.9236 ± 0.0108 | 2.3347 ± 0.1341 | 3.7131 ± 0.0811 | 0.3825 ± 0.0081 | 0.3825 ± 0.0665 | 0.0131 |
+        | `tr_Normalized+TabularMLP` | torchregress | 0.8861 ± 0.0163 | 1.9552 ± 0.1254 | 3.7226 ± 0.0441 | - | 0.2564 ± 0.0220 | 0.0026 |
+        | `tr_Mondrian+TabularMLP` | torchregress | 0.8992 ± 0.0079 | 1.9568 ± 0.1388 | 3.7828 ± 0.0310 | - | 0.2411 ± 0.0139 | 0.0037 |
+        | `tr_Split+TabPFN` | torchregress | 0.8603 ± 0.0224 | 2.0340 ± 0.1462 | 3.8651 ± 0.0862 | 0.4716 ± 0.0114 | 0.3636 ± 0.0668 | 0.0032 |
+        | `tr_PITRecal+TabDPT` | torchregress | 0.9542 ± 0.0123 | 3.1593 ± 0.0279 | 3.8747 ± 0.0985 | 0.3747 ± 0.0067 | 0.6820 ± 0.0301 | 0.0076 |
+        | `Raw+TabDPT` | tabdpt | 0.9544 ± 0.0143 | 3.3008 ± 0.2260 | 3.9496 ± 0.0364 | 0.3758 ± 0.0060 | 0.7323 ± 0.0912 | 0.0010 |
+        | `Raw+LightGBM` | lightgbm | 0.8406 ± 0.0338 | 2.2294 ± 0.0901 | 4.0860 ± 0.1401 | 0.4043 ± 0.0050 | 0.3359 ± 0.1251 | 0.0029 |
+        | `Raw+TabPFN` | tabpfn | 0.9689 ± 0.0019 | 3.2367 ± 0.2203 | 4.2247 ± 0.1485 | 0.3922 ± 0.0063 | 0.7178 ± 0.0320 | 0.0012 |
+        | `Raw+TabICL` | tabicl | 1.0000 ± 0.0000 | 20.4023 ± 2.4722 | 20.4023 ± 2.4722 † | 2.2350 ± 0.5759 | 1.0000 ± 0.0000 | 0.0012 |
+        | `Raw+KumoTabular` | structured-data-models | 1.0000 ± 0.0000 | 67.8110 ± 16.2476 | 67.8110 ± 16.2476 † | 6.0910 ± 4.0857 | 1.0000 ± 0.0000 | 0.0015 |
+
+        _Best 17 of 64 methods by IntervalScore shown._
+
+    === "outliers"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `tr_DCP+TabPFN` | torchregress | 0.9433 ± 0.0051 | 2.7964 ± 0.1492 | **3.3686 ± 0.0993** | - | 0.7148 ± 0.0270 | 0.0086 |
+        | `tr_PITRecal+TabPFN` | torchregress | 0.9425 ± 0.0029 | 2.8177 ± 0.1740 | 3.3890 ± 0.0874 | 0.3632 ± 0.0068 | 0.6787 ± 0.0324 | 0.0071 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.9489 ± 0.0049 | 2.8768 ± 0.1084 | 3.4070 ± 0.0686 | 0.3625 ± 0.0058 | 0.7443 ± 0.0202 | 0.0724 |
+        | `tr_VTS+TabPFN` | torchregress | 0.9442 ± 0.0022 | 2.8717 ± 0.1035 | 3.4128 ± 0.0655 | **0.3623 ± 0.0057** | 0.7198 ± 0.0103 | 0.0347 |
+        | `tr_CQR+TabPFN` | torchregress | 0.9419 ± 0.0055 | 2.8931 ± 0.0952 | 3.4267 ± 0.0791 | - | 0.6962 ± 0.0322 | 0.0068 |
+        | `Raw+TabPFN` | tabpfn | 0.9506 ± 0.0013 | 2.9418 ± 0.0845 | 3.4490 ± 0.0735 | 0.3630 ± 0.0056 | 0.7521 ± 0.0122 | 0.0011 |
+        | `tr_PITRecal+TabDPT` | torchregress | 0.9419 ± 0.0072 | 2.7663 ± 0.1077 | 3.4505 ± 0.0528 | 0.3688 ± 0.0047 | 0.6862 ± 0.0291 | 0.0065 |
+        | `tr_DCP+TabDPT` | torchregress | 0.9436 ± 0.0076 | 2.8538 ± 0.1195 | 3.4920 ± 0.1277 | - | 0.7023 ± 0.0095 | 0.0087 |
+        | `tr_IsoMean+VTS+TabPFN` | torchregress | 0.9364 ± 0.0155 | 2.9145 ± 0.1281 | 3.5274 ± 0.0758 | 0.3813 ± 0.0111 | 0.6683 ± 0.0873 | 0.0455 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.9483 ± 0.0038 | 3.0119 ± 0.0816 | 3.5542 ± 0.0941 | - | 0.7403 ± 0.0211 | 0.0408 |
+        | `tr_PITRecal+KumoTabular` | torchregress | 0.9475 ± 0.0036 | 3.0057 ± 0.0999 | 3.5638 ± 0.0820 | 0.3636 ± 0.0089 | 0.7263 ± 0.0262 | 0.0256 |
+        | `tr_Normalized+TabPFN` | torchregress | 0.9406 ± 0.0079 | 2.4037 ± 0.1885 | 3.5742 ± 0.0474 | - | 0.4255 ± 0.0581 | 0.0031 |
+        | `Raw+TabDPT` | tabdpt | 0.9544 ± 0.0048 | 3.1088 ± 0.1081 | 3.6469 ± 0.1073 | 0.3657 ± 0.0044 | 0.7599 ± 0.0101 | 0.0011 |
+        | `Raw+KumoTabular` | structured-data-models | 0.9583 ± 0.0022 | 3.3386 ± 0.0571 | 3.7949 ± 0.0584 | 0.3636 ± 0.0071 | 0.7914 ± 0.0149 | 0.0023 |
+        | `Raw+TabICL` | tabicl | 0.9600 ± 0.0060 | 3.6084 ± 0.0979 | 4.0969 ± 0.1003 | 0.3665 ± 0.0053 | 0.7590 ± 0.0334 | 0.0014 |
+        | `Raw+LightGBM` | lightgbm | 0.8761 ± 0.0097 | 2.7349 ± 0.0843 | 4.0971 ± 0.0486 | 0.3758 ± 0.0053 | 0.5157 ± 0.0648 | 0.0019 |
+
+        _Best 16 of 64 methods by IntervalScore shown._
+
+    === "shift"
+
+        | Method | Library | Coverage | Width | IntervalScore ↓ | CRPS ↓ | WorstDecileCoverage | train_s |
+        | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+        | `Raw+TabPFN` | tabpfn | 0.8989 ± 0.0017 | 2.0170 ± 0.0882 | **3.0973 ± 0.3016** † | **0.3451 ± 0.0269** | 0.3840 ± 0.0981 | 9.743e-04 |
+        | `tr_WeightedCQR+TabPFN` | torchregress | 0.8994 ± 0.0081 | 2.0271 ± 0.1230 | 3.0988 ± 0.3032 † | - | 0.4166 ± 0.0428 | 0.0171 |
+        | `tr_CQR+TabPFN` | torchregress | 0.8900 ± 0.0025 | 1.9656 ± 0.0820 | 3.1002 ± 0.3020 † | - | 0.3659 ± 0.1293 | 0.0067 |
+        | `tr_VTS+TabPFN` | torchregress | 0.8964 ± 0.0084 | 2.0029 ± 0.0810 | 3.1008 ± 0.3068 † | 0.3452 ± 0.0270 | 0.3735 ± 0.1260 | 0.0352 |
+        | `tr_VTS_Floor_Robust+TabPFN` | torchregress | 0.8978 ± 0.0104 | 2.0067 ± 0.0864 | 3.1013 ± 0.3072 † | 0.3452 ± 0.0270 | 0.3735 ± 0.1260 | 0.0922 |
+        | `tr_DCP+TabPFN` | torchregress | 0.8903 ± 0.0013 | 1.9232 ± 0.0647 | 3.1039 ± 0.3083 † | - | 0.3528 ± 0.1107 | 0.0088 |
+        | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | 0.8964 ± 0.0103 | 2.0614 ± 0.0627 | 3.1044 ± 0.2220 † | 0.3465 ± 0.0243 | 0.4003 ± 0.1609 | 0.4443 |
+        | `tr_WeightedCQR+KumoTabular` | torchregress | 0.9019 ± 0.0050 | 2.0971 ± 0.0894 | 3.1048 ± 0.2182 † | - | 0.4301 ± 0.1234 | 0.0402 |
+        | `Raw+KumoTabular` | structured-data-models | 0.8936 ± 0.0046 | 2.0534 ± 0.1175 | 3.1058 ± 0.2175 † | 0.3464 ± 0.0242 | 0.4103 ± 0.1312 | 0.0022 |
+        | `tr_CQR+KumoTabular` | torchregress | 0.8906 ± 0.0046 | 2.0429 ± 0.0911 | 3.1067 ± 0.2192 † | - | 0.3958 ± 0.1506 | 0.0404 |
+        | `tr_VTS+KumoTabular` | torchregress | 0.8928 ± 0.0075 | 2.0475 ± 0.0720 | 3.1077 ± 0.2190 † | 0.3465 ± 0.0243 | 0.4003 ± 0.1609 | 0.2001 |
+        | `tr_DCP+KumoTabular` | torchregress | 0.8894 ± 0.0051 | 2.0278 ± 0.0930 | 3.1078 ± 0.2153 † | - | 0.3880 ± 0.1530 | 0.0420 |
+        | `Raw+TabICL` | tabicl | 0.8922 ± 0.0072 | 2.0135 ± 0.0969 | 3.2067 ± 0.3078 † | 0.3504 ± 0.0265 | 0.3883 ± 0.0445 | 0.0012 |
+        | `Raw+TabDPT` | tabdpt | 0.8956 ± 0.0029 | 2.1206 ± 0.1038 | 3.2136 ± 0.3135 † | 0.3500 ± 0.0287 | 0.3940 ± 0.0686 | 0.0013 |
+        | `Raw+LightGBM` | lightgbm | 0.8267 ± 0.0014 | 1.6076 ± 0.0708 | 3.4598 ± 0.4820 † | 0.3555 ± 0.0316 | 0.2041 ± 0.1115 | 0.0020 |
+
+        _Best 15 of 78 methods by IntervalScore shown._
+
+??? note "Methods in `fm_uq_scenarios`"
+
+    | Method | Library | Description |
+    | --- | --- | ---: |
+    | `Raw+KumoTabular` | structured-data-models | as it is |
+    | `Raw+LightGBM` | lightgbm | as it is |
+    | `Raw+TabDPT` | tabdpt | as it is |
+    | `Raw+TabICL` | tabicl | as it is |
+    | `Raw+TabPFN` | tabpfn | as it is |
+    | `Raw+TabularMLP` | torchregress | as it is |
+    | `tr_CQR+KumoTabular` | torchregress | CQR |
+    | `tr_CQR+LightGBM` | torchregress | CQR |
+    | `tr_CQR+TabDPT` | torchregress | CQR |
+    | `tr_CQR+TabICL` | torchregress | CQR |
+    | `tr_CQR+TabPFN` | torchregress | CQR |
+    | `tr_CQR+TabularMLP` | torchregress | CQR |
+    | `tr_DCP+KumoTabular` | torchregress | DistributionalConformal |
+    | `tr_DCP+LightGBM` | torchregress | DistributionalConformal |
+    | `tr_DCP+TabDPT` | torchregress | DistributionalConformal |
+    | `tr_DCP+TabICL` | torchregress | DistributionalConformal |
+    | `tr_DCP+TabPFN` | torchregress | DistributionalConformal |
+    | `tr_DCP+TabularMLP` | torchregress | DistributionalConformal |
+    | `tr_IsoMean+VTS+KumoTabular` | torchregress | IsotonicMeanCalibrator, then VarianceTemperatureScaler |
+    | `tr_IsoMean+VTS+LightGBM` | torchregress | IsotonicMeanCalibrator, then VarianceTemperatureScaler |
+    | `tr_IsoMean+VTS+TabDPT` | torchregress | IsotonicMeanCalibrator, then VarianceTemperatureScaler |
+    | `tr_IsoMean+VTS+TabICL` | torchregress | IsotonicMeanCalibrator, then VarianceTemperatureScaler |
+    | `tr_IsoMean+VTS+TabPFN` | torchregress | IsotonicMeanCalibrator, then VarianceTemperatureScaler |
+    | `tr_IsoMean+VTS+TabularMLP` | torchregress | IsotonicMeanCalibrator, then VarianceTemperatureScaler |
+    | `tr_Mondrian+KumoTabular` | torchregress | SplitConformal with groups, the fifths of the point predictions |
+    | `tr_Mondrian+LightGBM` | torchregress | SplitConformal with groups, the fifths of the point predictions |
+    | `tr_Mondrian+LimiX` | torchregress | SplitConformal with groups, the fifths of the point predictions |
+    | `tr_Mondrian+TabDPT` | torchregress | SplitConformal with groups, the fifths of the point predictions |
+    | `tr_Mondrian+TabFM` | torchregress | SplitConformal with groups, the fifths of the point predictions |
+    | `tr_Mondrian+TabICL` | torchregress | SplitConformal with groups, the fifths of the point predictions |
+    | `tr_Mondrian+TabPFN` | torchregress | SplitConformal with groups, the fifths of the point predictions |
+    | `tr_Mondrian+TabularMLP` | torchregress | SplitConformal with groups, the fifths of the point predictions |
+    | `tr_Normalized+KumoTabular` | torchregress | SplitConformal on the distributions |
+    | `tr_Normalized+LightGBM` | torchregress | SplitConformal on the distributions |
+    | `tr_Normalized+TabDPT` | torchregress | SplitConformal on the distributions |
+    | `tr_Normalized+TabICL` | torchregress | SplitConformal on the distributions |
+    | `tr_Normalized+TabPFN` | torchregress | SplitConformal on the distributions |
+    | `tr_Normalized+TabularMLP` | torchregress | SplitConformal on the distributions |
+    | `tr_PITRecal+KumoTabular` | torchregress | PITCalibrator |
+    | `tr_PITRecal+LightGBM` | torchregress | PITCalibrator |
+    | `tr_PITRecal+TabDPT` | torchregress | PITCalibrator |
+    | `tr_PITRecal+TabICL` | torchregress | PITCalibrator |
+    | `tr_PITRecal+TabPFN` | torchregress | PITCalibrator |
+    | `tr_PITRecal+TabularMLP` | torchregress | PITCalibrator |
+    | `tr_Split+KumoTabular` | torchregress | SplitConformal on the point predictions |
+    | `tr_Split+LightGBM` | torchregress | SplitConformal on the point predictions |
+    | `tr_Split+LimiX` | torchregress | SplitConformal on the point predictions |
+    | `tr_Split+TabDPT` | torchregress | SplitConformal on the point predictions |
+    | `tr_Split+TabFM` | torchregress | SplitConformal on the point predictions |
+    | `tr_Split+TabICL` | torchregress | SplitConformal on the point predictions |
+    | `tr_Split+TabPFN` | torchregress | SplitConformal on the point predictions |
+    | `tr_Split+TabularMLP` | torchregress | SplitConformal on the point predictions |
+    | `tr_VTS+KumoTabular` | torchregress | VarianceTemperatureScaler |
+    | `tr_VTS+LightGBM` | torchregress | VarianceTemperatureScaler |
+    | `tr_VTS+TabDPT` | torchregress | VarianceTemperatureScaler |
+    | `tr_VTS+TabICL` | torchregress | VarianceTemperatureScaler |
+    | `tr_VTS+TabPFN` | torchregress | VarianceTemperatureScaler |
+    | `tr_VTS+TabularMLP` | torchregress | VarianceTemperatureScaler |
+    | `tr_VTS_Floor_Robust+KumoTabular` | torchregress | VarianceTemperatureScaler(floor=True), inlier_prob=0.95 |
+    | `tr_VTS_Floor_Robust+LightGBM` | torchregress | VarianceTemperatureScaler(floor=True), inlier_prob=0.95 |
+    | `tr_VTS_Floor_Robust+TabDPT` | torchregress | VarianceTemperatureScaler(floor=True), inlier_prob=0.95 |
+    | `tr_VTS_Floor_Robust+TabICL` | torchregress | VarianceTemperatureScaler(floor=True), inlier_prob=0.95 |
+    | `tr_VTS_Floor_Robust+TabPFN` | torchregress | VarianceTemperatureScaler(floor=True), inlier_prob=0.95 |
+    | `tr_VTS_Floor_Robust+TabularMLP` | torchregress | VarianceTemperatureScaler(floor=True), inlier_prob=0.95 |
+    | `tr_WeightedCQR+KumoTabular` | torchregress | weighted conformal with an estimated density ratio |
+    | `tr_WeightedCQR+LightGBM` | torchregress | weighted conformal with an estimated density ratio |
+    | `tr_WeightedCQR+TabDPT` | torchregress | weighted conformal with an estimated density ratio |
+    | `tr_WeightedCQR+TabICL` | torchregress | weighted conformal with an estimated density ratio |
+    | `tr_WeightedCQR+TabPFN` | torchregress | weighted conformal with an estimated density ratio |
+    | `tr_WeightedCQR+TabularMLP` | torchregress | weighted conformal with an estimated density ratio |
+    | `tr_WeightedSplit+KumoTabular` | torchregress | weighted conformal with an estimated density ratio |
+    | `tr_WeightedSplit+LightGBM` | torchregress | weighted conformal with an estimated density ratio |
+    | `tr_WeightedSplit+LimiX` | torchregress | weighted conformal with an estimated density ratio |
+    | `tr_WeightedSplit+TabDPT` | torchregress | weighted conformal with an estimated density ratio |
+    | `tr_WeightedSplit+TabFM` | torchregress | weighted conformal with an estimated density ratio |
+    | `tr_WeightedSplit+TabICL` | torchregress | weighted conformal with an estimated density ratio |
+    | `tr_WeightedSplit+TabPFN` | torchregress | weighted conformal with an estimated density ratio |
+    | `tr_WeightedSplit+TabularMLP` | torchregress | weighted conformal with an estimated density ratio |

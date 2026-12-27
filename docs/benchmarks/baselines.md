@@ -7,16 +7,16 @@ compact_tables: true
 
 Linear, kernel, tree-ensemble and MLP point predictors from scikit-learn against torchregress heads, and the choice of training objective and optimizer for a torchregress MLP.
 
-!!! info "Run of 2026-12-25 with torchregress 0.7.0rc1+`40e5fe7`"
-    Seeds 0, 1, 2, 60 epochs; `sbi`, `tabular` on cpu.
+!!! info "Run of 2026-12-25 to 2026-12-27 with torchregress 0.7.0rc2+`b133578`"
+    Seeds 0, 1, 2, 60 epochs; `fm`, `image`, `tabular_big` on cuda; `sbi`, `tabular` on cpu.
     Method names are labels of the benchmark, not names of the API.
-    This is the CPU part of the run. The suites that need a GPU have not run with this version yet.
-    Each suite ran on the last commit that moves its numbers, 746f1c6 to c081257.
+    Each suite ran on the last commit that moves its numbers, 746f1c6 to b133578.
+    The suites on images and most foundation models ran on an NVIDIA L4, up to three jobs at a time, so their times are upper limits. TabPFN outside of `fm_uq_scenarios` ran on CPUs.
     scikit-learn is held at 1.9.1, because EconML 0.17.1 does not work with 1.10.
 
 ## Point predictors
 
-`sklearn_baselines`: 15 datasets, 22 methods.
+`sklearn_baselines`: 17 datasets, 22 methods.
 
 === "california_housing"
 
@@ -422,6 +422,60 @@ Linear, kernel, tree-ensemble and MLP point predictors from scikit-learn against
     | `sklearn_RandomForest` | scikit-learn | 1.7637 ± 0.0038 | 1.3222 ± 0.0038 | 0.7939 ± 0.0009 | - | - | - | 5.1344 |
     | `sklearn_Ridge` | scikit-learn | 1.7636 ± 0.0000 | 1.3117 ± 0.0000 | 0.7939 ± 0.0000 | - | - | - | 0.0037 |
     | `sklearn_SVR` | scikit-learn | 1.7501 ± 0.0000 | 1.2963 ± 0.0000 | 0.7971 ± 0.0000 | - | - | - | 3.4535 |
+
+=== "tabred_maps"
+
+    | Method | Library | RMSE ↓ | MAE ↓ | R2 ↑ | NLL ↓ | Coverage | IntervalScore ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `FTTransformer` | torchregress | 0.1650 ± 0.0017 | 0.1250 ± 0.0007 | 0.7996 ± 0.0042 | - | - | - | 851.7 |
+    | `GaussianNLL` | torchregress | 0.1883 ± 0.0008 | 0.1441 ± 0.0002 | 0.7391 ± 0.0022 | 3.6976 ± 0.8808 | 0.5367 ± 0.0290 | 1.3522 ± 0.0701 | 112.7 |
+    | `GaussianNLL_Linear` | torchregress | 0.1649 ± 0.0000 | 0.1247 ± 0.0000 | 0.8000 ± 0.0000 | **-0.3828 ± 0.0001** | 0.8989 ± 0.0001 | **0.7268 ± 0.0000** | 7.6151 |
+    | `MSE` | torchregress | 0.2093 ± 0.0014 | 0.1614 ± 0.0009 | 0.6776 ± 0.0043 | - | - | - | 59.8081 |
+    | `MultiQuantile` | torchregress | 0.2030 ± 0.0027 | 0.1557 ± 0.0019 | 0.6968 ± 0.0079 | 1.7482 ± 0.4194 | 0.4323 ± 0.0156 | 1.7001 ± 0.0715 | 85.0874 |
+    | `TabularMLP` | torchregress | 0.1700 ± 0.0020 | 0.1293 ± 0.0015 | 0.7873 ± 0.0050 | - | - | - | 10.7219 |
+    | `TabularMLP_Ens5` | torchregress | 0.1648 ± 0.0009 | 0.1251 ± 0.0008 | 0.8001 ± 0.0021 | - | - | - | 64.4974 |
+    | `sklearn_AdaBoost` | scikit-learn | 0.1876 ± 0.0006 | 0.1478 ± 0.0003 | 0.7411 ± 0.0018 | - | - | - | 129.5 |
+    | `sklearn_BayesianRidge` | scikit-learn | 0.1638 ± 0.0000 | 0.1239 ± 0.0000 | 0.8026 ± 0.0000 | - | - | - | 0.5015 |
+    | `sklearn_DecisionTree` | scikit-learn | 0.1988 ± 0.0010 | 0.1452 ± 0.0004 | 0.7092 ± 0.0030 | - | - | - | 9.3339 |
+    | `sklearn_ElasticNet` | scikit-learn | 0.1709 ± 0.0000 | 0.1301 ± 0.0000 | 0.7852 ± 0.0000 | - | - | - | 1.3135 |
+    | `sklearn_ExtraTrees` | scikit-learn | 0.1656 ± 0.0001 | 0.1260 ± 0.0001 | 0.7981 ± 0.0002 | - | - | - | 32.0368 |
+    | `sklearn_GradientBoosting` | scikit-learn | **0.1632 ± 0.0000** | **0.1234 ± 0.0000** | **0.8041 ± 0.0000** | - | - | - | 425.0 |
+    | `sklearn_HistGradientBoosting` | scikit-learn | 0.1632 ± 0.0004 | 0.1237 ± 0.0005 | 0.8040 ± 0.0009 | - | - | - | 3.8448 |
+    | `sklearn_HuberRegressor` | scikit-learn | 0.1654 ± 0.0000 | 0.1253 ± 0.0000 | 0.7986 ± 0.0000 | - | - | - | 30.6603 |
+    | `sklearn_KNeighbors` | scikit-learn | 0.2022 ± 0.0000 | 0.1528 ± 0.0000 | 0.6991 ± 0.0000 | - | - | - | 0.0458 |
+    | `sklearn_Lasso` | scikit-learn | 0.1753 ± 0.0000 | 0.1340 ± 0.0000 | 0.7738 ± 0.0000 | - | - | - | 6.7221 |
+    | `sklearn_LinearRegression` | scikit-learn | 0.1652 ± 0.0000 | 0.1249 ± 0.0000 | 0.7992 ± 0.0000 | - | - | - | 0.3036 |
+    | `sklearn_MLPRegressor` | scikit-learn | 0.2079 ± 0.0020 | 0.1611 ± 0.0023 | 0.6819 ± 0.0062 | - | - | - | 28.2699 |
+    | `sklearn_RandomForest` | scikit-learn | 0.1660 ± 0.0001 | 0.1259 ± 0.0000 | 0.7972 ± 0.0002 | - | - | - | 79.6930 |
+    | `sklearn_Ridge` | scikit-learn | 0.1648 ± 0.0000 | 0.1247 ± 0.0000 | 0.8001 ± 0.0000 | - | - | - | 0.0893 |
+    | `sklearn_SVR` | scikit-learn | 0.1676 ± 0.0000 | 0.1269 ± 0.0000 | 0.7933 ± 0.0000 | - | - | - | 107.9 |
+
+=== "zurich_delays"
+
+    | Method | Library | RMSE ↓ | MAE ↓ | R2 ↑ | NLL ↓ | Coverage | IntervalScore ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `FTTransformer` | torchregress | 106.8 ± 0.8 | 58.2548 ± 0.4777 | 0.2302 ± 0.0121 | - | - | - | 274.1 |
+    | `GaussianNLL` | torchregress | 109.0 ± 0.8 | 59.2679 ± 0.6724 | 0.1973 ± 0.0115 | 6.0378 ± 0.0385 | 0.8868 ± 0.0064 | 398.0 ± 2.4 | 377.4 |
+    | `GaussianNLL_Linear` | torchregress | 117.6 ± 0.0 | 63.3150 ± 0.0009 | 0.0662 ± 0.0000 | 6.2474 ± 0.0000 | 0.9757 ± 0.0000 | 622.3 ± 0.0 | 2.1128 |
+    | `MSE` | torchregress | 111.6 ± 2.3 | 60.8887 ± 0.6280 | 0.1584 ± 0.0343 | - | - | - | 190.5 |
+    | `MultiQuantile` | torchregress | 107.9 ± 0.9 | 57.7415 ± 0.1775 | 0.2136 ± 0.0126 | **5.6383 ± 0.0020** | 0.8664 ± 0.0043 | **369.7 ± 1.9** | 279.8 |
+    | `TabularMLP` | torchregress | 106.3 ± 0.7 | 58.4044 ± 0.3069 | 0.2372 ± 0.0105 | - | - | - | 62.9174 |
+    | `TabularMLP_Ens5` | torchregress | **103.0 ± 0.0** | **56.5980 ± 0.1010** | **0.2841 ± 0.0004** | - | - | - | 376.2 |
+    | `sklearn_AdaBoost` | scikit-learn | 143.7 ± 13.7 † | 82.9570 ± 7.7179 | -0.4034 ± 0.2699 | - | - | - | 9.4297 |
+    | `sklearn_BayesianRidge` | scikit-learn | 117.6 ± 0.0 | 63.1884 ± 0.0000 | 0.0659 ± 0.0000 | - | - | - | 0.0724 |
+    | `sklearn_DecisionTree` | scikit-learn | 161.4 ± 73.0 † | 61.5345 ± 1.1011 | -0.9997 ± 1.7984 | - | - | - | 0.3882 |
+    | `sklearn_ElasticNet` | scikit-learn | 119.9 ± 0.0 | 63.5844 ± 0.0000 | 0.0289 ± 0.0000 | - | - | - | 0.0169 |
+    | `sklearn_ExtraTrees` | scikit-learn | 121.2 ± 3.3 | 59.6710 ± 0.1049 | 0.0068 ± 0.0546 | - | - | - | 3.9609 |
+    | `sklearn_GradientBoosting` | scikit-learn | 163.6 ± 9.0 † | 60.7887 ± 0.0935 | -0.8117 ± 0.1961 | - | - | - | 15.5561 |
+    | `sklearn_HistGradientBoosting` | scikit-learn | 108.7 ± 0.2 | 60.2744 ± 0.0939 | 0.2019 ± 0.0032 | - | - | - | 0.6527 |
+    | `sklearn_HuberRegressor` | scikit-learn | 120.2 ± 0.0 | 59.1708 ± 0.0000 | 0.0236 ± 0.0000 | - | - | - | 1.5308 |
+    | `sklearn_KNeighbors` | scikit-learn | 123.4 ± 0.0 | 63.7756 ± 0.0000 | -0.0284 ± 0.0000 | - | - | - | 0.0114 |
+    | `sklearn_Lasso` | scikit-learn | 121.1 ± 0.0 | 64.4381 ± 0.0000 | 0.0097 ± 0.0000 | - | - | - | 0.0154 |
+    | `sklearn_LinearRegression` | scikit-learn | 117.6 ± 0.0 | 63.3135 ± 0.0000 | 0.0662 ± 0.0000 | - | - | - | 0.0519 |
+    | `sklearn_MLPRegressor` | scikit-learn | 113.5 ± 2.3 | 62.0244 ± 0.9577 | 0.1303 ± 0.0356 | - | - | - | 31.3781 |
+    | `sklearn_RandomForest` | scikit-learn | 128.1 ± 6.0 | 60.0812 ± 0.0763 | -0.1104 ± 0.1043 | - | - | - | 3.4703 |
+    | `sklearn_Ridge` | scikit-learn | 117.6 ± 0.0 | 63.3124 ± 0.0000 | 0.0662 ± 0.0000 | - | - | - | 0.0181 |
+    | `sklearn_SVR` | scikit-learn | 164.1 ± 0.0 | 114.6 ± 0.0 | -0.8178 ± 0.0000 | - | - | - | 52.2848 |
 
 ??? note "Methods in `sklearn_baselines`"
 

@@ -6,28 +6,28 @@ compact_tables: true
 # Benchmarks
 
 torchregress is checked against the libraries people already use: same data, same
-splits, 3 seeds. 36 suites on 91 datasets, 29 external libraries.
+splits, 3 seeds. 49 suites on 112 datasets, 36 external libraries.
 
-!!! info "Run of 2026-12-25 with torchregress 0.7.0rc1+`40e5fe7`"
-    Seeds 0, 1, 2, 60 epochs; `sbi`, `tabular` on cpu.
+!!! info "Run of 2026-12-25 to 2026-12-27 with torchregress 0.7.0rc2+`b133578`"
+    Seeds 0, 1, 2, 60 epochs; `fm`, `image`, `tabular_big` on cuda; `sbi`, `tabular` on cpu.
     Method names are labels of the benchmark, not names of the API.
-    This is the CPU part of the run. The suites that need a GPU have not run with this version yet.
-    Each suite ran on the last commit that moves its numbers, 746f1c6 to c081257.
+    Each suite ran on the last commit that moves its numbers, 746f1c6 to b133578.
+    The suites on images and most foundation models ran on an NVIDIA L4, up to three jobs at a time, so their times are upper limits. TabPFN outside of `fm_uq_scenarios` ran on CPUs.
     scikit-learn is held at 1.9.1, because EconML 0.17.1 does not work with 1.10.
 
 <div class="grid cards" markdown>
 
--   :lucide-equal:{ .lg .middle } __474 of 474__ identical-algorithm pairs agree
+-   :lucide-equal:{ .lg .middle } __545 of 545__ identical-algorithm pairs agree
 
     ---
 
-    429 to 1e-6 and 45 within 2%: the same algorithm on the same
+    496 to 1e-6 and 49 within 2%: the same algorithm on the same
     data or fitted model as MAPIE, crepes, TorchCP, puncc, scikit-learn, statsmodels,
     SciPy, lifelines and DoubleML.
 
     [:octicons-arrow-right-24: Library parity](parity.md)
 
--   :lucide-git-compare:{ .lg .middle } __35 of 65__ matched pairs within seed noise
+-   :lucide-git-compare:{ .lg .middle } __57 of 96__ matched pairs within seed noise
 
     ---
 
@@ -99,31 +99,38 @@ splits, 3 seeds. 36 suites on 91 datasets, 29 external libraries.
 | abstention | 0.1.3.1 | [Shift and inference](shift-inference.md) |
 | bces | 2.0 | [Data quality](data-quality.md) |
 | BoTorch | 0.19.0 | [Distributional](distributional.md) |
+| CatBoost | 1.2.10 | [Distributional](distributional.md) |
 | conformal-tights | 0.5.0 | [Conformal](conformal.md) |
 | coral-pytorch | 1.4.0 | [Data quality](data-quality.md) |
-| crepes | 0.9.1 | [Conformal](conformal.md) |
+| crepes | 0.9.1 | [Conformal](conformal.md), [Images](images.md) |
 | DoubleML | 0.11.5 | [Shift and inference](shift-inference.md) |
 | EconML | 0.17.1 | [Shift and inference](shift-inference.md) |
 | engression | 1.1.0 | [Distributional](distributional.md) |
 | FrEIA | 0.2 | [Distributional](distributional.md) |
 | iminuit | 2.34.0 | [Shift and inference](shift-inference.md) |
-| lifelines | 0.30.3 | [Data quality](data-quality.md) |
-| LightGBM | 4.7.0 | [Conformal](conformal.md), [Data quality](data-quality.md) |
-| Lightning-UQ-Box | 0.5.0.dev0 @ `f688b7dd7` | [Data quality](data-quality.md) |
-| MAPIE | 1.6.1.dev13+g2166ca439 @ `2166ca439` | [Conformal](conformal.md) |
+| lifelines | 0.30.3 | [Data quality](data-quality.md), [Images](images.md) |
+| LightGBM | 4.7.0 | [Conformal](conformal.md), [Distributional](distributional.md), [Data quality](data-quality.md), [Images](images.md), [Foundation models](foundation-models.md) |
+| Lightning-UQ-Box | 0.5.0.dev0 @ `f688b7dd7` | [Data quality](data-quality.md), [Images](images.md) |
+| LimiX | 2.0.0 | [Foundation models](foundation-models.md) |
+| MAPIE | 1.6.1.dev13+g2166ca439 @ `2166ca439` | [Conformal](conformal.md), [Images](images.md) |
 | mord | 0.7 | [Data quality](data-quality.md) |
-| NGBoost | 0.7.1 | [Distributional](distributional.md), [Data quality](data-quality.md) |
+| NGBoost | 0.7.1 | [Distributional](distributional.md), [Data quality](data-quality.md), [Images](images.md) |
 | odrpack | 0.10.0 | [Data quality](data-quality.md) |
 | ppi_py | 0.2.3 | [Shift and inference](shift-inference.md) |
-| puncc | 0.9.3 | [Conformal](conformal.md), [Shift and inference](shift-inference.md) |
+| puncc | 0.9.3 | [Conformal](conformal.md), [Images](images.md), [Shift and inference](shift-inference.md) |
 | pyvinecopulib | 1.0.1 | [Distributional](distributional.md) |
 | pzflow | 4.0.0 @ `bf9c70d6d` | [Distributional](distributional.md), [SBI](sbi.md) |
 | river | 0.27.0 | [Shift and inference](shift-inference.md) |
-| sbi (with zuko flows) | 0.28.1 @ `d25171f3f` | [Distributional](distributional.md), [SBI](sbi.md) |
-| scikit-learn | 1.9.1 | [Conformal](conformal.md), [Distributional](distributional.md), [Data quality](data-quality.md), [Shift and inference](shift-inference.md), [Baselines](baselines.md) |
+| sbi (with zuko flows) | 0.28.1 @ `d25171f3f` | [Distributional](distributional.md), [Images](images.md), [SBI](sbi.md) |
+| scikit-learn | 1.9.1 | [Conformal](conformal.md), [Distributional](distributional.md), [Data quality](data-quality.md), [Images](images.md), [Shift and inference](shift-inference.md), [Foundation models](foundation-models.md), [Baselines](baselines.md) |
 | SciPy | 1.18.1 | [Distributional](distributional.md), [Shift and inference](shift-inference.md) |
 | statsmodels | 0.15.0 | [Data quality](data-quality.md) |
-| TorchCP | 1.2.1 | [Conformal](conformal.md) |
+| structured-data-models (KumoTabular, TabFM) | 0.4.1.dev22+g2054038a3 @ `2054038a3` | [Foundation models](foundation-models.md) |
+| TabDPT | 1.3.2 | [Foundation models](foundation-models.md) |
+| TabICL | 2.2.1 @ `45026c212` | [Foundation models](foundation-models.md) |
+| TabPFN | 10.5.0 @ `9f2298842` | [Foundation models](foundation-models.md) |
+| torch-uncertainty | 0.13.0 @ `3f82fe5d1` | [Images](images.md) |
+| TorchCP | 1.2.1 | [Conformal](conformal.md), [Images](images.md) |
 | XGBoost | 3.5.0 | [Data quality](data-quality.md) |
 
 ## How to read the tables
@@ -138,5 +145,5 @@ splits, 3 seeds. 36 suites on 91 datasets, 29 external libraries.
   against the 90% target.
 - Tables with many methods show the best rows on the suite's main metric plus the
   best row of every other library.
-- `train_s` is the mean training time in seconds. 85 looser *method* pairs
+- `train_s` is the mean training time in seconds. 89 looser *method* pairs
   (same method, different model or recipe) are listed on the parity page.

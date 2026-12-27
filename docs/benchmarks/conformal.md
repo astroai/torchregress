@@ -7,11 +7,11 @@ compact_tables: true
 
 Split, normalized, group-wise, quantile, CV+ and jackknife+ intervals against MAPIE, crepes, TorchCP and puncc on the same predictions; recalibration against scikit-learn; regions of several targets.
 
-!!! info "Run of 2026-12-25 with torchregress 0.7.0rc1+`40e5fe7`"
-    Seeds 0, 1, 2, 60 epochs; `sbi`, `tabular` on cpu.
+!!! info "Run of 2026-12-25 to 2026-12-27 with torchregress 0.7.0rc2+`b133578`"
+    Seeds 0, 1, 2, 60 epochs; `fm`, `image`, `tabular_big` on cuda; `sbi`, `tabular` on cpu.
     Method names are labels of the benchmark, not names of the API.
-    This is the CPU part of the run. The suites that need a GPU have not run with this version yet.
-    Each suite ran on the last commit that moves its numbers, 746f1c6 to c081257.
+    Each suite ran on the last commit that moves its numbers, 746f1c6 to b133578.
+    The suites on images and most foundation models ran on an NVIDIA L4, up to three jobs at a time, so their times are upper limits. TabPFN outside of `fm_uq_scenarios` ran on CPUs.
     scikit-learn is held at 1.9.1, because EconML 0.17.1 does not work with 1.10.
 
 ## Conformal and calibration layers
@@ -671,7 +671,7 @@ Split, normalized, group-wise, quantile, CV+ and jackknife+ intervals against MA
 
 ## Conformalized conditional densities
 
-`conformal_density`: 2 datasets, 5 methods.
+`conformal_density`: 3 datasets, 5 methods.
 
 === "cd_multi"
 
@@ -692,6 +692,16 @@ Split, normalized, group-wise, quantile, CV+ and jackknife+ intervals against MA
     | `NSF_Density_Mondrian` | torchregress | 0.8970 ± 0.0113 | 0.7854 ± 0.0323 | **0.0257 ± 0.0148** | - | 0.0105 |
     | `NSF_HPD` | torchregress | 0.9013 ± 0.0127 | **0.7847 ± 0.0335** | 0.0302 ± 0.0045 | - | 0.0616 |
     | `NSF_Mahalanobis` | torchregress | 0.9085 ± 0.0078 | 0.8118 ± 0.0151 | 0.0290 ± 0.0096 | - | 0.2602 |
+
+=== "synthetic_multitarget_big"
+
+    | Method | Library | JointCoverage | RegionLogVol ↓ | GroupGap ↓ | NLL ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: |
+    | `NSF` | torchregress | 0.9078 ± 0.0049 | 3.3174 ± 0.1286 | 0.0184 ± 0.0054 | 0.8844 ± 0.0452 | 343.1 |
+    | `NSF_Density` | torchregress | 0.9075 ± 0.0076 | **2.4395 ± 0.0965** | 0.0452 ± 0.0060 | - | 0.0067 |
+    | `NSF_Density_Mondrian` | torchregress | 0.9057 ± 0.0030 | 2.7535 ± 0.1021 | 0.0151 ± 0.0105 | - | 0.0103 |
+    | `NSF_HPD` | torchregress | 0.9053 ± 0.0003 | 3.2773 ± 0.1155 | **0.0129 ± 0.0011** | - | 1.7511 |
+    | `NSF_Mahalanobis` | torchregress | 0.9025 ± 0.0139 | 4.3811 ± 0.0656 | 0.0196 ± 0.0079 | - | 2.0763 |
 
 ??? note "Methods in `conformal_density`"
 
