@@ -184,7 +184,8 @@ WIDE = {
 @pytest.mark.parametrize("dtype", [torch.float32, F64])
 @pytest.mark.parametrize("name", WIDE)
 def test_crps_of_wide_log_normals(name: str, dtype: torch.dtype) -> None:
-    """Half of the score comes from values that are exceeded once in a million times or less."""
+    """Half of the score comes from values that are exceeded once in a million times or less, where
+    ``1 - F`` has few digits in single precision."""
     z, s = np.meshgrid([-2.0, 0.0, 1.0, 2.0], [0.5, 2.0, 4.0, 6.0])
     ndtr, y = stats.norm.cdf, np.exp(s * z)
     want = y * (2 * ndtr(z) - 1) - 2 * np.exp(s**2 / 2) * (ndtr(z - s) - ndtr(-s / math.sqrt(2)))
@@ -192,7 +193,8 @@ def test_crps_of_wide_log_normals(name: str, dtype: torch.dtype) -> None:
         pytest.skip("1e300 is infinite in single precision")
     law = WIDE[name](torch.tensor(s, dtype=dtype))
     got = crps(law, torch.tensor(y, dtype=dtype), reduction="none")
-    torch.testing.assert_close(got.double(), torch.tensor(want), rtol=1e-3, atol=0)
+    rtol = 1e-3 if dtype == F64 else 1e-2
+    torch.testing.assert_close(got.double(), torch.tensor(want), rtol=rtol, atol=0)
 
 
 @pytest.mark.parametrize("df", [1.5, 2.0, 4.0])

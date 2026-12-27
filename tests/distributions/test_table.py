@@ -78,7 +78,8 @@ def test_params_round_trip(name: str) -> None:
     assert len(columns) == len(leaves)
     # Categorical and Histogram renormalize their weights when rebuilt.
     for a, b in zip(leaves, back_leaves):
-        torch.testing.assert_close(b, a, rtol=1e-12, atol=1e-12)
+        tol = 1e-6 if a.dtype == torch.float32 else 1e-12
+        torch.testing.assert_close(b, a, rtol=tol, atol=tol)
 
 
 @pytest.mark.parametrize("name", sorted({**CASES, **WRAPPERS}))

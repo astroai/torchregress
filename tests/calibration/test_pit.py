@@ -28,7 +28,7 @@ from torchregress.distributions import (
     tree_map,
     truncate,
 )
-from torchregress.distributions._recalibrated import Reweighted
+from torchregress.distributions._recalibrated import Reweighted, _Spline
 from torchregress.metrics import coverage, crps
 from torchregress.models import create_flow_model
 
@@ -52,6 +52,11 @@ def _correlated(n: int, seed: int) -> tuple[MultivariateNormal, torch.Tensor]:
     z = torch.randn(n, 3, generator=g, dtype=F64) @ torch.linalg.cholesky(corr).mT
     r = torch.stack([2.0 * z[:, 0], z[:, 1], 0.5 * (torch.exp(0.5 * z[:, 2]) - 1.0)], 1)
     return MultivariateNormal(mean, corr.expand(n, 3, 3)), mean + r
+
+
+def _assert_same_maps(got: tuple[_Spline, ...], want: tuple[_Spline, ...]) -> None:
+    for a, b in zip(got, want, strict=True):
+        torch.testing.assert_close((a.x, a.y), (b.x, b.y))
 
 
 # ── one target ───────────────────────────────────────────────────────
@@ -201,7 +206,7 @@ def test_missing_targets_are_left_out() -> None:
     mask = torch.rand(1000, generator=torch.Generator().manual_seed(0)) < 0.7
     some = PITCalibrator().fit(Normal(model.loc[mask], 1.0), y[mask])
     masked = PITCalibrator().fit(model, torch.where(mask, y, torch.nan), mask=mask)
-    assert masked.maps_ == some.maps_
+    _assert_same_maps(masked.maps_, some.maps_)
 
 
 def test_calibrators_chain() -> None:
@@ -255,7 +260,7 @@ def test_targets_missing_at_random() -> None:
     for j in range(3):
         seen = mask[:, j]
         one = PITCalibrator().fit(Normal(model.loc[seen, j], 1.0), y[seen, j])
-        assert cal.maps_[j] == one.maps_[0]
+        _assert_same_maps(cal.maps_[j : j + 1], one.maps_)
 
 
 @pytest.mark.parametrize("kind", ["flow", "draws"])
@@ -411,7 +416,7 @@ def test_each_cell_has_the_map_of_its_rows() -> None:
     for k in (0, 1):
         rows = tree_map(lambda t: t[cell == k], model)
         alone = PITCalibrator().fit(rows, y[cell == k])
-        assert alone.maps_ == cal.maps_[k : k + 1]
+        _assert_same_maps(alone.maps_, cal.maps_[k : k + 1])
         torch.testing.assert_close(alone(rows).cdf(y[cell == k]), out.cdf(y)[cell == k])
 
 

@@ -351,7 +351,7 @@ def as_joint(dist: Distribution) -> JointPredictive:
         >>> seen = torch.tensor([[True, True], [True, False], [False, False]])
         >>> dist.log_prob(torch.zeros(3, 2), mask=seen)  # two targets, one, none
         tensor([-1.3271, -0.9189,  0.0000])
-        >>> dist.marginal([1]).covariance_matrix[0]
+        >>> dist.marginal([1]).covariance_matrix[0].round(decimals=2)
         tensor([[1.]])
     """
     dist = carrier(dist)

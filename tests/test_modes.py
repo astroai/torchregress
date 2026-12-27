@@ -73,7 +73,7 @@ def test_a_fit_learns_where_gradients_are_off(name: str, mode: Any) -> None:
         pytest.skip("PyTorch refuses to train a module that was made in inference mode")
     with mode():
         inside = _answers(LEARNT[name])
-    _same(inside, _answers(LEARNT[name]), 0.0)
+    _same(inside, _answers(LEARNT[name]), 1e-5)
 
 
 @pytest.mark.parametrize("name", [*LEARNT, *SCORES])

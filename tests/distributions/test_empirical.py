@@ -134,10 +134,10 @@ def test_beyond_the_quantiles_the_tails_are_exponential() -> None:
     # The mass doubles between the two outer quantiles: one unit on the left, two on the right.
     left, right = 1.0 / math.log(2.0), 2.0 / math.log(2.0)
     at = torch.tensor([[-5.0], [6.0]], dtype=F64)
-    expected = torch.tensor([0.1 * math.exp(-3 / left), 1 - 0.1 * math.exp(-3 / right)])
-    torch.testing.assert_close(dist.cdf(at)[:, 0], expected.to(F64))
-    density = torch.tensor([0.1 / left * math.exp(-3 / left), 0.1 / right * math.exp(-3 / right)])
-    torch.testing.assert_close(dist.log_prob(at)[:, 0], density.log().to(F64))
+    expected = at.new_tensor([0.1 * math.exp(-3 / left), 1 - 0.1 * math.exp(-3 / right)])
+    torch.testing.assert_close(dist.cdf(at)[:, 0], expected)
+    density = at.new_tensor([0.1 / left * math.exp(-3 / left), 0.1 / right * math.exp(-3 / right)])
+    torch.testing.assert_close(dist.log_prob(at)[:, 0], density.log())
 
 
 def test_density_cdf_quantiles_and_moments_belong_together() -> None:
@@ -584,7 +584,7 @@ def test_normal_scores_are_infinite_outside_a_histogram() -> None:
     dist = Histogram(torch.tensor([0.0, 1.0, 2.0]), torch.tensor([[0.5, 0.5]]).expand(5, -1))
     y = torch.tensor([-1.0, 0.0, 1.0, 2.0, 3.0])
     inf = math.inf
-    assert _normal_scores(dist, y).tolist() == [-inf, -inf, 0.0, inf, inf]
+    assert _normal_scores(dist, y).tolist() == pytest.approx([-inf, -inf, 0.0, inf, inf], abs=1e-6)
 
 
 def test_tails_replace_the_outer_bins_of_a_histogram() -> None:

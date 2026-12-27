@@ -279,7 +279,7 @@ def test_density_masks_and_marginals(case: Case) -> None:
             joint.log_prob(y, seen)
         return
     masked = joint.log_prob(torch.where(seen, y, math.nan), seen)
-    assert bool((masked[:, 0] == 0).all())  # nothing observed
+    assert float(masked[:, 0].abs().max()) < 1e-12  # nothing observed
     torch.testing.assert_close(masked[:, 1], full[:, 1])
     sub = joint.marginal([0, 2])
     assert sub.has_density and sub.batch_shape == (N,) and sub.event_shape == (2,)
@@ -487,7 +487,8 @@ def test_components_without_closed_forms_get_their_share_of_the_draws() -> None:
     assert not joint.has_density and not joint.exact_marginals
     with MOMENTS.of(1000):
         cov, mean = joint.covariance_matrix, joint.mean
-    assert first.sizes == [600] and last.sizes == [32]  # once for both moments, at least 32
+    # Once for both moments, a share rounded up, and at least 32.
+    assert first.sizes in ([600], [601]) and last.sizes == [32]
     assert mean.shape == (N, D) and float(torch.linalg.eigvalsh(cov).min()) > 0
 
 

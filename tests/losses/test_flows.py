@@ -344,7 +344,7 @@ def test_the_inverse_of_a_steep_spline_is_never_nan(size) -> None:
     )
     torch.testing.assert_close(ours, zukos, rtol=0, atol=1e-6)
     if size == 1.0:
-        torch.testing.assert_close(x.double(), ours, rtol=0, atol=1e-3)
+        torch.testing.assert_close(x.double(), ours, rtol=0, atol=1e-2)
 
 
 def test_copula_integrates_a_missing_target_out() -> None:

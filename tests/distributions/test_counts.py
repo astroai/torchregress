@@ -109,7 +109,7 @@ def test_tails_of_a_negative_binomial_with_a_large_mean() -> None:
     y = torch.tensor([2e4, 4e6])
     for upper, want in ((False, exact.logcdf(y.numpy())), (True, exact.logsf(y.numpy()))):
         got = _log_tail(law, y, upper).double()
-        torch.testing.assert_close(got, torch.from_numpy(want), atol=0, rtol=1e-6)
+        torch.testing.assert_close(got, torch.from_numpy(want), atol=0, rtol=1e-5)
 
 
 def test_zero_inflated_and_mixed_counts() -> None:

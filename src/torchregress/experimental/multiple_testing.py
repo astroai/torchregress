@@ -371,7 +371,8 @@ def calibrate_log_e_values(
         >>> import torch
         >>> from torchregress.experimental.multiple_testing import calibrate_log_e_values
         >>> null = torch.tensor([1.0, 2.0, 3.0]).log()
-        >>> calibrate_log_e_values(torch.tensor([0.0, 6.0]).log(), null).exp().tolist()
+        >>> e = calibrate_log_e_values(torch.tensor([0.0, 6.0]).log(), null).exp()
+        >>> e.round(decimals=3).tolist()
         [0.0, 2.0]
 
     References:
