@@ -6,9 +6,8 @@ import warnings
 from typing import Any
 
 from torch import Tensor, nn
-from zuko.distributions import NormalizingFlow  # type: ignore[import-untyped]
-from zuko.flows import NSF  # type: ignore[import-untyped]
 
+from .._zuko import NSF, NormalizingFlow
 from ..distributions.flow import FlowDistribution
 from ..utils.numerics import traced
 from .base import DistributionLoss

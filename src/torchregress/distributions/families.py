@@ -330,7 +330,7 @@ class SkewT(_Skewed):
         shape = self._extended_shape(torch.Size(sample_shape))
         sn = SkewNormal(torch.zeros_like(self.loc), torch.ones_like(self.scale), self.alpha)
         z = sn.rsample(torch.Size(sample_shape))
-        gamma = torch.distributions.Gamma(self.df / 2.0, self.df / 2.0)
+        gamma = torch.distributions.Gamma(self.df / 2.0, self.df / 2.0, validate_args=False)
         w = gamma.rsample(torch.Size(sample_shape)).expand(shape)
         return self.loc + self.scale * z / torch.sqrt(w)
 

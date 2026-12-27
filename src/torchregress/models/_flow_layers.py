@@ -23,27 +23,26 @@ from typing import Any, cast
 import torch
 from torch import Tensor, nn
 from torch.distributions import Transform, constraints
-from zuko.distributions import DiagNormal  # type: ignore[import-untyped]
-from zuko.flows import (  # type: ignore[import-untyped]
+
+from .._zuko import (
     BPF,
     MAF,
-    Flow,
-    GeneralCouplingTransform,
-    MaskedAutoregressiveTransform,
-    RealNVP,
-    UnconditionalDistribution,
-)
-from zuko.lazy import UnconditionalTransform  # type: ignore[import-untyped]
-from zuko.nn import MaskedLinear  # type: ignore[import-untyped]
-from zuko.transforms import (  # type: ignore[import-untyped]
     AutoregressiveTransform,
     BoundedBernsteinTransform,
     DependentTransform,
+    DiagNormal,
+    Flow,
+    GeneralCouplingTransform,
+    MaskedAutoregressiveTransform,
+    MaskedLinear,
     MonotonicAffineTransform,
     MonotonicRQSTransform,
     MonotonicTransform,
+    RealNVP,
+    UnconditionalDistribution,
+    UnconditionalTransform,
+    unpack,
 )
-from zuko.utils import unpack  # type: ignore[import-untyped]
 
 # Affine layers: soft bound on the log-scale (zuko's default allows a 1000x stretch per
 # layer), and half-width beyond which their conditioners see clipped inputs.

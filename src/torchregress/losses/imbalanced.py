@@ -10,6 +10,7 @@ import torch.nn.functional as F
 from torch import Tensor
 
 from .._predictions import rows2d
+from .._rows import not_fitted
 from ..utils.numerics import as_float
 from ..utils.validation import validate_positive
 from .base import BaseLoss
@@ -122,7 +123,7 @@ class DensityWeights(nn.Module):
     def forward(self, y: Tensor) -> Tensor:
         """Weight of each target."""
         if not self.log_weights.numel():
-            raise RuntimeError("call fit(y) with the training targets first")
+            raise not_fitted(self, "fit(y)")
         y = as_float(y)
         values = self._scalar(y).to(self.grid)
         finite = values.isfinite()

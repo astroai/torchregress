@@ -9,6 +9,8 @@ When the new patients differ from those used for calibration, conformal interval
 **Data.** The [diabetes data](https://scikit-learn.org/stable/datasets/toy_dataset.html#diabetes-dataset) of scikit-learn: 442 patients, 10 inputs, disease progression one year later. Those who came first train and calibrate the model; patients at high risk, by body-mass index and blood fat, came later more often.
 
 ```python
+import warnings
+
 import matplotlib.pyplot as plt
 import torch
 from sklearn.datasets import load_diabetes
@@ -18,6 +20,7 @@ from torchregress.conformal import SplitConformal
 from torchregress.metrics import coverage
 from torchregress.test_time import DensityRatio
 
+warnings.filterwarnings("ignore", "SplitConformal")  # infinite intervals, see the end
 X, y = (torch.tensor(a) for a in load_diabetes(return_X_y=True))
 X = X * len(X) ** 0.5  # inputs of unit spread
 bmi, fat = X[:, 2], X[:, 8]
@@ -76,6 +79,6 @@ right.legend()
 
 - `DensityRatio` sees only the inputs. It gives a large weight to the few early patients who look like the new ones, and the threshold follows them.
 - The curves are means of 50 random draws of who came first.
-- At the highest levels, some patients are so unlike the first ones that no finite interval can be promised. Theirs is infinite, with a warning, and counts as covered.
+- At the highest levels, some patients are so unlike the first ones that no finite interval can be promised. Theirs is infinite and counts as covered; the first lines silence the warning about it.
 
 **Used here:** [`DensityRatio`][torchregress.test_time.DensityRatio], [`SplitConformal`][torchregress.conformal.SplitConformal], [data that change](../guide/shift.md).

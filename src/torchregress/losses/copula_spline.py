@@ -8,8 +8,8 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 from torch.distributions import MultivariateNormal, TransformedDistribution
-from zuko.transforms import MonotonicRQSTransform  # type: ignore[import-untyped]
 
+from .._zuko import MonotonicRQSTransform
 from ..utils.validation import validate_positive
 from .base import DistributionLoss
 from .gaussian import regression_factor

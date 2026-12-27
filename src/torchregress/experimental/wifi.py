@@ -46,6 +46,7 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
+from .._rows import not_fitted
 from ..utils.numerics import to_f64
 
 __all__ = ["MixtureFractionEstimate", "WifiRatioEnsemble"]
@@ -182,7 +183,7 @@ class WifiRatioEnsemble:
 
     def _check_fitted(self) -> None:
         if self.weights_ is None or self.covariance_ is None:
-            raise RuntimeError("WifiRatioEnsemble is not fitted; call fit() first")
+            raise not_fitted(self, "fit(numerator_features, denominator_features)")
 
     @staticmethod
     def _design(features: Tensor) -> Tensor:

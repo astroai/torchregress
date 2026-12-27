@@ -135,3 +135,6 @@ pixi run ci    # lint, types, tests, docs
 
 See [CONTRIBUTING.md](https://github.com/astroai/torchregress/blob/main/CONTRIBUTING.md) and the
 [changelog](https://github.com/astroai/torchregress/blob/main/CHANGELOG.md). MIT license.
+
+To cite torchregress, use **Cite this repository** on its
+[GitHub page](https://github.com/astroai/torchregress). The docs name the paper behind each method.

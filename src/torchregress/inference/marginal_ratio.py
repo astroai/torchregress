@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import warnings
 from collections.abc import Callable, Sequence
+from functools import partial
 from typing import cast
 
 import torch
@@ -18,6 +19,7 @@ from ..losses.nre import NeuralRatioLoss
 from ..models._residual import ResidualNetwork
 from ..models.ratio import RatioClassifier
 from ..utils.numerics import as_float, row_blocks, seeded, to_tensor, units_of
+from ..utils.validation import refuse_missing
 
 __all__ = ["MarginalRatioEstimator", "RatioPosterior"]
 
@@ -297,6 +299,9 @@ class MarginalRatioEstimator(nn.Module):
         n = int(theta.shape[0])
         if x.shape[0] != n:
             raise ValueError(f"theta and x must have the same rows, got {n} and {x.shape[0]}")
+        refuse_missing("MarginalRatioEstimator.fit", "theta", theta)
+        if self.x_loc is not None:  # an embedding of the user's may know what to do with gaps
+            refuse_missing("MarginalRatioEstimator.fit", "x", x)
         if not 0.0 < val_fraction < 1.0:
             raise ValueError(f"val_fraction must lie in (0, 1), got {val_fraction}")
         n_val = max(2, int(round(val_fraction * n)))
@@ -390,7 +395,7 @@ class MarginalRatioEstimator(nn.Module):
             prior = prior_samples
 
         return RatioPosterior(
-            lambda theta, obs: self.log_ratio(theta, obs, key),
+            partial(self.log_ratio, marginal=key),
             x,
             prior,
             prior_log_prob=prior_log_prob,

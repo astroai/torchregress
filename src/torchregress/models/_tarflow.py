@@ -18,13 +18,14 @@ from typing import Any
 
 import torch
 from torch import Tensor, nn
-from zuko.flows import Flow, LazyTransform  # type: ignore[import-untyped]
-from zuko.transforms import (  # type: ignore[import-untyped]
+
+from .._zuko import (
     AutoregressiveTransform,
     DependentTransform,
+    Flow,
+    LazyTransform,
     MonotonicRQSTransform,
 )
-
 from ._flow_layers import AffineTransform, soft_clip, standard_normal
 
 _UNIVARIATES = ("spline", "affine")

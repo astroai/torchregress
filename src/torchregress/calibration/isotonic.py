@@ -16,6 +16,7 @@ from .._rows import Prediction, mark, not_fitted, records_fit, row_keys
 from .._state import _Saved
 from ..distributions._affine import shift
 from ..utils.numerics import interp, read, to_f64
+from ..utils.validation import refuse_missing
 
 __all__ = ["IsotonicMeanCalibrator"]
 
@@ -77,6 +78,8 @@ class IsotonicMeanCalibrator(_Saved):
         who = "IsotonicMeanCalibrator.fit"
         point = _mean(pred, who)
         y = target_like(y, point.shape, point.device, who)
+        refuse_missing(who, "pred", point)
+        refuse_missing(who, "y", y)
         x, inverse, counts = np.unique(_numpy(point), return_inverse=True, return_counts=True)
         mean = np.bincount(inverse, weights=_numpy(y)) / counts  # equal predictions share a step
         step = isotonic_regression(mean, weights=counts)

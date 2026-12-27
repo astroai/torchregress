@@ -8,8 +8,10 @@ censored.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import math
+import threading
 from collections.abc import Sequence
 from typing import Any, TypeGuard, TypeVar, cast
 
@@ -19,6 +21,7 @@ from torch import Tensor
 from torch.distributions import (
     AffineTransform,
     Beta,
+    Chi2,
     ComposeTransform,
     Distribution,
     Gamma,
@@ -28,17 +31,63 @@ from torch.distributions import (
     LowRankMultivariateNormal,
     MixtureSameFamily,
     MultivariateNormal,
+    StudentT,
     Transform,
     TransformedDistribution,
     Weibull,
     constraints,
 )
+from torch.distributions.utils import broadcast_all
 from torch.types import _size
 
 from ..utils.numerics import as_like, traced
 from . import _elementary
 
 _T = TypeVar("_T")
+
+
+class _ChecksOff(contextlib.AbstractContextManager[None]):
+    """torch has one switch for the whole process: the first thread turns it, the last one back."""
+
+    def __init__(self) -> None:
+        self.lock, self.inside, self.before = threading.Lock(), 0, True
+
+    def __enter__(self) -> None:
+        with self.lock:
+            if not self.inside:
+                self.before = Distribution._validate_args
+                Distribution.set_default_validate_args(False)
+            self.inside += 1
+
+    def __exit__(self, *_: object) -> None:
+        with self.lock:
+            self.inside -= 1
+            if not self.inside:
+                Distribution.set_default_validate_args(self.before)
+
+
+_CHECKS_OFF = _ChecksOff()
+
+
+def unchecked() -> contextlib.AbstractContextManager[None]:
+    """Without torch's checks of parameters and values, unless ``validate_args=True`` asked for
+    them. They refuse a missing value and a batch without rows, a GPU waits for them, and they
+    branch on values, which neither ``vmap`` nor the capture of a CUDA graph allows.
+    ``torch.compile`` leaves them out itself, and cannot trace the switch."""
+    return contextlib.nullcontext() if torch.compiler.is_compiling() else _CHECKS_OFF
+
+
+def student_t(df: Any, loc: Any = 0.0, scale: Any = 1.0) -> StudentT:
+    """``StudentT(df, loc, scale, validate_args=False)``, for which a GPU does not wait: torch
+    checks the chi-square law that it builds inside all the same, and copies a number for it."""
+    if torch.compiler.is_compiling():
+        return StudentT(df, loc, scale, validate_args=False)
+    law = object.__new__(StudentT)
+    law.df, law.loc, law.scale = broadcast_all(df, loc, scale)
+    law._chi2 = object.__new__(Chi2)
+    Gamma.__init__(law._chi2, 0.5 * law.df, torch.full_like(law.df, 0.5), validate_args=False)
+    Distribution.__init__(law, law.df.shape, validate_args=False)
+    return law
 
 
 def shown(dist: Distribution) -> str:
@@ -554,14 +603,16 @@ def density(dist: Distribution, y: Tensor) -> Density:
         while isinstance(support, constraints.independent):  # the same bounds for every target
             support, n = support.base_constraint, n + support.reinterpreted_batch_ndims
         at, side = into_support(support, y)
-        lp = dist.log_prob(at)
+        with unchecked():
+            lp = dist.log_prob(at)
         if side is not None and not support.is_discrete:
             odd = ~lp.isfinite()
             if traced() or bool(odd.any()):  # an end where it is 0 or infinite, as for a Gamma
                 odd = odd.reshape(odd.shape + (1,) * len(dist.event_shape))
                 odd = odd & (into_support(support, y, ends=False)[1] != 0)
                 at, side = into_support(support, y, out=odd)
-                lp = dist.log_prob(at)
+                with unchecked():
+                    lp = dist.log_prob(at)
         return lp, None if side is None else _all(None, side == 0, n)
     dist = plain(dist)
     if hasattr(dist, "_density"):
@@ -606,7 +657,10 @@ def density(dist: Distribution, y: Tensor) -> Density:
     lp = _elementary.log_density(dist, y)
     if lp is None and not y.numel() and is_a(dist, MultivariateNormal, LowRankMultivariateNormal):
         lp = (y - dist.loc).sum(-1)  # torch divides by the number of rows
-    return dist.log_prob(y) if lp is None else lp, None if side is None else side == 0
+    if lp is None:
+        with unchecked():
+            lp = dist.log_prob(y)
+    return lp, None if side is None else side == 0
 
 
 def stacked(parts: Sequence[Density]) -> Density:

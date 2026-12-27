@@ -30,6 +30,7 @@ from torch import Tensor
 from torch.distributions import MultivariateNormal, Normal, StudentT
 
 from ..conformal._crossfit import fold_ids
+from ..distributions._support import student_t
 from ..utils.numerics import as_float, to_f64, to_tensor
 
 
@@ -227,7 +228,9 @@ def partially_linear_effect(
     if not total > 1e-8 * spread:
         raise ValueError("t is a function of z, so its effect cannot be told apart")
     theta, scale = theta.to(like), scale.to(like).clamp_min(tiny)
-    return StudentT(free.to(like), theta, scale) if model is None else Normal(theta, scale)
+    if model is not None:
+        return Normal(theta, scale, validate_args=False)
+    return student_t(free.to(like), theta, scale)
 
 
 def _column(w: Tensor) -> Tensor:
@@ -284,12 +287,12 @@ def _effects(
     if y.dim() == 1:
         theta, half = theta.squeeze(0), half.squeeze(0)
     if one:
-        scale = half.square().sum((-2, -1)).sqrt().to(like)
-        return Normal(theta.squeeze(-1).to(like), scale.clamp_min(torch.finfo(like.dtype).tiny))
+        scale = half.square().sum((-2, -1)).sqrt().to(like).clamp_min(torch.finfo(like.dtype).tiny)
+        return Normal(theta.squeeze(-1).to(like), scale, validate_args=False)
     lower = torch.linalg.qr(half.mT, mode="r").R.mT
     sign = lower.diagonal(dim1=-2, dim2=-1).sign()
     lower = lower * sign.where(sign != 0, 1.0).unsqueeze(-2)
-    return MultivariateNormal(theta.to(like), scale_tril=lower.to(like))
+    return MultivariateNormal(theta.to(like), scale_tril=lower.to(like), validate_args=False)
 
 
 def null_outcomes(

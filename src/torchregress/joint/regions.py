@@ -35,7 +35,7 @@ from ..distributions._special import _observed_terms
 from ..distributions._support import is_a
 from ..distributions.pytree import _draw, tree_map
 from ..utils.numerics import as_like, safe_cholesky, seeded, solve_root, to_tensor
-from ..utils.validation import alpha_levels
+from ..utils.validation import alpha_levels, refuse_missing
 from ._common import sample_shape_of
 from .predictive import (
     AffineJoint,
@@ -623,6 +623,8 @@ class JointConformal(Shown):
         if mask is not None:
             score._require_mask(pred)
             mask = pred._check_mask(y, mask, density=False)
+        seen = torch.ones_like(y, dtype=torch.bool) if mask is None else mask
+        refuse_missing(f"{type(self).__name__}.fit", "y", y, seen)
         with torch.no_grad():
             scores = score._evaluate(pred, y, mask, score._prepare(pred))
         scores = _nan_as_inf(scores)  # a failed score counts as atypical (see JointRegion)

@@ -464,7 +464,8 @@ The names stay, but the numbers differ from 0.5.0.
   of 88%.
 - The conformal intervals of several targets that together cover the whole vector have one width per target, in the units
   of each (Rousseau and Messoudi 2026). They all had the same width, that of the target with the largest errors.
-- `VarianceTemperatureScaler` refuses rows that are not finite; pass a `mask`.
+- Every `fit` refuses a missing target (`NaN`) and says so, except those that learn from the others, such as that of
+  `JointRegressor`. Many take a `mask`. One missing target switched `ScaleRecalibrator` off for all rows of it.
 - `BayesianLinearHead` measures the precision of its prior relative to the noise, one for each target, and does not
   shrink the intercept. Features in different units get a prior in units of their spread.
 - `JointRegressor`, its marginal engines and the copulas fit residual networks and predict with an average of the last
@@ -572,10 +573,17 @@ Repeat the run if you used one of these in 0.5.0.
 - `EstimatingEquationPPI` with a covariate of 1e8 or more, such as a mass, gave an intercept of 0 with a standard error
   of 0 and `converged=True`.
 - A `JointRegressor` that was fitted on a GPU could not predict on a machine without one. It now follows the
-  `map_location` of `torch.load`.
+  `map_location` of `torch.load`. A `DistributionPPI` and the posterior of a `MarginalRatioEstimator` could not be saved
+  at all.
 - `JointRegressor` needed targets near 1. For fluxes of 1e-17 its predictions were off by a factor of 1e9, and dates
   lost their digits in single precision. The fit is now the same in any units, and the predictions have the precision
   of `Y`.
+- Importing torchregress switched off PyTorch's own checks of distributions, through zuko, so that `Normal(0.0, -1.0)`
+  passed in silence. They now stay as you have them. As in PyTorch, a distribution that you make with NaN for the rows
+  without a value needs `validate_args=False`.
+- A data frame with a column of booleans beside its numbers, a nullable one or a big-endian array (as FITS files hold)
+  raised an unclear error, and the masked values of a NumPy or Astropy array were read as numbers. A missing value is
+  now `NaN` in every table, and text raises an error that says so.
 - The networks of `ConditionalGaussianCopula`, `MixtureDependence` and `FlowDependence` extrapolated for covariates far
   outside those of the fit. A few such rows took the mean log density of one benchmark fit from 17 to -1e12. Covariates
   are now clamped to the fitted range, as `JointRegressor` does.

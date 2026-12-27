@@ -43,6 +43,7 @@ from ._support import (
     log_density,
     ours,
     plain,
+    student_t,
     undo,
 )
 from ._univariate import _cdf
@@ -192,7 +193,7 @@ def _crps_student_t(d: Any, y: Tensor) -> Tensor:
 
 @closed_form(Cauchy)
 def _crps_cauchy(d: Any, y: Tensor) -> Tensor | None:
-    return _crps_student_t(StudentT(1.0, d.loc, d.scale, validate_args=False), y)
+    return _crps_student_t(student_t(1.0, d.loc, d.scale), y)
 
 
 def _a_term(m: Tensor, s: Tensor) -> Tensor:
@@ -208,7 +209,8 @@ def _crps_mixture(d: Any, y: Tensor) -> Tensor | None:
     comp = d.component_distribution
     w = d.mixture_distribution.probs  # [..., K]
     if isinstance(comp, Categorical):
-        return _crps_categorical(Categorical(probs=(w.unsqueeze(-1) * comp.probs).sum(-2)), y)
+        probs = (w.unsqueeze(-1) * comp.probs).sum(-2)
+        return _crps_categorical(Categorical(probs=probs, validate_args=False), y)
     if type(comp) is not Normal:
         from .operators import _components, _crps_with_draws, _crps_with_noise
 

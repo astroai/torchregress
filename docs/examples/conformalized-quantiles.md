@@ -49,7 +49,7 @@ both ends move by 14
 
 ```python
 order = (raw[0] + raw[1]).argsort()
-fig, ax = plt.subplots(figsize=(7, 3.6))
+fig, ax = plt.subplots(figsize=(7, 3.6), layout="constrained")
 low, high = (end[order] for end in repaired)
 ax.fill_between(range(102), low, high, alpha=0.25, lw=0, label="after CQR")
 for end, label in zip(raw, ("5% and 95% quantiles of the trees", None)):
@@ -60,7 +60,7 @@ ax.set_ylabel("disease progression")
 ax.legend(loc="upper left")
 ```
 
-![Quantile intervals of 102 test patients, before and after CQR](../assets/gallery/conformalized-quantiles.png){ width="620" }
+![Quantile intervals of 102 test patients, before and after CQR](../assets/gallery/conformalized-quantiles.png){ width="711" }
 
 - The trees have seen their training patients, so their quantiles lie too close together for new ones. Over eight random splits they hold 80% on average, and 91% after CQR.
 - The width still follows the data: every interval changes by the same amount, not by the same factor.

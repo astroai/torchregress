@@ -100,12 +100,14 @@ and other fitted models join through
 | You see | It is often | Try |
 |:--|:--|:--|
 | `NaN` in the loss | targets with NaN and no mask (a weight of 0 is not enough), or a learning rate that is too high | `mask=y.isfinite()`, a lower rate, `torch.nn.utils.clip_grad_norm_` |
-| `ValueError: … outside the support` | zeros under a `LogNormal`, negative counts | another family, or [`censor`][torchregress.distributions.censor] for limits |
-| `ValueError: target has shape …` | `[N]` against `[N, D]`, which would broadcast in plain PyTorch | give both the same shape; only `[N]` and `[N, 1]` match |
+| `Expected parameter …` | a network with NaN outputs, or NaN for rows without a value | a lower rate; `validate_args=False` for rows without a value |
+| `… NaN in y` | calibration rows with missing targets | leave them out, as above, or `mask=` where `fit` takes one |
+| `… outside the support` | zeros under a `LogNormal`, negative counts | another family, or [`censor`][torchregress.distributions.censor] for limits |
+| `target has shape …` | `[N]` against `[N, D]`, which would broadcast in plain PyTorch | give both the same shape; only `[N]` and `[N, 1]` match |
 | A mean that is worse than with squared error | the variance head explains large errors away | [`BetaNLLLoss`][torchregress.losses.BetaNLLLoss], or [`FaithfulGaussianLoss`][torchregress.losses.FaithfulGaussianLoss] with a spread head that sends [no gradient](../math/likelihood.md#eq-faithful) into the shared layers |
 | A good training score, a bad test score | an over-confident variance | early stopping, weight decay, an [ensemble](ensembles.md), [recalibration](calibration.md) |
 | Right coverage on average, wrong in groups | one threshold for all rows | a predicted spread, `groups=`, `x=` in [Intervals](intervals.md#coverage-where-you-need-it) |
-| `ValueError: … too few calibration rows` | fewer than `1 / alpha - 1` of them, in all or in a group | a larger `alpha`, fewer groups, [`ConformalRegressor`][torchregress.estimators.ConformalRegressor] with `cv=` |
+| `… too few calibration rows` | fewer than `1 / alpha - 1` of them, in all or in a group | a larger `alpha`, fewer groups, [`ConformalRegressor`][torchregress.estimators.ConformalRegressor] with `cv=` |
 | Infinite intervals, with a warning | new rows unlike any calibration row, when weights correct for a [shift](shift.md) | labels for such rows |
 | Coverage that drops on new data | the data changed | [Data that change](shift.md) |
 | Zero, infinite or NaN scores of very small or large targets | PyTorch squares scales, which leaves the range of single precision beyond about 1e-19 and 1e19 | other units, or double precision |
@@ -132,6 +134,9 @@ step(x[:256], y[:256], seen[:256]).backward()
   predicts on the device of the rows that you give it: `model.predict(x.cuda())` for many rows.
 - Under `torch.compile` and `torch.func.vmap`, and while a CUDA graph is captured, checks on tensor
   values are skipped. Run one batch without them first.
+- PyTorch checks the parameters and the values of its distributions, and a GPU waits for each check.
+  Once your code runs, `torch.distributions.Distribution.set_default_validate_args(False)` leaves
+  them out.
 - Not compiled: [`NormalizingFlowLoss`][torchregress.losses.NormalizingFlowLoss].
 - Under `torch.autocast` the network runs in half precision and the losses in single precision.
 - Train an [ensemble](ensembles.md) as one batched network with `torch.func.vmap`, not in a loop:

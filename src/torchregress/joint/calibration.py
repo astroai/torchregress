@@ -33,6 +33,7 @@ from .._state import _Saved
 from ..distributions._recalibrated import _Spline, score_map
 from ..distributions.pytree import _register
 from ..utils.numerics import lbfgs, normal_cdf, to_f64
+from ..utils.validation import refuse_missing
 from .predictive import JointPredictive, as_joint, rescale
 
 __all__ = ["LatentRecalibrator", "ScaleRecalibrator"]
@@ -125,6 +126,7 @@ class ScaleRecalibrator(_Saved):
             seen = torch.ones_like(y, dtype=torch.bool)
         else:
             seen = joint._check_mask(y, mask, density=self.objective == "nll")
+        refuse_missing("ScaleRecalibrator.fit", "y", y, seen)
         if not bool(seen.any(0).all()):
             raise ValueError("every target needs at least one observed calibration value")
         with torch.no_grad():
@@ -330,6 +332,7 @@ class LatentRecalibrator(_Saved):
         """
         joint = _latent_joint(dist)
         y = _targets(joint, y)
+        refuse_missing("LatentRecalibrator.fit", "y", y)
         with torch.no_grad():
             found = score_map(_log_norm(joint.to_latent(y)), self.n_knots)
         half = gammaincinv(0.5 * joint.event_dim, normal_cdf(found.y).numpy())

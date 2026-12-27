@@ -46,7 +46,7 @@ for split in range(200):
         conformal[split, i] = coverage(cp(pred[test]), y[test])
         naive[split, i] = coverage(Normal(pred[test], seen), y[test], alpha=1 - level)
 
-fig, ax = plt.subplots(figsize=(5.4, 4.2))
+fig, ax = plt.subplots(figsize=(5.4, 4.2), layout="constrained")
 ax.plot([0.5, 0.95], [0.5, 0.95], "k:", lw=1, label="as claimed")
 for name, share, color in [
     ("split conformal", conformal, "C0"),
@@ -59,7 +59,7 @@ ax.set(xlabel="claimed coverage", ylabel="share of the test patients inside")
 ax.legend()
 ```
 
-![Share of patients inside their intervals against the claimed one, over 200 random splits](../assets/gallery/split-conformal.png){ width="491" }
+![Share of patients inside their intervals against the claimed one, over 200 random splits](../assets/gallery/split-conformal.png){ width="551" }
 
 - On average the share is as claimed, at each level and for any model. The bands hold nine splits in ten: 100 calibration rows and 92 test rows leave that much to luck.
 - The error on the training patients says little about new ones, because a forest nearly knows its patients by heart.

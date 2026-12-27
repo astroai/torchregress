@@ -3,6 +3,7 @@ r"""Layers that hold many networks in one: BatchEnsemble and variational weights
 from __future__ import annotations
 
 import math
+from functools import partial
 from typing import Any, cast
 
 import torch
@@ -187,10 +188,11 @@ class VariationalLinear(nn.Module):
 
     def kl_divergence(self) -> Tensor:
         r""":math:`\mathrm{KL}(q \,\|\, p)`, summed over the weights of the layer."""
-        prior = Normal(self.weight_mu.new_zeros(()), self.prior_std)
-        total = kl_divergence(Normal(self.weight_mu, self.weight_log_sigma.exp()), prior).sum()
+        law = partial(Normal, validate_args=False)
+        prior = law(self.weight_mu.new_zeros(()), self.prior_std)
+        total = kl_divergence(law(self.weight_mu, self.weight_log_sigma.exp()), prior).sum()
         if self.bias_mu is not None and self.bias_log_sigma is not None:
-            posterior = Normal(self.bias_mu, self.bias_log_sigma.exp())
+            posterior = law(self.bias_mu, self.bias_log_sigma.exp())
             total = total + kl_divergence(posterior, prior).sum()
         return cast(Tensor, total)
 

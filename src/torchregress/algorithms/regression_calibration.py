@@ -12,6 +12,7 @@ from .._parameters import Shown
 from .._rows import not_fitted
 from ..distributions._special import _lower_factor
 from ..distributions._support import with_moments
+from ..utils.validation import refuse_missing
 from ._noisy_inputs import noisy_rows
 
 __all__ = ["RegressionCalibration"]
@@ -76,6 +77,7 @@ class RegressionCalibration(Shown):
     def fit(self, x: Distribution) -> Self:
         """Estimate the mean and covariance of the clean inputs from noisy rows ``x``."""
         w, noise = noisy_rows(x, least=2)
+        refuse_missing("RegressionCalibration.fit", "x", w)
         dense = noise.dim() == 3
         noise_var = noise.diagonal(dim1=-2, dim2=-1) if dense else noise
         total = w.var(0)

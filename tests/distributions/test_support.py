@@ -18,7 +18,7 @@ from torch import Tensor
 import torchregress.metrics as M
 from torchregress.calibration import PITCalibrator
 from torchregress.distributions import censor, contains, convolve, interval, mixture, truncate
-from torchregress.distributions._support import log_density
+from torchregress.distributions._support import log_density, unchecked
 from torchregress.distributions._univariate import _cdf, _log_cdf, _log_sf
 from torchregress.losses import DistributionNLLLoss
 
@@ -72,10 +72,7 @@ def _reference(name: str):
 
 @pytest.fixture(params=[False, True], ids=["unchecked", "validated"])
 def _validation(request):
-    before = D.Distribution._validate_args
     D.Distribution.set_default_validate_args(request.param)
-    yield
-    D.Distribution.set_default_validate_args(before)
 
 
 def _close(got: Tensor, want, atol: float = 1e-9) -> None:
@@ -158,6 +155,18 @@ def test_gradients_stay_finite_beside_rows_outside_the_support(name: str) -> Non
         assert bool(torch.isfinite(grad).all())
 
 
+def test_the_checks_of_torch_stay_off_until_the_last_thread_is_done() -> None:
+    """torch has one switch for all threads, and a check refuses a value that is missing."""
+    D.Distribution.set_default_validate_args(True)
+    first, second = unchecked(), unchecked()
+    first.__enter__()
+    second.__enter__()
+    first.__exit__(None, None, None)
+    assert not D.Distribution._validate_args
+    second.__exit__(None, None, None)
+    assert D.Distribution._validate_args
+
+
 def test_a_loss_names_the_rows_it_cannot_score_and_the_metric_is_infinite() -> None:
     y = torch.tensor([-1.0, 1.0, 1.0, 1.0, 1.0, 1.0], dtype=F64)
     _, _, dists = _rows()
@@ -172,7 +181,8 @@ def test_a_loss_names_the_rows_it_cannot_score_and_the_metric_is_infinite() -> N
     assert bool(torch.isfinite(loss(dists["mixture"], y)))  # the Normal covers every value
     # under torch.compile, which cannot stop on a value, such a row costs infinity
     fn = torch.compile(lambda d, y: loss(d, y), fullgraph=True, backend="eager")
-    assert float(fn(D.LogNormal(torch.zeros(6), 1.0), y.float())) == math.inf
+    pred = D.LogNormal(torch.zeros(6), 1.0, validate_args=False)
+    assert float(fn(pred, y.float())) == math.inf
 
 
 @pytest.mark.parametrize("a", [0.5, 2.0])

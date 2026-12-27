@@ -163,7 +163,7 @@ class CriticalValueRegressor(Shown):
         self.statistic_fn = statistic_fn
         self.confidence = confidence
         self.seed = seed
-        self._predict: Callable[[Tensor], Tensor] | None = None
+        self._learned: tuple | None = None  # what `_by_network` or `_by_neighbours` needs
 
     def fit(self, theta: ArrayLike, statistic: ArrayLike, x: ArrayLike | None = None) -> Self:
         """Fit on ``n`` independent pairs.
@@ -187,14 +187,14 @@ class CriticalValueRegressor(Shown):
         self._loc, self._scale = units_of(theta)
         z = (theta - self._loc) / self._scale
         if self.method == "mlp":
-            self._predict = self._fit_network(z, statistic)
+            self._learned = self._fit_network(z, statistic)
         else:
-            self._predict = self._neighbours(z, statistic, x)
+            self._learned = (z, statistic, x, *self._ranks(*z.shape))
         return self
 
     def __call__(self, theta: ArrayLike) -> Tensor:
         """Critical values at ``theta``."""
-        if self._predict is None:
+        if self._learned is None:
             raise not_fitted(self, "fit(theta, statistic)")
         theta, n_params = as_float(theta), len(self._loc)
         if n_params == 1 and (theta.dim() == 0 or theta.shape[-1] != 1):
@@ -202,12 +202,13 @@ class CriticalValueRegressor(Shown):
         if theta.shape[-1] != n_params:
             raise ValueError(f"theta needs {n_params} parameters on its last axis")
         points = theta.detach().reshape(-1, n_params).to(self._loc)
+        predict = self._by_network if self.method == "mlp" else self._by_neighbours
         with torch.no_grad():
-            out = self._predict(points).to(theta)
+            out = predict(points, *self._learned).to(theta)
         out = out.reshape(theta.shape[:-1] + (len(self._levels),))
         return out.squeeze(-1) if self._scalar else out
 
-    def _fit_network(self, z: Tensor, statistic: Tensor) -> Callable[[Tensor], Tensor]:
+    def _fit_network(self, z: Tensor, statistic: Tensor) -> tuple:
         # A statistic such as a likelihood ratio is positive and its scale changes with theta:
         # its logarithm is easier to learn, and quantiles follow a monotone map.
         shift = 0.01 * statistic.mean()
@@ -242,17 +243,22 @@ class CriticalValueRegressor(Shown):
                 name="the critical-value network",
             )
         columns = torch.tensor(order, device=z.device).argsort()
+        return net, columns, loc, scale, shift if logs else None
 
-        def predict(points: Tensor) -> Tensor:
-            out = net((points - self._loc) / self._scale)[:, columns] * scale + loc
-            return (out.exp() - shift).clamp_min(0.0) if logs else out
+    def _by_network(
+        self,
+        points: Tensor,
+        net: nn.Module,
+        columns: Tensor,
+        loc: Tensor,
+        scale: Tensor,
+        shift: Tensor | None,
+    ) -> Tensor:
+        out = net((points - self._loc) / self._scale)[:, columns] * scale + loc
+        return out if shift is None else (out.exp() - shift).clamp_min(0.0)
 
-        return predict
-
-    def _neighbours(
-        self, z: Tensor, statistic: Tensor, x: Tensor | None
-    ) -> Callable[[Tensor], Tensor]:
-        n, n_params = z.shape
+    def _ranks(self, n: int, n_params: int) -> tuple[int, Tensor]:
+        """The number of neighbours, and the place of each critical value among them."""
         k = self.n_neighbors
         if k is None:
             k = max(math.ceil(n ** (4 / (4 + n_params)) / 2), math.ceil(10 / min(self._levels)))
@@ -262,33 +268,32 @@ class CriticalValueRegressor(Shown):
         else:  # the smallest with P(Binomial(k, 1 - a) < rank) >= confidence
             below = (bdtr(range(k + 1), k, 1.0 - a) for a in self._levels)
             ranks = [int((cdf < self.confidence).sum()) + 1 for cdf in below]
-        at = torch.tensor(ranks, device=z.device) - 1
+        return k, torch.tensor(ranks, device=self._loc.device) - 1
 
-        def predict(points: Tensor) -> Tensor:
-            if not len(points):
-                return points.new_empty(0, len(self._levels))
-            near = nearest_rows((points - self._loc) / self._scale, z, k)
-            if self.statistic_fn is None or x is None:
-                values = statistic[near]
-            else:
-                values = torch.cat(
-                    [evaluate(points[b], near[b]) for b in row_blocks(len(near), 16 * k)]
-                )
-            values = values.sort(dim=1).values[:, at.clamp_max(k - 1)]
-            return torch.where(at < k, values, torch.inf)
+    def _by_neighbours(
+        self, points: Tensor, z: Tensor, statistic: Tensor, x: Tensor | None, k: int, at: Tensor
+    ) -> Tensor:
+        if not len(points):
+            return points.new_empty(0, len(self._levels))
+        near = nearest_rows((points - self._loc) / self._scale, z, k)
+        if x is None:
+            values = statistic[near]
+        else:
+            blocks = row_blocks(len(near), 16 * k)
+            values = torch.cat([self._statistics(points[b], x, near[b]) for b in blocks])
+        values = values.to(statistic).sort(dim=1).values[:, at.clamp_max(k - 1)]
+        return torch.where(at < k, values, torch.inf)
 
-        def evaluate(points: Tensor, near: Tensor) -> Tensor:
-            """The statistic of the data of the neighbours ``near [M, k]``, at the points."""
-            assert self.statistic_fn is not None and x is not None
-            asked = points.unsqueeze(1).expand(-1, k, -1).reshape(-1, 1, n_params)
-            values = self.statistic_fn(asked.to(x.device), x[near.reshape(-1).to(x.device)])
-            if values.shape != (len(asked), 1):
-                raise ValueError(
-                    f"statistic_fn must return {(len(asked), 1)}, got {tuple(values.shape)}"
-                )
-            return values.reshape(near.shape).to(statistic)
-
-        return predict
+    def _statistics(self, points: Tensor, x: Tensor, near: Tensor) -> Tensor:
+        """The statistic of the data of the neighbours ``near [M, k]``, at the points."""
+        assert self.statistic_fn is not None
+        asked = points.unsqueeze(1).expand(-1, near.shape[1], -1).reshape(-1, 1, points.shape[1])
+        values = self.statistic_fn(asked.to(x.device), x[near.reshape(-1).to(x.device)])
+        if values.shape != (len(asked), 1):
+            raise ValueError(
+                f"statistic_fn must return {(len(asked), 1)}, got {tuple(values.shape)}"
+            )
+        return values.reshape(near.shape)
 
 
 __all__ = ["CriticalValueRegressor"]

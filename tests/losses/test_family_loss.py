@@ -6,7 +6,7 @@ from functools import partial
 
 import pytest
 import torch
-from torch.distributions import StudentT
+from torch.distributions import MultivariateNormal, Normal, StudentT, Uniform
 
 from torchregress.distributions import GEV, JohnsonSU, SinhArcsinh, SkewT, interval
 from torchregress.losses import DistributionNLLLoss
@@ -56,3 +56,13 @@ def test_a_network_starts_with_moderate_tails_and_a_fixed_tail_is_free() -> None
     fixed = DistributionNLLLoss(partial(StudentT, df=1.5))
     assert fixed.n_outputs == 2
     assert float(fixed.distribution(torch.zeros(1, 2)).df) == 1.5
+
+
+def test_what_is_not_a_family_is_named() -> None:
+    for slip in ("normal", Normal(0.0, 1.0), torch.nn.Linear):
+        with pytest.raises(TypeError, match="family must be a distribution class"):
+            DistributionNLLLoss(slip)
+    with pytest.raises(TypeError, match="does not list its parameters"):
+        DistributionNLLLoss(Uniform)
+    with pytest.raises(TypeError, match="MultivariateNormal has vector parameters"):
+        DistributionNLLLoss(MultivariateNormal)

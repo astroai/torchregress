@@ -50,7 +50,7 @@ The intervals are only as good as the fit. [`CQR`][torchregress.conformal.CQR] m
 right coverage on held-out rows ([Intervals with coverage](intervals.md)), here for the quantiles of
 boosted trees:
 
-[![Quantile intervals of 102 test patients, before and after CQR](../assets/gallery/conformalized-quantiles.png){ width="620" }](../examples/conformalized-quantiles.md)
+[![Quantile intervals of 102 test patients, before and after CQR](../assets/gallery/conformalized-quantiles.png){ width="711" }](../examples/conformalized-quantiles.md)
 
 ## Which loss
 

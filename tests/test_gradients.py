@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import pytest
@@ -64,12 +64,7 @@ SURROGATES = {
 CORNERS = {"nmad", "hpd_level[histogram]"}
 
 
-@pytest.fixture(autouse=True)
-def _no_argument_checks() -> Iterator[None]:
-    before = Distribution._validate_args
-    Distribution.set_default_validate_args(False)
-    yield
-    Distribution.set_default_validate_args(before)
+pytestmark = pytest.mark.usefixtures("no_checks")
 
 
 def _total(out: Any) -> Tensor:

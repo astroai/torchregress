@@ -20,6 +20,8 @@ from torch import Tensor
 
 from tests.cases import CALIBRATION, LOC, LOSSES, NEW, OPERATORS, STEPS, Y, loss_call
 
+pytestmark = pytest.mark.usefixtures("no_checks")  # as torch.compile has it
+
 
 @pytest.fixture(autouse=True)
 def _nothing_compiled_before():

@@ -250,7 +250,7 @@ def laplace(
         else float(prior_precision)
     )
     factor = _lower_factor(vectors * (eigenvalues + delta).rsqrt())
-    return MultivariateNormal(weights, scale_tril=factor.to(weights))
+    return MultivariateNormal(weights, scale_tril=factor.to(weights), validate_args=False)
 
 
 def _output_information(head: Head, out: Tensor, n_samples: int) -> Tensor:
@@ -388,7 +388,8 @@ class SWAG(nn.Module):
         k = min(n, self.rank)
         factor = self.deviations[:k].T / math.sqrt(2.0 * (k - 1))
         diagonal = (self.squares / (2.0 * n)).clamp_min(1e-30)
-        return LowRankMultivariateNormal(cast(Tensor, self.mean), factor, diagonal)
+        mean = cast(Tensor, self.mean)
+        return LowRankMultivariateNormal(mean, factor, diagonal, validate_args=False)
 
     def extra_repr(self) -> str:
         return f"rank={self.rank}"

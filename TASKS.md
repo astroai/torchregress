@@ -40,7 +40,9 @@ In `0.7.0rc3`: `condition(p, dims, values)` gives the other targets once some ar
 takes about 2.5 times as long, and `cv=None` keeps one split. Its predictions are on the device
 of the rows that you give it: for many rows on a GPU, `model.predict(x.cuda())`. Masks and
 weights whose rows do not match the predictions raise an error, where some were broadcast in
-silence before.
+silence before. Importing the library leaves PyTorch's checks of distributions on: a law with
+NaN for a missing label, as in `LatentLabelLoss`, now needs `validate_args=False`. And every
+`fit` refuses a missing target, unless it learns from the others, as `JointRegressor` does.
 
 In `0.7.0rc2`, for users of `DirichletCalibrator`: its penalty is chosen from the rows by
 default, and with few rows it is temperature scaling. The fixed penalty of 1 made good

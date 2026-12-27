@@ -4,8 +4,13 @@ icon: lucide/images
 
 # Examples
 
-Figures with the code that draws them, most of them on real data. Each runs as it is in a
-few seconds on a laptop: open one, copy the code, change the data.
+Figures with the code that draws them, most of them on real data. Open one, copy its code into a
+notebook, or into a script that ends with `plt.show()`, and change the data. Each runs in a few
+seconds on a laptop, after
+
+```bash
+pip install "torchregress[viz]" scikit-learn statsmodels
+```
 
 <!-- generated below: tools/render_figures.py -->
 

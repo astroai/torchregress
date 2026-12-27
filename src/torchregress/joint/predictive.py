@@ -46,8 +46,8 @@ from torch.distributions import (
     constraints,
 )
 from torch.types import _size
-from zuko.distributions import NormalizingFlow  # type: ignore[import-untyped]
 
+from .._zuko import NormalizingFlow
 from ..distributions._affine import _apply, _Map
 from ..distributions._draws import MARGINALS, MOMENTS, kept_draws
 from ..distributions._recalibrated import RecalibratedJoint
@@ -778,7 +778,8 @@ class KernelJoint(JointPredictive):
 
     def _condition(self, known: list[int], rest: list[int], y: Tensor) -> JointPredictive:
         near = -0.5 * (y.unsqueeze(1) - self.centres[..., known]).square().sum(-1)
-        kernels = Independent(Normal(self.centres[..., rest], 1.0, validate_args=False), 1)
+        kernel = Normal(self.centres[..., rest], 1.0, validate_args=False)
+        kernels = Independent(kernel, 1, validate_args=False)
         weights = Categorical(logits=near, validate_args=False)
         return as_joint(MixtureSameFamily(weights, kernels, validate_args=False))
 

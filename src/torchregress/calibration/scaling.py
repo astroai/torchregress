@@ -10,14 +10,14 @@ from typing import Any
 import torch
 from numpy.typing import ArrayLike
 from torch import Tensor
-from torch.distributions import Distribution, Independent, Normal, StudentT
+from torch.distributions import Distribution, Independent, Normal
 from torch.utils._pytree import tree_leaves
 
 from .._predictions import continuous, mean_and_variance, target_like
 from .._rows import mark, not_fitted, records_fit, row_keys
 from .._state import _Saved
 from ..distributions._affine import scale_about, shift
-from ..distributions._support import is_a, log_density
+from ..distributions._support import is_a, log_density, student_t
 from ..distributions.empirical import Empirical, _LinearCDF
 from ..distributions.operators import _per_target
 from ..distributions.pytree import _map_params
@@ -206,9 +206,9 @@ class VarianceTemperatureScaler(_Saved):
             total = (p["log_t"] + (1.0 + p["c"]) * log_v).exp() + p["log_f"].exp() + noise
             zero, scale = torch.zeros_like(r), total.sqrt()
             if self.student_t:
-                log_p = StudentT(p["log_df"].exp(), zero, scale).log_prob(r)
+                log_p = student_t(p["log_df"].exp(), zero, scale).log_prob(r)
             elif gaussian:
-                log_p = Normal(zero, scale).log_prob(r)
+                log_p = Normal(zero, scale, validate_args=False).log_prob(r)
             else:  # the score of a stretched prediction is that of the old one, further inside
                 k = scale / (0.5 * log_v).exp()
                 at = torch.zeros_like(center).index_put((spot,), r / k)
@@ -276,7 +276,7 @@ class VarianceTemperatureScaler(_Saved):
         scale = new.clamp_min(torch.finfo(var.dtype).tiny).sqrt()
         out: Distribution = Normal(mean, scale, validate_args=False)
         if self.student_t:
-            out = StudentT(torch.full_like(mean, self.df_), mean, scale, validate_args=False)
+            out = student_t(torch.full_like(mean, self.df_), mean, scale)
         if pred.event_shape:
             out = Independent(out, len(pred.event_shape), validate_args=False)
         return mark(out, pred, self)

@@ -8,8 +8,8 @@ from contextlib import nullcontext
 import torch
 from torch import Tensor, nn
 from torch.distributions import Transform, constraints
-from zuko.distributions import DiagNormal, NormalizingFlow  # type: ignore[import-untyped]
 
+from .._zuko import DiagNormal, NormalizingFlow
 from ..distributions.flow import FlowDistribution
 from ..utils.numerics import seeded
 from ..utils.validation import match_shape

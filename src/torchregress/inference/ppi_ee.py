@@ -532,6 +532,11 @@ class EstimatingEquationPPI:
         )
         if not (psi.shape[1] == mg.shape[1] == mu.shape[1]):
             raise ValueError("score must return the same Q for true and predicted batches")
+        if not bool(torch.cat([psi, mg, mu]).isfinite().all()):
+            raise ValueError(
+                "the score is not finite at this theta: leave out rows with missing values, or "
+                "start inside the domain of the score"
+            )
         n_k, n_pred_k, big_n_k = (
             torch.zeros(self.n_blocks, dtype=_DTYPE, device=self.device).index_add_(0, block, w)
             for block, w in (

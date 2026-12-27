@@ -130,26 +130,59 @@ def work_dtype(device: torch.device) -> torch.dtype:
     return torch.float32 if device.type == "mps" else torch.float64
 
 
+def _numbers(data: Any) -> np.ndarray:
+    """``data`` as an array that torch reads as it is meant.
+
+    Missing values become NaN: those under the mask of a masked array, ``None`` and ``pandas.NA``.
+    Columns of numbers beside columns of booleans, which are objects to NumPy, become numbers in
+    double precision, and the byte order of a FITS table that of the machine. A read-only array is
+    copied, so the tensor never aliases memory torch may not write to, and a column-major one
+    (what a polars frame gives) is copied to row-major, so the same numbers give the same fit to
+    the last bit whatever container they came in.
+    """
+    if isinstance(data, np.ma.MaskedArray) and np.ma.is_masked(data):
+        data = (data if data.dtype.kind == "f" else data.astype(np.float64)).filled(np.nan)
+    array = np.asarray(data)
+    if array.dtype.kind == "O" and type(data).__module__.startswith("pandas"):
+        array = data.to_numpy(object, na_value=np.nan)  # NumPy has no number for pandas.NA
+    if array.dtype.kind == "O" or array.dtype == np.longdouble:
+        array = array.astype(np.float64)
+    if array.dtype.kind not in "biufc":
+        text = array.dtype.kind in "SU"
+        hint = " (np.unique(labels, return_inverse=True) numbers them)" if text else ""
+        raise TypeError(
+            f"expected numbers, got an array of {'strings' if text else array.dtype}{hint}"
+        )
+    if not array.dtype.isnative:
+        array = array.astype(array.dtype.newbyteorder("="))
+    if array.flags.writeable and array.flags.c_contiguous:
+        return array
+    return np.array(array, order="C")
+
+
 def to_tensor(
     data: Any, dtype: torch.dtype | None = None, device: torch.device | None = None
 ) -> Tensor:
     """``data`` as a tensor, of ``dtype`` and on ``device`` if given: a tensor, or anything that
     NumPy reads, with Python's floats in double precision as there.
 
-    An object that converts to an array (a pandas or polars frame or series, an xarray array) is
-    converted by NumPy first: torch alone rejects a frame and reads a series element by element.
-    A read-only array is copied, so the tensor never aliases memory torch may not write to, and a
-    column-major one (what a polars frame gives) is copied to row-major, so the same numbers give
-    the same fit to the last bit whatever container they came in.
+    An object that converts to an array (a pandas or polars frame or series, an xarray array) goes
+    through :func:`_numbers`, and so does an array. A list of tensors or of arrays is stacked, as
+    NumPy does.
     """
-    if not isinstance(data, (Tensor, np.ndarray, list, tuple, int, float)) and hasattr(
-        data, "__array__"
-    ):
-        data = np.asarray(data)
-    if isinstance(data, np.ndarray) and not torch.compiler.is_compiling():  # it knows no flags
-        if not (data.flags.writeable and data.flags.c_contiguous):
-            data = np.array(data, order="C")  # a writable, row-major copy
-    out = torch.as_tensor(data, dtype=dtype)
+    if isinstance(data, (list, tuple)):
+        if data and hasattr(data[0], "__array__") and not isinstance(data[0], np.generic):
+            data = torch.stack([to_tensor(t) for t in data])
+    elif isinstance(data, np.ndarray):
+        data = data if torch.compiler.is_compiling() else _numbers(data)  # it knows no flags
+    elif not isinstance(data, (Tensor, int, float)) and hasattr(data, "__array__"):
+        data = _numbers(data)
+    try:
+        out = torch.as_tensor(data, dtype=dtype)
+    except (TypeError, ValueError, RuntimeError):
+        if not isinstance(data, (list, tuple)):
+            raise
+        out = torch.as_tensor(data := _numbers(data), dtype=dtype)  # with None, or of strings
     if dtype is None and out.is_floating_point() and isinstance(data, (list, tuple, float)):
         out = torch.as_tensor(data, dtype=torch.float64)
     if device is None or out.device == device:

@@ -1,6 +1,7 @@
 """Rows stand for themselves. Their order does not matter, a masked one counts as if it were not
-there, one of weight 2 as two rows, and a missing target gives NaN, as no rows do. One
-prediction, such as the training targets as draws, scores the targets of any number of rows."""
+there, one of weight 2 as two rows, and a missing target gives NaN, as no rows do; a fit refuses
+both. One prediction, such as the training targets as draws, scores the targets of any number of
+rows."""
 
 from __future__ import annotations
 
@@ -15,7 +16,9 @@ from torch.distributions import Distribution, MultivariateNormal
 from torch.utils._pytree import tree_leaves
 
 import torchregress.metrics as metrics
-from tests.cases import STEPS, rows
+from tests.cases import CALIBRATION, STEPS, rows
+from tests.test_save import FITTED
+from tests.test_save import Y as PAIRS
 from tests.test_units import LAWS, LEVELS, LOC, SCALE, TARGETS, N, Y, Z
 from torchregress.distributions import Empirical, mixture, tree_map
 
@@ -88,6 +91,23 @@ def test_no_rows_are_no_score(law: str) -> None:
 def test_a_fit_needs_rows(name: str) -> None:
     with pytest.raises(ValueError, match="rows|at least one"):
         STEPS[name].fit(*rows(0, 0))
+
+
+# The two learn from the other targets; a flow and the steps for new inputs see none.
+GAPS = {"DensityWeights", "JointRegressor"}
+NO_TARGETS = {"FlowDistribution", *(name for name in STEPS if name.startswith("LabelShift"))}
+
+
+@pytest.mark.parametrize("name", sorted({*STEPS, *FITTED} - GAPS - NO_TARGETS))
+def test_a_fit_refuses_a_missing_target(name: str) -> None:
+    with pytest.raises(ValueError, match="(?i)nan|finite|missing"):
+        if name in STEPS:
+            x, y = CALIBRATION
+            STEPS[name].fit(x, torch.where(torch.arange(len(y)) == 3, math.nan, y))
+        else:
+            (fit, ask), holes = FITTED[name], PAIRS.clone()
+            holes[3, 0] = math.nan
+            ask(fit(holes))
 
 
 @pytest.mark.parametrize("name", sorted(set(STEPS) - {"ScaleRecalibrator"}))

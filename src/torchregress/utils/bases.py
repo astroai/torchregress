@@ -69,7 +69,7 @@ class HistogramBasis(Shown):
             device=y.device, dtype=y.dtype if y.is_floating_point() else self.edges.dtype
         )
         y = y.to(e.dtype)
-        idx = torch.bucketize(y, e, right=True) - 1
+        idx = torch.bucketize(y.contiguous(), e, right=True) - 1
         idx = torch.where(y == e[-1], torch.full_like(idx, self.n_features - 1), idx)
         inside = (idx >= 0) & (idx < self.n_features)
         one_hot = torch.nn.functional.one_hot(idx.clamp(0, self.n_features - 1), self.n_features)

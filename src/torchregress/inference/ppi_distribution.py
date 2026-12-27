@@ -13,6 +13,7 @@ from torch import Tensor
 
 from ..test_time.density_ratio import DensityRatio
 from ..utils.numerics import to_f64, to_tensor
+from ..utils.validation import refuse_missing
 from ._projections import project_monotone_cdf, project_simplex
 from .ppi_ee import EstimatingEquationPPI, Lam, PPIEstimate, PPIRegion
 
@@ -195,6 +196,11 @@ def _sum_zero_basis(q: int, device: torch.device) -> Tensor:
     return torch.linalg.qr(a).Q
 
 
+def _off_the_means(theta: Tensor, features: Tensor) -> Tensor:
+    """``theta`` leaves out the last mean if the features sum to one."""
+    return features[:, : theta.shape[-1]] - theta
+
+
 class DistributionPPI:
     r"""Prediction-powered estimate of the distribution of a label in a population.
 
@@ -270,6 +276,7 @@ class DistributionPPI:
         atol: float = 1e-6,
     ) -> None:
         labels = to_tensor(labels)
+        refuse_missing("DistributionPPI", "labels", labels)
         h_gold = to_f64(labels) if features is None else _apply(features, labels.reshape(-1))
         if h_gold.dim() == 1:
             h_gold = h_gold.unsqueeze(-1)
@@ -279,6 +286,8 @@ class DistributionPPI:
             pred_g = pred_g.unsqueeze(-1)
         if pred_u.dim() == 1:
             pred_u = pred_u.unsqueeze(-1)
+        refuse_missing("DistributionPPI", "labeled_pred", pred_g)
+        refuse_missing("DistributionPPI", "unlabeled_pred", pred_u)
         q = h_gold.shape[1]
         if pred_g.shape != h_gold.shape or pred_u.dim() != 2 or pred_u.shape[1] != q:
             raise ValueError(
@@ -305,13 +314,10 @@ class DistributionPPI:
         self.p = q - 1 if self.sum_to_one else q
         p = self.p
 
-        def score(theta: Tensor, batch: Tensor) -> Tensor:
-            return batch[:, :p] - theta
-
         if isinstance(lam, Tensor) and self.sum_to_one and lam.numel() == q:
             lam = lam[:p]
         self.ee = EstimatingEquationPPI(
-            score,
+            _off_the_means,
             h_gold,
             pred_g,
             pred_u,

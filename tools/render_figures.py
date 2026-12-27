@@ -131,8 +131,13 @@ icon: lucide/images
 
 # Examples
 
-Figures with the code that draws them, most of them on real data. Each runs as it is in a
-few seconds on a laptop: open one, copy the code, change the data.
+Figures with the code that draws them, most of them on real data. Open one, copy its code into a
+notebook, or into a script that ends with `plt.show()`, and change the data. Each runs in a few
+seconds on a laptop, after
+
+```bash
+pip install "torchregress[viz]" scikit-learn statsmodels
+```
 
 <!-- generated below: tools/render_figures.py -->
 """
@@ -228,6 +233,9 @@ def save(fig: plt.Figure, path: Path) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     raw = io.BytesIO()
     fig.savefig(raw, dpi=200, bbox_inches="tight")
+    box, (width, height) = fig.get_tightbbox(), fig.get_size_inches()
+    if min(box.x0, box.y0, width - box.x1, height - box.y1) < 0:
+        print('  a window cuts the labels of this figure: give it layout="constrained"')
     image = Image.open(raw).convert("RGB")
     small = image.quantize(128, dither=Image.Dither.NONE)
     change = np.asarray(image, dtype=int) - np.asarray(small.convert("RGB"), dtype=int)

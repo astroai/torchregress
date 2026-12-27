@@ -187,7 +187,9 @@ group_low, group_high = tr.interval(per_group(point(X_test), groups=group(X_test
 ```
 
 Each group gets a threshold of its own, so the coverage holds in each
-([group-wise coverage](math/conformal.md#group-wise-coverage)).
+([group-wise coverage](math/conformal.md#group-wise-coverage)). Groups are integers:
+`names, groups = np.unique(labels, return_inverse=True)` numbers a column of names, and
+`np.searchsorted(names, new_labels)` the new rows.
 
 ## Outliers
 
@@ -337,3 +339,14 @@ CRPS on rows left out: 0.363
 `cross_val_score` and `GridSearchCV`. Without `scoring=`, these compare the R² of the means, which does
 not see the spreads. `ConformalRegressor` takes any estimator, a whole pipeline included. A gap in the
 targets (NaN) needs no step of its own: `JointRegressor` learns from the others.
+
+## Save a model
+
+```python
+torch.save(model, "model.pt")  # any fitted object, or a prediction
+model = torch.load("model.pt", weights_only=False)  # only a file that you trust
+table_low, table_high = model.predict_interval(table)
+```
+
+Load it with the version of torchregress that saved it. `map_location="cpu"` brings a model from a GPU
+to a computer without one.

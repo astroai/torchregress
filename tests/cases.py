@@ -155,6 +155,12 @@ LOSSES: dict[str, Case] = {
     "DistributionNLLLoss": Case(
         partial(losses.DistributionNLLLoss, Gamma), _real(N, 2), _positive(N), nll=True
     ),
+    "DistributionNLLLoss-t": Case(
+        partial(losses.DistributionNLLLoss, partial(StudentT, df=4.0)),
+        _real(N, 2),
+        _real(N),
+        nll=True,
+    ),
     "GaussianNLLLoss": Case(
         losses.GaussianNLLLoss, _real(N, 2 * D), _real(N, D), values=(N, D), nll=True
     ),
@@ -230,7 +236,7 @@ LOG1P = ComposeTransform([AffineTransform(1.0, 1.0), ExpTransform().inv])
 
 def _plane(t: Tensor) -> MultivariateNormal:
     cov = torch.eye(2, dtype=t.dtype, device=t.device) + 0.3
-    return MultivariateNormal(torch.stack([t, 0.5 * t], -1), cov)
+    return MultivariateNormal(torch.stack([t, 0.5 * t], -1), cov, validate_args=False)  # no rows
 
 
 def _two_bumps(t: Tensor) -> MixtureSameFamily:
@@ -406,7 +412,8 @@ def _bars(x: Tensor) -> Histogram:
 
 
 def _classes(x: Tensor) -> Categorical:
-    return Categorical(logits=torch.stack([2 - 4 * x, 0.0 * x, 4 * x - 2], -1))
+    logits = torch.stack([2 - 4 * x, 0.0 * x, 4 * x - 2], -1)
+    return Categorical(logits=logits, validate_args=False)  # torch checks no batch without rows
 
 
 def _counts(x: Tensor) -> Poisson:

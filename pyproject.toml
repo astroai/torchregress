@@ -89,9 +89,11 @@ select = ["E", "F", "W", "I", "TID251", "UP006", "UP007", "UP035", "UP037", "UP0
 [tool.ruff.lint.per-file-ignores]
 "{src/torchregress/utils/numerics.py,tests/**}" = ["TID251"]
 
-[tool.ruff.lint.flake8-tidy-imports.banned-api] # torch lacks them on Apple GPUs
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# torch lacks the first two on Apple GPUs; zuko switches torch's checks off.
 "torch.special.log_ndtr".msg = "Use normal_log_cdf of torchregress.utils.numerics."
 "torch.special.ndtri".msg = "Use normal_icdf of torchregress.utils.numerics."
+"zuko".msg = "Import it from torchregress._zuko."
 
 [tool.ty.environment]
 python = ".pixi/envs/default"

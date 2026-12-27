@@ -47,6 +47,7 @@ from scipy.special import betaincinv
 from torch import Tensor
 
 from torchregress._parameters import Shown
+from torchregress._rows import not_fitted
 from torchregress.conformal._outputs import rounding
 from torchregress.conformal._thresholds import _ROUND_OFF, finite_sample_quantile
 from torchregress.utils.numerics import as_float, as_like, to_f64, to_tensor
@@ -600,7 +601,7 @@ class DriftRobustConformal(Shown):
 
     def _check_calibrated(self) -> Tensor:
         if self._scores is None:
-            raise RuntimeError("call fit() first")
+            raise not_fitted(self, "fit(scores)")
         return self._scores
 
     # -- core -------------------------------------------------------------

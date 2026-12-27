@@ -52,8 +52,13 @@ def match_target(dist: Distribution, target: Any) -> Tensor:
     or dropped when that is the only difference, and one prediction, without an axis of rows or
     with one of size one, scores the targets of any number of rows.
     """
-    ref = dist.samples if isinstance(dist, Empirical) else _reference_tensor(dist)
-    return match_rows(as_like(target, ref), dist.batch_shape + dist.event_shape)
+    draws = isinstance(dist, Empirical)
+    ref = dist.samples if draws else _reference_tensor(dist)
+    try:
+        return match_rows(as_like(target, ref), dist.batch_shape + dist.event_shape)
+    except ValueError as error:
+        hint = "; an Empirical has its draws on the first axis, or on that of sample_dim="
+        raise ValueError(f"{error}{hint if draws else ''}") from None
 
 
 def fill_masked(dist: Distribution, target: Tensor, mask: Tensor) -> Tensor:

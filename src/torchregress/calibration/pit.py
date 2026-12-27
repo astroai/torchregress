@@ -23,7 +23,7 @@ from ..distributions.masking import fill_masked
 from ..distributions.operators import _per_target
 from ..distributions.pytree import _reference_tensor
 from ..utils.numerics import row_blocks, to_f64, traced, work_dtype
-from ..utils.validation import as_dist
+from ..utils.validation import as_dist, refuse_missing
 
 __all__ = ["BinnedPITCalibrator", "PITCalibrator"]
 
@@ -101,8 +101,7 @@ def _fit_maps(
     and is negative for a missing element."""
     base, draws = _univariate(dist, n_samples, who)
     y = target_like(y, base.batch_shape, _reference_tensor(base).device, who)
-    if bool((torch.isnan(y) & (cell >= 0)).any()):
-        raise ValueError(f"{who}: y holds NaN; drop those rows, or mask missing targets")
+    refuse_missing(who, "y", y, cell >= 0)
     y = fill_masked(base, y, cell >= 0)
     if draws is None:
         low, high = _score_ends(base, y, wide=True)

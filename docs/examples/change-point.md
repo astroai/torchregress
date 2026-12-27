@@ -59,7 +59,7 @@ from 110 to 85 km3 a year in 1898.4
 
 ```python
 low, high = interval(two, alpha=0.1)
-fig, ax = plt.subplots(figsize=(7.5, 3.4))
+fig, ax = plt.subplots(figsize=(7.5, 3.4), layout="constrained")
 ax.fill_between(year, low, high, alpha=0.25, lw=0, label="90% of the years")
 ax.plot(year, two.mean, lw=2, label="mean of the mixture")
 ax.plot(year, flow, "o-", c="k", ms=3, lw=0.6)
@@ -67,7 +67,7 @@ ax.set_ylabel("flow of the Nile [km$^3$ / year]")
 ax.legend()
 ```
 
-![The yearly flow of the Nile with the mean and the 90% band of the mixture, which drops after 1898](../assets/gallery/change-point.png){ width="656" }
+![The yearly flow of the Nile with the mean and the 90% band of the mixture, which drops after 1898](../assets/gallery/change-point.png){ width="761" }
 
 - The fit finds the drop of 1898 by itself, the year for which these data are known ([Cobb 1978](https://doi.org/10.1093/biomet/65.2.243)). Two regimes explain a year better by 0.28 on average, which is 28 for the hundred years, with three more parameters.
 - The speed of the gate is learned too. Here it opens within a year; a slow change would give a slow gate.

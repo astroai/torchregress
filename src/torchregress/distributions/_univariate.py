@@ -71,6 +71,7 @@ from ._support import (
     massive,
     nearest,
     plain,
+    unchecked,
 )
 from .families import SkewNormal, SkewT
 from .pytree import _kind
@@ -130,7 +131,8 @@ def _own_tail(d: Any, x: Tensor, upper: bool = False, log: bool = False) -> Tens
     try:
         if not gives(d, "cdf"):
             raise NotImplementedError
-        c = d.cdf(x)
+        with unchecked():
+            c = d.cdf(x)
     except NotImplementedError as err:
         draws = next((name for name in ("sample", "rsample") if gives(d, name)), None)
         use = f"use draws of it, Empirical(dist.{draws}((1000,)))" if draws else "write one"
@@ -263,7 +265,7 @@ def _solved_quantile(d: Any, q: Tensor, upper: Tensor | None, wide: Tensor | Non
     if solved is not None:
         return _implicit_gradient(d, solved, level, partial(_cdf, d))
     if gives(d, "icdf"):
-        with contextlib.suppress(NotImplementedError):
+        with contextlib.suppress(NotImplementedError), unchecked():
             return d.icdf(level)
     return _solve(d, q, upper)
 
@@ -321,7 +323,8 @@ def _implicit_gradient(
     level = cdf(x)
     if not (level.requires_grad or q.requires_grad):
         return x
-    density = d.log_prob(x).exp()
+    with unchecked():
+        density = d.log_prob(x).exp()
     positive = density > torch.finfo(density.dtype).tiny
     if atoms(d):
         positive = positive & ~massive(d, x)

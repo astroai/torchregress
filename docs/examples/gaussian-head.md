@@ -63,7 +63,7 @@ income 2000: 1132 ± 184 francs on food
 grid = torch.linspace(380, 2600, 200)[:, None]
 pred = predict(grid)
 
-fig, ax = plt.subplots(figsize=(7, 3.8))
+fig, ax = plt.subplots(figsize=(7, 3.8), layout="constrained")
 for alpha, shade in [(0.1, 0.2), (0.5, 0.35)]:  # 90% and 50% intervals
     low, high = interval(pred, alpha=alpha)
     ax.fill_between(grid[:, 0], low[:, 0], high[:, 0], color="C0", alpha=shade, lw=0)
@@ -75,7 +75,7 @@ ax.set(xlim=(350, 2650), ylim=(150, 1800))
 ax.legend(loc="upper left")
 ```
 
-![Food expenditure against income with the predicted mean and the 50% and 90% intervals, which widen with the income](../assets/gallery/gaussian-head.png){ width="626" }
+![Food expenditure against income with the predicted mean and the 50% and 90% intervals, which widen with the income](../assets/gallery/gaussian-head.png){ width="711" }
 
 - Rich families differ more in what they eat than poor ones, and the bands show it: the network learned a spread for each income.
 - An interval should hold its share of new rows. [Reading a PIT histogram](pit-diagnostics.md) checks all levels at once.

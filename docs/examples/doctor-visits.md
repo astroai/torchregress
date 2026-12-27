@@ -51,34 +51,38 @@ def fit(law, x, y):
     return lambda x_new: law(net(x_new).detach())
 
 
-test = visits[5000:]
-preds = {}
-for law in (poisson, two_groups, negative_binomial):
-    preds[law.__name__] = p = fit(law, X[:5000], visits[:5000])(X[5000:])
+laws = {
+    "Poisson": poisson,
+    "two groups": two_groups,
+    "negative binomial": negative_binomial,
+}
+test, preds = visits[5000:], {}
+for name, law in laws.items():
+    preds[name] = p = fit(law, X[:5000], visits[:5000])(X[5000:])
     nobody = p.log_prob(torch.zeros(1)).exp().mean()
-    print(f"{law.__name__:18} nll {nll(p, test):.2f}  no visit {nobody:.0%}")
+    print(f"{name:18} nll {nll(p, test):.2f}  no visit {nobody:.0%}")
 print(f"{'observed':27}  no visit {(test == 0).float().mean():.0%}")
 ```
 
 ```text
-poisson            nll 3.20  no visit 10%
-two_groups         nll 2.42  no visit 25%
-negative_binomial  nll 2.16  no visit 33%
+Poisson            nll 3.20  no visit 10%
+two groups         nll 2.42  no visit 25%
+negative binomial  nll 2.16  no visit 33%
 observed                     no visit 31%
 ```
 
 ```python
 k = torch.arange(0.0, 16.0)
-fig, ax = plt.subplots(figsize=(7, 3.6))
+fig, ax = plt.subplots(figsize=(7, 3.6), layout="constrained")
 ax.bar(k, (test == k).float().mean(0), color="0.86", width=0.9, label="observed")
 for (name, p), color in zip(preds.items(), ["C2", "C3", "C0"]):
     share = p.log_prob(k).exp().mean(0)
-    ax.plot(k, share, "o-", ms=4, c=color, label=name.replace("_", " "))
+    ax.plot(k, share, "o-", ms=4, c=color, label=name)
 ax.set(xlabel="visits to a doctor in a year", ylabel="share of the people")
 ax.legend()
 ```
 
-![Observed shares of 0 to 15 visits, with those that three laws predict](../assets/gallery/doctor-visits.png){ width="624" }
+![Observed shares of 0 to 15 visits, with those that three laws predict](../assets/gallery/doctor-visits.png){ width="711" }
 
 - A Poisson has one number for its mean and its spread, so it misses the many who never go. Two groups do better, a rate of one's own for each person does best.
 - `mixture` takes counts as it takes densities, and so do `nll`, `crps`, `interval` and the PIT.

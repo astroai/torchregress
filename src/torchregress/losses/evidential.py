@@ -6,7 +6,7 @@ import torch.nn.functional as F
 from torch import Tensor
 from torch.distributions import StudentT
 
-from ..distributions._support import log_density
+from ..distributions._support import log_density, student_t
 from ..utils.validation import validate_positive
 from .base import DistributionLoss
 
@@ -84,7 +84,7 @@ class EvidentialRegressionLoss(DistributionLoss):
     def distribution(self, y_pred: Tensor) -> StudentT:
         gamma, nu, alpha, beta = self.evidence(y_pred)
         scale = (beta * (1.0 + nu) / (nu * alpha)).sqrt()
-        return StudentT(2.0 * alpha, gamma, scale, validate_args=False)
+        return student_t(2.0 * alpha, gamma, scale)
 
     def forward(
         self,

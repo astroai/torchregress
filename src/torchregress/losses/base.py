@@ -33,10 +33,10 @@ from torch.distributions import (
     transform_to,
 )
 
-from ..distributions._support import is_a
+from ..distributions._support import is_a, student_t, unchecked
 from ..distributions.families import GEV, JohnsonSU, SinhArcsinh, SkewT
 from ..distributions.masking import observed_log_prob
-from ..utils.numerics import full_precision, not_half
+from ..utils.numerics import as_like, full_precision, not_half
 from ..utils.reduction import by_row, effective_weights, reduce_values
 from ..utils.validation import (
     match_shape,
@@ -386,6 +386,10 @@ class DistributionNLLLoss(DistributionLoss):
             if cls.args:
                 raise ValueError("fix the parameters of a family by keyword")
             cls, fixed = cls.func, tuple(cls.keywords)
+        if not (isinstance(cls, type) and issubclass(cls, Distribution)):
+            raise TypeError(
+                f"family must be a distribution class, as torch.distributions.Gamma is, got {cls!r}"
+            )
         named = getattr(cls, "arg_constraints", None)
         if not isinstance(named, dict) or not named:
             raise TypeError(
@@ -412,13 +416,18 @@ class DistributionNLLLoss(DistributionLoss):
         fixed = isinstance(self.family, partial)
         cls: Any = self.family.func if fixed else self.family
         values: dict[str, Any] = dict(self.family.keywords) if fixed else {}
+        for name in values.keys() & cls.arg_constraints:
+            values[name] = as_like(values[name], y_pred)
         columns = zip(self._constraints().items(), y_pred.unbind(-1), strict=True)
         for (name, constraint), raw in reversed(list(columns)):
             if (cls, name) in _LINKS:
                 values[name] = _LINKS[cls, name](raw, self.eps, values)
             else:
                 values[name] = _constrain(raw, constraint, self.eps)
-        return cls(**values | {"validate_args": False})
+        if cls is StudentT:
+            return student_t(values["df"], values["loc"], values["scale"])
+        with unchecked():  # torch checks what a law builds inside
+            return cls(**values | {"validate_args": False})
 
     def extra_repr(self) -> str:
         if self.family is None:

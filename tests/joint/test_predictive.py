@@ -115,8 +115,10 @@ def _mixture_density(df: float) -> Distribution:
 def _binned() -> Distribution:
     """A histogram over the cells of a grid."""
     low = torch.cartesian_prod(*[torch.linspace(-3, 1.5, 4, dtype=F64)] * D).expand(N, -1, -1)
-    cells = Independent(Uniform(low, low + 1.5), 1)
-    return MixtureSameFamily(Categorical(logits=_randn(N, low.shape[1])), cells)
+    # Without the checks of torch, which want a value to lie in every cell.
+    cells = Independent(Uniform(low, low + 1.5, validate_args=False), 1)
+    weights = Categorical(logits=_randn(N, low.shape[1]))
+    return MixtureSameFamily(weights, cells, validate_args=False)
 
 
 def _copula() -> Distribution:

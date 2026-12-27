@@ -23,10 +23,12 @@ from tests.cases import (
     Y,
     loss_call,
 )
+from torchregress import distributions
+from torchregress.losses import DistributionNLLLoss
 
 RANDOM = {"FlowMatchingLoss", "LabelShift", "LabelShift[limits]"}  # they draw on the device
 # The host waits for the distinct targets of RankSim, and sends constants to the others.
-EAGER = {"EvidentialRegressionLoss", "PoissonGaussianLoss", "RankSimLoss", "SLSLoss"}
+EAGER = {"PoissonGaussianLoss", "RankSimLoss", "SLSLoss"}
 F64 = torch.float64
 DTYPES = {"f32": torch.float32} | ({"f64": F64} if DEVICE != "mps" else {})  # MPS has no float64
 every_dtype = pytest.mark.parametrize("dtype", DTYPES.values(), ids=DTYPES)
@@ -78,12 +80,9 @@ def test_losses(name: str, dtype: torch.dtype) -> None:
     _assert_parity(lambda move: tuple(move(v) for v in loss_call(name)), dtype)
 
 
-@pytest.mark.skipif(DEVICE == "mps", reason="CUDA graphs")
-@pytest.mark.parametrize("name", [name for name in LOSSES if name not in EAGER])
-def test_a_step_of_a_loss_can_be_captured(name: str) -> None:
+def _step_in_a_capture(loss: Callable[..., Tensor], *args: Tensor, **kwargs: Any) -> None:
     """A copy from the host or a read back lets a GPU wait at every step, and a step with one
     cannot be captured as a CUDA graph, which trains a small network several times faster."""
-    loss, args, kwargs = (_moved(v, DEVICE, torch.float32) for v in loss_call(name))
     first = args[0].clone().requires_grad_()
 
     def step() -> Tensor:
@@ -92,6 +91,23 @@ def test_a_step_of_a_loss_can_be_captured(name: str) -> None:
     step()  # on a GPU the first one sets up its libraries
     with captured():
         step()
+
+
+@pytest.mark.skipif(DEVICE == "mps", reason="CUDA graphs")
+@pytest.mark.parametrize("name", [name for name in LOSSES if name not in EAGER])
+def test_a_step_of_a_loss_can_be_captured(name: str) -> None:
+    loss, args, kwargs = (_moved(v, DEVICE, torch.float32) for v in loss_call(name))
+    _step_in_a_capture(loss, *args, **kwargs)
+
+
+@pytest.mark.skipif(DEVICE == "mps", reason="CUDA graphs")
+@pytest.mark.parametrize(
+    "family", ["SkewNormal", "SkewT", "JohnsonSU", "SinhArcsinh", "GEV", "AsymmetricLaplace"]
+)
+def test_a_step_of_a_family_can_be_captured(family: str) -> None:
+    loss = DistributionNLLLoss(getattr(distributions, family))
+    outputs = 0.1 * torch.ones(8, loss.n_outputs or 0, device=DEVICE)
+    _step_in_a_capture(loss, outputs, torch.ones(8, device=DEVICE))
 
 
 @every_dtype

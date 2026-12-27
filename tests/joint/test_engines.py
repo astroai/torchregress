@@ -127,7 +127,7 @@ def test_a_users_engine_is_copied_and_used_as_it_is() -> None:
     assert model.marginal_engine_ == "QuantileNetworkEngine"
     assert list(model.marginal_scores_) == ["QuantileNetworkEngine"]
     assert model.predict(x[:3]).sample((4,)).shape == (4, 3, 2)
-    with pytest.raises(RuntimeError, match="Call fit"):  # yours is a template, never fitted
+    with pytest.raises(RuntimeError, match="must be fitted"):  # yours is a template, never fitted
         engine.predict(x)
     other = JointRegressor("gaussian", marginals=engine, **tiny).fit(x, y)
     assert other.marginal_engine_ is None and other.marginal_scores_ == {}

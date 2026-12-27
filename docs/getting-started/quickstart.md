@@ -5,7 +5,11 @@ icon: lucide/rocket
 # Quick start
 
 Predict a distribution instead of a number, score it, and make the coverage of its intervals a
-guarantee. The blocks run from top to bottom as one script.
+guarantee. The blocks run from top to bottom, best in a notebook, after
+
+```bash
+pip install "torchregress[viz]" scikit-learn
+```
 
 ## Train
 

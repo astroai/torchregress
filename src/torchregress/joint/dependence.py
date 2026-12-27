@@ -79,6 +79,7 @@ from torch.distributions import Distribution, Independent, MultivariateNormal, N
 from torch.types import _size
 
 from .._parameters import Shown
+from .._rows import not_fitted
 from ..distributions._affine import _apply, _Map
 from ..distributions._recalibrated import Rescored
 from ..distributions._support import atoms, is_a
@@ -92,6 +93,7 @@ from ..losses.mdn import MixtureDensityLoss
 from ..models._residual import ResidualNetwork
 from ..models.flows import create_flow_model
 from ..utils.numerics import as_float, nearest_rows, normal_icdf, safe_cholesky, seeded, units_of
+from ..utils.validation import refuse_missing
 from ._common import target_index, train
 from .predictive import GaussianJoint, JointPredictive, as_joint
 
@@ -313,7 +315,7 @@ class Dependence(Shown, ABC):
     def event_dim(self) -> int:
         """Number of targets ``d`` seen by :meth:`fit`."""
         if self._event_dim is None:
-            raise RuntimeError(f"{type(self).__name__} is not fitted")
+            raise not_fitted(self, "fit(z)")
         return self._event_dim
 
     def log_prob(self, z: ArrayLike, x: ArrayLike | None = None) -> Tensor:
@@ -357,6 +359,10 @@ class Dependence(Shown, ABC):
             raise ValueError(f"z must be [N, d] with N >= 2, got {tuple(z.shape)}")
         if x is not None and (x.dim() != 2 or x.shape[0] != z.shape[0]):
             raise ValueError(f"x must be [N, p] with N = {z.shape[0]}, got {tuple(x.shape)}")
+        who = f"{type(self).__name__}.fit"
+        refuse_missing(who, "z", z)
+        if x is not None:
+            refuse_missing(who, "x", x)
         self._event_dim = int(z.shape[1])
         self._like, self._units = z.new_empty(0), None
         if x is not None:
@@ -431,7 +437,7 @@ class IndependenceDependence(Dependence):
 
     def predictive(self, n: int, x: ArrayLike | None = None) -> MultivariateNormal:
         if self.loc_ is None or self.scale_ is None:
-            raise RuntimeError("IndependenceDependence is not fitted")
+            raise not_fitted(self, "fit(z)")
         return MultivariateNormal(
             self.loc_.expand(n, -1), scale_tril=torch.diag(self.scale_), validate_args=False
         )
@@ -564,7 +570,7 @@ class GaussianCopula(Dependence):
 
     def predictive(self, n: int, x: ArrayLike | None = None) -> MultivariateNormal:
         if self._chol is None or self.loc_ is None or self.scale_ is None:
-            raise RuntimeError("GaussianCopula is not fitted")
+            raise not_fitted(self, "fit(z)")
         tril = self.scale_.unsqueeze(-1) * self._chol
         return MultivariateNormal(self.loc_.expand(n, -1), scale_tril=tril, validate_args=False)
 
@@ -649,7 +655,7 @@ class _NetworkDependence(Dependence):
 
     def predictive(self, n: int, x: ArrayLike | None = None) -> Distribution:
         if self.net_ is None:
-            raise RuntimeError(f"{type(self).__name__} is not fitted")
+            raise not_fitted(self, "fit(z)")
         with torch.no_grad():
             return self._distribution(self._context(n, x))
 
@@ -980,7 +986,7 @@ class SchaakeShuffle(Dependence):
 
     def predictive(self, n: int, x: ArrayLike | None = None) -> Empirical:
         if self.template_ is None:
-            raise RuntimeError("SchaakeShuffle is not fitted")
+            raise not_fitted(self, "fit(z)")
         if self.n_neighbors is None:
             rows = self.template_.unsqueeze(1).expand(-1, n, -1)
         else:

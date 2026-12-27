@@ -25,9 +25,9 @@ def as_dist(pred: Any, what: str) -> Distribution:
         _adopt(pred)
         return pred
     raise TypeError(
-        f"{what} needs a torch.distributions.Distribution, got {type(pred).__name__}. "
-        "Wrap draws in Empirical(samples), quantiles in QuantileDistribution(levels, "
-        "values), a Gaussian in Normal(mean, std)."
+        f"{what} needs a torch.distributions.Distribution, got {type(pred).__name__}. For a "
+        "Gaussian use torch.distributions.Normal(mean, std), for draws or quantiles "
+        "Empirical(samples) or QuantileDistribution(levels, values) of torchregress.distributions."
     )
 
 
@@ -71,6 +71,16 @@ def alpha_levels(alpha: float | Sequence[float]) -> tuple[tuple[float, ...], boo
     if len(set(levels)) != len(levels):
         raise ValueError(f"the levels of alpha must be distinct, got {alpha}")
     return levels, scalar
+
+
+def refuse_missing(
+    who: str, name: str, value: torch.Tensor, seen: torch.Tensor | None = None
+) -> None:
+    """Raise if ``value`` holds NaN, the mark of a missing value; with a mask, where it is true."""
+    missing = value.isnan() if seen is None else value.isnan() & seen
+    if bool(missing.any()):
+        hint = "" if seen is None else ", or mask them"
+        raise ValueError(f"{who}: NaN in {name}; leave out rows with missing values{hint}")
 
 
 def validate_reduction(reduction: str) -> str:

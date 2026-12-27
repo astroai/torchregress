@@ -205,4 +205,5 @@ class IVON(torch.optim.Optimizer):
             scale.append(std.reshape(-1))
         if not loc:
             raise ValueError("no parameters")
-        return Independent(Normal(torch.cat(loc), torch.cat(scale)), 1)
+        weights = Normal(torch.cat(loc), torch.cat(scale), validate_args=False)
+        return Independent(weights, 1, validate_args=False)

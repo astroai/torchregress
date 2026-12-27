@@ -22,6 +22,7 @@ from torch import Tensor, nn
 from torch.distributions import Distribution
 
 from .._parameters import Parameters
+from .._rows import not_fitted
 from ..conformal._thresholds import rows_needed
 from ..distributions._univariate import _normal_scores
 from ..distributions.empirical import Empirical
@@ -1059,7 +1060,7 @@ class JointRegressor(Parameters):
     @property
     def n_parameters_(self) -> int:
         if not self._stacks:
-            raise RuntimeError("Call fit() first.")
+            raise not_fitted(self, "fit(X, Y)")
         return sum(stack.n_parameters for stack in self._stacks)
 
     # ------------------------------------------------------------- predict
@@ -1084,7 +1085,7 @@ class JointRegressor(Parameters):
     def _features(self, X: ArrayLike) -> tuple[Tensor, torch.device]:
         """Features of new rows as a finite ``[n, p]`` tensor on the CPU, and where they were."""
         if self.n_features_in_ is None:
-            raise RuntimeError("Call fit() first.")
+            raise not_fitted(self, "fit(X, Y)")
         x, p = _float_tensor(X, "X"), self.n_features_in_
         if x.dim() != 2 or x.shape[1] != p:
             hint = "; for a single row pass X[None]" if x.shape == (p,) else ""
@@ -1110,7 +1111,7 @@ class JointRegressor(Parameters):
         :math:`1 - \alpha` guarantee (refit to go back to cross-conformal).
         """
         if self.n_features_in_ is None:
-            raise RuntimeError("Call fit() first.")
+            raise not_fitted(self, "fit(X, Y)")
         data = _Table.read(X, Y)
         if data.x.shape[1] != self.n_features_in_ or data.y.shape[1] != self.n_targets_:
             raise ValueError(

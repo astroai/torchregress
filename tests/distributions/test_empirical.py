@@ -341,8 +341,10 @@ def test_draws_become_a_density_with_a_few_dozen_levels() -> None:
 def test_quantiles_are_checked() -> None:
     with pytest.raises(ValueError, match="strictly increasing inside"):
         QuantileDistribution([0.0, 0.5], torch.zeros(2))
-    with pytest.raises(ValueError, match="strictly increasing inside"):
-        QuantileDistribution([0.5, 0.4], torch.zeros(2))
+    with pytest.raises(
+        ValueError, match=r"strictly increasing inside \(0, 1\), got \[10.0, 90.0\]"
+    ):
+        QuantileDistribution([10, 90], torch.zeros(2))
     with pytest.raises(ValueError, match="at least two entries"):
         QuantileDistribution([0.5], torch.zeros(1))
     with pytest.raises(ValueError, match=r"one quantile per level \(2\)"):
@@ -454,3 +456,8 @@ def test_gradients_of_the_scores_reach_the_quantiles_and_the_masses() -> None:
         return torch.cat([dist.cdf(y), dist.log_prob(y), dist.mean, dist.variance])
 
     assert torch.autograd.gradcheck(histogram, probs)
+
+
+def test_draws_with_the_rows_first_are_named() -> None:
+    with pytest.raises(ValueError, match="an Empirical has its draws on the first axis"):
+        crps(Empirical(torch.randn(5, 3)), torch.randn(5))

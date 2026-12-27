@@ -40,7 +40,7 @@ import contextlib
 import copy
 import inspect
 import math
-from collections.abc import Callable, Generator, Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from numbers import Number
 from typing import Any, TypeVar, cast
 
@@ -51,8 +51,8 @@ import torch.utils._pytree as _pytree
 from torch import Tensor
 from torch.distributions import Distribution
 from torch.types import _size
-from zuko.transforms import MonotonicRQSTransform  # type: ignore[import-untyped]
 
+from .._zuko import MonotonicRQSTransform
 from ..utils.numerics import matvec, row_blocks, to_tensor, traced
 from ..utils.validation import match_rows
 from ._support import (
@@ -65,6 +65,7 @@ from ._support import (
     node_of,
     off_the_ends,
     ours,
+    unchecked,
 )
 from .empirical import Empirical, Histogram, QuantileDistribution
 from .families import (
@@ -308,26 +309,6 @@ def _is_built(child: Any) -> bool:
     return isinstance(child, _LAWS) and _SKELETON not in child.__dict__
 
 
-@contextlib.contextmanager
-def _validation_off() -> Generator[None]:
-    previous = Distribution._validate_args  # restored as found: zuko, for one, turns it off
-    Distribution.set_default_validate_args(False)
-    try:
-        yield
-    finally:
-        Distribution.set_default_validate_args(previous)
-
-
-def _no_default_validation() -> contextlib.AbstractContextManager[None]:
-    """Under ``vmap``, rebuild without the argument checks that torch's
-    constructors run on the distributions they create inside (``StudentT``
-    builds a ``Chi2``): those checks branch on tensor values, which ``vmap``
-    forbids. ``torch.compile`` skips the checks, and cannot trace the switch."""
-    if torch.compiler.is_compiling() or not (Distribution._validate_args and traced()):
-        return contextlib.nullcontext()
-    return _validation_off()
-
-
 def _public_name(cls: type) -> str:
     """The import path users know (``torch.distributions.Normal``), which stays
     valid when a library moves a class between its private modules."""
@@ -386,7 +367,7 @@ def _register(
     def unflatten(children: Any, context: Any) -> Any:
         children = list(children)
         if all(_is_built(c) for c in children):
-            with _no_default_validation():
+            with unchecked():  # torch checks what it builds inside: a StudentT builds a Chi2
                 return build(children, context)
         skeleton = object.__new__(cls)
         skeleton.__dict__[_SKELETON] = (children, context)
@@ -643,10 +624,8 @@ def _register_torch_families() -> None:
 
     def cb_build(children: list[Any], context: Any) -> Any:
         kind, lims = context
-        # validate_args=False would still run torch's check on probs (it tests ``is not
-        # None``), so build with the default and switch the checks off afterwards.
-        with _validation_off():
-            d = D.ContinuousBernoulli(lims=tuple(lims), **{kind: children[0]})
+        # torch checks probs whenever validate_args is given, also as False
+        d = D.ContinuousBernoulli(lims=tuple(lims), **{kind: children[0]})
         d._validate_args = False
         return d
 

@@ -71,6 +71,8 @@ CONTAINERS: dict[str, Callable[[Tensor], Any]] = {
     "numpy": lambda t: t.numpy().copy(),
     "read-only": _read_only,
     "column-major": lambda t: np.asfortranarray(t.numpy()),
+    "big-endian": lambda t: t.numpy().astype(t.numpy().dtype.newbyteorder(">")),
+    "masked": lambda t: np.ma.masked_invalid(t.numpy()),
     "list": Tensor.tolist,
     "pandas": lambda t: (
         pd.Series(t.numpy(), index=range(len(t), 0, -1))

@@ -150,7 +150,7 @@ class LabelShift(Shown):
         if self.edges_ is None:
             return ratio[y.long()].to(torch.get_default_dtype())
         ratio = ratio.to(y.dtype if y.is_floating_point() else torch.get_default_dtype())
-        return ratio[torch.bucketize(y.to(self.edges_), self.edges_)]
+        return ratio[torch.bucketize(y.to(self.edges_).contiguous(), self.edges_)]
 
     def __call__(self, pred: Distribution) -> Distribution:
         """The corrected predictions: a ``Categorical``, or the density of ``pred`` times the

@@ -6,14 +6,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 import torch
 import torch.utils._pytree as pytree
 from torch import Tensor
-from torch.distributions import Distribution
 from torch.func import grad_and_value, vmap
 
 from tests.cases import CALIBRATION, LOC, LOSSES, METRICS, NEW, OPERATORS, STEPS, Y, loss_call
@@ -30,12 +29,7 @@ NO_VMAP = {
 }
 
 
-@pytest.fixture(autouse=True)
-def _no_argument_checks() -> Iterator[None]:
-    before = Distribution._validate_args
-    Distribution.set_default_validate_args(False)
-    yield
-    Distribution.set_default_validate_args(before)
+pytestmark = pytest.mark.usefixtures("no_checks")
 
 
 def _names(table: dict[str, Any]) -> Any:

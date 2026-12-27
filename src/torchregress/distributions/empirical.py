@@ -478,7 +478,8 @@ class QuantileDistribution(_LinearCDF):
         if _validating(validate_args):
             inside = ((levels > 0) & (levels < 1)).all()
             if not bool(inside & (levels.diff(dim=-1) > 0).all()):
-                raise ValueError("levels must be strictly increasing inside (0, 1)")
+                some = levels.flatten()[:9].tolist()
+                raise ValueError(f"levels must be strictly increasing inside (0, 1), got {some}")
         batch_shape = torch.broadcast_shapes(values.shape[:-1], levels.shape[:-1])
         super().__init__(batch_shape=batch_shape, validate_args=validate_args)
         self.levels = levels

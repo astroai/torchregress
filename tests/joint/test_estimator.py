@@ -780,11 +780,11 @@ def test_data_are_checked() -> None:
     x, y = _data(100, 40)
     model = JointRegressor("gaussian", **TINY)
     for call in (model.predict, model.region):
-        with pytest.raises(RuntimeError, match=r"Call fit\(\) first"):
+        with pytest.raises(RuntimeError, match=r"call fit\(X, Y\) first"):
             call(x)
-    with pytest.raises(RuntimeError, match=r"Call fit\(\) first"):
+    with pytest.raises(RuntimeError, match=r"call fit\(X, Y\) first"):
         model.calibrate(x, y)
-    with pytest.raises(RuntimeError, match=r"Call fit\(\) first"):
+    with pytest.raises(RuntimeError, match=r"call fit\(X, Y\) first"):
         _ = model.n_parameters_
     text = pd.DataFrame(x.numpy()).assign(site="north")
     with pytest.raises(TypeError, match="X must hold numbers.*DataFrame"):

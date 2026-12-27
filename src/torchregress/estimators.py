@@ -17,6 +17,7 @@ from torch import Tensor
 from torch.distributions import Distribution
 
 from ._parameters import Parameters
+from ._rows import not_fitted
 from .conformal import CQR, CTI, CVPlus, SplitConformal
 from .conformal.predictors import _IntervalPredictor
 from .distributions import QuantileDistribution, interval, tree_map
@@ -197,7 +198,7 @@ class ConformalRegressor(Parameters):
     def _fitted(self) -> Any:
         """The calibrated predictor."""
         if self.predictor_ is None:
-            raise RuntimeError("ConformalRegressor must be fitted before use: call fit(X, y) first")
+            raise not_fitted(self, "fit(X, y)")
         return self.predictor_
 
     def _trained(self, X: Any, y: np.ndarray, idx: np.ndarray) -> Any:

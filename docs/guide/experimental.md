@@ -78,7 +78,10 @@ precise = torch.where(some, y + 0.05 * torch.randn(2000), math.nan)  # NaN: no l
 precise = torch.where(bad, 6 * torch.rand(2000) - 3, precise)        # wrong labels
 cheap = y + 0.4 + 0.3 * torch.randn(2000)  # for every row, with an offset
 
-labels = {"precise": Normal(precise, 0.05), "cheap": Normal(cheap, 0.3)}
+labels = {
+    "precise": Normal(precise, 0.05, validate_args=False),  # PyTorch refuses NaN
+    "cheap": Normal(cheap, 0.3),
+}
 sources = {
     "precise": LabelSource(bias=False, outliers=Uniform(-3.0, 3.0)),
     "cheap": LabelSource(),

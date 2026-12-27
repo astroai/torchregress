@@ -11,6 +11,7 @@ from torch.distributions import Normal, StudentT
 
 from .._parameters import Shown
 from .._rows import not_fitted
+from ..distributions._support import student_t
 from ..utils.numerics import to_f64, to_tensor
 
 __all__ = ["BayesianLinearHead"]
@@ -134,6 +135,8 @@ class BayesianLinearHead(Shown):
         if target.dim() not in (1, 2) or len(target) != n:
             raise ValueError(f"y must be [{n}] or [{n}, D], got {list(target.shape)}")
         z = torch.cat([phi, to_f64(target).to(phi).reshape(n, -1)], 1)
+        if not bool(z.isfinite().all()):  # it would stay in the moments for good
+            raise ValueError("features and y must be finite; leave out rows with missing values")
         if self._moments is None or self._origin is None:
             self._n_features, self._target_shape = phi.shape[1], target.shape[1:]
             self._origin = z.mean(0)
@@ -146,7 +149,7 @@ class BayesianLinearHead(Shown):
         w = self.forgetting ** torch.arange(n - 1, -1, -1, dtype=z.dtype, device=z.device)
         if weights is not None:
             given = to_f64(weights).to(z).reshape(-1)
-            if len(given) != n or bool((given < 0).any()):
+            if len(given) != n or not bool(((given >= 0) & given.isfinite()).all()):
                 raise ValueError(f"weights must hold {n} non-negative values")
             w = w * given
         z = torch.cat([z.new_ones(n, 1), z - self._origin], 1)
@@ -175,8 +178,9 @@ class BayesianLinearHead(Shown):
         shape = (len(phi), *self._target_shape)
         mean, scale = mean.to(ref).reshape(shape), scale.to(ref).reshape(shape)
         if self.noise_std is not None:
-            return Normal(mean, scale)
-        return StudentT(post["df"].to(ref).expand(shape), mean, scale)
+            return Normal(mean, scale, validate_args=False)
+        df = post["df"].to(ref).expand(shape)
+        return student_t(df, mean, scale)
 
     def _solve(self) -> dict[str, Tensor]:
         if self._moments is None or self._origin is None:

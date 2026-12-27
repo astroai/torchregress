@@ -92,6 +92,7 @@ from ._support import (
     pooled,
     shown,
     stacked,
+    student_t,
     with_moments,
     within,
 )
@@ -1590,6 +1591,8 @@ def _bounded(cls: type, dist: Distribution, low: _Bound, high: _Bound) -> Distri
     """``cls(dist, low, high)``, target by target for an ``Independent`` distribution and for
     any distribution over a single target."""
     dist = as_dist(dist, "censor(dist, low, high) or truncate(dist, low, high)")
+    if isinstance(low, (int, float)) and isinstance(high, (int, float)) and low > high:
+        raise ValueError(f"low={low} is above high={high}")
     if dist.event_shape == (1,) and not is_a(dist, Independent):
         dist = Independent(_per_target(dist), 1, validate_args=False)
     if is_a(dist, Independent):
@@ -2263,11 +2266,11 @@ def _t_mixture(log_w: Tensor, df: Tensor, loc: Tensor, scale: Tensor) -> Distrib
     if bool(normal.all()):
         return part(Normal(loc, scale, validate_args=False), log_w)
     if not bool(normal.any()):
-        return part(StudentT(df, loc, scale, validate_args=False), log_w)
+        return part(student_t(df, loc, scale), log_w)
     # Both: a mixture of the two mixtures. One without a component in a row has no weight there.
     parts, totals = [], []
     for keep, d in (
-        (~normal, StudentT(torch.where(normal, 5.0, df), loc, scale, validate_args=False)),
+        (~normal, student_t(torch.where(normal, 5.0, df), loc, scale)),
         (normal, Normal(loc, scale, validate_args=False)),
     ):
         own = torch.where(keep, log_w, -math.inf).expand(loc.shape)

@@ -513,8 +513,8 @@ class LatentLabelLoss(BaseLoss):
         ... })
         >>> nan = float("nan")
         >>> labels = {
-        ...     "precise": Normal(torch.tensor([0.1, nan, nan]), 0.05),
-        ...     "cheap": Normal(torch.tensor([0.4, 0.3, nan]), 0.3),
+        ...     "precise": Normal(torch.tensor([0.1, nan, nan]), 0.05, validate_args=False),
+        ...     "cheap": Normal(torch.tensor([0.4, 0.3, nan]), 0.3, validate_args=False),
         ... }
         >>> pred = Normal(torch.zeros(3, requires_grad=True), 1.0)
         >>> loss_fn(pred, labels).backward()

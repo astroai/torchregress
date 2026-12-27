@@ -14,10 +14,12 @@ from torch import Tensor, nn
 from torch.distributions import Distribution
 
 from .._parameters import Shown
+from .._rows import not_fitted
 from ..distributions import QuantileDistribution, marginal
 from ..losses.mdn import MixtureDensityLoss
 from ..models._residual import ResidualNetwork
 from ..utils.numerics import inverse_softplus, normal_icdf, pinball, seeded
+from ..utils.validation import refuse_missing
 from ._common import train
 from ._heads import bounded_means
 
@@ -116,6 +118,7 @@ class _NetworkEngine(MarginalEngine):
     def fit(self, x: Tensor, y: Tensor, mask: Tensor | None = None) -> Self:
         """Fit on ``x [N, p]`` and ``y [N, d]``; the caller's torch RNG state is left as it was."""
         observed = torch.ones_like(y, dtype=torch.bool) if mask is None else mask
+        refuse_missing(f"{type(self).__name__}.fit", "y", y, observed)
         with seeded(self.seed):
             self._fit(x, torch.where(observed, y, 0.0), observed)
         return self
@@ -155,7 +158,7 @@ class _NetworkEngine(MarginalEngine):
 
     def predict(self, x: Tensor) -> Distribution:
         if self._net is None:
-            raise RuntimeError("Call fit() first.")
+            raise not_fitted(self, "fit(x, y)")
         with torch.no_grad():
             return self._distribution(self._params(x))
 
