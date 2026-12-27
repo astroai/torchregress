@@ -25,11 +25,11 @@ from .._rows import (
 )
 from ..distributions._support import log_density
 from ..distributions._univariate import _from_normal_scores, _score_ends
-from ..distributions.empirical import Empirical
+from ..distributions.empirical import weighted_draws
 from ..distributions.intervals import _central
 from ..distributions.operators import _per_target, mixture
 from ..distributions.pytree import _reference_tensor, tree_map
-from ..utils.numerics import read, to_f64, to_tensor, traced
+from ..utils.numerics import full_precision, read, to_f64, to_tensor, traced
 from ..utils.validation import as_dist
 from . import _crossfit
 from . import _outputs as _out
@@ -140,6 +140,7 @@ class _Predictor(Shown):
         self._rows = (keys, ids)
         return self
 
+    @full_precision
     def __call__(
         self,
         pred: Prediction,
@@ -681,7 +682,7 @@ class DistributionalConformal(_IntervalPredictor):
     def _univariate(self, pred: Prediction) -> Distribution:
         """One univariate distribution per target."""
         base = _per_target(as_dist(pred, self._who))
-        if isinstance(base, Empirical):
+        if weighted_draws(base) is not None:
             raise TypeError(f"{self._who} needs the tails of a CDF, and draws have none; use CQR")
         return base
 
@@ -880,6 +881,7 @@ class CVPlus(Shown):
         self._rows = (keys, ids)
         return self
 
+    @full_precision
     def __call__(
         self, members: Prediction | Sequence[Prediction], *, dim: int | None = None
     ) -> Distribution:

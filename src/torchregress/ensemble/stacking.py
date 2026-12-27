@@ -21,12 +21,13 @@ from torch.distributions import Distribution, Independent, Normal
 from torchregress.distributions._support import is_a, log_density
 from torchregress.distributions.operators import _alike, _per_row
 from torchregress.distributions.pytree import _expanded, _lean, _map_params, _reference_tensor
-from torchregress.utils.numerics import as_like, row_blocks, to_f64
+from torchregress.utils.numerics import as_like, full_precision, row_blocks, to_f64
 from torchregress.utils.quadratic import simplex_program
 
 __all__ = ["stacking_weights"]
 
 
+@full_precision
 def stacking_weights(
     components: Distribution | Sequence[Distribution],
     y: ArrayLike,

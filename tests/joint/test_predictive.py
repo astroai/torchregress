@@ -40,6 +40,7 @@ from torchregress.distributions import (
     mixture,
     to_table,
     tree_map,
+    truncate,
 )
 from torchregress.distributions._draws import MOMENTS
 from torchregress.joint import (
@@ -278,7 +279,7 @@ def test_density_masks_and_marginals(case: Case) -> None:
             joint.log_prob(y, seen)
         return
     masked = joint.log_prob(torch.where(seen, y, math.nan), seen)
-    assert bool((masked[:, 0] == 0).all())  # nothing observed
+    assert float(masked[:, 0].abs().max()) < 1e-12  # nothing observed
     torch.testing.assert_close(masked[:, 1], full[:, 1])
     sub = joint.marginal([0, 2])
     assert sub.has_density and sub.batch_shape == (N,) and sub.event_shape == (2,)
@@ -486,7 +487,8 @@ def test_components_without_closed_forms_get_their_share_of_the_draws() -> None:
     assert not joint.has_density and not joint.exact_marginals
     with MOMENTS.of(1000):
         cov, mean = joint.covariance_matrix, joint.mean
-    assert first.sizes == [600] and last.sizes == [32]  # once for both moments, at least 32
+    # Once for both moments, a share rounded up, and at least 32.
+    assert first.sizes in ([600], [601]) and last.sizes == [32]
     assert mean.shape == (N, D) and float(torch.linalg.eigvalsh(cov).min()) > 0
 
 
@@ -622,6 +624,15 @@ def test_every_function_takes_a_mixture_with_a_flow_in_it() -> None:
     assert abs(float(coverage(PITCalibrator().fit(pred, y)(pred), y, alpha=0.1)) - 0.9) < 0.02
     lower, upper = interval(SplitConformal().fit(pred, y)(pred))  # a box for all targets
     assert abs(float(((y >= lower) & (y <= upper)).all(-1).double().mean()) - 0.9) < 0.03
+
+
+def test_independent_draws_have_no_latent_map() -> None:
+    """Their CDFs have steps, whether the draws have equal weights or not."""
+    draws = Empirical(torch.randn(20, 5, 2))
+    halves = mixture([Empirical(draws.samples[:9]), Empirical(draws.samples[9:])])
+    for each in (draws, truncate(draws, low=-1.0), halves, mixture([draws, Normal(0.0, 1.0)])):
+        joint = as_joint(Independent(each, 1))
+        assert not (joint.has_density or joint.has_latent)
 
 
 def test_errors_name_the_layout() -> None:

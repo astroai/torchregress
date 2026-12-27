@@ -31,7 +31,7 @@ from numpy.typing import ArrayLike
 from scipy.special import chdtri
 from torch import Tensor
 
-from ..utils.numerics import as_float, as_like
+from ..utils.numerics import as_float, as_like, learns
 from ..utils.validation import alpha_levels
 
 __all__ = [
@@ -408,6 +408,7 @@ def _ascend(
 # ─── public API ─────────────────────────────────────────────────────────────
 
 
+@learns
 def maximize_score(
     score: ScoreFn,
     x: ArrayLike,
@@ -613,6 +614,7 @@ def likelihood_ratio_statistic(
     return stat.clamp_min(0.0) if clamp else stat
 
 
+@learns
 def profile_interval(
     score: ScoreFn,
     x: ArrayLike,

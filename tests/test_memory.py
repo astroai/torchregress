@@ -12,7 +12,14 @@ from typing import Any
 import pytest
 import torch
 from torch import Tensor
-from torch.distributions import Categorical, Distribution, MixtureSameFamily, MultivariateNormal
+from torch.distributions import (
+    Beta,
+    Categorical,
+    Distribution,
+    MixtureSameFamily,
+    MultivariateNormal,
+    StudentT,
+)
 from torch.utils._python_dispatch import TorchDispatchMode
 from torch.utils._pytree import tree_leaves
 
@@ -20,13 +27,16 @@ from tests.cases import LOSSES, METRICS, OPERATORS, STEPS, UNITS, loss_call, row
 from torchregress.distributions import (
     FlowDistribution,
     QuantileDistribution,
+    SkewNormal,
+    SkewT,
     StudentTMixture,
     mixture,
     propagate,
+    truncate,
 )
 from torchregress.joint import HPDScore, JointConformal, SklarJoint, as_joint
 from torchregress.losses import FlowMatchingLoss
-from torchregress.metrics import energy_score, hpd_level
+from torchregress.metrics import crps, energy_score, hpd_level
 from torchregress.models import FlowMatchingMLP, create_flow_model
 
 BLOCK = 1 << 16  # numbers
@@ -88,6 +98,32 @@ def test_losses(name: str) -> None:
     loss, args, kwargs = loss_call(name)
     first = args[0].clone().requires_grad_()
     assert _left(lambda: loss(first, *args[1:], **kwargs).sum().backward()) == 0
+
+
+INTEGRALS = {
+    "skew normal": (lambda a: SkewNormal(a, 1.0, a), 5_000),
+    "skew t": (lambda a: SkewT(a, 1.0, a, 4.0), 5_000),
+    "skew t between limits": (lambda a: truncate(SkewT(a, 1.0, a, 4.0), low=-1.0), 30_000),
+    "beta between limits": (lambda a: truncate(Beta(2.0 + a, 3.0), high=0.8), 100_000),
+    "student between limits": (lambda a: truncate(StudentT(4.0 + a, a), low=-1.0), 100_000),
+}
+
+
+@pytest.mark.parametrize("name", INTEGRALS)
+def test_what_the_graph_of_a_score_keeps(name: str) -> None:
+    """The CDF of these laws is an integral, and their CRPS takes hundreds of values of it. The
+    graph holds a few numbers for each value, not all that the integral needs."""
+    law, most = INTEGRALS[name]
+    a, kept = torch.linspace(-0.5, 0.9, 50).requires_grad_(), {}
+
+    def keep(t: Tensor) -> Tensor:
+        kept[t.untyped_storage().data_ptr()] = t.untyped_storage().nbytes() // 4
+        return t
+
+    with torch.autograd.graph.saved_tensors_hooks(keep, lambda t: t):
+        score = crps(law(a), torch.full((50,), 0.4), reduction="none")
+    assert sum(kept.values()) < most * 50
+    assert torch.autograd.grad(score.sum(), a)[0].isfinite().all()
 
 
 @pytest.mark.parametrize("name", [*OPERATORS, *METRICS])

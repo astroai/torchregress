@@ -522,6 +522,9 @@ def test_errors_say_what_to_do() -> None:
         DistributionalConformal().fit(coin, (y > 0).double())
     with pytest.raises(TypeError, match="needs the tails of a CDF, and draws have none; use CQR"):
         DistributionalConformal().fit(Empirical(pred.sample((9,))), y)
+    halves = mixture([Empirical(pred.sample((9,))), Empirical(pred.sample((9,)))])
+    with pytest.raises(TypeError, match="needs the tails of a CDF, and draws have none; use CQR"):
+        DistributionalConformal().fit(halves, y)
     with pytest.raises(ValueError, match="y has shape"):
         SplitConformal().fit(pred, y[:100])
     with pytest.raises(ValueError, match="some scores are NaN"):

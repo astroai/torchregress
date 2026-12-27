@@ -10,9 +10,10 @@ from torch import Tensor
 from torch.distributions import MultivariateNormal, TransformedDistribution
 
 from .._zuko import MonotonicRQSTransform
+from ..utils.numerics import work_dtype
 from ..utils.validation import validate_positive
 from .base import DistributionLoss
-from .gaussian import regression_factor
+from .gaussian import regressions
 
 __all__ = ["GaussianCopulaSplineLoss"]
 
@@ -34,9 +35,9 @@ class GaussianCopulaSplineLoss(DistributionLoss):
         n_targets: Number of targets ``D``.
         bins: Bins ``K`` of each rational-quadratic spline.
         bound: The splines act on ``[-bound, bound]`` and are the identity beyond:
-            standardize the targets. A spread of :math:`u_j` above ``bound`` grows like a
-            logarithm, or an unusual row could get an absurd one: the regressions in
-            :math:`\Sigma` multiply.
+            standardize the targets. The spread that :math:`u_j` has of its own and the one that
+            the targets before it add grow like a logarithm above ``bound``, or an unusual row
+            could get an absurd one: the regressions in :math:`\Sigma` multiply.
         min_scale: Smallest spread of a regression in :math:`\Sigma`.
         reduction: ``"mean"``, ``"sum"`` or ``"none"``.
 
@@ -97,15 +98,27 @@ class GaussianCopulaSplineLoss(DistributionLoss):
         mean, factor, splines = y_pred.split(self._sizes, -1)
         splines = splines.unflatten(-1, (self.n_targets, 3 * self.bins - 1))
         widths, heights, slopes = splines.split((self.bins, self.bins, self.bins - 1), -1)
-        factor = regression_factor(factor, self.n_targets, self.min_scale, F.softplus)
-        largest = factor.detach().abs().amax(-1, keepdim=True)  # whose square may overflow
-        size = largest * torch.linalg.vector_norm(factor / largest, dim=-1, keepdim=True)
-        over = (size / self.bound).clamp_min(1.0)
-        base = MultivariateNormal(
-            mean, scale_tril=factor / over * (1.0 + over.log()), validate_args=False
-        )
+        base = MultivariateNormal(mean, scale_tril=self._factor(factor), validate_args=False)
         spline = MonotonicRQSTransform(widths, heights, slopes, bound=self.bound)
         return TransformedDistribution(base, [spline], validate_args=False)
+
+    def _factor(self, raw: Tensor) -> Tensor:
+        """The Cholesky factor of the covariance. A target keeps the spread of its own, however
+        much the targets before it add: each has its limit."""
+
+        def limited(part: Tensor, size: Tensor) -> Tensor:
+            over = (size / self.bound).clamp_min(1.0)
+            return part / over * (1.0 + over.log())
+
+        # In double precision: products of large slopes overflow in single precision.
+        slopes, std = regressions(
+            raw.to(work_dtype(raw.device)), self.n_targets, self.min_scale, F.softplus
+        )
+        own = torch.diag_embed(limited(std, std))
+        others = torch.linalg.solve_triangular(-slopes, own, upper=False, unitriangular=True)
+        others = others.tril(-1)
+        size = torch.linalg.vector_norm(others, dim=-1, keepdim=True)
+        return (own + limited(others, size)).to(raw.dtype)
 
     def extra_repr(self) -> str:
         return (

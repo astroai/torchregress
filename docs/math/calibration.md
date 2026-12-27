@@ -65,7 +65,11 @@ between \(F(y_i^- \given x_i)\) and \(F(y_i \given x_i)\). \(G\) is then the max
 levels that are known up to such ranges ([Turnbull 1976](https://doi.org/10.1111/j.2517-6161.1976.tb01597.x)),
 and a value \(m\) with a jump gets the probability
 \(G\big(F(m \given x)\big) - G\big(F(m^- \given x)\big)\). Of \(S\) draws, the \(k\)-th smallest has the level
-\(k / (S + 1)\), and moves to the level \(G^{-1}\big(k / (S + 1)\big)\).
+\(k / (S + 1)\), and moves to the level \(G^{-1}\big(k / (S + 1)\big)\). Beyond the outer draws the
+tails are exponential, with the mean excess of the outer \(\sqrt S\) draws as their scale. If these
+are all equal, as zeros often are, all that is known of a target beyond them is that its level lies
+beyond theirs. Draws with weights have the levels that
+[`Empirical`][torchregress.distributions.Empirical] states.
 
 [`BinnedPITCalibrator`][torchregress.calibration.BinnedPITCalibrator] fits one \(G\) per cell of
 the covariates.
@@ -141,7 +145,9 @@ r(y) = \frac{p_t(y)}{p_s(y)},
 \tag{K6}
 $$
 
-It needs calibrated predictions and no target labels. For classes, \(r\) maximizes
+Of a prediction that consists of draws, the draw \(y^{(s)}\) gets the weight
+\(w_s \propto r(y^{(s)})\). The correction needs calibrated predictions and no target labels. For
+classes, \(r\) maximizes
 \(\sum_{i \in \text{target}} \log \rho(x_i)\) with \(\int r(y)\, p_s(y)\, dy = 1\)
 ([Saerens, Latinne and Decaestecker 2002](https://doi.org/10.1162/089976602753284446)). For numbers,
 \(\log r\) is kept smooth by a penalty, and \(r\) maximizes the likelihood of the sample of each row,

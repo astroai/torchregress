@@ -140,17 +140,26 @@ and histograms have an exact sum. In other units, \(a + bY\) has the score of \(
 ### By quadrature
 
 [`crps`][torchregress.metrics.crps] uses these forms where it can, and integrates the CDF of every
-other distribution: \(F^2\) below \(y\) and \((1 - F)^2\) above. The range between two quantiles,
-with \(10^{-4}\) of the mass beyond each, is cut at \(y\) and at a few values in the bulk. As \(F\)
-never decreases, the error on a panel is at most its length times the change of the integrand on it.
-The panels with the largest such bounds are halved until none is above 1% of the score, and a Lobatto
-rule with four nodes finishes each. In our tests the relative error is about \(10^{-5}\), in single
-precision too, and up to \(10^{-3}\) where a narrow component sits inside a wide mixture. For counts
-the integral is a sum over whole numbers, and for censored values it stops at the bounds.
+other distribution: \(F^2\) below \(y\) and \((1 - F)^2\) above. The range between two far quantiles
+is cut at \(y\) and at a few values in the bulk. As \(F\) never decreases, the error on a panel is at
+most its length times the change of the integrand on it. The panels with the largest such bounds are
+split until none is above 1% of the score, and three Gauss-Legendre nodes inside each finish it. In
+our tests the relative error is about \(10^{-5}\), in single precision too, and about \(10^{-3}\) for
+mixtures of counts in different units. For counts the integral is a sum over whole numbers, and for
+censored values it stops at the bounds.
 
-What lies beyond the two quantiles is left out, which changes nothing for a distribution with a
-mean. The exponential of a Student-t has none: its score is infinite, and the number given is that
-of all but \(2 \cdot 10^{-4}\) of its mass.
+The gradient by the target is \(2 F(y) - 1\). That by a parameter \(\theta\) is the integral of
+\(\partial_\theta F^2\) and \(\partial_\theta (1 - F)^2\) over the same panels, which are split further
+where the density at the nodes does not account for the probability of the panel: at an infinite
+density, or a narrow component of a mixture. A point mass whose place depends on \(\theta\), such as
+a draw or a count in other units, moves the end of its panel. In our tests the relative error is
+about \(10^{-4}\), and at most 1%. Second derivatives by \(\theta\) are right where the density is
+continuous: they miss a limit that depends on \(\theta\).
+
+Beyond each of the two quantiles lies \(4 \cdot 10^{-11}\) of the mass, or \(10^{-6}\) where a search
+has to find them. It is left out, which changes nothing for a distribution with a mean. The
+exponential of a Student-t has none: its score is infinite, and the number given is that of the rest
+of its mass.
 
 ### From samples
 
@@ -164,7 +173,12 @@ $$
 \tag{S10}
 $$
 
-computed in \(O(S \log S)\) after sorting.
+computed in \(O(S \log S)\) after sorting. Draws that a
+[label shift](calibration.md#eq-label-shift) or a truncation gives the weights \(w_s\), with
+\(\sum_s w_s = 1\), have these in place of \(1/S\), and each pair counts
+\(w_s w_t / (1 - \sum_r w_r^2)\). Their variance has the same denominator. In a mixture of several
+sets of draws, two draws of different sets count \(w_s w_t\), and two of one set with the total
+weight \(\pi\) count \(w_s w_t\, \pi^2 / (\pi^2 - \sum_r w_r^2)\), the sum over that set.
 
 ## Energy score
 
@@ -280,12 +294,14 @@ $$
 $$
 
 Both expectations are sums over the nodes of [(E2)](noise.md#eq-quadrature), a few dozen for each
-row. Where two nodes lie between the same two marks, the second gets back what the sum misses
-at the corner of \(|x - x'|\). A mixture of such sums, or of these and Gaussians, takes its
-pairs across the components, each with its own \(\sigma\). In our tests the relative error is
-below \(5 \cdot 10^{-4}\). Rows for which it may be larger go to the integral of the CDF: much
-probability beyond the last node, a density that is infinite at a bound, or counts with
-\(\sigma < 0.5\).
+row. If \(X\) is the image of another variable under a map, they are nodes of that variable: of
+the normal one for a log-normal. Where two nodes lie between the same two marks, the second gets
+back what the sum misses at the corner of \(|x - x'|\). A mixture of such sums, or of these and
+Gaussians, takes its pairs across the components, each with its own \(\sigma\). In our tests the
+relative error is below \(10^{-3}\), and below \(10^{-4}\) for most families. Rows for which it
+may be larger go to the integral of the CDF: much probability beyond the last node, a map with a
+pole, as \(1 / x\), or counts with \(\sigma < 0.5\). The map of a calibrated prediction keeps 32 knots here: with a hundred, from
+40,000 targets, a row may then be 0.5% off, and the mean of many rows 0.03%.
 
 ## References
 

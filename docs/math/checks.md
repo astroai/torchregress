@@ -244,8 +244,9 @@ C = \frac{1}{|\mathcal P|} \sum_{(i, j) \in \mathcal P}
 \tag{V15}
 $$
 
-where \((i, j) \in \mathcal P\) if row \(i\) is observed and either \(j\) is observed with
-\(y_i < y_j\) or \(j\) is known only to be at least \(y_j \ge y_i\).
+where \((i, j) \in \mathcal P\) if the data fix the order of the pair: \(y_i < y_j\), with \(y_i\) the
+target or an upper limit on it, and \(y_j\) the target or a lower limit on it. If one of them is a
+limit, \(y_i = y_j\) counts too. With weights, a pair has the weight \(w_i w_j\).
 
 ## Error bars
 

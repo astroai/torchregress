@@ -39,7 +39,7 @@ from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import Distribution
 
-from .utils.numerics import read, seeded, to_tensor
+from .utils.numerics import full_precision, read, seeded, to_tensor
 
 __all__ = [
     "FitRecord",
@@ -338,7 +338,7 @@ def records_fit(fit: _F) -> _F:
 
     The record is taken after a successful fit (whose rows are then in ``obj._rows``).
     """
-    signature = inspect.signature(fit)
+    signature, precise = inspect.signature(fit), full_precision(fit)
     names = list(signature.parameters)
     var_kw = [p.name for p in signature.parameters.values() if p.kind is p.VAR_KEYWORD]
 
@@ -346,7 +346,8 @@ def records_fit(fit: _F) -> _F:
     def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
         args = tuple(read(value) for value in args)
         kwargs = {name: read(value) for name, value in kwargs.items()}
-        out = fit(self, *args, **kwargs)
+        with torch.inference_mode(False):  # some compute gradients
+            out = precise(self, *args, **kwargs)
         if not torch.compiler.is_compiling():
             named = dict(signature.bind(self, *args, **kwargs).arguments)
             named.pop(names[0])

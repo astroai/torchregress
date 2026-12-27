@@ -17,9 +17,10 @@ import torch
 from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import Distribution
+from torch.nn.functional import pad
 
 from torchregress._predictions import rows2d
-from torchregress.utils.numerics import MAD_TO_SIGMA, as_float, median, row_blocks, to_tensor
+from torchregress.utils.numerics import MAD_TO_SIGMA, as_float, median, to_tensor, work_dtype
 
 from ._common import entry_weights, point_pair, reduce_scores
 
@@ -308,19 +309,22 @@ def concordance_index(
     /,
     *,
     censoring: ArrayLike | None = None,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
 ) -> Tensor:
     r"""Harrell's concordance index: the share of comparable pairs ranked correctly.
 
-    A pair counts when the data fix its order: row ``i`` observed, and either ``j`` observed with
-    :math:`y_i < y_j` or ``j`` right-censored with :math:`y_i \le y_j`. Tied predictions
-    count one half. NaN when no pair is comparable. It looks at every pair, which takes about
-    a minute for 100,000 rows on a CPU.
+    A pair counts when the data fix its order: :math:`y_i < y_j`, with row ``i`` observed or
+    left-censored and row ``j`` observed or right-censored. If one of them is censored,
+    :math:`y_i = y_j` counts too. Tied predictions count one half. NaN when no pair is comparable.
 
     Args:
         pred: Point predictions, or a distribution, which is scored at its median.
         y_true: Targets, ``[N]``: times, or limits on them where censored.
         censoring: Code of each row: 0 observed, 1 right-censored (the truth is at least
             ``y_true``), -1 left-censored (at most ``y_true``). Default: all observed.
+        mask: ``True`` for the rows that count.
+        weights: Weight of each row. A pair has the product of both.
 
     Example:
         >>> import torch
@@ -329,17 +333,58 @@ def concordance_index(
         >>> concordance_index(times, times, censoring=torch.tensor([0, 0, 1, 0]))
         tensor(1.)
     """
-    pred, true = (t.reshape(-1) for t in point_pair(pred, y_true, middle=True))
-    c = torch.zeros_like(true) if censoring is None else to_tensor(censoring).reshape(-1)
-    c = c.to(true.device)
-    if c.shape != true.shape:
+    pred, true = point_pair(pred, y_true, mask, middle=True)
+    w = entry_weights(true, mask, weights).to(work_dtype(true.device))
+    pred, true, w = (t.reshape(-1) for t in (pred, true, w))
+    code = torch.zeros_like(true) if censoring is None else to_tensor(censoring).reshape(-1)
+    code = code.to(true.device)
+    if code.shape != true.shape:
         raise ValueError("censoring needs one code per row")
-    seen = c == 0
-    firsts, p_firsts = true[seen].unsqueeze(1), pred[seen].unsqueeze(1)
-    counts = torch.zeros(3, dtype=torch.long, device=true.device)  # pairs right, tied and in all
-    for b in row_blocks(len(firsts), len(true)):
-        pairs = (seen & (firsts[b] < true)) | ((c == 1) & (firsts[b] <= true))
-        right, tied = pairs & (p_firsts[b] < pred), pairs & (p_firsts[b] == pred)
-        counts += torch.stack([right.sum(), tied.sum(), pairs.sum()])
-    right, tied, total = counts.to(pred.dtype)
-    return (right + 0.5 * tied) / total
+    surplus: Tensor | float = 0.0  # pairs in the right order without those in the wrong one
+    total = w.new_zeros(())
+    for sign in (1.0, -1.0):
+        # In the order of the targets, and against the predictions where those are equal: no
+        # pair of equal targets stands in the right order then.
+        order = _sorted_rows(true, code, -sign * pred)
+        t, c, p, size = (v[order] for v in (true, code, sign * pred, w))
+        first, second = torch.where(c <= 0, size, 0.0), torch.where(c >= 0, size, 0.0)
+        surplus = surplus + sign * _pairs_upward(p, first, second)
+        if sign > 0:
+            place = torch.arange(len(t), device=t.device)
+            other = pad((t[1:] != t[:-1]) | (c[1:] != c[:-1]), (1, 0))
+            start = torch.where(other, place, 0).cummax(0).values
+            total = ((first.cumsum(0) - first)[start] * second).sum()
+    return (0.5 + 0.5 * surplus / total).to(pred.dtype)
+
+
+def _sorted_rows(*keys: Tensor) -> Tensor:
+    """The order of the rows by the first key, by the second where that is equal, and so on."""
+    order = keys[-1].argsort(stable=True)
+    for key in keys[-2::-1]:
+        order = order[key[order].argsort(stable=True)]
+    return order
+
+
+def _pairs_upward(values: Tensor, first: Tensor, second: Tensor) -> Tensor:
+    """The sum of ``first[i] * second[j]`` over the pairs ``i < j`` with ``values[i] < values[j]``.
+
+    The ranks of such a pair have the same highest bits, up to one that is 0 in that of ``i`` and 1
+    in that of ``j``. Each step takes one bit: the rows whose higher bits agree stand together, in
+    their old order, so sums from the left count the pairs that part there.
+    """
+    n = len(values)
+    place = torch.arange(n, device=values.device)
+    # Of equal values the later one has the lower rank, so that they do not count.
+    order = n - 1 - values.flip(0).argsort(stable=True)
+    rank = torch.zeros_like(place).scatter(0, order, place)
+    total = first.new_zeros(())
+    for bit in reversed(range((n - 1).bit_length())):
+        high = (rank >> bit) % 2 == 1
+        start = (rank >> (bit + 1)) << (bit + 1)
+        low = torch.where(high, 0.0, first)
+        before, ones = low.cumsum(0) - low, high.cumsum(0) - high.long()
+        ones = ones - ones[start]
+        total = total + (torch.where(high, second, 0.0) * (before - before[start])).sum()
+        to = torch.where(high, start + (1 << bit) + ones, place - ones)
+        rank, first, second = (torch.zeros_like(t).scatter(0, to, t) for t in (rank, first, second))
+    return total

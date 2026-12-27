@@ -41,6 +41,7 @@ import copy
 import inspect
 import math
 from collections.abc import Callable, Iterable, Sequence
+from functools import partial
 from numbers import Number
 from typing import Any, TypeVar, cast
 
@@ -52,8 +53,8 @@ from torch import Tensor
 from torch.distributions import Distribution
 from torch.types import _size
 
-from .._zuko import MonotonicRQSTransform
-from ..utils.numerics import matvec, row_blocks, to_tensor, traced
+from .._zuko import MonotonicRQSTransform, ZukoRQSTransform
+from ..utils.numerics import matvec, not_half, row_blocks, to_tensor, traced
 from ..utils.validation import match_rows
 from ._support import (
     PARAMETRIC,
@@ -815,18 +816,19 @@ def _register_transforms() -> None:
 
     knots = ("horizontal", "vertical", "derivatives")
 
-    def spline_build(children: list[Any], cache_size: Any) -> Any:
-        t = object.__new__(MonotonicRQSTransform)  # its constructor takes unconstrained values
+    def spline_build(children: list[Any], cache_size: Any, cls: type) -> Any:
+        t: Any = object.__new__(cls)  # its constructor takes unconstrained values
         T.Transform.__init__(t, cache_size=cache_size)
         for name, value in zip(knots, children, strict=True):
             setattr(t, name, value)
         return t
 
-    _register(
-        MonotonicRQSTransform,
-        lambda t: (knots, [getattr(t, name) for name in knots], t._cache_size),
-        spline_build,
-    )
+    for spline in (MonotonicRQSTransform, ZukoRQSTransform):
+        _register(
+            spline,
+            lambda t: (knots, [getattr(t, name) for name in knots], t._cache_size),
+            partial(spline_build, cls=spline),
+        )
 
 
 def _register_torchregress() -> None:
@@ -860,8 +862,8 @@ def _register_torchregress() -> None:
     _register(QuantileDistribution, quantile_parts, quantile_build)
 
     def histogram_parts(d: Any) -> tuple[Sequence[str], list[Any], Any]:
-        edges = d.edges.expand(d.batch_shape + d.edges.shape[-1:])
-        return ("edges", "probs"), [edges, d.probs], None
+        parts = [t.expand(d.batch_shape + t.shape[-1:]) for t in (d.edges, d.probs)]
+        return ("edges", "probs"), parts, None
 
     def histogram_build(children: list[Any], context: Any) -> Any:
         return Histogram(children[0], children[1], validate_args=False)
@@ -1004,7 +1006,7 @@ def _draw(d: Distribution, n: int, fn: Callable[[Tensor], Any] | None = None) ->
     sample = d.rsample if d.has_rsample and torch.is_grad_enabled() else d.sample
     parts = []
     for b in _draw_blocks(d, n):
-        draws = sample(torch.Size((b.stop - b.start,)))
+        draws = not_half(sample(torch.Size((b.stop - b.start,))))
         parts.append(draws if fn is None else fn(draws))
     return parts[0] if len(parts) == 1 else _map_params(lambda *t: torch.cat(t), *parts)
 

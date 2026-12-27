@@ -351,7 +351,7 @@ def as_joint(dist: Distribution) -> JointPredictive:
         >>> seen = torch.tensor([[True, True], [True, False], [False, False]])
         >>> dist.log_prob(torch.zeros(3, 2), mask=seen)  # two targets, one, none
         tensor([-1.3271, -0.9189,  0.0000])
-        >>> dist.marginal([1]).covariance_matrix[0]
+        >>> dist.marginal([1]).covariance_matrix[0].round(decimals=2)
         tensor([[1.]])
     """
     dist = carrier(dist)
@@ -484,7 +484,7 @@ def _latent_maps(dist: Distribution) -> _Maps | None:
         forward, inverse = (lambda y: marginals.pull(y)[0].to(dtype)), marginals.push
     elif is_a(dist, Independent) and dist.reinterpreted_batch_ndims == 1:
         each = dist.base_dist
-        if isinstance(each, Empirical) or atoms(each):
+        if not _has_density(each) or atoms(each):
             return None
         return (lambda y: _normal_scores(each, y)), (lambda z: _from_normal_scores(each, z))
     else:

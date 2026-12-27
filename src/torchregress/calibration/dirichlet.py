@@ -15,7 +15,9 @@ from .._predictions import target_like
 from .._rows import mark, not_fitted, records_fit, row_keys
 from .._state import _Saved
 from ..distributions import Histogram
-from ..utils.numerics import lbfgs, to_f64, to_tensor, traced
+from ..distributions.empirical import _one_row
+from ..utils.numerics import full_precision, lbfgs, to_f64, to_tensor, traced
+from ..utils.validation import refuse_missing
 
 __all__ = ["DirichletCalibrator"]
 
@@ -117,7 +119,9 @@ class DirichletCalibrator(_Saved):
         if len(target) < 2 or not bool(target.isfinite().all()):
             raise ValueError(f"{who} needs at least two targets, all finite; mask missing ones")
         k = torch.searchsorted(to_f64(edges)[1:-1], target, right=True)
-        data = [to_f64(_logs(pred.probs.detach().expand(*shape, -1)[seen])), k]
+        probs = pred.probs.detach().expand(*shape, -1)
+        refuse_missing(who, "pred", probs.sum(-1), seen)
+        data = [to_f64(_logs(probs[seen])), k]
         if inlier_prob is not None:
             trust = to_tensor(inlier_prob, device=device)
             trust = (
@@ -147,6 +151,7 @@ class DirichletCalibrator(_Saved):
         self._rows = row_keys(pred, y, rows)
         return self
 
+    @full_precision
     def __call__(self, pred: Histogram) -> Histogram:
         """The histogram with its new masses."""
         if self.weight_ is None or self.bias_ is None or self.edges_ is None:
@@ -166,9 +171,10 @@ def _edges(pred: Any, who: str) -> Tensor:
     """``[K + 1]``: the edges that all rows of a histogram share."""
     if not isinstance(pred, Histogram):
         raise TypeError(f"{who} needs a Histogram, got {type(pred).__name__}")
-    if pred.edges.dim() > 1:
-        raise ValueError(f"{who} needs histograms that share their edges, shape [K + 1]")
-    return pred.edges
+    edges = _one_row(pred.edges)
+    if edges is None:
+        raise ValueError(f"{who} needs histograms that share their edges, and at least one row")
+    return edges
 
 
 def _logs(probs: Tensor) -> Tensor:

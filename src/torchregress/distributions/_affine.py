@@ -15,6 +15,7 @@ families that are symmetric or have a shape for their skew.
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
@@ -29,6 +30,7 @@ from torch.types import _size
 from ..utils.numerics import as_like
 from ._recalibrated import Recalibrated, RecalibratedJoint, Rescored, Reweighted
 from ._support import Transformed, counts, with_moments
+from .crps import beside
 from .empirical import Empirical, Histogram, QuantileDistribution
 from .families import GEV, AsymmetricLaplace, JohnsonSU, SinhArcsinh, SkewNormal, SkewT
 from .operators import (
@@ -202,8 +204,9 @@ def _mixture(d: Mixture, f: _Map) -> Distribution:
 
 @_rule(Empirical)
 def _empirical(d: Empirical, f: _Map) -> Distribution:
-    samples = f.loc(d.samples)
-    return Empirical(samples, 0, d.event_dims, validate_args=False)
+    more = [t for t in (f.center, f.k, f.delta) if isinstance(t, Tensor)]
+    x = functools.reduce(beside, more, d.samples)  # the map may have more batch axes
+    return Empirical(f.loc(x), 0, d.event_dims, validate_args=False)
 
 
 @_rule(QuantileDistribution)
@@ -226,20 +229,10 @@ def _bounded(d: Any, f: _Map) -> Distribution:
     return type(d)(_apply(d.base, f), bound(d.low), bound(d.high))
 
 
-@_rule(Recalibrated)
+@_rule(Recalibrated, Reweighted, Rescored)
 def _recalibrated(d: Recalibrated, f: _Map) -> Distribution:
     # G(F(T^-1(y))) is G applied to the CDF of T(base): map the base, keep the knots.
-    return Recalibrated(_apply(d.base, f), d.maps, d.cell)
-
-
-@_rule(Reweighted)
-def _reweighted(d: Reweighted, f: _Map) -> Distribution:
-    return Reweighted(_apply(d.base, f), d.old, d.new, d.log_factor)
-
-
-@_rule(Rescored)
-def _rescored(d: Rescored, f: _Map) -> Distribution:
-    return Rescored(_apply(d.base, f), d.scores)
+    return d.on(_apply(d.base, f))
 
 
 @_rule(RecalibratedJoint)

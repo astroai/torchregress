@@ -186,20 +186,29 @@ def test_tail_mask_takes_each_target_in_its_own_tail():
         M.tail_mask(y, tail="middle")
 
 
-def test_concordance_index_uncensored_and_censored():
+def test_concordance_index_is_a_kendall_tau_without_ties():
     rng = np.random.default_rng(19)
     y = rng.permutation(80).astype(float)
     p = y + rng.normal(size=80) * 20
     tau = st.kendalltau(p, y).statistic
     assert float(M.concordance_index(t(p), t(y))) == pytest.approx((tau + 1) / 2, rel=1e-12)
-    code = rng.choice([0, 1, -1], size=80, p=[0.6, 0.3, 0.1])
-    right = total = 0.0
-    for i in np.flatnonzero(code == 0):
-        for j in range(80):
-            if (code[j] == 0 and y[i] < y[j]) or (code[j] == 1 and y[i] <= y[j]):
-                total += 1
-                right += 1.0 if p[i] < p[j] else 0.5 * (p[i] == p[j])
-    got = M.concordance_index(t(p), t(y), censoring=torch.as_tensor(code))
-    assert float(got) == pytest.approx(right / total, rel=1e-12)
-    nothing = M.concordance_index(t([1.0, 5.0]), t([10.0, 3.0]), censoring=[0, -1])
+    nothing = M.concordance_index(t([1.0, 5.0]), t([10.0, 13.0]), censoring=[1, 0])
     assert torch.isnan(nothing)  # no comparable pair
+
+
+def test_concordance_index_against_all_pairs():
+    """With ties, limits on both sides, weights and a mask. Mirrored data have the same index."""
+    g = torch.Generator().manual_seed(19)
+    for _ in range(60):
+        n = int(torch.randint(1, 40, (), generator=g))
+        p, y = (torch.randint(0, 12, (n,), generator=g).double() for _ in range(2))
+        code, w = torch.randint(-1, 2, (n,), generator=g), torch.rand(n, generator=g).double()
+        seen = torch.rand(n, generator=g) > 0.2
+        before = (y[:, None] < y) | ((y[:, None] == y) & (code[:, None] != code))
+        pairs = (w * seen)[:, None] * (w * seen) * (before & (code[:, None] <= 0) & (code >= 0))
+        right = pairs * ((p[:, None] < p) + 0.5 * (p[:, None] == p))
+        for s in (1, -1):
+            got = M.concordance_index(s * p, s * y, censoring=s * code, mask=seen, weights=w)
+            torch.testing.assert_close(
+                got, right.sum() / pairs.sum(), rtol=1e-10, atol=1e-12, equal_nan=True
+            )

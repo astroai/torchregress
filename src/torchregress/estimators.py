@@ -21,7 +21,7 @@ from ._rows import not_fitted
 from .conformal import CQR, CTI, CVPlus, SplitConformal
 from .conformal.predictors import _IntervalPredictor
 from .distributions import QuantileDistribution, interval, tree_map
-from .utils.numerics import to_tensor
+from .utils.numerics import to_f64, to_tensor
 
 __all__ = ["ConformalRegressor"]
 
@@ -52,6 +52,7 @@ class ConformalRegressor(Parameters):
 
     Example:
         >>> import numpy as np
+        >>> import torch
         >>> from sklearn.ensemble import RandomForestRegressor
         >>> from torch.distributions import Normal
         >>> from torchregress import ConformalRegressor, SplitConformal
@@ -110,7 +111,7 @@ class ConformalRegressor(Parameters):
             **rows: What the ``fit`` of the predictor takes for each row, given for every row
                 of ``X``: ``groups``, ``weights`` or ``x``.
         """
-        y = np.atleast_1d(np.asarray(y, dtype=np.float64))
+        y = np.atleast_1d(to_f64(y).detach().cpu().numpy())
         n, predictor = len(y), self._predictor()
         for name, value in {"X": X, **rows}.items():
             size = _array(value).shape[0]

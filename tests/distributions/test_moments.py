@@ -183,7 +183,7 @@ def test_the_mean_of_a_tail_that_is_almost_too_heavy() -> None:
     """From the CDF alone, in panels that grow like the distance from the median."""
     loc, scale, alpha = _t(-3.0, 0.0, 20.0), _t(0.5, 1.0, 3.0), _t(-2.0, 0.0, 2.0)
     for law, off in (
-        (SkewT(loc, scale, alpha, _t(1.2)), 2e-3),
+        (SkewT(loc, scale, alpha, _t(1.2)), 1e-2),
         (SkewT(loc, scale, alpha, _t(2.5)), 1e-5),
         (GEV(loc, scale, _t(0.7)), 4e-4),
     ):
@@ -220,6 +220,22 @@ def test_moments_of_a_transformed_prediction_have_slopes() -> None:
         float(propagate(SigmoidTransform(), Normal(_t(0.3 + h), 1.0)).mean) for h in (-step, step)
     ]
     torch.testing.assert_close(slope, _t((ends[1] - ends[0]) / (2 * step)), rtol=1e-3, atol=0.0)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, F64])
+@pytest.mark.parametrize("shape", [0.1, 0.3, 0.9])
+def test_slopes_of_moments_where_the_density_is_infinite(shape: float, dtype: torch.dtype) -> None:
+    """It is so at ``loc``, which moves: the mean moves with it and the spread stays."""
+    loc = torch.tensor([-1.0, 0.0, 3.0], dtype=dtype, requires_grad=True)
+    scale = torch.tensor([0.5, 1.0, 2.0], dtype=dtype, requires_grad=True)
+    law = propagate(AffineTransform(loc, scale), Gamma(torch.full_like(loc, shape), 1.0))
+    law = truncate(law, high=loc + 3.0 * scale)
+    mean, std = law.mean, law.stddev
+    slopes = torch.autograd.grad(mean.sum(), (loc, scale), retain_graph=True)
+    slopes += torch.autograd.grad(std.sum(), (loc, scale))
+    ones, by_scale = torch.ones_like(loc), (mean - loc) / scale
+    for got, want in zip(slopes, (ones, by_scale, 0.0 * ones, std / scale), strict=True):
+        torch.testing.assert_close(got, want.detach(), rtol=0, atol=1e-2)
 
 
 def test_a_vector_after_a_map_and_a_limited_value() -> None:

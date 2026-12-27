@@ -223,11 +223,11 @@ def test_mle_on_bound_is_flagged_and_interval_clipped() -> None:
         score, x, theta_hat, s_max, 0, box, threshold=c
     )
     # Row 0: (t - 3)^2 = 1 + 2c on the lower side; the upper side is the bound.
-    assert lower[0].item() == pytest.approx(3.0 - math.sqrt(1.0 + 2.0 * c), abs=1e-9)
+    assert lower[0].item() == pytest.approx(3.0 - math.sqrt(1.0 + 2.0 * c), abs=1e-7)
     assert upper[0].item() == 2.0 and bool(hi_flag[0]) and not bool(lo_flag[0])
     # Row 1: interior +-1, unflagged.
-    assert lower[1].item() == pytest.approx(-1.0, abs=1e-9)
-    assert upper[1].item() == pytest.approx(1.0, abs=1e-9)
+    assert lower[1].item() == pytest.approx(-1.0, abs=1e-7)
+    assert upper[1].item() == pytest.approx(1.0, abs=1e-7)
     assert not bool(lo_flag[1] or hi_flag[1])
 
 

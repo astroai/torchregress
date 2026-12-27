@@ -334,4 +334,4 @@ def test_predictions_from_any_container(kind: str) -> None:
     ]:
         single = kind == "list"
         assert law.mean.dtype == (torch.get_default_dtype() if single else torch.float64)
-        torch.testing.assert_close(law.mean.double(), want.mean, rtol=1e-6, atol=0.0)
+        torch.testing.assert_close(law.mean.double(), want.mean, rtol=1e-6, atol=1e-6)

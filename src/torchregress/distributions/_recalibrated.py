@@ -21,6 +21,7 @@ from torch.distributions import Distribution, Normal
 from torch.types import _size
 
 from ..utils.numerics import (
+    clip,
     draws_first,
     normal_cdf,
     normal_icdf,
@@ -36,12 +37,14 @@ from ._support import (
     atoms,
     density,
     jumps,
+    limits,
     log_density,
     nearest,
     shown,
     within,
 )
 from ._univariate import (
+    _cdf,
     _distinct,
     _from_normal_scores,
     _nearer_tail,
@@ -50,8 +53,9 @@ from ._univariate import (
     _score_ends,
     _standardized,
 )
+from .empirical import draws_quantile, some_draws, weighted_draws
 from .masking import _observed, exact_marginals
-from .operators import _log_interval_mass, _register_marginal, marginal
+from .operators import _log_interval_mass, _register_marginal, _with_few_knots, marginal
 from .pytree import _expanded, _lean, _map_params, _reference_tensor, _register
 
 _HALF_LOG_2PI = 0.5 * math.log(2.0 * math.pi)
@@ -85,6 +89,14 @@ class _Spline:
         self.slope = torch.cat([left.reshape(1), inner, right.reshape(1)])
         self.args = (tuple(x.tolist()), tuple(y.tolist()), tail_span)
 
+    def through(self, most: int) -> _Spline:
+        """The map through ``most`` of its knots, if it has more, and smooth between these."""
+        n = len(self.x)
+        if n <= most:
+            return self
+        keep = torch.linspace(0.0, n - 1.0, most).round().long()
+        return _Spline(self.x[keep], self.y[keep], max(1, round(self.args[2] * most / n)))
+
     def __eq__(self, other: object) -> bool:
         return isinstance(other, _Spline) and self.args == other.args
 
@@ -95,7 +107,7 @@ class _Spline:
         """``y(v)``, or ``x(v)`` with ``inverse``, and ``log dy/dx`` at that point."""
         x, y, slope = (t.to(v.device, v.dtype) for t in (self.x, self.y, self.slope))
         knots = y if inverse else x
-        at = v.clamp(knots[0], knots[-1])
+        at = clip(v, knots[0], knots[-1])
         k = torch.searchsorted(knots, at.contiguous(), right=True).sub(1).clamp(0, len(x) - 2)
         width, height, d0, d1 = (t[k] for t in (x.diff(), y.diff(), slope[:-1], slope[1:]))
         s = height / width
@@ -103,7 +115,7 @@ class _Spline:
         if inverse:
             up = at - y[k]
             a, b, c = height * (s - d0) + up * bend, height * d0 - up * bend, -s * up
-            t = (2.0 * c / (-b - (b.square() - 4.0 * a * c).clamp_min(0.0).sqrt())).clamp(0.0, 1.0)
+            t = clip(2.0 * c / (-b - (b.square() - 4.0 * a * c).clamp_min(0.0).sqrt()), 0.0, 1.0)
         else:
             t = (at - x[k]) / width
         u = t * (1.0 - t)
@@ -250,10 +262,11 @@ class Recalibrated(Integrated):
     def support(self) -> Any:  # type: ignore[override]
         return self.base.support
 
+    def _limits(self, like: Tensor) -> list[Tensor | None]:
+        return limits(self.base, like)
+
     def expand(self, batch_shape: _size, _instance: Any = None) -> Recalibrated:
-        batch_shape = torch.Size(batch_shape)
-        base = _expanded(self.base, batch_shape)
-        return Recalibrated(base, self.maps, self.cell.expand(batch_shape))
+        return self.on(_expanded(self.base, torch.Size(batch_shape)))
 
     def _work(self, value: Any) -> Tensor:
         return torch.as_tensor(value, dtype=work_dtype(self._device), device=self._device)
@@ -276,6 +289,24 @@ class Recalibrated(Integrated):
             return [(cell == c).nonzero()[:, 0] for c in range(n)]
         return cell.argsort(stable=True).split(torch.bincount(cell, minlength=n).tolist())
 
+    def on(self, base: Distribution) -> Recalibrated:
+        """The same map on another ``base``, which may have more rows."""
+        return Recalibrated(base, self.maps, self.cell)
+
+    def through(self, most: int) -> Recalibrated:
+        """This law with maps through at most ``most`` knots, also in its base."""
+        few = self.on(_with_few_knots(self.base, most))
+        few.maps = tuple(spline.through(most) for spline in self.maps)
+        return few
+
+    def _kinks(self) -> Tensor:
+        """The values ``[*batch, K]`` at the knots of the map, where the density bends."""
+        most = max((len(spline.x) for spline in self.maps), default=0)
+        at = [F.pad(s.x, (0, most - len(s.x)), value=s.x[-1].item()) for s in self.maps]
+        with torch.no_grad():
+            w = self._work(torch.stack(at) if at else torch.zeros(1, 0))[self.cell]
+            return _from_normal_scores(self.base, w.movedim(-1, 0)).movedim(0, -1).to(self._dtype)
+
     @property
     def _atoms(self) -> int:
         return atoms(self.base)
@@ -296,10 +327,11 @@ class Recalibrated(Integrated):
         return normal_cdf(self._map(ends[0])[0]).to(self._dtype), upto
 
     def _to_normal(self, y: Tensor, before: bool = False) -> Tensor:
-        """The normal scores of ``y``, or those of what lies ``before`` it."""
-        y = self._work(y)
-        w = _score(self.base, y, before) if jumps(self.base) else _normal_scores(self.base, y)
-        return self._map(w)[0]
+        """The normal scores of ``y``, or those of what lies ``before`` it: in double precision if
+        ``y`` is."""
+        at, dtype = self._work(y), torch.promote_types(y.dtype, self._dtype)
+        w = _score(self.base, at, before) if jumps(self.base) else _normal_scores(self.base, at)
+        return self._map(w)[0].to(dtype)
 
     def _from_normal(self, z: Tensor) -> Tensor:
         """The values with normal scores ``z``."""
@@ -327,14 +359,14 @@ class Recalibrated(Integrated):
         return _from_normal_scores(self, _normal_scores(self.base, self._work(v)))
 
     def cdf(self, value: Tensor) -> Tensor:
-        return normal_cdf(self._to_normal(value)).to(self._dtype)
+        return normal_cdf(self._to_normal(self._work(value))).to(self._dtype)
 
     def icdf(self, value: Tensor) -> Tensor:
         return _from_normal_scores(self, normal_icdf(self._work(value)))
 
     def _density(self, value: Tensor) -> Density:
         y = self._work(value)
-        _, (lp, inside) = self._scored(y)
+        lp, inside = self._scored(y)[1]
         if atoms(self.base):
             low, high = _score_ends(self.base, nearest(self.base, y.detach()))
             mass = _standard_mass(self._map(low)[0], self._map(high)[0])
@@ -347,6 +379,8 @@ class Recalibrated(Integrated):
     def sample(self, sample_shape: _size = torch.Size()) -> Tensor:
         shape = torch.Size(sample_shape) + self.batch_shape
         with torch.no_grad():
+            if (found := weighted_draws(self)) is not None:
+                return some_draws(found, shape)
             return _from_normal_scores(self, torch.randn(shape, device=self._device))
 
     def _moments(self) -> tuple[Tensor, Tensor]:
@@ -394,35 +428,65 @@ class Reweighted(Recalibrated):
         log_factor: Tensor,
         validate_args: bool | None = None,
     ) -> None:
-        super().__init__(base, ())
-        self.old, self.new, self.log_factor = old, new, log_factor
+        super().__init__(base, ())  # and all in one precision, that of the law
+        self.old, self.new, self.log_factor = (t.to(self._dtype) for t in (old, new, log_factor))
 
     @classmethod
     def by_bin(cls, base: Distribution, edges: Tensor, log_ratio: Tensor) -> Reweighted:
         """``base`` times ``exp(log_ratio [K])`` between the inner ``edges [K - 1]``, normalized."""
-        old = _normal_scores(base, _values(edges, base)).movedim(0, -1)
+        old = _score_ends(base, _values(edges, base))[1].movedim(0, -1)  # with a draw at an edge
         log_mass = log_bin_masses(base, edges)
         log_ratio = log_ratio.to(log_mass)
         total = (log_mass + log_ratio).logsumexp(-1, keepdim=True)
-        log_mass = log_mass + log_ratio - total
+        # Not -inf in a bin beyond the support: the slope of logcumsumexp would be NaN.
+        log_mass = (log_mass + log_ratio - total).clamp_min(torch.finfo(log_mass.dtype).min / 8.0)
         below = log_mass.logcumsumexp(-1)[..., :-1]
         above = log_mass.flip(-1).logcumsumexp(-1).flip(-1)[..., 1:]
         return cls(base, old, _nearer_tail(below, above), log_ratio - total)
 
-    def expand(self, batch_shape: _size, _instance: Any = None) -> Reweighted:
-        batch_shape = torch.Size(batch_shape)
-        rows = (t.expand(batch_shape + t.shape[-1:]) for t in (self.old, self.new, self.log_factor))
-        return Reweighted(_expanded(self.base, batch_shape), *rows)
+    def _edges(self) -> Tensor:
+        """The inner edges ``[*batch, K - 1]``, or the end of the support that they are beyond."""
+        with torch.no_grad():
+            at = _from_normal_scores(self.base, self.old.movedim(-1, 0))
+            return at.movedim(0, -1).to(self._dtype)
+
+    def on(self, base: Distribution) -> Reweighted:
+        batch, rows = base.batch_shape, (self.old, self.new, self.log_factor)
+        return Reweighted(base, *(t.expand(batch + t.shape[-1:]) for t in rows))
+
+    def _from_normal(self, z: Tensor) -> Tensor:
+        if (draws := weighted_draws(self)) is not None:
+            return draws_quantile(draws, normal_cdf(z))
+        return super()._from_normal(z)
+
+    def _on_draws(self, x: Tensor, p: Tensor) -> tuple[Tensor, Tensor]:
+        middle = (_cdf(self.base, x) - 0.5 * p).movedim(0, -1).contiguous()  # of the step at each
+        k = torch.searchsorted(normal_cdf(self.old).to(middle).contiguous(), middle)
+        return x, p * self.log_factor.gather(-1, k).movedim(-1, 0).exp()
+
+    def _density(self, value: Tensor) -> Density:
+        """That of the base times the factor of the bin."""
+        batch, shape = self.batch_shape, torch.broadcast_shapes(value.shape, self.batch_shape)
+        if shape[len(shape) - len(batch) :] != batch:
+            return self.expand(shape)._density(value)
+        y = self._work(value)
+        lp, inside = density(self.base, y)
+        with torch.no_grad():
+            w = draws_first(_normal_scores(self.base, y).expand(shape), batch).movedim(0, -1)
+            k = torch.searchsorted(self.old.contiguous(), w.to(self.old).contiguous())
+        factor = self.log_factor.gather(-1, k).movedim(-1, 0).reshape(shape)
+        return (lp + factor).to(self._dtype), inside
 
     def _map(self, w: Tensor, inverse: bool = False) -> tuple[Tensor, Tensor]:
         batch, shape = self.batch_shape, torch.broadcast_shapes(w.shape, self.batch_shape)
         if shape[len(shape) - len(batch) :] != batch:  # the points widen a batch axis of 1
             return self.expand(shape)._map(w, inverse)
         w = draws_first(w.expand(shape), batch).movedim(0, -1).contiguous()  # [*batch, M]
-        start, end, factor = (t.to(w) for t in (self.old, self.new, self.log_factor))
+        start, end, factor = self.old, self.new, self.log_factor
         if inverse:
             start, end, factor = end, start, -factor
-        k = torch.searchsorted(start.contiguous(), w)
+        k = torch.searchsorted(start.contiguous(), w.to(start))  # an edge is rounded as they are
+        start, end, factor = (t.to(w) for t in (start, end, factor))
 
         def edges(t: Tensor, beyond: float, upper: bool) -> Tensor:
             """``t`` at the lower or upper edge of each value's bin."""
@@ -449,9 +513,8 @@ class Rescored(Recalibrated):
         super().__init__(base, ())
         self.scores = scores
 
-    def expand(self, batch_shape: _size, _instance: Any = None) -> Rescored:
-        batch_shape = torch.Size(batch_shape)
-        return Rescored(_expanded(self.base, batch_shape), _expanded(self.scores, batch_shape))
+    def on(self, base: Distribution) -> Rescored:
+        return Rescored(base, _expanded(self.scores, base.batch_shape))
 
     def _map(self, w: Tensor, inverse: bool = False) -> tuple[Tensor, Tensor]:
         out = (_from_normal_scores if inverse else _normal_scores)(self.scores, w)

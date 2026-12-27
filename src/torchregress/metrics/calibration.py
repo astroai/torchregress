@@ -41,17 +41,18 @@ from torch.distributions import (
 from torchregress.distributions import Empirical, Histogram, QuantileDistribution
 from torchregress.distributions._support import is_a, log_density, with_moments
 from torchregress.distributions._univariate import _cdf_ends
+from torchregress.distributions.empirical import _one_row, together, weighted_draws
 from torchregress.distributions.masking import match_target
 from torchregress.distributions.operators import (
     _covariance,
     _diag_normal,
-    _draws_left,
     _per_target,
 )
 from torchregress.distributions.pytree import _draw
 from torchregress.utils.numerics import (
     as_float,
     as_like,
+    full_precision,
     row_blocks,
     traced,
     units_of,
@@ -120,8 +121,8 @@ def pit(pred: Distribution, y_true: ArrayLike, /, *, seed: int = 0) -> Tensor:
         lo, hi = y < dist.values[..., 0], y > dist.values[..., -1]
         below = torch.where(lo, 0.0, torch.where(hi, dist.levels[..., -1], below))
         upto = torch.where(hi, 1.0, torch.where(lo, dist.levels[..., 0], upto))
-    elif (found := _draws_left(dist)) is not None:
-        s = found[1].sum(0)
+    elif (found := weighted_draws(dist)) is not None:
+        s = 1.0 / together(found)[1].square().sum(0)  # as many of equal weight
         below, upto = below * s / (s + 1), (upto * s + 1) / (s + 1)
     if below is not upto:
         u = _uniform(upto.shape, _generator(seed)).to(upto)
@@ -339,8 +340,9 @@ def calibration_error(
     value = pit(pred, y_true)
     if levels is None:
         base = pred.base_dist if is_a(pred, Independent) else pred
-        shared = isinstance(base, QuantileDistribution) and base.levels.dim() == 1
-        levels = base.levels if shared else torch.linspace(0.05, 0.95, 19, dtype=torch.float64)
+        levels = _one_row(base.levels) if isinstance(base, QuantileDistribution) else None
+        if levels is None:
+            levels = torch.linspace(0.05, 0.95, 19, dtype=torch.float64)
     tau = _levels(levels, value)
     if not pred.event_shape:
         return (_share_below(value, tau, mask, weights) - tau).abs().mean()
@@ -606,6 +608,7 @@ def rank_pvalues(ranks: ArrayLike, n_samples: int, *, n_bins: int | None = None)
     return torch.special.gammaincc(dof, chi2 / 2.0).to(r)
 
 
+@full_precision
 def dependence_error(
     pred: Distribution, y_true: ArrayLike, /, *, n_samples: int = 256
 ) -> dict[str, Tensor]:

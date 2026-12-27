@@ -32,7 +32,7 @@ from .._rows import mark, not_fitted, records_fit, row_keys
 from .._state import _Saved
 from ..distributions._recalibrated import _Spline, score_map
 from ..distributions.pytree import _register
-from ..utils.numerics import lbfgs, normal_cdf, to_f64
+from ..utils.numerics import full_precision, lbfgs, normal_cdf, to_f64
 from ..utils.validation import refuse_missing
 from .predictive import JointPredictive, as_joint, rescale
 
@@ -133,6 +133,12 @@ class ScaleRecalibrator(_Saved):
             var = joint.variance if self.objective == "variance" else None
             centre = joint.center.detach()
             expected = 1.0 if var is None else var + (joint.mean - centre).square()
+        refuse_missing("ScaleRecalibrator.fit", "dist", centre, seen)
+        if var is not None and not bool((var.isfinite() | ~seen).all()):
+            raise ValueError(
+                "ScaleRecalibrator.fit: some predictions have no finite variance; use "
+                "objective='nll'"
+            )
         resid = torch.where(seen, y - centre, 0.0)
         ratio = (resid.square() / expected).sum(0) / seen.sum(0)
         free = torch.isfinite(ratio) & (ratio > 0)
@@ -183,6 +189,7 @@ class ScaleRecalibrator(_Saved):
                             break
         return best
 
+    @full_precision
     def __call__(self, dist: Distribution) -> Distribution:
         """The law of :math:`c + s \\odot (Y - c)`, with all that ``dist`` can do."""
         if self.scale_ is None:
@@ -334,12 +341,15 @@ class LatentRecalibrator(_Saved):
         y = _targets(joint, y)
         refuse_missing("LatentRecalibrator.fit", "y", y)
         with torch.no_grad():
-            found = score_map(_log_norm(joint.to_latent(y)), self.n_knots)
+            norm = _log_norm(joint.to_latent(y))
+        refuse_missing("LatentRecalibrator.fit", "dist", norm)
+        found = score_map(norm, self.n_knots)
         half = gammaincinv(0.5 * joint.event_dim, normal_cdf(found.y).numpy())
         self.spline_ = _Spline(0.5 * (2.0 * torch.as_tensor(half)).log(), found.x, found.args[2])
         self._rows = row_keys(dist, y, rows)
         return self
 
+    @full_precision
     def __call__(self, dist: Distribution) -> Distribution:
         """The recalibrated distribution, with a density where ``dist`` has one."""
         if self.spline_ is None:

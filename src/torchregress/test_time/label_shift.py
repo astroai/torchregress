@@ -18,7 +18,8 @@ from .._predictions import scalar_base
 from .._rows import mark, not_fitted
 from ..distributions._recalibrated import Reweighted, log_bin_masses
 from ..distributions.intervals import quantile
-from ..utils.numerics import to_f64, to_tensor
+from ..utils.numerics import full_precision, learns, to_f64, to_tensor
+from ..utils.validation import refuse_missing
 
 __all__ = ["LabelShift"]
 
@@ -58,7 +59,8 @@ class LabelShift(Shown):
     :math:`r` maximizes the likelihood of that (Qin 1998), so the noise of a small sample is not
     taken for a shift. Subtracted is the penalty :math:`\tfrac{1}{2} \lVert \log r \rVert^2` in the
     norm of a Gaussian kernel, i.e. a Gaussian-process prior with unit variance. The ratio is
-    evaluated on ``n_bins`` bins, so a corrected density has small steps at their edges.
+    evaluated on ``n_bins`` bins, so a corrected density has small steps at their edges. Each draw
+    of an ``Empirical`` gets the ratio of its bin as a weight.
 
     Args:
         n_bins: Number of bins of a target that is a number, with equal shares of the predicted
@@ -116,6 +118,7 @@ class LabelShift(Shown):
         self.target_prior_: Tensor | None = None
         self._log_ratio: Tensor | None = None
 
+    @learns
     def fit(self, source: Distribution, target: Distribution) -> LabelShift:
         """Estimate the ratio from the predictions for source and for target rows, made by the
         same model, which was trained on neither of them."""
@@ -125,10 +128,13 @@ class LabelShift(Shown):
             if not pred.batch_shape.numel():
                 raise ValueError("LabelShift.fit: there are no rows")
         self.edges_, kernel = None, torch.empty(0)
+        levels, labels = (torch.arange(_LEVELS) + 0.5) / _LEVELS, []
+        for name, pred in (("source", source), ("target", target)):
+            some = self._log_mass(pred) if classes else quantile(pred, levels)
+            refuse_missing("LabelShift.fit", name, some)
+            labels.append(to_f64(some.reshape(-1)))
         if not classes:
-            levels = (torch.arange(_LEVELS) + 0.5) / _LEVELS
-            labels = [quantile(pred, levels).reshape(-1) for pred in (source, target)]
-            self.edges_, kernel = self._bins(to_f64(torch.cat(labels)))
+            self.edges_, kernel = self._bins(torch.cat(labels))
         log_source, log_target = (to_f64(self._log_mass(pred)) for pred in (source, target))
         k = log_source.shape[-1]
         if log_target.shape[-1] != k:
@@ -152,6 +158,7 @@ class LabelShift(Shown):
         ratio = ratio.to(y.dtype if y.is_floating_point() else torch.get_default_dtype())
         return ratio[torch.bucketize(y.to(self.edges_).contiguous(), self.edges_)]
 
+    @full_precision
     def __call__(self, pred: Distribution) -> Distribution:
         """The corrected predictions: a ``Categorical``, or the density of ``pred`` times the
         ratio of each bin."""

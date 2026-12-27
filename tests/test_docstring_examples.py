@@ -9,6 +9,7 @@ import pkgutil
 import re
 
 import pytest
+import torch
 
 import torchregress
 
@@ -23,8 +24,24 @@ USUAL = {"self", "y_pred", "target", "mask", "weights"}  # described once, for a
 
 @pytest.mark.parametrize("name", MODULES)
 def test_docstring_examples_run(name: str) -> None:
-    result = doctest.testmod(importlib.import_module(name), optionflags=doctest.ELLIPSIS)
+    module = importlib.import_module(name)  # a reader has none of its names: globs is empty
+    result = doctest.testmod(module, globs={}, optionflags=doctest.ELLIPSIS)
     assert result.failed == 0, f"{result.failed} docstring example(s) failed in {name}"
+
+
+class _AnyOutput(doctest.OutputChecker):
+    def check_output(self, want: str, got: str, optionflags: int) -> bool:
+        return True
+
+
+@pytest.mark.parametrize("name", MODULES)
+def test_docstring_examples_run_under_autocast(name: str) -> None:
+    """With the networks in half precision, so with other numbers."""
+    runner = doctest.DocTestRunner(_AnyOutput(), verbose=False)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        for test in doctest.DocTestFinder().find(importlib.import_module(name), globs={}):
+            runner.run(test)
+    assert runner.failures == 0
 
 
 @pytest.mark.parametrize("package", PACKAGES)

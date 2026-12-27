@@ -38,7 +38,7 @@ from torch.distributions import (
     Weibull,
 )
 
-from ..utils.numerics import normal_icdf, normal_log_cdf, work_dtype
+from ..utils.numerics import clip, normal_icdf, normal_log_cdf, work_dtype
 from ._special import (
     _both_tails,
     _box_cox,
@@ -124,8 +124,8 @@ def _symmetric_log_cdf(d: Any, z: Tensor) -> Tensor:
         return _student_t_log_cdf_vec(z, d.df).to(z.dtype)
     if type(d) is Cauchy:
         return (torch.atan2(torch.ones_like(z), -z) / math.pi).log()
-    right = torch.log1p(-0.5 * torch.exp(-z.clamp(min=0.0)))
-    return torch.where(z < 0.0, z.clamp(max=0.0) - _LOG_2, right)
+    right = torch.log1p(-0.5 * torch.exp(-clip(z, low=0.0)))
+    return torch.where(z < 0.0, z - _LOG_2, right)
 
 
 def log_tail(d: Any, x: Tensor, upper: bool) -> Tensor | None:

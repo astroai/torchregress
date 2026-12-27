@@ -15,7 +15,7 @@ from .._predictions import center, continuous, target_like
 from .._rows import Prediction, mark, not_fitted, records_fit, row_keys
 from .._state import _Saved
 from ..distributions._affine import shift
-from ..utils.numerics import interp, read, to_f64
+from ..utils.numerics import full_precision, interp, read, to_f64
 from ..utils.validation import refuse_missing
 
 __all__ = ["IsotonicMeanCalibrator"]
@@ -88,6 +88,7 @@ class IsotonicMeanCalibrator(_Saved):
         self._rows = row_keys(pred, y, rows)
         return self
 
+    @full_precision
     def __call__(self, pred: PredictionT) -> PredictionT:
         """``g(pred)`` for a tensor, or the distribution with mean ``g(pred.mean)``."""
         if self.x_ is None or self.y_ is None:

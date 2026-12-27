@@ -138,7 +138,10 @@ step(x[:256], y[:256], seen[:256]).backward()
   Once your code runs, `torch.distributions.Distribution.set_default_validate_args(False)` leaves
   them out.
 - Not compiled: [`NormalizingFlowLoss`][torchregress.losses.NormalizingFlowLoss].
-- Under `torch.autocast` the network runs in half precision and the losses in single precision.
+- Under `torch.autocast` only the network runs in half precision. Losses, metrics and fitted steps
+  compute in single precision, also from predictions in half precision.
+- Every `fit` works under `torch.no_grad()` and `torch.inference_mode()`, so a whole evaluation can
+  stand inside one of them.
 - Train an [ensemble](ensembles.md) as one batched network with `torch.func.vmap`, not in a loop:
   see [Compose predictions](compose.md#ensembles). `vmap(grad(loss))` gives the gradient of every row.
   PyTorch's own distributions need `validate_args=False` there.

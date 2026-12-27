@@ -29,7 +29,7 @@ from ..distributions.empirical import Empirical
 from ..distributions.student_t_mixture import StudentTMixture
 from ..ensemble.stacking import _em_mixture_weights
 from ..metrics.distribution import energy_score
-from ..utils.numerics import seeded, to_tensor, units_of
+from ..utils.numerics import full_precision, learns, seeded, to_tensor, units_of
 from ..utils.validation import alpha_levels
 from ._common import copied_to, target_index, train
 from ._heads import (
@@ -910,6 +910,7 @@ class JointRegressor(Parameters):
         self._calibrated: dict[Any, Any] = {}  # what region() has computed from them
 
     # ----------------------------------------------------------------- fit
+    @learns
     def fit(self, X: ArrayLike, Y: ArrayLike) -> JointRegressor:
         """Fit on features ``X [N, p]`` and targets ``Y [N, d]`` (``NaN`` = missing).
 
@@ -1064,6 +1065,7 @@ class JointRegressor(Parameters):
         return sum(stack.n_parameters for stack in self._stacks)
 
     # ------------------------------------------------------------- predict
+    @full_precision
     def predict(self, X: ArrayLike) -> JointPredictive:
         """Joint predictive distributions for the rows of ``X`` (data units, recalibrated).
 
@@ -1096,6 +1098,7 @@ class JointRegressor(Parameters):
         return x, X.device if isinstance(X, Tensor) else x.device
 
     # -------------------------------------------------------------- region
+    @full_precision
     def calibrate(self, X: ArrayLike, Y: ArrayLike) -> JointRegressor:
         r"""Replace the conformal rows with calibration data ``X [N, p]``, ``Y [N, d]``.
 
@@ -1125,6 +1128,7 @@ class JointRegressor(Parameters):
         self.n_conformal_ = len(data.x)
         return self
 
+    @full_precision
     def region(
         self,
         X: ArrayLike,

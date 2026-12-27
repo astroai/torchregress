@@ -29,7 +29,7 @@ from torch.utils._pytree import tree_leaves
 
 from ..distributions._special import _lower_factor
 from ..distributions.operators import mixture
-from ..utils.numerics import row_blocks, to_f64
+from ..utils.numerics import own_gradients, row_blocks, to_f64
 
 __all__ = ["SWAG", "laplace", "posterior_predictive"]
 
@@ -156,6 +156,7 @@ def _unflatten(vector: Tensor, params: dict[str, nn.Parameter]) -> dict[str, Ten
 # --------------------------------------------------------------------------- Laplace
 
 
+@own_gradients
 def laplace(
     net: nn.Module,
     x: Tensor,

@@ -41,7 +41,9 @@ from ..joint._common import train
 from ..models._residual import ResidualNetwork
 from ..utils.numerics import (
     as_float,
+    full_precision,
     inverse_softplus,
+    learns,
     nearest_rows,
     pinball,
     read,
@@ -165,6 +167,7 @@ class CriticalValueRegressor(Shown):
         self.seed = seed
         self._learned: tuple | None = None  # what `_by_network` or `_by_neighbours` needs
 
+    @learns
     def fit(self, theta: ArrayLike, statistic: ArrayLike, x: ArrayLike | None = None) -> Self:
         """Fit on ``n`` independent pairs.
 
@@ -173,7 +176,7 @@ class CriticalValueRegressor(Shown):
             statistic: The statistic of each pair at its own parameter ``[n]``.
             x: The data ``[n, ...]``, needed with ``statistic_fn`` only.
         """
-        theta, statistic, x = as_float(theta).detach(), as_float(statistic).detach(), read(x)
+        theta, statistic, x = as_float(theta), as_float(statistic), read(x)
         theta = theta.unsqueeze(-1) if theta.dim() == 1 else theta
         if theta.dim() != 2 or statistic.shape != theta.shape[:1] or len(theta) < 10:
             raise ValueError(
@@ -192,6 +195,7 @@ class CriticalValueRegressor(Shown):
             self._learned = (z, statistic, x, *self._ranks(*z.shape))
         return self
 
+    @full_precision
     def __call__(self, theta: ArrayLike) -> Tensor:
         """Critical values at ``theta``."""
         if self._learned is None:

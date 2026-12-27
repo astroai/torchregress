@@ -14,10 +14,14 @@ from torchregress.distributions import (
     Empirical,
     SkewNormal,
     _recalibrated,
+    cdf,
+    convolve,
     from_table,
     interval,
     marginal,
     mixture,
+    propagate,
+    quantile,
     to_table,
     tree_map,
     truncate,
@@ -31,7 +35,8 @@ from torchregress.distributions._recalibrated import (
     _Spline,
     score_map,
 )
-from torchregress.distributions._univariate import _cdf_ends
+from torchregress.distributions._univariate import _cdf_ends, _from_normal_scores
+from torchregress.metrics import crps
 
 F64 = torch.float64
 
@@ -310,6 +315,100 @@ def test_reweighting_is_a_mixture_of_the_truncated_bins(name: str) -> None:
     torch.testing.assert_close(out.cdf(y), q, rtol=1e-9, atol=0)
     torch.testing.assert_close(same.cdf(y), q, rtol=1e-9, atol=0)
     torch.testing.assert_close(out.log_prob(y), same.log_prob(y), rtol=1e-9, atol=1e-9)
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda t: D.Exponential(t.exp()),
+        lambda t: D.Uniform(t - 1.0, t + 1.0),
+        lambda t: truncate(D.Normal(t, 1.0), low=-1.0, high=1.0),
+        lambda t: D.Normal(t, 0.02),
+    ],
+    ids=["exponential", "uniform", "truncated normal", "narrow normal"],
+)
+def test_slopes_of_a_reweighted_prediction_with_empty_bins(make: Callable) -> None:
+    t = torch.tensor([0.1, 0.35], dtype=F64, requires_grad=True)
+    base, ratio = make(t), _LOG_RATIO.exp()
+    out = Reweighted.by_bin(base, _EDGES, _LOG_RATIO)
+    y = out.icdf(torch.full((2,), 0.3, dtype=F64)).detach()
+    k = torch.searchsorted(_EDGES, y)
+    upto = torch.nn.functional.pad(cdf(base, _EDGES[:, None].expand(-1, 2)).T, (1, 0))
+    mass = torch.cat([upto, torch.ones(2, 1, dtype=F64)], 1).diff(dim=1) * ratio
+    total = mass.sum(1)
+    low = (mass.cumsum(1) - mass)[torch.arange(2), k]
+    below = low + ratio[k] * (cdf(base, y) - upto[torch.arange(2), k])
+    for got, want in (
+        (out.log_prob(y), base.log_prob(y) + _LOG_RATIO[k] - total.log()),
+        (out.cdf(y), below / total),
+    ):
+        torch.testing.assert_close(got, want)
+        slopes = (torch.autograd.grad(v.sum(), t, retain_graph=True)[0] for v in (got, want))
+        torch.testing.assert_close(*slopes)
+
+
+_SUMS: dict[str, Callable[[D.Distribution], D.Distribution]] = {
+    "recalibrated": lambda base: Recalibrated(base, [score_map(_skewed(800))]),
+    "knot at every rank": lambda base: Recalibrated(base, [score_map(_skewed(400), "all")]),
+    "reweighted": lambda base: Reweighted.by_bin(base, _EDGES, _LOG_RATIO),
+}
+_SUMS |= {
+    "between limits": lambda base: truncate(_SUMS["recalibrated"](base), low=-1.0),
+    "every rank between limits": lambda base: truncate(_SUMS["knot at every rank"](base), high=2.0),
+    "every rank turned round": lambda base: propagate(
+        D.AffineTransform(0.0, -1.0), _SUMS["knot at every rank"](base)
+    ),
+    "exponential": lambda base: propagate(D.ExpTransform(), _SUMS["recalibrated"](base)),
+    "exponential, reweighted": lambda base: propagate(D.ExpTransform(), _SUMS["reweighted"](base)),
+}
+
+
+def _skewed(m: int) -> torch.Tensor:
+    r = _randn(m, seed=7)
+    return torch.where(r > 0, 0.7 * r, r)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, F64])
+@pytest.mark.parametrize("name", _SUMS)
+def test_a_sum_of_a_calibrated_prediction_and_noise(name: str, dtype: torch.dtype) -> None:
+    """Its density bends at the knots of the map and jumps at the edges of the bins."""
+    loc, scale = torch.tensor([[0.3, -0.5], [0.8, 0.5]], dtype=dtype)
+    law, sigma = _SUMS[name](D.Normal(loc, scale)), torch.tensor([0.5, 0.3], dtype=dtype)
+    total = convolve(law, D.Normal(0.0, sigma))
+    y = quantile(law, torch.linspace(0.02, 0.98, 9, dtype=dtype)) + 0.1
+    z = torch.linspace(-8.0, 8.0, 3202, dtype=F64)
+    z = 0.5 * (z[1:] + z[:-1])
+    w = torch.softmax(-0.5 * z.square(), 0)  # the rule of the middle, over the normal scores
+    x = _from_normal_scores(law, z[:, None].expand(-1, 2)).double()
+    noise = D.Normal(x, sigma.double())
+    tol = {"rtol": 0.0, "atol": 6e-3 if "every" in name else 2e-4}
+    density, below = total.log_prob(y).exp(), cdf(total, y)
+    assert density.dtype == below.dtype == dtype
+    want = (w[:, None, None] * noise.log_prob(y[:, None].double()).exp().movedim(1, 0)).sum(0)
+    torch.testing.assert_close(density.double(), want, **tol)
+    want = (w[:, None, None] * noise.cdf(y[:, None].double()).movedim(1, 0)).sum(0)
+    torch.testing.assert_close(below.double(), want, **tol)
+
+    def size(gap: torch.Tensor, s: torch.Tensor) -> torch.Tensor:  # E|gap + s Z|
+        u = gap / s
+        density = torch.exp(-0.5 * u.square()) / (2.0 * math.pi) ** 0.5
+        return gap * (2.0 * torch.special.ndtr(u) - 1.0) + 2.0 * s * density
+
+    s = sigma.double()
+    near = (w[:, None, None] * size(x[:, None] - y.double(), s)).sum(0)
+    pairs = sum(wi * (w[:, None] * size(x - xi, 2**0.5 * s)).sum(0) for wi, xi in zip(w, x))
+    score = crps(total, y, reduction="none")
+    assert score.dtype == dtype
+    torch.testing.assert_close(score.double(), near - 0.5 * pairs, rtol=tol["atol"], atol=0.0)
+
+
+@pytest.mark.parametrize("name", _SUMS)
+def test_a_calibrated_prediction_keeps_its_precision(name: str) -> None:
+    law = _SUMS[name](D.Normal(torch.tensor([0.3, -0.5]), torch.tensor([0.8, 0.5])))
+    y = quantile(law, 0.4)
+    low, _ = interval(law, alpha=0.1)
+    for value in (y, low, cdf(law, y), law.log_prob(y), law.mean, law.stddev):
+        assert value.dtype == torch.float32
 
 
 def test_reweighting_keeps_the_far_tails_and_the_layout() -> None:

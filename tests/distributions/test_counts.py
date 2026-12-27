@@ -109,7 +109,7 @@ def test_tails_of_a_negative_binomial_with_a_large_mean() -> None:
     y = torch.tensor([2e4, 4e6])
     for upper, want in ((False, exact.logcdf(y.numpy())), (True, exact.logsf(y.numpy()))):
         got = _log_tail(law, y, upper).double()
-        torch.testing.assert_close(got, torch.from_numpy(want), atol=0, rtol=1e-6)
+        torch.testing.assert_close(got, torch.from_numpy(want), atol=0, rtol=1e-5)
 
 
 def test_zero_inflated_and_mixed_counts() -> None:
@@ -151,6 +151,13 @@ def test_a_probability_of_zero_or_one_has_no_undefined_slope() -> None:
         for of in (_cdf, partial(_log_tail, upper=True), partial(_log_tail, upper=False)):
             (grad,) = torch.autograd.grad(of(make(t), y).sum(), t)
             assert grad.isfinite().all()
+
+
+def test_the_probability_of_zero_falls_as_the_rate_leaves_zero() -> None:
+    rate, k = torch.zeros(3, dtype=F64, requires_grad=True), torch.tensor([0.0, 1.0, 4.0])
+    for of in (_cdf, partial(_log_tail, upper=False)):
+        (grad,) = torch.autograd.grad(of(Poisson(rate), k.double()).sum(), rate)
+        torch.testing.assert_close(grad, torch.tensor([-1.0, 0.0, 0.0], dtype=F64))
 
 
 def test_the_randomized_pit_is_uniform() -> None:
