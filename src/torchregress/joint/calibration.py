@@ -32,7 +32,7 @@ from .._rows import mark, not_fitted, records_fit, row_keys
 from .._state import _Saved
 from ..distributions._recalibrated import _Spline, score_map
 from ..distributions.pytree import _register
-from ..utils.numerics import lbfgs, normal_cdf, to_f64
+from ..utils.numerics import full_precision, lbfgs, normal_cdf, to_f64
 from ..utils.validation import refuse_missing
 from .predictive import JointPredictive, as_joint, rescale
 
@@ -183,6 +183,7 @@ class ScaleRecalibrator(_Saved):
                             break
         return best
 
+    @full_precision
     def __call__(self, dist: Distribution) -> Distribution:
         """The law of :math:`c + s \\odot (Y - c)`, with all that ``dist`` can do."""
         if self.scale_ is None:
@@ -340,6 +341,7 @@ class LatentRecalibrator(_Saved):
         self._rows = row_keys(dist, y, rows)
         return self
 
+    @full_precision
     def __call__(self, dist: Distribution) -> Distribution:
         """The recalibrated distribution, with a density where ``dist`` has one."""
         if self.spline_ is None:

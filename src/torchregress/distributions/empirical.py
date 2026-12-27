@@ -16,7 +16,7 @@ from torch import Tensor
 from torch.distributions import Distribution, constraints
 from torch.types import _size
 
-from ..utils.numerics import as_like, draws_first, normal_icdf, to_tensor, traced
+from ..utils.numerics import as_like, draws_first, normal_icdf, not_half, to_tensor, traced
 from ._support import shown
 
 __all__ = ["Empirical", "Histogram", "QuantileDistribution"]
@@ -34,6 +34,14 @@ def _floating(data: Any) -> Tensor:
     t = to_tensor(data)
     default = isinstance(data, (list, tuple)) or not t.is_floating_point()
     return t.to(torch.get_default_dtype()) if default else t
+
+
+def _one_row(t: Tensor) -> Tensor | None:
+    """``[K]``: the edges or levels ``[..., K]`` that all rows share, ``None`` if some differ or
+    there are no rows. Rows that :func:`~torchregress.distributions.tree_map` takes from a
+    prediction have a copy each."""
+    rows = t.reshape(-1, t.shape[-1])
+    return rows[0] if len(rows) and (traced() or bool((rows == rows[:1]).all())) else None
 
 
 class Empirical(Distribution):
@@ -156,19 +164,24 @@ class Empirical(Distribution):
 
     def _ordered(self) -> Tensor:
         """The draws of each row from the smallest to the largest, ``[*batch, S]``, NaN last. It
-        keeps them, as a quantile of a mixture asks for them many times."""
-        ordered = vars(self).get("_order")
-        if ordered is None:
-            ordered = self.samples.movedim(0, -1).contiguous().sort(dim=-1).values
-            if not (traced() or ordered.requires_grad):
-                self._order = ordered
-        return cast(Tensor, ordered)
+        keeps them where no gradient is asked for, as a quantile of a mixture asks many times."""
+
+        def ordered() -> Tensor:
+            return self.samples.movedim(0, -1).contiguous().sort(dim=-1).values
+
+        if traced() or self.samples.requires_grad and torch.is_grad_enabled():
+            return ordered()
+        if "_order" not in vars(self):
+            with torch.inference_mode(False), torch.no_grad():  # to use it also outside of the mode
+                self._order = ordered()
+        return self._order
 
     def _by_row(self, value: Tensor) -> tuple[Tensor, Tensor, torch.Size]:
         """The sorted draws and ``value [*S, *batch]`` as ``[*batch, M]``, the layout in which the
         points of a row share its draws, and the shape of the output."""
         self._univariate("cdf")
-        ordered, batch = self._ordered().detach(), self.batch_shape
+        with torch.no_grad():
+            ordered, batch = self._ordered().detach(), self.batch_shape
         value = as_like(value, ordered)
         shape = torch.broadcast_shapes(value.shape, batch)
         if shape[len(shape) - len(batch) :] != batch:  # the points widen a batch axis of 1
@@ -193,6 +206,7 @@ class Empirical(Distribution):
             return torch.full_like(x, math.nan) if masses else x
         ordered, points, shape = self._by_row(x)
         k = torch.searchsorted(ordered, points)
+        ordered = self._ordered().expand_as(ordered)  # with the slopes of the draws
         a, b = (ordered.gather(-1, at.clamp(0, self.n_samples - 1)) for at in (k - 1, k))
         return torch.where(points - a < b - points, a, b).movedim(-1, 0).reshape(shape)
 
@@ -466,7 +480,7 @@ class QuantileDistribution(_LinearCDF):
         values: ArrayLike,
         validate_args: bool | None = None,
     ) -> None:
-        values = _floating(values)
+        values = not_half(_floating(values))
         levels = as_like(levels, values)
         if levels.dim() < 1 or levels.shape[-1] < 2:
             raise ValueError("levels needs at least two entries on its last axis")
@@ -605,7 +619,7 @@ class Histogram(_LinearCDF):
         probs: ArrayLike,
         validate_args: bool | None = None,
     ) -> None:
-        probs = _floating(probs)
+        probs = not_half(_floating(probs))
         edges = as_like(edges, probs)
         if probs.dim() < 1 or edges.dim() < 1 or edges.shape[-1] != probs.shape[-1] + 1:
             raise ValueError(

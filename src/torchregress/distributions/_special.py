@@ -8,6 +8,8 @@ covariance given by a square root, and the terms of a normal density over the ob
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
+from functools import partial
 from typing import Any, cast
 
 import torch
@@ -15,7 +17,7 @@ import torch.nn.functional as F
 from torch import Tensor
 from torch.linalg import solve_triangular
 
-from ..utils.numerics import matvec, project_out, solve_root, to_f64, work_dtype
+from ..utils.numerics import matvec, project_out, solve_root, to_f64, traced, work_dtype
 
 
 def _log1mexp(x: Tensor) -> Tensor:
@@ -235,7 +237,38 @@ def _nodes_at_once(t: Tensor) -> int:
     return max(1, (1 << (14 if t.device.type == "cpu" else 23)) // max(1, t.numel()))
 
 
-def _beta_series(a: Tensor, b: Tensor, x: Tensor, y: Tensor, dtype: torch.dtype) -> Tensor:
+class _WithSlopes(torch.autograd.Function):
+    """:func:`_entrywise`."""
+
+    @staticmethod
+    def forward(ctx: Any, fn: Callable[..., tuple[Tensor, ...]], *args: Tensor) -> Tensor:  # type: ignore[override]
+        value, *slopes = fn(*args)
+        ctx.fn = fn
+        ctx.save_for_backward(*args, *slopes)
+        return value
+
+    @staticmethod
+    def backward(ctx: Any, grad: Tensor) -> Any:  # type: ignore[override]
+        both, needed = ctx.saved_tensors, ctx.needs_input_grad[1:]
+        args, slopes = both[: len(needed)], both[len(needed) :]
+        if torch.is_grad_enabled():  # the slopes with a graph, for a second derivative
+            slopes = ctx.fn(*args)[1:]
+        return None, *(grad * s if need else None for s, need in zip(slopes, needed, strict=True))
+
+
+def _entrywise(fn: Callable[..., tuple[Tensor, ...]], *args: Tensor) -> Tensor:
+    """The first result of ``fn(*args)``, for tensors of one shape and entry by entry. With
+    ``slopes=True`` the others are its slopes along ``args``, which a graph keeps in place of all
+    that ``fn`` computes at the nodes of an integral: hundreds of numbers for each entry."""
+    transformed = traced() or torch._C._functorch.get_interpreter_stack()
+    if transformed or not (torch.is_grad_enabled() and any(t.requires_grad for t in args)):
+        return fn(*args)[0]
+    return cast(Tensor, _WithSlopes.apply(partial(fn, slopes=True), *args))
+
+
+def _beta_series(
+    a: Tensor, b: Tensor, x: Tensor, y: Tensor, *, dtype: torch.dtype, slopes: bool = False
+) -> tuple[Tensor, ...]:
     r"""``I_x(a, b)`` over ``x^a y^b / (a B(a, b))``, where ``y = 1 - x`` and
     ``x <= (a + 1) / (a + b + 2)``, for a result in ``dtype``.
 
@@ -252,7 +285,8 @@ def _beta_series(a: Tensor, b: Tensor, x: Tensor, y: Tensor, dtype: torch.dtype)
     leave a relative error of 1e-13; rounding adds about 1e-15 ``sqrt(a + b)`` when both are
     large. For single precision, 24 nodes and a cut at ``exp(-19)`` leave 3e-8. No value decides
     what is computed next, so an accelerator never waits, and ``vmap`` and ``torch.compile`` can
-    trace it.
+    trace it. With ``slopes``, also the derivatives along ``a``, ``b``, ``x`` and ``y``, from the
+    same nodes.
     """
     m, first, last, drop = 24, -2.8, 0.45, 19.0
     if dtype == torch.float64:
@@ -275,9 +309,30 @@ def _beta_series(a: Tensor, b: Tensor, x: Tensor, y: Tensor, dtype: torch.dtype)
         nodes = (s - (-s).exp()).exp().reshape((-1,) + (1,) * x.dim())  # between 0 and 1
         weights = (s[1] - s[0]) * (1.0 + (-s).exp()).reshape(nodes.shape) * nodes
     size = _nodes_at_once(x)
-    parts = zip(nodes.split(size), weights.split(size), strict=True)
-    total = sum((h * log_integrand(v * end).exp()).sum(0) for v, h in parts)
-    return 1.0 + (a + b) * x * end.abs() * total
+    total = by_c = by_n = by_p = torch.zeros_like(x)
+    for v, h in zip(nodes.split(size), weights.split(size), strict=True):
+        w = v * end
+        grown = torch.expm1(w)
+        log = torch.log1p(p * grown)
+        each = h * (c * w - n * log).exp()
+        total = total + each.sum(0)
+        if slopes:
+            by_c = by_c + (each * w).sum(0)
+            by_n = by_n - (each * log).sum(0)
+            by_p = by_p - (each * n * grown / (1.0 + p * grown)).sum(0)
+    end, both = end.abs(), a + b
+    value = 1.0 + both * x * end * total
+    if not slopes:
+        return (value,)
+    common = total + both * by_n
+    along_a, along_x = torch.where(swap, 0.0, by_c), torch.where(swap, 0.0, by_p)
+    return (
+        value,
+        x * end * (common + both * along_a),
+        x * end * (common + both * (by_c - along_a)),
+        both * end * (total + x * along_x),
+        both * end * x * (by_p - along_x),
+    )
 
 
 def _student_t_log_cdf_vec(x: Tensor, df: Tensor) -> Tensor:
@@ -305,7 +360,7 @@ def _student_t_log_cdf_vec(x: Tensor, df: Tensor) -> Tensor:
     central = u < 1.5 / (h + 2.5)
     a, b = torch.where(central, 0.5, h), torch.where(central, h, 0.5)
     lower, upper = torch.where(central, u, one_minus_u), torch.where(central, one_minus_u, u)
-    series = _beta_series(a, b, lower, upper, dtype)
+    series = _entrywise(partial(_beta_series, dtype=dtype), a, b, lower, upper)
     # log((1 - u)^h / (a B(1/2, h))), where B(1/2, h) = Gamma(h) sqrt(pi) / Gamma(h + 1/2)
     log_beta = 0.5 * (math.log(math.pi) - h.log()) - _lgamma_ratio(h, 0.5)
     log_factor = -h * torch.log1p(z2 / nu) - a.log() - log_beta
@@ -348,7 +403,7 @@ def _reg_inc_beta(
         + b * torch.log1p(-gap / b)
         + 0.5 * ((b / (a * (a + b))).log() - _LOG_2PI)
         + (_stirling_error(a + b) - _stirling_error(a) - _stirling_error(b))
-        + _beta_series(a, b, x, y, dtype).log()
+        + _entrywise(partial(_beta_series, dtype=dtype), a, b, x, y).log()
     ).masked_fill(empty, -math.inf)
     near = log_near.exp()
     if log:

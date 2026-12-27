@@ -92,7 +92,16 @@ from ..losses.gaussian import regression_factor
 from ..losses.mdn import MixtureDensityLoss
 from ..models._residual import ResidualNetwork
 from ..models.flows import create_flow_model
-from ..utils.numerics import as_float, nearest_rows, normal_icdf, safe_cholesky, seeded, units_of
+from ..utils.numerics import (
+    as_float,
+    full_precision,
+    learns,
+    nearest_rows,
+    normal_icdf,
+    safe_cholesky,
+    seeded,
+    units_of,
+)
 from ..utils.validation import refuse_missing
 from ._common import target_index, train
 from .predictive import GaussianJoint, JointPredictive, as_joint
@@ -425,6 +434,7 @@ class IndependenceDependence(Dependence):
         self.loc_: Tensor | None = None
         self.scale_: Tensor | None = None
 
+    @learns
     def fit(self, z: ArrayLike, x: ArrayLike | None = None) -> IndependenceDependence:
         start = time.perf_counter()
         z, _ = self._remember(z, None)
@@ -531,6 +541,7 @@ class GaussianCopula(Dependence):
         self.shrinkage_: float = 0.0
         self._chol: Tensor | None = None
 
+    @learns
     def fit(self, z: ArrayLike, x: ArrayLike | None = None) -> GaussianCopula:
         start = time.perf_counter()
         z, _ = self._remember(z, None)
@@ -613,6 +624,7 @@ class _NetworkDependence(Dependence):
     def _context(self, n: int, x: ArrayLike | None) -> Tensor:
         return self._like.new_ones(n, 1) if self._units is None else self._covariates(n, x)
 
+    @learns
     def fit(self, z: ArrayLike, x: ArrayLike | None = None) -> _NetworkDependence:
         start = time.perf_counter()
         z, x = self._remember(z, x)
@@ -653,6 +665,7 @@ class _NetworkDependence(Dependence):
         self.fit_time_ = time.perf_counter() - start
         return self
 
+    @full_precision
     def predictive(self, n: int, x: ArrayLike | None = None) -> Distribution:
         if self.net_ is None:
             raise not_fitted(self, "fit(z)")
@@ -966,6 +979,7 @@ class SchaakeShuffle(Dependence):
         self.template_: Tensor | None = None
         self._x_train: Tensor | None = None
 
+    @learns
     def fit(self, z: ArrayLike, x: ArrayLike | None = None) -> SchaakeShuffle:
         start = time.perf_counter()
         z, x = self._remember(z, x)

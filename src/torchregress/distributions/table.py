@@ -42,7 +42,7 @@ from ..utils.numerics import as_like, to_f64
 from ..utils.validation import as_dist
 from ._support import is_a, plain
 from ._univariate import _cdf, _quantile
-from .empirical import Empirical, Histogram, QuantileDistribution
+from .empirical import Empirical, Histogram, QuantileDistribution, _one_row
 from .operators import _per_target
 from .pytree import _apart, _draw, _map_params, _reference_tensor
 
@@ -270,8 +270,8 @@ def _quantiles(dist: Distribution, levels: Any, info: dict[str, Any]) -> dict[st
     if levels is None:
         levels = torch.arange(1, 20, dtype=torch.float64) / 20
         if isinstance(dist, QuantileDistribution):
-            own = dist.levels.reshape(-1, dist.levels.shape[-1])
-            levels = own[0] if bool((own == own[:1]).all()) else levels
+            own = _one_row(dist.levels)
+            levels = levels if own is None else own
     ref = _reference_tensor(dist)
     lv = to_f64(levels).reshape(-1)
     if len(lv) < 2:

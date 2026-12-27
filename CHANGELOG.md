@@ -64,7 +64,9 @@ one.
   distribution, with `mask=` and `weights=`; `report(pred, y)` returns all the scores that apply. `rmse`, `r2` and `bias`
   score the mean of a distribution, `mae` and `nmad` its median, for which they are least. `crps` needs no draws
   for a distribution with a CDF: it uses a closed form, or else a quadrature with an error near 1e-5 of the score.
-  `coverage_by_group` and `conditional_coverage` show where intervals fail.
+  Its gradient also holds for densities with infinite peaks, narrow components, draws, and counts in other units.
+  `coverage_by_group` and `conditional_coverage` show where intervals fail. `concordance_index` takes upper limits as
+  well as lower ones, a `mask` and `weights`.
 - **Units**: predictions, scores, intervals and estimates are the same in any units and far from zero, for a flux of
   1e-17, a mass of 1e11, a wavelength of 6562.8 ± 0.1 or a date. With units in double precision, `propagate(units, dist)`
   gives a prediction in double precision, whatever that of the network.
@@ -79,7 +81,11 @@ one.
   level, not once per row. A million Student-t intervals with one `df` take a second. So does the CRPS of 50,000
   Student-t predictions with Gaussian noise added. On a CUDA GPU a training step with nearly any loss, also with a
   `mask`, can be captured as a CUDA graph. `JointRegressor` replays such graphs for tables with missing targets too: on
-  an L4 a step of its mixture network takes 0.7 ms for ten targets, instead of 6.7 ms.
+  an L4 a step of its mixture network takes 0.7 ms for ten targets, instead of 6.7 ms. `concordance_index` and the
+  intervals of `CVPlus` and `folds=` take seconds for a million rows, because they no longer look at every pair.
+- **Evaluation loops**: every `fit` works under `torch.no_grad()` and `torch.inference_mode()`, and no fitted object keeps
+  the graph of the network whose predictions it has seen. Metrics and fitted steps compute in single precision inside
+  `torch.autocast` and from predictions in half precision, where sums over many rows overflow.
 - **Conformal prediction**: every predictor takes `groups=`, `weights=` (covariate shift) and `x=` with `bandwidth=` (local
   intervals with exact marginal coverage, Hore and Barber 2025). `folds=5` fits a recalibrator and a conformal predictor
   on the same rows; without it, a fit refuses rows that an earlier step has already used. `SplitConformal` scales the

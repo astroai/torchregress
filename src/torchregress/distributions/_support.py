@@ -40,7 +40,7 @@ from torch.distributions import (
 from torch.distributions.utils import broadcast_all
 from torch.types import _size
 
-from ..utils.numerics import as_like, traced
+from ..utils.numerics import as_like, not_half, traced
 from . import _elementary
 
 _T = TypeVar("_T")
@@ -344,11 +344,24 @@ def nearest(dist: Any, x: Tensor, masses: int = 0) -> Tensor:
 
 
 def massive(dist: Any, y: Tensor) -> Tensor:
-    """Whether ``dist`` gives ``y`` a probability and not a density: a point mass, or a value
-    beyond a limit."""
-    if is_a(dist, TransformedDistribution) and atoms(dist):
-        return _masses(dist, y, _endless(*_back(dist.transforms, y)))[2]
-    return (nearest(dist, y, masses=1) == y) | beyond(dist, y)
+    """Whether ``dist`` gives ``y`` a probability and not a density: a point mass, up to rounding,
+    or a value beyond a limit."""
+    return _at_mass(dist, y) | beyond(dist, y)
+
+
+def _at_mass(dist: Any, y: Tensor) -> Tensor:
+    if not atoms(dist):
+        return torch.zeros_like(y, dtype=torch.bool)
+    if is_a(dist, MixtureSameFamily):
+        axis = -1 - len(dist.event_shape)
+        return _at_mass(dist.component_distribution, y.unsqueeze(axis)).any(axis)
+    if hasattr(dist, "components"):
+        return functools.reduce(torch.logical_or, (_at_mass(c, y) for c in dist.components))
+    if is_a(dist, TransformedDistribution):
+        x = _endless(*_back(dist.transforms, y))
+        return _masses(dist, y, x)[1] | _at_mass(dist.base_dist, x)
+    at = nearest(dist, y, masses=1) == y
+    return at | _at_mass(dist.base, y) if hasattr(dist, "base") else at
 
 
 def beyond(dist: Any, y: Tensor) -> Tensor:
@@ -380,6 +393,27 @@ def _bounds(constraint: Any) -> tuple[Any, Any]:
         return 0, 1
     low, high = (getattr(constraint, name, None) for name in ("lower_bound", "upper_bound"))
     return low, high
+
+
+def limits(d: Any, like: Tensor) -> list[Tensor | None]:
+    """The bounds of the values of ``d``, in the dtype of ``like``, and ``None`` without one: those
+    of a truncation and of its base together, and of the image of a base."""
+    if hasattr(d, "_limits"):
+        return d._limits(like)
+    if _is_transformed(d):
+        low, high = limits(d.base_dist, like)
+        if low is not None or high is not None:
+            ends = (-math.inf if low is None else low, math.inf if high is None else high)
+            ends = [as_like(end, like) for end in ends]
+            # The image of an infinite one takes no gradient, which would be NaN.
+            pushed = [
+                torch.where(
+                    end.isinf(), _push(d, end).detach(), _push(d, end.nan_to_num(1.0, 1.0, 1.0))
+                )
+                for end in ends
+            ]
+            return list(torch.stack(torch.broadcast_tensors(*pushed)).sort(0).values)
+    return [None if end is None else as_like(end, like) for end in _bounds(_constraint(d))]
 
 
 def _between(low: Any, high: Any, discrete: bool) -> Any:
@@ -659,7 +693,7 @@ def density(dist: Distribution, y: Tensor) -> Density:
         lp = (y - dist.loc).sum(-1)  # torch divides by the number of rows
     if lp is None:
         with unchecked():
-            lp = dist.log_prob(y)
+            lp = not_half(dist.log_prob(y))
     return lp, None if side is None else side == 0
 
 

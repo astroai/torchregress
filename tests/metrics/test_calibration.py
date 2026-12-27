@@ -16,6 +16,7 @@ from torchregress.distributions import (
     StudentTMixture,
     censor,
     mixture,
+    tree_map,
     truncate,
 )
 
@@ -212,6 +213,8 @@ def test_calibration_error_is_the_mean_gap_of_quantile_coverage():
     assert float(M.calibration_error(q, t(y))) == pytest.approx(gap(levels))
     vector = Independent(QuantileDistribution(levels, q.values[:, None]), 1)
     assert float(M.calibration_error(vector, t(y))) == pytest.approx(gap(levels))
+    first = tree_map(lambda v: v[:200], q)  # a copy of the levels for each row
+    assert float(M.calibration_error(first, t(y[:200]))) == pytest.approx(gap(levels, slice(200)))
 
 
 def test_hpd_coverage():

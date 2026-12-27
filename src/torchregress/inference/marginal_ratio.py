@@ -18,7 +18,7 @@ from ..joint.predictive import JointPredictive
 from ..losses.nre import NeuralRatioLoss
 from ..models._residual import ResidualNetwork
 from ..models.ratio import RatioClassifier
-from ..utils.numerics import as_float, row_blocks, seeded, to_tensor, units_of
+from ..utils.numerics import as_float, learns, row_blocks, seeded, to_tensor, units_of
 from ..utils.validation import refuse_missing
 
 __all__ = ["MarginalRatioEstimator", "RatioPosterior"]
@@ -258,6 +258,7 @@ class MarginalRatioEstimator(nn.Module):
             total = total + loss_fn(th, emb, negatives=negatives)
         return total
 
+    @learns
     def fit(
         self,
         theta: ArrayLike,

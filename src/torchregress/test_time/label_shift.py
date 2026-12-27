@@ -18,7 +18,7 @@ from .._predictions import scalar_base
 from .._rows import mark, not_fitted
 from ..distributions._recalibrated import Reweighted, log_bin_masses
 from ..distributions.intervals import quantile
-from ..utils.numerics import to_f64, to_tensor
+from ..utils.numerics import full_precision, learns, to_f64, to_tensor
 
 __all__ = ["LabelShift"]
 
@@ -116,6 +116,7 @@ class LabelShift(Shown):
         self.target_prior_: Tensor | None = None
         self._log_ratio: Tensor | None = None
 
+    @learns
     def fit(self, source: Distribution, target: Distribution) -> LabelShift:
         """Estimate the ratio from the predictions for source and for target rows, made by the
         same model, which was trained on neither of them."""
@@ -152,6 +153,7 @@ class LabelShift(Shown):
         ratio = ratio.to(y.dtype if y.is_floating_point() else torch.get_default_dtype())
         return ratio[torch.bucketize(y.to(self.edges_).contiguous(), self.edges_)]
 
+    @full_precision
     def __call__(self, pred: Distribution) -> Distribution:
         """The corrected predictions: a ``Categorical``, or the density of ``pred`` times the
         ratio of each bin."""

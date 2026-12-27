@@ -215,8 +215,7 @@ def _crps_mixture(d: Any, y: Tensor) -> Tensor | None:
         from .operators import _components, _crps_with_draws, _crps_with_noise
 
         if type(comp) is Empirical:
-            parts, _ = cast(Any, _components(d))
-            return _crps_with_draws(d, parts, w, y)
+            return _crps_with_draws(*cast(Any, _components(d)), y)
         return _crps_with_noise(d, y)
     if w.shape[-1] > 50:  # more pairs than nodes
         return None

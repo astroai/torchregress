@@ -18,7 +18,7 @@ from scipy.special import chdtrc, chdtri, fdtrc
 from torch import Tensor
 
 from ..conformal._thresholds import rank
-from ..utils.numerics import read, row_blocks, to_f64, to_tensor
+from ..utils.numerics import learns, read, row_blocks, to_f64, to_tensor
 from ..utils.quadratic import box_program
 
 Batch = Tensor | Mapping[str, Tensor]
@@ -386,6 +386,7 @@ class EstimatingEquationPPI:
           https://doi.org/10.1016/0304-4076(85)90158-7
     """
 
+    @learns
     def __init__(
         self,
         score: ScoreFn,
@@ -418,7 +419,7 @@ class EstimatingEquationPPI:
                     "lam must be 'auto', 'auto_diag', a number or one per component [Q]"
                 )
         elif isinstance(lam := read(lam), Tensor):
-            lam = to_f64(lam.detach()).to(_device(labeled)).reshape(-1)
+            lam = to_f64(lam).to(_device(labeled)).reshape(-1)
             if lam.numel() == 0 or not bool(torch.isfinite(lam).all()):
                 raise ValueError("lam must be finite")
         elif not math.isfinite(float(lam)):
@@ -744,6 +745,7 @@ class EstimatingEquationPPI:
             out.append(cov)
         return out
 
+    @learns
     def fit(
         self,
         theta0: ArrayLike,
@@ -896,6 +898,7 @@ class EstimatingEquationPPI:
         stat = torch.where(bad, torch.full_like(stat, math.inf), stat)
         return u_b, stat
 
+    @learns
     def test(
         self,
         theta: ArrayLike,
@@ -959,6 +962,7 @@ class EstimatingEquationPPI:
             raise ValueError(f"critical must be 'chi2' or 'block_bootstrap', got {critical!r}")
         return stat, crit, pval, theta
 
+    @learns
     def region(
         self,
         estimate: PPIEstimate,

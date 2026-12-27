@@ -5,10 +5,10 @@ import torch
 import torch.nn.functional as F
 from scipy.optimize import minimize_scalar
 from sklearn.linear_model import LogisticRegression
-from torch.distributions import Dirichlet, Normal
+from torch.distributions import AffineTransform, Dirichlet, Normal
 
 from torchregress.calibration import DirichletCalibrator
-from torchregress.distributions import Histogram
+from torchregress.distributions import Histogram, propagate, tree_map
 
 EDGES = torch.tensor([0.0, 1.0, 2.0, 4.0, 5.0], dtype=torch.float64)
 #: Masses predicted for the targets of each bin: those of bin 0 are often taken for bin 3.
@@ -102,6 +102,18 @@ def test_masked_rows_and_targets_beyond_the_edges():
     )
 
 
+def test_rows_taken_from_a_prediction_and_other_units():
+    """Each row has its own copy of the edges then."""
+    pred, y, _ = _rows(600, 8)
+    want = DirichletCalibrator().fit(Histogram(EDGES, pred.probs[:500]), y[:500])(pred).probs
+    first, last = (tree_map(lambda t: t[rows], pred) for rows in (slice(500), slice(500, None)))  # noqa: B023
+    torch.testing.assert_close(DirichletCalibrator().fit(first, y[:500])(last).probs, want[500:])
+    units = AffineTransform(3.0, 10.0)
+    first, last = propagate(units, first), propagate(units, last)
+    cal = DirichletCalibrator().fit(first, units(y[:500]))
+    torch.testing.assert_close(cal(last).probs, want[500:])
+
+
 def test_refusals():
     pred, y, _ = _rows(50, 7)
     with pytest.raises(RuntimeError, match="fit"):
@@ -110,6 +122,8 @@ def test_refusals():
         DirichletCalibrator().fit(Normal(y, 1.0), y)
     with pytest.raises(ValueError, match="share their edges"):
         DirichletCalibrator().fit(Histogram(EDGES + y[:, None], pred.probs), y)
+    with pytest.raises(ValueError, match="at least one row"):
+        DirichletCalibrator().fit(tree_map(lambda t: t[:0], pred), y[:0])
     with pytest.raises(ValueError, match="positive"):
         DirichletCalibrator(0.0).fit(pred, y)
     with pytest.raises(ValueError, match="finite"):

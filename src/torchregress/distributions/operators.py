@@ -56,7 +56,15 @@ from torch.distributions import (
 )
 from torch.types import _size
 
-from ..utils.numerics import as_like, row_blocks, seeded, solve_root, traced, work_dtype
+from ..utils.numerics import (
+    as_like,
+    full_precision,
+    row_blocks,
+    seeded,
+    solve_root,
+    traced,
+    work_dtype,
+)
 from ..utils.validation import as_dist
 from . import _elementary
 from ._draws import drawn_moments, kept_draws
@@ -82,6 +90,7 @@ from ._support import (
     is_discrete,
     jumps,
     law_of,
+    limits,
     log_density,
     log_sum,
     massive,
@@ -104,7 +113,9 @@ from ._univariate import (
     _quantile,
     _quantile_exp,
     _solve,
+    has_quantiles,
     landmarks,
+    some_of,
 )
 from .crps import beside, closed_form, half_difference
 from .empirical import Empirical, Histogram, _LinearCDF
@@ -487,6 +498,9 @@ class Mixture(Distribution):
     def _tail_quantile(self, q: Tensor, upper: Tensor | None = None) -> Tensor:
         return _solve(self, q, upper)
 
+    def _landmarks(self, like: Tensor) -> Tensor:
+        return some_of(torch.cat([landmarks(c, like) for c in self.components]))
+
     def icdf(self, value: Tensor) -> Tensor:
         ref = self.logits
         q = as_like(value, ref)
@@ -730,11 +744,11 @@ def _marks(d: Any) -> _Marks:
         slack = 1e-6 * (last - first).detach()
         inside = [(m > first - slack) & (m < last + slack) for m in marks]
         marks = [torch.where(i, first, m) for i, m in zip(inside, marks, strict=True)] + [knots]
-    low, high = _limits(d)
     out, bounds = torch.cat(marks), []
+    low, high = limits(d, out)
     for bound, inside, near in ((low, torch.gt, q[1:3]), (high, torch.lt, q[[-2, -3]])):
         if bound is not None:
-            bound, jumps = as_like(bound, out), True
+            jumps = True
             out = torch.where(inside(out, bound), out, bound)
             with torch.no_grad():  # from the points with probabilities 0.01 and 0.05 beyond them
                 gap = (near - bound).abs().clamp_min(torch.finfo(out.dtype).tiny)
@@ -743,28 +757,6 @@ def _marks(d: Any) -> _Marks:
             if traced() or bool((k < 1.0).any()):
                 bounds.append((bound, k))
     return out.sort(0).values, jumps, bounds
-
-
-def _limits(d: Any) -> list[Any]:
-    """The bounds of the values of ``d``, ``None`` without one: those of a truncation and of its
-    base together, and of the image of a base."""
-    if isinstance(d, Truncated):
-        low, high = _limits(d.base)
-        return [_tighter(d.low, low, torch.maximum), _tighter(d.high, high, torch.minimum)]
-    if _is_transformed(d):
-        low, high = _limits(d.base_dist)
-        if low is not None or high is not None:
-            ends = (-math.inf if low is None else low, math.inf if high is None else high)
-            ends = [as_like(end, _ref(d)) for end in ends]
-            # The image of an infinite one takes no gradient, which would be NaN.
-            pushed = [
-                torch.where(
-                    end.isinf(), _push(d, end).detach(), _push(d, end.nan_to_num(1.0, 1.0, 1.0))
-                )
-                for end in ends
-            ]
-            return list(torch.stack(torch.broadcast_tensors(*pushed)).sort(0).values)
-    return list(_bounds(_constraint(d)))
 
 
 def _carried(d: Any, places: Callable[[Any], Tensor | None]) -> Tensor | None:
@@ -800,7 +792,7 @@ def _has_pole(d: Any) -> bool:
     """Whether ``d`` is the image of a law that has an end, and infinite there, as 1 / X at 0."""
     if not _is_image(d):
         return False
-    ends = [as_like(end, _ref(d)) for end in _limits(d.base_dist) if end is not None]
+    ends = [end for end in limits(d.base_dist, _ref(d)) if end is not None]
     return any(bool((_push(d, end).isinf() & ~end.isinf()).any()) for end in ends)
 
 
@@ -1257,7 +1249,17 @@ class Convolved(Distribution):
             y = y - loc
         return y.expand(torch.broadcast_shapes(y.shape, self.batch_shape))
 
+    def _blocks(self, value: Tensor) -> list[slice]:
+        """Slices of many values for each row: every value takes a few hundred nodes."""
+        if value.dim() <= len(self.batch_shape + self.event_shape) or traced():
+            return [slice(None)]
+        size = max(value[:1].numel(), self.batch_shape.numel())
+        return row_blocks(len(value), 512 * size)
+
     def _density(self, value: Tensor) -> Density:
+        if len(blocks := self._blocks(value)) > 1:
+            lp, inside = zip(*(self._density(value[b]) for b in blocks), strict=True)
+            return torch.cat(lp), None if inside[0] is None else torch.cat(inside)
         if not self._one_target:
             assert self.n_samples is not None
             e = _lean(self.noise).sample(torch.Size([self.n_samples]))
@@ -1283,18 +1285,21 @@ class Convolved(Distribution):
     def log_prob(self, value: Tensor) -> Tensor:
         return log_density(self, value)
 
-    def _log_tail(
-        self,
-        value: Tensor,
-        upper: bool,
-        parts: _Parts | None = None,
-        marks: list[_Marks] | None = None,
-    ) -> Tensor:
-        """``log F(value)``, or ``log(1 - F(value))`` if ``upper``."""
+    def _log_tail(self, value: Tensor, upper: bool, *parts: Any) -> Tensor:
+        return self._log_tails(value, *parts)[upper]
+
+    def _log_tails(
+        self, value: Tensor, parts: _Parts | None = None, marks: list[_Marks] | None = None
+    ) -> tuple[Tensor, Tensor]:
+        """``log F(value)`` and ``log(1 - F(value))``."""
         if self.event_shape:
             raise NotImplementedError("cdf is defined for a scalar event only")
-        (base, noise), moved = parts or self._parts()
+        (base, noise), moved = parts = parts or self._parts()
         marks = marks or [_marks_before(base), _marks(noise)]
+        if len(blocks := self._blocks(value)) > 1:
+            each = (self._log_tails(value[b], parts, marks) for b in blocks)
+            below, above = zip(*each, strict=True)
+            return torch.cat(below), torch.cat(above)
         y = self._value(value, moved)
         far = y.isinf()
         at_x, x, e, log_w, ends = self._rule(base, marks, torch.where(far, 0.0, y))
@@ -1312,8 +1317,9 @@ class Convolved(Distribution):
             return whole + torch.log1p(-torch.where(near, -math.inf, moved).exp().sum(0))
 
         low, high = tail(False), tail(True)
-        beyond = torch.where((y > 0) == upper, -math.inf, 0.0)
-        return torch.where(far, beyond, (high if upper else low) - torch.logaddexp(low, high))
+        total = torch.logaddexp(low, high)
+        below = torch.where(far, torch.where(y > 0.0, 0.0, -math.inf), low - total)
+        return below, torch.where(far, torch.where(y < 0.0, 0.0, -math.inf), high - total)
 
     def cdf(self, value: Tensor) -> Tensor:
         return self._log_tail(value, upper=False).exp()
@@ -1321,8 +1327,7 @@ class Convolved(Distribution):
     def _tail_quantile(self, q: Tensor, upper: Tensor | None = None) -> Tensor:
         parts = (base, noise), _ = self._parts()  # once for every step of the search
         marks = [_marks_before(base), _marks(noise)]
-        tail = functools.partial(self._log_tail, parts=parts, marks=marks)
-        return _solve(self, q, upper, tail)
+        return _solve(self, q, upper, lambda x, up: self._log_tail(x, up, parts, marks))
 
     def icdf(self, value: Tensor) -> Tensor:
         ref = _ref(self.base)
@@ -1624,8 +1629,15 @@ def _bounded_image(cls: type, dist: Any, low: _Bound, high: _Bound) -> Distribut
     by_row = isinstance(sign, Tensor)  # it may differ from row to row: both limits are needed
     if by_row:
         low, high = -math.inf if low is None else low, math.inf if high is None else high
+
+    def back(end: Tensor) -> Tensor:  # an infinite limit does not move: its slope would be NaN
+        with torch.no_grad():
+            far = origin(dist, end)
+        none = end.isinf()
+        return torch.where(none, far, origin(dist, torch.where(none, 0.0, end)))
+
     ends = [_bound(limit, dist) for limit in (low, high)]
-    a, b = (None if end is None else origin(dist, end) for end in ends)
+    a, b = (None if end is None else back(end) for end in ends)
     if by_row and a is not None and b is not None:
         a, b = torch.where(sign > 0, a, b), torch.where(sign > 0, b, a)
     elif not by_row and sign < 0:
@@ -1823,6 +1835,13 @@ def _draws_left(d: Any) -> tuple[Tensor, Tensor] | None:
     return (inside, left) if isinstance(d, Censored) else (x, left & (x == inside))
 
 
+def _log_tails(d: Distribution, x: Tensor, before: bool) -> tuple[Tensor, Tensor]:
+    """``log F(x)`` and ``log(1 - F(x))`` (see :func:`_log_tail`), which a sum finds together."""
+    if type(d) is Convolved:
+        return d._log_tails(x)
+    return _log_tail(d, x, False, before), _log_tail(d, x, True, before)
+
+
 def _tails(
     d: Distribution,
     low: Tensor | None,
@@ -1839,13 +1858,14 @@ def _tails(
     lo = torch.where(low.isinf(), torch.where(high.isinf(), 0.0, high - 1.0), low)
     hi = torch.where(high.isinf(), lo + 1.0, high)
 
-    def tail(end: Tensor, at: Tensor, upper: bool, before: bool) -> Tensor:
-        beyond = torch.where((end > 0) == upper, -math.inf, 0.0)
-        return torch.where(end.isinf(), beyond, _log_tail(d, at, upper, before))
+    def tails(end: Tensor, at: Tensor, before: bool) -> list[Tensor]:
+        beyond = (torch.where((end > 0) == upper, -math.inf, 0.0) for upper in (False, True))
+        within = _log_tails(d, at, before)
+        return [torch.where(end.isinf(), *t) for t in zip(beyond, within, strict=True)]
 
-    ends = (low, lo, before[0]), (high, hi, before[1])
-    below, above = ([tail(e, at, up, jump) for e, at, jump in ends] for up in (False, True))
-    return below[0], below[1], above[0], above[1]
+    below_low, above_low = tails(low, lo, before[0])
+    below_high, above_high = tails(high, hi, before[1])
+    return below_low, below_high, above_low, above_high
 
 
 def _log_interval_mass(
@@ -1886,6 +1906,10 @@ class Truncated(Integrated, _Bounded):
     def support(self) -> constraints.Constraint:  # type: ignore[override]
         """That of a base that counts, else the real line."""
         return cast(Any, self.base.support if is_discrete(self.base) else constraints.real)
+
+    def _limits(self, like: Tensor) -> list[Tensor | None]:
+        low, high = limits(self.base, like)
+        return [_tighter(self.low, low, torch.maximum), _tighter(self.high, high, torch.minimum)]
 
     @property
     def log_mass(self) -> Tensor:
@@ -1946,6 +1970,28 @@ class Truncated(Integrated, _Bounded):
         if type(self.base) is Empirical:
             return self._ranked(lambda n: (u * n).floor())
         return off_the_ends(self.base, self.icdf(u.clamp_min(torch.finfo(ref.dtype).tiny)))
+
+    def sample(self, sample_shape: _size = torch.Size()) -> Tensor:
+        """Draws of the base where its quantiles take a search: each is repeated until it lies
+        between the limits, or found by that search after 50 of them."""
+        with torch.no_grad():
+            base = _lean(self.base)
+            if type(base) is Empirical or has_quantiles(base) or traced() or not _apart(self):
+                return self.rsample(sample_shape)
+            axes, rows = len(self.batch_shape), self.batch_shape.numel()
+            x = base.sample(sample_shape).reshape(math.prod(sample_shape), rows)
+            law = _map_params(lambda t: t.reshape((rows,) + t.shape[axes:]), self)
+            i, j = (law._clamp(x) != x).nonzero(as_tuple=True)
+            law = _map_params(lambda t: t[j], law)  # one for each value beyond the limits
+            for _ in range(50):
+                if not len(i):
+                    break
+                x[i, j] = new = _lean(law.base).sample()
+                again = law._clamp(new) != new
+                i, j, law = _map_params(lambda t: t[again], (i, j, law))
+            for b in row_blocks(len(i), 512) if len(i) else []:
+                x[i[b], j[b]] = _map_params(lambda t: t[b], law).rsample()
+            return x.reshape(self._extended_shape(torch.Size(sample_shape)))
 
     def _core(self) -> tuple[Tensor, Tensor, Tensor, Tensor]:
         """For a Normal base, where the mass is: ``sign, mode, t0, t1`` with density proportional
@@ -2023,14 +2069,19 @@ def _standardized(d: _Bounded, y: Tensor) -> tuple[Tensor, Tensor, Tensor, Tenso
 @closed_form(Mixture)
 def _crps_mixture(d: Any, y: Tensor) -> Tensor:
     score = _crps_with_noise(d, y)
-    return _crps_with_draws(d, d.components, d.probs, y) if score is None else score
+    return _crps_with_draws(d.components, d.logits, y) if score is None else score
 
 
-def _crps_with_draws(d: Any, parts: Sequence[Distribution], w: Tensor, y: Tensor) -> Tensor:
-    """By quadrature, for draws among the ``parts`` of ``d`` without their bias, as for draws
-    alone: the square of a CDF from ``S`` of them is too large by ``F (1 - F) / S`` on average. The
-    CDF jumps at the draws, whose gradient the nodes do not see."""
-    score = crps_by_quadrature(d, y)
+def _crps_with_draws(parts: Sequence[Distribution], logits: Tensor, y: Tensor) -> Tensor:
+    """Of a mixture by quadrature, for draws among its ``parts`` without their bias, as for draws
+    alone: the square of a CDF from ``S`` of them is too large by ``F (1 - F) / S`` on average. Each
+    draw has its exact slope, where the quadrature may see several as one."""
+    fixed = [
+        Empirical(c.samples.detach(), validate_args=False) if isinstance(c, Empirical) else c
+        for c in parts
+    ]
+    d = Mixture(fixed, logits)
+    score, w = crps_by_quadrature(d, y), d.probs
     for k, c in enumerate(parts):
         if isinstance(c, Empirical):
             score = score - w[..., k].square() * half_difference(c) / c.n_samples
@@ -2336,6 +2387,7 @@ def _closed_condition(
     return None if fn is None else fn(dist, known, rest, y)
 
 
+@full_precision
 def condition(dist: Distribution, dims: int | Sequence[int], values: ArrayLike) -> Distribution:
     r"""Distribution of the other targets, once the targets ``dims`` are known.
 

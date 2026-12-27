@@ -29,7 +29,7 @@ from ..distributions.empirical import Empirical
 from ..distributions.intervals import _central
 from ..distributions.operators import _per_target, mixture
 from ..distributions.pytree import _reference_tensor, tree_map
-from ..utils.numerics import read, to_f64, to_tensor, traced
+from ..utils.numerics import full_precision, read, to_f64, to_tensor, traced
 from ..utils.validation import as_dist
 from . import _crossfit
 from . import _outputs as _out
@@ -140,6 +140,7 @@ class _Predictor(Shown):
         self._rows = (keys, ids)
         return self
 
+    @full_precision
     def __call__(
         self,
         pred: Prediction,
@@ -880,6 +881,7 @@ class CVPlus(Shown):
         self._rows = (keys, ids)
         return self
 
+    @full_precision
     def __call__(
         self, members: Prediction | Sequence[Prediction], *, dim: int | None = None
     ) -> Distribution:

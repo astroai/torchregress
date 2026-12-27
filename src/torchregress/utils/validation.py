@@ -6,7 +6,7 @@ from typing import Any, TypeVar
 import torch
 from torch.distributions import Distribution
 
-from .numerics import traced
+from .numerics import not_half, traced
 
 _Value = TypeVar("_Value", bound=float | torch.Tensor)
 
@@ -23,7 +23,7 @@ def as_dist(pred: Any, what: str) -> Distribution:
     pred = carrier(pred)
     if isinstance(pred, Distribution):
         _adopt(pred)
-        return pred
+        return not_half(pred)
     raise TypeError(
         f"{what} needs a torch.distributions.Distribution, got {type(pred).__name__}. For a "
         "Gaussian use torch.distributions.Normal(mean, std), for draws or quantiles "

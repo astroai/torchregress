@@ -13,11 +13,12 @@ from torch.distributions import Distribution
 from ..distributions._support import log_density, with_moments
 from ..distributions.operators import _alike, _per_row, mixture
 from ..distributions.pytree import _expanded, _lean
-from ..utils.numerics import as_float
+from ..utils.numerics import as_float, full_precision
 
 __all__ = ["risk_coverage_curve", "uncertainty_decomposition"]
 
 
+@full_precision
 def uncertainty_decomposition(
     components: Distribution | Sequence[Distribution],
     logits: Tensor | None = None,

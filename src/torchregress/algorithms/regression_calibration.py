@@ -12,6 +12,7 @@ from .._parameters import Shown
 from .._rows import not_fitted
 from ..distributions._special import _lower_factor
 from ..distributions._support import with_moments
+from ..utils.numerics import full_precision, learns
 from ..utils.validation import refuse_missing
 from ._noisy_inputs import noisy_rows
 
@@ -74,6 +75,7 @@ class RegressionCalibration(Shown):
         self.mean_: Tensor | None = None  # [D]
         self.covariance_: Tensor | None = None  # [D, D]
 
+    @learns
     def fit(self, x: Distribution) -> Self:
         """Estimate the mean and covariance of the clean inputs from noisy rows ``x``."""
         w, noise = noisy_rows(x, least=2)
@@ -99,6 +101,7 @@ class RegressionCalibration(Shown):
         self.mean_, self.covariance_ = mean, root @ root.T
         return self
 
+    @full_precision
     def __call__(self, x: Distribution) -> Normal | MultivariateNormal:
         """Distribution of the clean inputs of the rows ``x``."""
         if self.mean_ is None or self.covariance_ is None:

@@ -34,6 +34,7 @@ from ._elementary import log_density
 from ._special import (
     _both_tails,
     _box_cox,
+    _entrywise,
     _exp,
     _gumbel_log_tail,
     _lgamma_ratio,
@@ -123,17 +124,28 @@ class _Skewed(_Family):
     scale: Tensor
     alpha: Tensor
 
-    def _log_drop(self, more: Tensor, r2: Tensor) -> Tensor:
+    @staticmethod
+    def _log_drop(more: Tensor, r2: Tensor, *df: Tensor) -> Tensor:
         """``log S`` at the squared radius ``r2 + more``, less that at ``r2``."""
         raise NotImplementedError
 
-    def _reach(self, z2: Tensor, start2: Tensor, drop: float) -> Tensor:
+    @staticmethod
+    def _fall(r2: Tensor, *df: Tensor) -> tuple[Tensor, ...]:
+        """The slope of ``-2 log S`` along the squared radius, and of ``log S`` along ``df``."""
+        raise NotImplementedError
+
+    @staticmethod
+    def _reach(z2: Tensor, start2: Tensor, drop: float, *df: Tensor) -> Tensor:
         """By how much ``cosh(t)^2`` exceeds ``start2`` where the integrand is ``exp(-drop)`` of
         its first value, or less."""
         raise NotImplementedError
 
-    def _log_below(self, z: Tensor, alpha: Tensor) -> Tensor:
-        """``log F(z)`` for a standardized ``z <= 0``, by Gauss-Legendre rules."""
+    @classmethod
+    def _log_below(
+        cls, z: Tensor, alpha: Tensor, *df: Tensor, slopes: bool = False
+    ) -> tuple[Tensor, ...]:
+        """``log F(z)`` for a standardized ``z <= 0``, by Gauss-Legendre rules, and its slopes
+        along ``z``, ``alpha`` and ``df``."""
         m, drop = (64, 36.0) if z.dtype == torch.float64 else (24, 18.0)
         x, w = (as_like(v, z) for v in _gauss_legendre(m))
         x, w = (v.reshape((-1,) + (1,) * (z.dim() + 1)) for v in (x, w))
@@ -145,27 +157,41 @@ class _Skewed(_Family):
         z2 = z.square()
         r2 = z2 * cosh0.square()
         with torch.no_grad():
-            more = self._reach(z2, cosh0.square(), drop)
+            more = cls._reach(z2, cosh0.square(), drop, *df)
             ends = (sinh0.square() + more).sqrt() * cosh0 + (cosh0.square() + more).sqrt() * sinh0
             end = torch.asinh(more / ends)
         back = torch.minimum(torch.asinh(torch.where(alpha > 0, 0.0, -alpha)), end)
-        length, total = torch.stack([end, back]), torch.zeros_like(z)
+        length = torch.stack([end, back])
+        total = by_z = by_df = torch.zeros_like(z)
         size = _nodes_at_once(length)
         for nodes, weights in zip(x.split(size), w.split(size), strict=True):
             grown = torch.expm1(nodes * length)
             back = 1.0 / (1.0 + grown)
             sinh, cosh = 0.5 * grown * (1.0 + back), 0.5 * (1.0 + grown + back)
             more = sinh * ((1.0 + 2.0 * sinh0.square()) * sinh + 2.0 * sinh0 * cosh0 * cosh)
-            ratio = self._log_drop(z2 * more, r2).exp() / (cosh0 * cosh + sinh0 * sinh)
-            total = total + (weights * length * ratio).sum((0, 1))
-        return self._log_drop(r2, torch.zeros_like(r2)) + (total / math.pi).log()
+            cosh = cosh0 * cosh + sinh0 * sinh
+            each = weights * length * cls._log_drop(z2 * more, r2, *df).exp() / cosh
+            total = total + each.sum((0, 1))
+            if slopes:
+                fall = cls._fall(r2 + z2 * more, *df)
+                by_z = by_z + (each * cosh.square() * fall[0]).sum((0, 1))
+                by_df = by_df + sum((each * f).sum((0, 1)) for f in fall[1:])
+        zero = torch.zeros_like(r2)
+        first = cls._log_drop(r2, zero, *df)
+        out = first + (total / math.pi).log()
+        if not slopes:
+            return (out,)
+        one = 1.0 + alpha.square()
+        by_alpha = -(cls._log_drop(z2 * one, zero, *df) - out).exp() / (math.pi * one)
+        return out, -z * by_z / total, by_alpha, *(by_df / total for _ in df)
 
     def _log_tail(self, value: Tensor, upper: bool) -> Tensor:
         z, alpha = torch.broadcast_tensors((value - self.loc) / self.scale, self.alpha)
         z, alpha = (-z, -alpha) if upper else (z, alpha)
         flip, far = z > 0, z.isinf()
         z = torch.where(far, -1.0, torch.where(flip, -z, z))
-        out = self._log_below(z, torch.where(flip, -alpha, alpha))
+        df = [self.df.expand(z.shape)] if isinstance(self, SkewT) else []
+        out = _entrywise(self._log_below, z, torch.where(flip, -alpha, alpha), *df)
         out = torch.where(far, -math.inf, out)
         return torch.where(flip, _log1mexp(out), out)
 
@@ -227,10 +253,16 @@ class SkewNormal(_Skewed):
             + normal_log_cdf(self.alpha * z)
         )
 
-    def _log_drop(self, more: Tensor, r2: Tensor) -> Tensor:
+    @staticmethod
+    def _log_drop(more: Tensor, r2: Tensor, *df: Tensor) -> Tensor:
         return -0.5 * more
 
-    def _reach(self, z2: Tensor, start2: Tensor, drop: float) -> Tensor:
+    @staticmethod
+    def _fall(r2: Tensor, *df: Tensor) -> tuple[Tensor, ...]:
+        return (torch.ones_like(r2),)
+
+    @staticmethod
+    def _reach(z2: Tensor, start2: Tensor, drop: float, *df: Tensor) -> Tensor:
         return 2.0 * drop / z2
 
     def rsample(self, sample_shape: _size = torch.Size()) -> Tensor:
@@ -320,11 +352,18 @@ class SkewT(_Skewed):
         w = self.alpha * z * torch.sqrt((nu + 1.0) / (nu + z * z))
         return math.log(2.0) + log_t_pdf + _student_t_log_cdf_vec(w, nu + 1.0)
 
-    def _log_drop(self, more: Tensor, r2: Tensor) -> Tensor:
-        return -0.5 * self.df * torch.log1p(more / (self.df + r2))
+    @staticmethod
+    def _log_drop(more: Tensor, r2: Tensor, *df: Tensor) -> Tensor:
+        return -0.5 * df[0] * torch.log1p(more / (df[0] + r2))
 
-    def _reach(self, z2: Tensor, start2: Tensor, drop: float) -> Tensor:
-        return (self.df / z2 + start2) * torch.expm1(2.0 * drop / (self.df + 1.0))
+    @staticmethod
+    def _fall(r2: Tensor, *df: Tensor) -> tuple[Tensor, ...]:
+        q = r2 / df[0]
+        return 1.0 / (1.0 + q), 0.5 * (q / (1.0 + q) - torch.log1p(q))
+
+    @staticmethod
+    def _reach(z2: Tensor, start2: Tensor, drop: float, *df: Tensor) -> Tensor:
+        return (df[0] / z2 + start2) * torch.expm1(2.0 * drop / (df[0] + 1.0))
 
     def rsample(self, sample_shape: _size = torch.Size()) -> Tensor:
         shape = self._extended_shape(torch.Size(sample_shape))

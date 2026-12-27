@@ -62,6 +62,8 @@ class BSplineDensityBasis:
     The number of basis functions is ``n_basis = len(breakpoints) - 1 + degree``.
 
     Example:
+        >>> import torch
+        >>> from torchregress.utils import BSplineDensityBasis
         >>> basis = BSplineDensityBasis.from_uniform(0.0, 3.0, n_intervals=6)
         >>> basis.n_basis
         9

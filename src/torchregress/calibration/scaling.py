@@ -22,7 +22,7 @@ from ..distributions.empirical import Empirical, _LinearCDF
 from ..distributions.operators import _per_target
 from ..distributions.pytree import _map_params
 from ..metrics.distribution import crps
-from ..utils.numerics import lbfgs, median, to_f64, to_tensor
+from ..utils.numerics import full_precision, lbfgs, median, to_f64, to_tensor
 
 __all__ = ["VarianceTemperatureScaler"]
 
@@ -129,7 +129,6 @@ class VarianceTemperatureScaler(_Saved):
         self._rows: tuple[Tensor | None, Tensor | None] = (None, None)
 
     @records_fit
-    @torch.inference_mode(False)
     def fit(
         self,
         pred: Distribution,
@@ -259,6 +258,7 @@ class VarianceTemperatureScaler(_Saved):
         self._rows = row_keys(pred, y, rows)
         return self
 
+    @full_precision
     def __call__(self, pred: Distribution) -> Distribution:
         """The prediction with its new variance."""
         if self.temperature_ is None:

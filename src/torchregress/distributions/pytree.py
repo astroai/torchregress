@@ -53,7 +53,7 @@ from torch.distributions import Distribution
 from torch.types import _size
 
 from .._zuko import MonotonicRQSTransform
-from ..utils.numerics import matvec, row_blocks, to_tensor, traced
+from ..utils.numerics import matvec, not_half, row_blocks, to_tensor, traced
 from ..utils.validation import match_rows
 from ._support import (
     PARAMETRIC,
@@ -1004,7 +1004,7 @@ def _draw(d: Distribution, n: int, fn: Callable[[Tensor], Any] | None = None) ->
     sample = d.rsample if d.has_rsample and torch.is_grad_enabled() else d.sample
     parts = []
     for b in _draw_blocks(d, n):
-        draws = sample(torch.Size((b.stop - b.start,)))
+        draws = not_half(sample(torch.Size((b.stop - b.start,))))
         parts.append(draws if fn is None else fn(draws))
     return parts[0] if len(parts) == 1 else _map_params(lambda *t: torch.cat(t), *parts)
 

@@ -22,7 +22,7 @@ from ..distributions.empirical import Empirical, QuantileDistribution, _least_ga
 from ..distributions.masking import fill_masked
 from ..distributions.operators import _per_target
 from ..distributions.pytree import _reference_tensor
-from ..utils.numerics import row_blocks, to_f64, traced, work_dtype
+from ..utils.numerics import full_precision, row_blocks, to_f64, traced, work_dtype
 from ..utils.validation import as_dist, refuse_missing
 
 __all__ = ["BinnedPITCalibrator", "PITCalibrator"]
@@ -287,6 +287,7 @@ class PITCalibrator(_Saved):
         self._rows = row_keys(pred, y, rows)
         return self
 
+    @full_precision
     def __call__(self, pred: Distribution) -> Distribution:
         """The recalibrated distribution, with CDF ``G(F(y))`` for each target."""
         who = "PITCalibrator"
@@ -449,6 +450,7 @@ class BinnedPITCalibrator(_Saved):
             raise TypeError(f"{who} takes a scalar-event distribution")
         return math.prod(pred.batch_shape)
 
+    @full_precision
     def __call__(self, pred: Distribution, x: ArrayLike) -> Distribution:
         """The recalibrated distribution: CDF ``G_c(F(y))`` with each row's cell ``c``."""
         who = "BinnedPITCalibrator"

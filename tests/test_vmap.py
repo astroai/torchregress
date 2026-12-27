@@ -22,7 +22,6 @@ NO_VMAP = {
     "GroupDROLoss": "updates the weights of its groups in place",
     "RankSimLoss": "averages the rows of equal targets, whose number depends on the batch",
     "BinnedPITCalibrator": "takes the rows of each bin, whose number depends on the batch",
-    "concordance_index": "takes the rows whose event was seen",
     "stacking_weights": "stops when the weights have converged",
     "stacking_weights[crps]": "stops when the weights have converged",
     "report": "returns numbers",

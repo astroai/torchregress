@@ -304,16 +304,22 @@ def cv_plus(
     the model of its fold and its own score), the upper bound the ``ceil((1-alpha)(n+1))``-th
     smallest (Barber et al. 2021, eq. 6).
     """
+    folds = [k for k, q in enumerate(by_fold) if len(q)]
     n, m = sum(len(q) for q in by_fold), int(shape[0])
     tail = n + 1 - rank(n, alpha)
-    blocks = row_blocks(m, n * math.prod(shape[1:])) if splittable else [slice(0, m)]
+    steps = _search_steps(tail, len(folds))
+    search = 2 * len(folds) * len(steps) < n  # fewer bounds than there are candidates
+    ordered = [by_fold[k].sort(0, descending=True).values if search else by_fold[k] for k in folds]
+    size = (64 * len(folds) if search else n) * math.prod(shape[1:])
+    blocks = row_blocks(m, size) if splittable else [slice(0, m)]
 
     def of_block(rows: slice) -> tuple[Tensor, Tensor]:
         idx = None if len(blocks) == 1 else torch.arange(rows.start, rows.stop)
+        preds, here = [fold_pred(k, idx) for k in folds], rows.stop - rows.start
+        if search:
+            return _search(preds, ordered, steps, bounds, (here, *shape[1:]))
         parts = [
-            bounds(fold_pred(k, idx), q.unsqueeze(1).expand(-1, rows.stop - rows.start, -1))
-            for k, q in enumerate(by_fold)
-            if len(q)
+            bounds(pred, q.unsqueeze(1).expand(-1, here, -1)) for pred, q in zip(preds, ordered)
         ]
         below, above = (torch.cat(side) for side in zip(*parts))
         return (
@@ -323,6 +329,43 @@ def cv_plus(
 
     lowers, uppers = zip(*(of_block(rows) for rows in blocks))
     return torch.cat(lowers), torch.cat(uppers)
+
+
+def _search_steps(tail: int, k: int) -> list[int]:
+    """How many candidates each step of :func:`_search` passes; the last one is the bound."""
+    steps = []
+    while tail > 1:
+        steps.append(max(1, tail // k))
+        tail -= steps[-1]
+    return [*steps, 1]
+
+
+def _search(
+    preds: Sequence[Any],
+    scores: Sequence[Tensor],
+    steps: Sequence[int],
+    bounds: Callable[[Any, Tensor], tuple[Tensor, Tensor]],
+    shape: Sequence[int],
+) -> tuple[Tensor, Tensor]:
+    """The ``sum(steps)``-th outermost candidates on both sides, in few looks at the scores.
+
+    The sets are nested, so the candidates of a fold lie in the order of its ``scores``, here from
+    the largest on. When ``K`` folds each show their next ``s`` candidates and ``r >= K s`` are to
+    be passed, those of the fold whose ``s``-th one lies furthest out are all among the ``r``.
+    """
+    m, width = shape[0], math.prod(shape[1:])
+    passed = scores[0].new_zeros(len(scores), 2, m, width, dtype=torch.long)
+    for step in steps:
+        ends = []
+        for pred, q, done in zip(preds, scores, passed):
+            at = done + step - 1
+            near = q.expand(-1, width).gather(0, at.clamp(max=len(q) - 1).reshape(-1, width))
+            lower, upper = bounds(pred, near.reshape(at.shape))
+            end = torch.stack([lower[0], -upper[1]]).reshape(at.shape)
+            ends.append(torch.where(at < len(q), end, math.inf))
+        end, fold = torch.stack(ends).min(0)
+        passed = passed.scatter_add(0, fold[None], torch.full_like(fold, step)[None])
+    return end[0].reshape(shape), -end[1].reshape(shape)
 
 
 def splits_by_rows(pred: Any) -> bool:

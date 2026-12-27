@@ -15,6 +15,7 @@ import torch.utils._pytree as _pytree
 from torch import Tensor
 
 _F = TypeVar("_F", bound=Callable[..., Any])
+_T = TypeVar("_T")
 
 #: ``MAD_TO_SIGMA * MAD`` estimates the standard deviation of a normal sample: 1 / Phi^-1(3/4).
 MAD_TO_SIGMA = 1.482602218505602
@@ -35,63 +36,6 @@ def traced() -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Memory
-# ---------------------------------------------------------------------------
-
-_BLOCK = 1 << 22
-
-
-def row_blocks(n: int, size: int) -> list[slice]:
-    """Slices of ``n`` rows, for work that holds ``size`` numbers for each row: about four million
-    in one block, and one empty block for no rows."""
-    step = max(1, _BLOCK // max(1, size))
-    return [slice(i, min(i + step, n)) for i in range(0, max(n, 1), step)]
-
-
-def draws_first(t: Tensor, batch: torch.Size) -> Tensor:
-    """``t [*S, *batch]`` with one axis of draws, ``[M, *batch]``. ``reshape`` cannot tell ``M`` for
-    a batch without rows."""
-    return t.reshape(t.shape[: t.dim() - len(batch)].numel(), *batch)
-
-
-def _by_row(fn: Callable[[Tensor, Tensor], Tensor], a: Tensor, x: Tensor) -> Tensor:
-    """``fn(a, x)`` for ``a [*B, D, K]`` and ``x [*S, *B, D]``, the draws ``S`` of a row as the
-    columns of one matrix. Draw by draw, ``a @ x.unsqueeze(-1)`` copies ``a`` for each of them."""
-    shape = torch.broadcast_shapes(a.shape[:-1], x.shape)
-    split = len(shape) - a.dim() + 1
-    rows = shape[split:]  # [*B, D]
-    columns = x.expand(shape).reshape(math.prod(shape[:split]), *rows).movedim(0, -1)
-    return fn(a.expand(*rows, a.shape[-1]), columns).movedim(-1, 0).reshape(shape)
-
-
-def matvec(a: Tensor, x: Tensor) -> Tensor:
-    """``a x`` for matrices ``a [*B, D, D]`` and draws ``x [*S, *B, D]``."""
-    return _by_row(torch.matmul, a, x)
-
-
-def solve_root(root: Tensor, x: Tensor, *, upper: bool = False) -> Tensor:
-    """``root^-1 x`` for triangles ``root [*B, D, D]`` and draws ``x [*S, *B, D]``."""
-    return _by_row(partial(torch.linalg.solve_triangular, upper=upper), root, x)
-
-
-def project_out(q: Tensor, x: Tensor) -> Tensor:
-    """``x - q q^T x`` for orthonormal columns ``q [*B, D, K]`` and draws ``x [*S, *B, D]``."""
-    return _by_row(lambda q, x: x - q @ (q.mT @ x), q, x)
-
-
-def nearest_rows(x: Tensor, among: Tensor, k: int, *, skip_self: bool = False) -> Tensor:
-    """Indices ``[n, k]`` of the ``k`` rows of ``among`` nearest to each row of ``x``. With
-    ``skip_self``, ``x`` is ``among``, and no row is its own neighbour."""
-    parts = []
-    for rows in row_blocks(len(x), len(among)):
-        distance = torch.cdist(x[rows], among)
-        if skip_self:
-            distance.diagonal(rows.start).fill_(torch.inf)
-        parts.append(distance.topk(k, dim=1, largest=False).indices)
-    return torch.cat(parts)
-
-
-# ---------------------------------------------------------------------------
 # Precision
 # ---------------------------------------------------------------------------
 
@@ -99,9 +43,18 @@ def nearest_rows(x: Tensor, among: Tensor, k: int, *, skip_self: bool = False) -
 _HALF = (torch.float16, torch.bfloat16)
 
 
-def not_half(t: Any) -> Any:
-    """``t``, in float32 if it is a tensor of half precision."""
-    return t.float() if isinstance(t, Tensor) and t.dtype in _HALF else t
+def _tensors(value: Any) -> list[Tensor]:
+    return [t for t in _pytree.tree_leaves(value) if isinstance(t, Tensor)]
+
+
+def not_half(value: _T) -> _T:
+    """``value``, a tensor, a distribution or any nesting of them, with the tensors of half
+    precision in float32: a sum over many rows overflows or stalls in half precision."""
+    if not any(t.dtype in _HALF for t in _tensors(value)):
+        return value
+    from ..distributions.pytree import tree_map  # the package imports this module
+
+    return tree_map(lambda t: t.float() if isinstance(t, Tensor) and t.dtype in _HALF else t, value)
 
 
 def full_precision(fn: _F) -> _F:
@@ -112,10 +65,8 @@ def full_precision(fn: _F) -> _F:
 
     @functools.wraps(fn)
     def run(*args: Any, **kwargs: Any) -> Any:
-        leaves, tree = _pytree.tree_flatten((args, kwargs))
-        tensors = [t for t in leaves if isinstance(t, Tensor)]
-        if any(t.dtype in _HALF for t in tensors):
-            args, kwargs = _pytree.tree_unflatten([not_half(t) for t in leaves], tree)
+        args, kwargs = not_half((args, kwargs))
+        tensors = _tensors((args, kwargs))
         kind = tensors[0].device.type if tensors else "meta"
         if kind == "meta" or not torch.is_autocast_enabled(kind):
             return fn(*args, **kwargs)
@@ -123,6 +74,30 @@ def full_precision(fn: _F) -> _F:
             return fn(*args, **kwargs)
 
     return cast(_F, run)
+
+
+def own_gradients(fn: _F) -> _F:
+    """Decorate a function that computes gradients of its own. It does so under ``torch.no_grad``
+    and ``torch.inference_mode`` too, and does not see those behind its data: a model with the
+    features of a network would keep the graph of that network."""
+
+    def own(value: Any) -> Any:
+        if not isinstance(value, Tensor):
+            return value
+        return value.clone() if value.is_inference() else value.detach()
+
+    @functools.wraps(fn)
+    def run(*args: Any, **kwargs: Any) -> Any:
+        with torch.inference_mode(False), torch.enable_grad():
+            args, kwargs = _pytree.tree_map(own, (args, kwargs))
+            return fn(*args, **kwargs)
+
+    return cast(_F, run)
+
+
+def learns(fit: _F) -> _F:
+    """Decorate a ``fit``, with :func:`own_gradients` and in :func:`full_precision`."""
+    return own_gradients(full_precision(fit))
 
 
 def work_dtype(device: torch.device) -> torch.dtype:
@@ -192,9 +167,9 @@ def to_tensor(
 
 
 def as_float(x: Any) -> Tensor:
-    """``x`` as a floating tensor, keeping its precision, which for integers is double."""
+    """``x`` as a floating tensor: integers in double precision, half precision in single."""
     t = to_tensor(x)
-    return t if t.is_floating_point() else t.to(work_dtype(t.device))
+    return not_half(t) if t.is_floating_point() else t.to(work_dtype(t.device))
 
 
 def read(value: Any) -> Any:
@@ -245,6 +220,64 @@ def units_of(
     size = x.abs().amax(0)
     varies = spread > torch.finfo(x.dtype).eps * size
     return loc, torch.where(varies, spread, still * torch.where(size > 0, size, 1.0))
+
+
+# ---------------------------------------------------------------------------
+# Memory
+# ---------------------------------------------------------------------------
+
+_BLOCK = 1 << 22
+
+
+def row_blocks(n: int, size: int) -> list[slice]:
+    """Slices of ``n`` rows, for work that holds ``size`` numbers for each row: about four million
+    in one block, and one empty block for no rows."""
+    step = max(1, _BLOCK // max(1, size))
+    return [slice(i, min(i + step, n)) for i in range(0, max(n, 1), step)]
+
+
+def draws_first(t: Tensor, batch: torch.Size) -> Tensor:
+    """``t [*S, *batch]`` with one axis of draws, ``[M, *batch]``. ``reshape`` cannot tell ``M`` for
+    a batch without rows."""
+    return t.reshape(t.shape[: t.dim() - len(batch)].numel(), *batch)
+
+
+@full_precision
+def _by_row(fn: Callable[[Tensor, Tensor], Tensor], a: Tensor, x: Tensor) -> Tensor:
+    """``fn(a, x)`` for ``a [*B, D, K]`` and ``x [*S, *B, D]``, the draws ``S`` of a row as the
+    columns of one matrix. Draw by draw, ``a @ x.unsqueeze(-1)`` copies ``a`` for each of them."""
+    shape = torch.broadcast_shapes(a.shape[:-1], x.shape)
+    split = len(shape) - a.dim() + 1
+    rows = shape[split:]  # [*B, D]
+    columns = x.expand(shape).reshape(math.prod(shape[:split]), *rows).movedim(0, -1)
+    return fn(a.expand(*rows, a.shape[-1]), columns).movedim(-1, 0).reshape(shape)
+
+
+def matvec(a: Tensor, x: Tensor) -> Tensor:
+    """``a x`` for matrices ``a [*B, D, D]`` and draws ``x [*S, *B, D]``."""
+    return _by_row(torch.matmul, a, x)
+
+
+def solve_root(root: Tensor, x: Tensor, *, upper: bool = False) -> Tensor:
+    """``root^-1 x`` for triangles ``root [*B, D, D]`` and draws ``x [*S, *B, D]``."""
+    return _by_row(partial(torch.linalg.solve_triangular, upper=upper), root, x)
+
+
+def project_out(q: Tensor, x: Tensor) -> Tensor:
+    """``x - q q^T x`` for orthonormal columns ``q [*B, D, K]`` and draws ``x [*S, *B, D]``."""
+    return _by_row(lambda q, x: x - q @ (q.mT @ x), q, x)
+
+
+def nearest_rows(x: Tensor, among: Tensor, k: int, *, skip_self: bool = False) -> Tensor:
+    """Indices ``[n, k]`` of the ``k`` rows of ``among`` nearest to each row of ``x``. With
+    ``skip_self``, ``x`` is ``among``, and no row is its own neighbour."""
+    parts = []
+    for rows in row_blocks(len(x), len(among)):
+        distance = torch.cdist(x[rows], among)
+        if skip_self:
+            distance.diagonal(rows.start).fill_(torch.inf)
+        parts.append(distance.topk(k, dim=1, largest=False).indices)
+    return torch.cat(parts)
 
 
 # ---------------------------------------------------------------------------

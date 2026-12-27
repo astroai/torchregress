@@ -41,6 +41,7 @@ from torch.distributions import (
 from torchregress.distributions import Empirical, Histogram, QuantileDistribution
 from torchregress.distributions._support import is_a, log_density, with_moments
 from torchregress.distributions._univariate import _cdf_ends
+from torchregress.distributions.empirical import _one_row
 from torchregress.distributions.masking import match_target
 from torchregress.distributions.operators import (
     _covariance,
@@ -52,6 +53,7 @@ from torchregress.distributions.pytree import _draw
 from torchregress.utils.numerics import (
     as_float,
     as_like,
+    full_precision,
     row_blocks,
     traced,
     units_of,
@@ -339,8 +341,9 @@ def calibration_error(
     value = pit(pred, y_true)
     if levels is None:
         base = pred.base_dist if is_a(pred, Independent) else pred
-        shared = isinstance(base, QuantileDistribution) and base.levels.dim() == 1
-        levels = base.levels if shared else torch.linspace(0.05, 0.95, 19, dtype=torch.float64)
+        levels = _one_row(base.levels) if isinstance(base, QuantileDistribution) else None
+        if levels is None:
+            levels = torch.linspace(0.05, 0.95, 19, dtype=torch.float64)
     tau = _levels(levels, value)
     if not pred.event_shape:
         return (_share_below(value, tau, mask, weights) - tau).abs().mean()
@@ -606,6 +609,7 @@ def rank_pvalues(ranks: ArrayLike, n_samples: int, *, n_bins: int | None = None)
     return torch.special.gammaincc(dof, chi2 / 2.0).to(r)
 
 
+@full_precision
 def dependence_error(
     pred: Distribution, y_true: ArrayLike, /, *, n_samples: int = 256
 ) -> dict[str, Tensor]:

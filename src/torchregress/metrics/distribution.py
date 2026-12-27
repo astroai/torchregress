@@ -42,7 +42,14 @@ from torchregress.distributions._univariate import _quantile
 from torchregress.distributions.crps import ensemble_crps, exact_crps, mean_distance
 from torchregress.distributions.masking import match_target, observed_log_prob
 from torchregress.distributions.operators import _covariance, _per_target, _root
-from torchregress.utils.numerics import as_like, row_blocks, safe_cholesky, solve_root, to_tensor
+from torchregress.utils.numerics import (
+    as_like,
+    full_precision,
+    row_blocks,
+    safe_cholesky,
+    solve_root,
+    to_tensor,
+)
 from torchregress.utils.numerics import pinball as pinball_loss
 from torchregress.utils.reduction import by_row, effective_weights
 from torchregress.utils.validation import as_dist
@@ -101,6 +108,7 @@ def nll(
     return reduce_scores(score, mask=mask, weights=weights, reduction=reduction)
 
 
+@full_precision
 def crps(
     pred: Distribution,
     y_true: ArrayLike,
