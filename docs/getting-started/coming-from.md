@@ -22,7 +22,7 @@ and what trips people up.
 | `MLPRegressor().fit(X, y).predict(X)` | [`JointRegressor().fit(X, y).predict(X)`][torchregress.joint.JointRegressor], a distribution per row |
 | `HuberRegressor` | [`WeightedHuberLoss`][torchregress.losses.WeightedHuberLoss] in your training loop |
 | `GradientBoostingRegressor(loss="quantile")`, one model per level | [`MultiQuantileLoss(levels)`][torchregress.losses.MultiQuantileLoss], one network for all |
-| `GaussianProcessRegressor.predict(X, return_std=True)` | [`GaussianNLLLoss`][torchregress.losses.GaussianNLLLoss] for the noise, an [ensemble](../guide/ensembles.md) for the model |
+| `GaussianProcessRegressor.predict(X, return_std=True)` | [`JointRegressor("gp").fit(X, y).predict(X)`][torchregress.joint.JointRegressor], for one target or several |
 | `TransformedTargetRegressor` | train on `t.inv(y)`, predict with [`propagate(t, pred)`][torchregress.distributions.propagate] |
 | `IsotonicRegression` on held-out rows | [`IsotonicMeanCalibrator`][torchregress.calibration.IsotonicMeanCalibrator] |
 | a fitted estimator, plus intervals | [`ConformalRegressor(model)`][torchregress.estimators.ConformalRegressor]: arrays in, intervals out |

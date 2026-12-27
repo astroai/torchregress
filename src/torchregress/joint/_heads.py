@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from typing import Optional
 
 import torch
 from torch import Tensor, nn
@@ -14,15 +13,18 @@ from torch.types import _size
 from ..distributions.empirical import Empirical
 from ..distributions.flow import FlowDistribution
 from ..distributions.pytree import _register
+from ..distributions.student_t_mixture import StudentTMixture
 from ..losses.gaussian import LowRankGaussianLoss, MultivariateGaussianLoss
 from ..losses.mdn import MixtureDensityLoss
 from ..metrics.distribution import energy_score
 from ..models._residual import ResidualNetwork
 from ..models.flows import create_flow_model
-from ..utils.numerics import row_blocks
+from ..utils.numerics import lbfgs, median, row_blocks, to_f64, units_of
+from .dependence import GaussianCopula
 from .predictive import JointPredictive, as_joint
 
 VALIDATION_DRAWS = 16  # fixed draws per validation row for the energy head
+_TINY = 1e-12  # least variance of a target, over that of its values: a constant target has none
 
 
 class Head(nn.Module):
@@ -36,12 +38,12 @@ class Head(nn.Module):
     def predictive(self, x: Tensor) -> JointPredictive:
         return as_joint(self.distribution(x))
 
-    def loss(self, x: Tensor, y: Tensor, mask: Optional[Tensor]) -> Tensor:
+    def loss(self, x: Tensor, y: Tensor, mask: Tensor | None) -> Tensor:
         """Mean negative log density of the observed targets."""
         return -self.predictive(x).log_prob(y, mask).mean()
 
     def validation(
-        self, x: Tensor, y: Tensor, mask: Optional[Tensor], seed: int
+        self, x: Tensor, y: Tensor, mask: Tensor | None, seed: int
     ) -> Callable[[], Tensor]:
         """The loss on the validation rows, as a function of the current weights."""
         return lambda: self.loss(x, y, mask)
@@ -58,7 +60,7 @@ class GaussianHead(Head):
     supports_missing = True
 
     def __init__(
-        self, in_dim: int, d: int, hidden_dim: int, n_blocks: int, rank: Optional[int]
+        self, in_dim: int, d: int, hidden_dim: int, n_blocks: int, rank: int | None
     ) -> None:
         super().__init__()
         self.nll = (
@@ -78,7 +80,7 @@ class GaussianHead(Head):
     def distribution(self, x: Tensor) -> Distribution:
         return self.nll.distribution(self.net(x))
 
-    def loss(self, x: Tensor, y: Tensor, mask: Optional[Tensor]) -> Tensor:
+    def loss(self, x: Tensor, y: Tensor, mask: Tensor | None) -> Tensor:
         return self.nll(self.net(x), y, mask)
 
 
@@ -142,7 +144,146 @@ class FlowHead(Head):
         return FlowDistribution(self.flow, self.net(x))
 
 
-def masked_energy_score(draws: Tensor, y: Tensor, mask: Optional[Tensor]) -> Tensor:
+def robust_location_scale(y: Tensor, observed: Tensor) -> tuple[Tensor, Tensor]:
+    """Per-target median and 3 times the normalised MAD of the observed values ``[d]``, or 3
+    times their standard deviation where the MAD is zero (repeated values)."""
+    centre = median(y, 0, mask=observed)
+    mad = 1.4826 * median((y - centre).abs(), 0, mask=observed)
+    varies = mad > torch.finfo(y.dtype).eps * centre.abs()
+    return centre, 3.0 * torch.where(varies, mad, units_of(y, observed, still=1e-6)[1])
+
+
+def _student_errors(z: Tensor) -> tuple[float, Tensor, Tensor]:
+    """The centred Student-t of largest likelihood for the rows ``z [n, d]``: its degrees of
+    freedom, the root of its scale matrix ``[d, d]`` and the weight of each row ``[n, 1]``.
+
+    EM (Lange et al. 1989) for each of eight values of the degrees of freedom, all above two, so
+    that the variance is finite.
+    """
+    d = z.shape[1]
+    fits = []
+    weight = torch.ones_like(z[:, :1])
+    for df in (50.0, 20.0, 10.0, 7.0, 5.0, 4.0, 3.0, 2.5):
+        for _ in range(10):
+            rows = weight.sqrt() * z
+            spread = rows.square().mean(0).sqrt()
+            spread = torch.where(spread > 0, spread, 1.0)  # a constant target has no errors
+            root = spread.unsqueeze(1) * GaussianCopula().fit(rows).predictive(1).scale_tril[0]
+            distance = torch.linalg.solve_triangular(root, z.mT, upper=False).square().sum(0)
+            weight = ((df + d) / (df + distance)).unsqueeze(1)
+        law = StudentTMixture(z.new_zeros(1), z.new_zeros(1, d), scale_tril=root[None], df=df)
+        fits.append((float(law.log_prob(z).mean()), df, root, weight))
+    _, df, root, weight = max(fits, key=lambda fit: fit[0])
+    return df, root, weight
+
+
+class GaussianProcessHead(Head):
+    r"""Exact Gaussian process regression with Student-t errors, for a few thousand rows at most.
+
+    Each target is a constant, a linear trend and a smooth function (Mat\'ern 5/2, one length
+    per feature) with the covariance
+
+    .. math::
+        \operatorname{Cov}\big(f_j(x), f_j(x')\big) = \sigma_j^2 \Big[1 + a\, \frac{x^\top x'}{p}
+        + \Big(1 + r + \frac{r^2}{3}\Big) e^{-r}\Big],
+        \qquad r^2 = 5 \sum_{k=1}^p \frac{(x_k - x'_k)^2}{\ell_k^2},
+
+    plus errors of variance :math:`\lambda_j \sigma_j^2 / w_i` in row :math:`i`.  The targets
+    share :math:`a` and the lengths.  These maximise the marginal likelihood, with :math:`w = 1`
+    and each target clamped to three robust standard deviations about its median, times a
+    log-normal prior on each length around :math:`\sqrt p`.  Then :math:`\lambda_j` and
+    :math:`\sigma_j` maximise the leave-one-out log score of their target (Rasmussen and Williams
+    2006, section 5.4.2), a multivariate Student-t is fitted to the leave-one-out residuals, and
+    the weights :math:`w_i` it gives to the rows enter the next of three rounds.  A glitch of a
+    sensor then does not bend the functions around it.
+
+    All but the lengths is in closed form, and in double precision: the coefficients of a
+    function that is known almost without noise are large.  ``y`` must be complete; the predicted
+    law also scores rows with missing targets.
+    """
+
+    supports_missing = True
+
+    def __init__(self, x: Tensor, y: Tensor) -> None:
+        super().__init__()
+        self.x, y = to_f64(x), to_f64(y)
+        self.loc, self.scale = units_of(y)
+        y = (y - self.loc) / self.scale
+        center, reach = robust_location_scale(y, torch.ones_like(y, dtype=torch.bool))
+        near = y.clamp(center - reach, center + reach)
+        *lengths, self.trend, _ = self._search(near[:, y.any(0)])  # a constant target has no say
+        self.lengths = torch.stack(lengths)
+        signal = self._covariance(self.x, self.lengths, self.trend)
+        weight = torch.ones_like(y[:, :1])
+        for _ in range(3):
+            residuals = self._solve(signal, y, weight)
+            self.df, self.root, weight = _student_errors(residuals)
+
+    def _search(self, y: Tensor) -> Tensor:
+        """The lengths, the trend and one noise that maximise the marginal likelihood."""
+        (n, p), d = self.x.shape, y.shape[1]
+        centre = 0.5 * math.log(p)
+
+        def loss(theta: Tensor) -> Tensor:
+            *_, trend, noise = theta.exp()
+            covariance = self._covariance(self.x, theta[:p].exp(), trend)
+            root = torch.linalg.cholesky_ex(covariance + torch.diag((noise + 1e-6).expand(n)))[0]
+            size = torch.linalg.solve_triangular(root, y, upper=False).square().mean(0)
+            prior = ((theta[:p] - centre) / 0.7).square().sum()
+            prior = prior + ((theta[p:] - start[p:]) / 3.0).square().sum()
+            fit = n * size.clamp(min=_TINY).log().sum() + prior
+            return (0.5 * fit + d * root.diagonal().log().sum()) / (n * max(d, 1))
+
+        start = torch.tensor([centre] * p + [0.0, -2.0]).to(self.x)
+        return lbfgs(loss, start, max_iter=50, tolerance_grad=1e-5, tolerance_change=1e-7).exp()
+
+    def _covariance(self, x: Tensor, lengths: Tensor, trend: Tensor) -> Tensor:
+        """Covariance ``[m, n]`` of the functions at ``x [m, p]`` and at the training rows, for a
+        target of size 1."""
+        a, b = x / lengths, self.x / lengths
+        square = a.square().sum(1, keepdim=True) + b.square().sum(1) - 2.0 * a @ b.mT
+        r = (5.0 * square).clamp(min=1e-30).sqrt()  # not zero, where the root has no slope
+        smooth = (1.0 + r + r.square() / 3.0) * torch.exp(-r)
+        return 1.0 + trend / x.shape[1] * x @ self.x.mT + smooth
+
+    def _solve(self, signal: Tensor, y: Tensor, weight: Tensor) -> Tensor:
+        """The noise, the size and the coefficients of each target for errors of variance ``noise /
+        weight``.  Returns the leave-one-out residuals ``[n, d]``, in units of the spread that the
+        model predicts for a row of weight 1."""
+        half = weight.sqrt()
+        values, vectors = torch.linalg.eigh(half * signal * half.mT)
+        noise = torch.logspace(-6.0, 3.0, 28).to(values)
+        # The inverse of ``half signal half + noise``, for each noise: its eigenvalues and its
+        # diagonal [n, 28], and its product with the targets [n, 28, d].
+        inverse = 1.0 / (values.clamp(min=0.0).unsqueeze(1) + noise)
+        diagonal = vectors.square() @ inverse
+        solved = torch.einsum("ik,kl,kj->ilj", vectors, inverse, vectors.mT @ (half * y))
+        size = (solved.square() / diagonal.unsqueeze(2)).mean(0).clamp(min=_TINY)
+        best = (diagonal.log().mean(0).unsqueeze(1) - size.log()).argmax(0)
+        targets = torch.arange(y.shape[1], device=best.device)
+        solved, diagonal = solved[:, best, targets], diagonal[:, best]
+        self.noise, self.size, self.inverse = noise[best], size[best, targets], inverse[:, best]
+        self.coefficients, self.vectors = half * solved, half * vectors
+        around = (1.0 / diagonal - self.noise).clamp(min=0.0) / weight + self.noise
+        return solved / (half * diagonal) / (self.size * around).sqrt()
+
+    def _moments(self, x: Tensor) -> tuple[Tensor, Tensor]:
+        """Center and spread ``[m, d]`` of the targets at ``x [m, p]``."""
+        covariance = self._covariance(x, self.lengths, self.trend)
+        known = (covariance @ self.vectors).square() @ self.inverse
+        variance = (2.0 + self.trend * x.square().mean(1)).unsqueeze(1) - known
+        spread = (self.size * (variance.clamp(min=0.0) + self.noise)).sqrt()
+        return self.loc + self.scale * (covariance @ self.coefficients), self.scale * spread
+
+    def distribution(self, x: Tensor) -> StudentTMixture:
+        blocks = [self._moments(to_f64(x[rows])) for rows in row_blocks(len(x), len(self.x))]
+        center, spread = (torch.cat(parts).unsqueeze(1) for parts in zip(*blocks))
+        root = spread.unsqueeze(-1) * self.root
+        logits = x.new_zeros(len(x), 1)
+        return StudentTMixture(logits, center.to(x), scale_tril=root.to(x), df=self.df)
+
+
+def masked_energy_score(draws: Tensor, y: Tensor, mask: Tensor | None) -> Tensor:
     r"""Energy score of each row, ``draws [n, m, d]``, ``y [n, d]`` -> ``[n]``.
 
     .. math::
@@ -187,7 +328,7 @@ class EnergyHead(Head):
         """Draws ``[n, s, d]`` for features ``x [n, p]`` and noise ``eps [n, s, k]``."""
         return self.net(x.unsqueeze(1).expand(-1, eps.shape[1], -1), eps.to(x))  # type: ignore[no-any-return]
 
-    def _noise(self, x: Tensor, n_draws: int, seed: Optional[int] = None) -> Tensor:
+    def _noise(self, x: Tensor, n_draws: int, seed: int | None = None) -> Tensor:
         shape = (x.shape[0], n_draws, self.noise_dim)
         if seed is None:
             return torch.randn(shape, device=x.device, dtype=x.dtype)
@@ -204,17 +345,17 @@ class EnergyHead(Head):
     def predictive(self, x: Tensor) -> JointPredictive:
         return _GeneratedJoint(self, x)
 
-    def _mean_score(self, x: Tensor, y: Tensor, mask: Optional[Tensor], eps: Tensor) -> Tensor:
+    def _mean_score(self, x: Tensor, y: Tensor, mask: Tensor | None, eps: Tensor) -> Tensor:
         """Mean energy score over the rows with an observed target, for given noise."""
         es = masked_energy_score(self.generate(x, eps), y, mask)
         return es.mean() if mask is None else es.sum() / mask.any(-1).sum().clamp_min(1)
 
-    def loss(self, x: Tensor, y: Tensor, mask: Optional[Tensor]) -> Tensor:
+    def loss(self, x: Tensor, y: Tensor, mask: Tensor | None) -> Tensor:
         """Mean energy score of the observed targets, ``n_draws`` fresh draws per row."""
         return self._mean_score(x, y, mask, self._noise(x, self.n_draws))
 
     def validation(
-        self, x: Tensor, y: Tensor, mask: Optional[Tensor], seed: int
+        self, x: Tensor, y: Tensor, mask: Tensor | None, seed: int
     ) -> Callable[[], Tensor]:
         eps = self._noise(x, VALIDATION_DRAWS, seed)  # epochs are compared on the same draws
         return lambda: self._mean_score(x, y, mask, eps)

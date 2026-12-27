@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Literal, Optional, Union
+from typing import Any, Literal
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import Distribution, Independent
 
@@ -22,16 +23,14 @@ from ..distributions.masking import fill_masked
 from ..distributions.operators import _per_target
 from ..distributions.pytree import _reference_tensor
 from ..utils.numerics import row_blocks, to_f64, traced, work_dtype
-from ..utils.validation import as_dist
+from ..utils.validation import as_dist, refuse_missing
 
 __all__ = ["BinnedPITCalibrator", "PITCalibrator"]
 
-_Knots = Union[int, None, Literal["all"]]
+_Knots = int | Literal["all"] | None
 
 
-def _univariate(
-    dist: Distribution, n_samples: int, who: str
-) -> tuple[Distribution, Optional[Tensor]]:
+def _univariate(dist: Distribution, n_samples: int, who: str) -> tuple[Distribution, Tensor | None]:
     """The marginals of ``dist`` as one univariate distribution, and draws
     ``[S, *batch, *event]`` of it where those have no density in closed form."""
     if len(as_dist(dist, who).event_shape) > 1:
@@ -102,8 +101,7 @@ def _fit_maps(
     and is negative for a missing element."""
     base, draws = _univariate(dist, n_samples, who)
     y = target_like(y, base.batch_shape, _reference_tensor(base).device, who)
-    if bool((torch.isnan(y) & (cell >= 0)).any()):
-        raise ValueError(f"{who}: y holds NaN; drop those rows, or mask missing targets")
+    refuse_missing(who, "y", y, cell >= 0)
     y = fill_masked(base, y, cell >= 0)
     if draws is None:
         low, high = _score_ends(base, y, wide=True)
@@ -258,20 +256,25 @@ class PITCalibrator(_Saved):
     def __post_init__(self) -> None:
         _check_knots(self.n_knots)
         self.maps_: tuple[_Spline, ...] = ()
-        self._rows: tuple[Optional[Tensor], Optional[Tensor]] = (None, None)
+        self._rows: tuple[Tensor | None, Tensor | None] = (None, None)
 
     @records_fit
     def fit(
         self,
         pred: Distribution,
-        y: Tensor,
-        mask: Optional[Tensor] = None,
+        y: ArrayLike,
+        mask: ArrayLike | None = None,
         *,
-        rows: Optional[Tensor] = None,
-    ) -> "PITCalibrator":
-        """Fit the maps on held-out rows: predictions, targets ``y`` of shape
-        ``batch + event`` and an optional ``mask`` of that shape, ``True`` for observed targets.
-        ``rows`` are optional integer ids, for the check that conformal predictors make."""
+        rows: ArrayLike | None = None,
+    ) -> PITCalibrator:
+        """Fit the maps on held-out rows.
+
+        Args:
+            pred: Their predictions, any distribution with a CDF for each target.
+            y: Their targets, ``batch_shape + event_shape``.
+            mask: ``True`` for observed targets.
+            rows: Integer ids of the rows, for the check that conformal predictors make.
+        """
         who = "PITCalibrator.fit"
         shape = as_dist(pred, who).batch_shape + pred.event_shape
         y = target_like(y, shape, _reference_tensor(pred).device, who)
@@ -345,7 +348,7 @@ class BinnedPITCalibrator(_Saved):
         Springer.
     """
 
-    n_bins: Union[int, tuple[int, ...]] = 5
+    n_bins: int | tuple[int, ...] = 5
     min_count: int = 100
     nested: bool = False
     n_knots: _Knots = None
@@ -355,20 +358,20 @@ class BinnedPITCalibrator(_Saved):
         _check_knots(self.n_knots)
         self.edges_: tuple[Tensor, ...] = ()
         self.maps_: tuple[_Spline, ...] = ()
-        self._rows: tuple[Optional[Tensor], Optional[Tensor]] = (None, None)
+        self._rows: tuple[Tensor | None, Tensor | None] = (None, None)
 
     @staticmethod
-    def _columns(x: Tensor) -> Tensor:
+    def _columns(x: ArrayLike) -> Tensor:
         c = to_f64(x).detach()
         if c.ndim == 1:
             c = c[:, None]
         if c.ndim != 2:
-            raise ValueError(f"x must be [n] or [n, d], got {tuple(x.shape)}")
+            raise ValueError(f"x must be [n] or [n, d], got {tuple(c.shape)}")
         if not traced() and not torch.isfinite(c).all():
             raise ValueError("x must be finite")
         return c
 
-    def cells(self, x: Tensor) -> Tensor:
+    def cells(self, x: ArrayLike) -> Tensor:
         """Cell index of each row, in ``[0, prod(n_bins))``."""
         if not self.edges_:
             raise not_fitted(self, "fit(pred, y, x)")
@@ -390,13 +393,19 @@ class BinnedPITCalibrator(_Saved):
     def fit(
         self,
         pred: Distribution,
-        y: Tensor,
-        x: Tensor,
+        y: ArrayLike,
+        x: ArrayLike,
         *,
-        rows: Optional[Tensor] = None,
-    ) -> "BinnedPITCalibrator":
-        """Fit the cells and one map per cell on held-out rows. ``rows`` are optional integer
-        ids, for the check that conformal predictors make."""
+        rows: ArrayLike | None = None,
+    ) -> BinnedPITCalibrator:
+        """Fit the cells and one map per cell on held-out rows.
+
+        Args:
+            pred: Their predictions, one target per row.
+            y: Their targets.
+            x: What the cells depend on, one row each: features, or the predicted spread.
+            rows: Integer ids of the rows, for the check that conformal predictors make.
+        """
         who = "BinnedPITCalibrator.fit"
         n = self._n_rows(pred, who)
         y = target_like(y, pred.batch_shape, _reference_tensor(pred).device, who)
@@ -440,7 +449,7 @@ class BinnedPITCalibrator(_Saved):
             raise TypeError(f"{who} takes a scalar-event distribution")
         return math.prod(pred.batch_shape)
 
-    def __call__(self, pred: Distribution, x: Tensor) -> Distribution:
+    def __call__(self, pred: Distribution, x: ArrayLike) -> Distribution:
         """The recalibrated distribution: CDF ``G_c(F(y))`` with each row's cell ``c``."""
         who = "BinnedPITCalibrator"
         n = self._n_rows(pred, who)

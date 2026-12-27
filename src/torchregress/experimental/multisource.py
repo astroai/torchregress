@@ -187,6 +187,18 @@ class RelativeSurveySplineHead(_SplineBase):
     each output dimension. Entries with zero weight are unavailable; they are
     zeroed rather than presented as calibrated estimates.
 
+    Args:
+        knots: Full knot vector of each input's spline, nondecreasing, with ``degree + 1`` equal
+            knots at both ends.
+        weights: Weight of each source in the zero sum, ``[sources, outputs]``; zero for a source
+            that does not measure an output.
+        degree: Degree of the splines.
+        input_center: Centre of each input; the splines act on ``(x - center) / scale``.
+        input_scale: Scale of each input.
+        output_scale: Scale of each output.
+        boundary: ``"constant"``, ``"linear"`` or ``"error"``: what happens to inputs outside the
+            knots.
+
     Examples:
         >>> import torch
         >>> from torchregress.experimental.multisource import RelativeSurveySplineHead
@@ -258,6 +270,16 @@ class RelativeSurveySplineHead(_SplineBase):
 class CommonScaleSplineHead(_SplineBase):
     """Unconstrained common correction: only fit with independent anchors.
 
+    Args:
+        knots: Full knot vector of each input's spline, nondecreasing, with ``degree + 1`` equal
+            knots at both ends.
+        degree: Degree of the splines.
+        input_center: Centre of each input; the splines act on ``(x - center) / scale``.
+        input_scale: Scale of each input.
+        output_scale: Scale of each output.
+        boundary: ``"constant"``, ``"linear"`` or ``"error"``: what happens to inputs outside the
+            knots.
+
     Examples:
         >>> import torch
         >>> from torchregress.experimental.multisource import CommonScaleSplineHead
@@ -305,6 +327,18 @@ class CommonScaleSplineHead(_SplineBase):
 
 class ConditionBiasHead(_SplineBase):
     """Quality-conditioned source biases exactly zero at source reference q.
+
+    Args:
+        knots: Full knot vector of each input's spline, nondecreasing, with ``degree + 1`` equal
+            knots at both ends.
+        reference_conditions: Conditions of each source at which its bias is zero, ``[sources,
+            conditions]``.
+        degree: Degree of the splines.
+        input_center: Centre of each input; the splines act on ``(x - center) / scale``.
+        input_scale: Scale of each input.
+        output_scale: Scale of each output.
+        boundary: ``"constant"``, ``"linear"`` or ``"error"``: what happens to inputs outside the
+            knots.
 
     Examples:
         >>> import torch

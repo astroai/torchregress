@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import math
 import warnings
 from typing import Any
 
@@ -310,6 +311,14 @@ def test_copula_reads_a_covariance_like_the_gaussian_loss() -> None:
     want = MultivariateGaussianLoss(4, min_std=loss.min_scale).distribution(out)
     got = loss.distribution(raw).base_dist
     torch.testing.assert_close((got.loc, got.scale_tril), (want.loc, want.scale_tril))
+
+
+def test_copula_keeps_the_spreads_of_an_unusual_row_sane() -> None:
+    loss, raw = _copula(8, 20, spline=1.0)
+    raw = raw.detach().float()
+    for size in (1.0, 10.0, 1e3, 1e5):
+        spread = loss.distribution(size * raw).base_dist.stddev
+        assert spread.max() < loss.bound * (1 + 8 * math.log1p(size)) and spread.isfinite().all()
 
 
 def test_copula_integrates_a_missing_target_out() -> None:

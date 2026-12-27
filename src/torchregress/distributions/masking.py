@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 import torch
 from torch import Tensor
@@ -18,7 +18,8 @@ from torch.distributions import (
 )
 
 from ..utils.numerics import as_like, traced
-from ..utils.validation import match_rows, match_shape
+from ..utils.reduction import align
+from ..utils.validation import match_rows
 from ._special import _low_rank_terms, _observed_terms
 from ._support import (
     Density,
@@ -51,8 +52,13 @@ def match_target(dist: Distribution, target: Any) -> Tensor:
     or dropped when that is the only difference, and one prediction, without an axis of rows or
     with one of size one, scores the targets of any number of rows.
     """
-    ref = dist.samples if isinstance(dist, Empirical) else _reference_tensor(dist)
-    return match_rows(as_like(target, ref), dist.batch_shape + dist.event_shape)
+    draws = isinstance(dist, Empirical)
+    ref = dist.samples if draws else _reference_tensor(dist)
+    try:
+        return match_rows(as_like(target, ref), dist.batch_shape + dist.event_shape)
+    except ValueError as error:
+        hint = "; an Empirical has its draws on the first axis, or on that of sample_dim="
+        raise ValueError(f"{error}{hint if draws else ''}") from None
 
 
 def fill_masked(dist: Distribution, target: Tensor, mask: Tensor) -> Tensor:
@@ -87,8 +93,8 @@ def _observed_gaussian(
 
 
 def observed_log_prob(
-    dist: Distribution, target: Tensor, mask: Optional[Tensor] = None, *, strict: bool = True
-) -> tuple[Tensor, Optional[Tensor]]:
+    dist: Distribution, target: Tensor, mask: Tensor | None = None, *, strict: bool = True
+) -> tuple[Tensor, Tensor | None]:
     """Log density of the observed entries of ``target``.
 
     Args:
@@ -115,11 +121,10 @@ def observed_log_prob(
         return _checked(dist, density(dist, target), strict), None
     mask = mask.to(dtype=torch.bool, device=target.device)
     n_event = len(dist.event_shape)
-    if n_event == 0:
-        mask = match_shape(mask, target.shape) if mask.dim() >= target.dim() else mask
     if n_event == 0 or mask.dim() == len(dist.batch_shape):
-        entries = mask.reshape(mask.shape + (1,) * (target.dim() - mask.dim()))
-        return _checked(dist, density(dist, fill_masked(dist, target, entries)), strict), mask
+        entries = align(mask, target, "mask")
+        lp = _checked(dist, density(dist, fill_masked(dist, target, entries)), strict)
+        return lp, mask if n_event else entries
     if mask.shape != target.shape:
         raise ValueError(
             f"mask shape {tuple(mask.shape)} must match target {tuple(target.shape)} "

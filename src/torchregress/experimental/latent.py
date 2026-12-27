@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, NamedTuple, Optional, Union, cast
+from typing import Any, NamedTuple, cast
 
 import numpy as np
 import torch
@@ -94,7 +94,7 @@ def _by_row(law: Distribution) -> Distribution:
     return marginal(law, 0) if law.event_shape == (1,) else law
 
 
-def _normals(law: Distribution) -> Optional[_Normals]:
+def _normals(law: Distribution) -> _Normals | None:
     """``law`` as normal distributions: its components, its draws (without width) or its bins (with
     half of their width as standard deviation). ``None`` if it has none of these."""
     if isinstance(law, StudentTMixture):
@@ -177,7 +177,7 @@ def _measured(laws: _Normals, design: Tensor, value: Tensor, std: Tensor, seen: 
 
 
 def _read(
-    label: Union[Tensor, Distribution], shape: tuple[int, int], like: Tensor
+    label: Tensor | Distribution, shape: tuple[int, int], like: Tensor
 ) -> tuple[_Normals, Tensor, bool]:
     """A label of ``shape`` ``(N, K)`` as normal distributions, which targets ``[N, K]`` it holds
     (NaN stands for none), and whether the errors of its targets are correlated.
@@ -231,7 +231,7 @@ class _Report(NamedTuple):
     value: Tensor  # [N, J, K]
     std: Tensor  # [N, J, K]
     seen: Tensor  # [N, K]
-    log_split: Optional[Tensor]  # [N, 2]: that it is right, and that it is wrong and says this
+    log_split: Tensor | None  # [N, 2]: that it is right, and that it is wrong and says this
 
     def given(self, laws: _Normals) -> _Normals:
         """``laws`` of ``y`` given this report; each weight is multiplied by its density."""
@@ -295,14 +295,14 @@ class LabelSource(nn.Module):
     def __init__(
         self,
         *,
-        targets: Union[int, Sequence[int]] = 0,
-        bias: Union[bool, nn.Module] = True,
+        targets: int | Sequence[int] = 0,
+        bias: bool | nn.Module = True,
         slope: bool = False,
-        scatter: Optional[float] = 0.1,
-        outliers: Optional[Distribution] = None,
-        outlier_rate: Union[float, nn.Module] = 0.02,
-        interim_prior: Optional[Normal] = None,
-        selection: Optional[Callable[[Tensor], Tensor]] = None,
+        scatter: float | None = 0.1,
+        outliers: Distribution | None = None,
+        outlier_rate: float | nn.Module = 0.02,
+        interim_prior: Normal | None = None,
+        selection: Callable[[Tensor], Tensor] | None = None,
     ) -> None:
         super().__init__()
         self.targets = (targets,) if isinstance(targets, int) else tuple(targets)
@@ -316,7 +316,7 @@ class LabelSource(nn.Module):
             if not 0 < rate < 1:
                 raise ValueError("outlier_rate must lie in (0, 1)")
             rate = nn.Parameter(torch.tensor(math.log(rate / (1 - rate))))
-        self.bias: Union[nn.Module, nn.Parameter, None] = None
+        self.bias: nn.Module | nn.Parameter | None = None
         if bias is not False:
             self.bias = nn.Parameter(torch.zeros(k)) if bias is True else bias
         self.log_slope = nn.Parameter(torch.zeros(k)) if slope else None
@@ -346,7 +346,7 @@ class LabelSource(nn.Module):
             raise AttributeError("the rate depends on the context: call outlier_logit(context)")
         return torch.zeros(()) if self.outlier_logit is None else self.outlier_logit.sigmoid()
 
-    def _of(self, part: Any, context: Optional[Tensor], like: Tensor) -> Tensor:
+    def _of(self, part: Any, context: Tensor | None, like: Tensor) -> Tensor:
         """A learned constant, or the output of a module for the context."""
         if isinstance(part, nn.Module):
             if context is None:
@@ -354,7 +354,7 @@ class LabelSource(nn.Module):
             part = part(context)
         return part.to(like)
 
-    def _calibration(self, context: Optional[Tensor], like: Tensor) -> tuple[Tensor, ...]:
+    def _calibration(self, context: Tensor | None, like: Tensor) -> tuple[Tensor, ...]:
         """Offsets ``[N or 1, K]``, factors ``[K]`` and squared scatters ``[K]``."""
         k = len(self.targets)
         bias = torch.zeros(k) if self.bias is None else self.bias
@@ -366,8 +366,8 @@ class LabelSource(nn.Module):
         self,
         pred: Distribution,
         *,
-        noise_std: Union[Tensor, float] = 0.0,
-        context: Optional[Tensor] = None,
+        noise_std: Tensor | float = 0.0,
+        context: Tensor | None = None,
     ) -> Distribution:
         r"""The distribution of the reports of rows whose true label follows ``pred``.
 
@@ -401,8 +401,8 @@ class LabelSource(nn.Module):
 
     def _report(
         self,
-        label: Union[Tensor, Distribution],
-        context: Optional[Tensor],
+        label: Tensor | Distribution,
+        context: Tensor | None,
         like: Tensor,
         wrong: bool,
     ) -> _Report:
@@ -513,8 +513,8 @@ class LatentLabelLoss(BaseLoss):
         ... })
         >>> nan = float("nan")
         >>> labels = {
-        ...     "precise": Normal(torch.tensor([0.1, nan, nan]), 0.05),
-        ...     "cheap": Normal(torch.tensor([0.4, 0.3, nan]), 0.3),
+        ...     "precise": Normal(torch.tensor([0.1, nan, nan]), 0.05, validate_args=False),
+        ...     "cheap": Normal(torch.tensor([0.4, 0.3, nan]), 0.3, validate_args=False),
         ... }
         >>> pred = Normal(torch.zeros(3, requires_grad=True), 1.0)
         >>> loss_fn(pred, labels).backward()
@@ -564,10 +564,10 @@ class LatentLabelLoss(BaseLoss):
         self,
         y_pred: Distribution,
         target: Any,
-        in_parent: Optional[Mapping[str, Tensor]],
-        context: Optional[Tensor],
+        in_parent: Mapping[str, Tensor] | None,
+        context: Tensor | None,
         *,
-        wrong: Optional[str] = None,
+        wrong: str | None = None,
         weights_only: bool = True,
     ) -> tuple[_Normals, dict[str, Tensor]]:
         """The true labels given all reports, with the likelihood of a row as the sum of its
@@ -600,7 +600,7 @@ class LatentLabelLoss(BaseLoss):
         laws: _Normals,
         labelled: Mapping[str, Tensor],
         in_parent: Mapping[str, Tensor],
-        context: Optional[Tensor],
+        context: Tensor | None,
         weights_only: bool,
     ) -> _Normals:
         """``laws`` given the rows that each source has chosen: each weight times the chance of
@@ -640,12 +640,12 @@ class LatentLabelLoss(BaseLoss):
     def forward(  # type: ignore[override]
         self,
         y_pred: Distribution,
-        target: Mapping[str, Union[Tensor, Distribution]],
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        target: Mapping[str, Tensor | Distribution],
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
         *,
-        in_parent: Optional[Mapping[str, Tensor]] = None,
-        context: Optional[Tensor] = None,
+        in_parent: Mapping[str, Tensor] | None = None,
+        context: Tensor | None = None,
     ) -> Tensor:
         laws, _ = self._given(y_pred, target, in_parent, context)
         return self._reduce(-laws.log_w.logsumexp(1), mask, weights)
@@ -655,10 +655,10 @@ class LatentLabelLoss(BaseLoss):
     def posterior(
         self,
         y_pred: Distribution,
-        target: Mapping[str, Union[Tensor, Distribution]],
+        target: Mapping[str, Tensor | Distribution],
         *,
-        in_parent: Optional[Mapping[str, Tensor]] = None,
-        context: Optional[Tensor] = None,
+        in_parent: Mapping[str, Tensor] | None = None,
+        context: Tensor | None = None,
     ) -> Distribution:
         """The distribution of the true label of each row given the prediction and all its labels: a
         mixture of normal distributions, in the layout of ``y_pred``.
@@ -681,10 +681,10 @@ class LatentLabelLoss(BaseLoss):
     def outlier_probability(
         self,
         y_pred: Distribution,
-        target: Mapping[str, Union[Tensor, Distribution]],
+        target: Mapping[str, Tensor | Distribution],
         *,
-        in_parent: Optional[Mapping[str, Tensor]] = None,
-        context: Optional[Tensor] = None,
+        in_parent: Mapping[str, Tensor] | None = None,
+        context: Tensor | None = None,
     ) -> dict[str, Tensor]:
         """For each source with ``outliers``, the probability ``[N]`` that its label is wrong,
         given the prediction and all the labels; NaN where it has none."""
@@ -710,6 +710,11 @@ def jacobian_rows(physics: PhysicsFn, theta: Tensor, context: Tensor | None = No
 
     Uses ``D`` forward-mode products (:func:`torch.func.jvp`), so the cost is
     ``D`` forward passes and the result stays differentiable in ``theta``.
+
+    Args:
+        physics: Function of the parameters (and of the context) that treats each row on its own.
+        theta: Parameters, ``[N, D]``.
+        context: Second argument of ``physics``, one row each, if it takes one.
     """
 
     def f(t: Tensor) -> Tensor:
@@ -725,7 +730,15 @@ def jacobian_rows(physics: PhysicsFn, theta: Tensor, context: Tensor | None = No
 
 @dataclass(frozen=True)
 class ForwardComponents:
-    """``prediction = physics + residual``; ``residual_parallel`` is what was projected out."""
+    """Parts of a forward model: ``prediction = physics + residual``.
+
+    Attributes:
+        prediction: The sum, ``[N, P]``.
+        physics: Output of the physical model, ``[N, P]``.
+        residual: What the network adds, orthogonal to the columns of ``jacobian``.
+        residual_parallel: What was projected out of it, ``[N, P]``.
+        jacobian: Derivatives of ``physics`` by the parameters, ``[N, P, D]``.
+    """
 
     prediction: Tensor
     physics: Tensor

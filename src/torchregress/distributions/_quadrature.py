@@ -1,19 +1,22 @@
-r"""The CRPS and the moments of a univariate distribution, from its CDF (private).
+r"""The CRPS and the moments of a univariate distribution, from its CDF, and the distribution of
+one target of a joint density once the others are known (private).
 
-Both are integrals of the probability beyond a value, or of its square, over the values. As a CDF
-never decreases, a panel between two values bounds its own error, so the panels can be halved where
-that matters: in the gaps of a mixture, or in a heavy tail.
+The CRPS and the moments are integrals of the probability beyond a value, or of its square, over the
+values. As a CDF never decreases, a panel between two values bounds its own error, so the panels can
+be halved where that matters: in the gaps of a mixture, or in a heavy tail.
 """
 
 from __future__ import annotations
 
 import math
-from typing import Any, Callable, Optional
+from collections.abc import Callable
+from contextlib import nullcontext
+from typing import Any
 
 import torch
 from torch import Tensor
 
-from ..utils.numerics import normal_log_cdf, row_blocks, traced, work_dtype
+from ..utils.numerics import normal_log_cdf, row_blocks, seeded, traced, work_dtype
 from ._support import (
     _is_transformed,
     _push,
@@ -21,11 +24,13 @@ from ._support import (
     counts,
     is_discrete,
     jumps,
+    log_density,
     nearest,
     origin,
 )
 from ._univariate import _cdf, _cdf_ends, _from_normal_scores, _quantile, landmarks
-from .pytree import _map_params, _reference_tensor
+from .empirical import Histogram
+from .pytree import _draw, _map_params, _reference_tensor
 
 #: The inner nodes of the Lobatto rule of four nodes, from either end of a panel.
 _NODE = 0.5 - 0.5 / math.sqrt(5.0)
@@ -102,7 +107,7 @@ def _ends(dist: Any, at: Tensor) -> tuple[Tensor, Tensor, Tensor]:
     return index, area, at + far * beyond
 
 
-def _rule(dist: Any, y: Optional[Tensor] = None) -> tuple[Tensor, Tensor, Tensor, Tensor, Tensor]:
+def _rule(dist: Any, y: Tensor | None = None) -> tuple[Tensor, Tensor, Tensor, Tensor, Tensor]:
     r"""``y`` (or the median) and, for the integral of the squared (or the plain) probability beyond
     a value over the values of ``dist``: nodes ``[4, P, *shape]``, weights, the probabilities, which
     are ``F`` below ``y`` and ``1 - F`` above it, and which panels are above.
@@ -218,3 +223,57 @@ def _rule(dist: Any, y: Optional[Tensor] = None) -> tuple[Tensor, Tensor, Tensor
     weight = weight * (value(t).diff(dim=0).abs() / torch.where(total > 0, total, 1.0))
     x = 0.5 * (x + after)
     return centre, x, weight, tail, x > centre  # not `above` where a map decreases
+
+
+@torch.no_grad()
+def along(dist: Any, known: list[int], j: int, y: Tensor) -> Histogram:
+    """The law of target ``j`` of a joint density once the others, ``known``, are ``y [*batch, k]``:
+    a histogram of the density along that target, without gradients.
+
+    Its first bins are narrow near the median of the target and wide far out. Four rounds then look
+    for the peaks, and 512 more bins follow the density that they found.
+    """
+    order = [[*known, j].index(i) for i in range(len(known) + 1)]
+
+    def log_p(t: Tensor) -> Tensor:
+        points = torch.cat([y.expand(*t.shape, -1), t.unsqueeze(-1)], dim=-1)[..., order]
+        blocks = row_blocks(len(t), 64 * t[0].numel())
+        return torch.cat([log_density(dist, points[b]) for b in blocks])
+
+    with nullcontext() if traced() else seeded(0):
+        low, mid, high = _draw(dist, 64)[..., j].sort(dim=0)[0][[10, 32, 53]].to(y)
+    info, axes = torch.finfo(y.dtype), (...,) + (None,) * mid.dim()
+    spread = torch.maximum(0.5 * (high - low), info.eps * mid.abs()).clamp_min(info.tiny)
+    grid = torch.linspace(-9.0, 9.0, 128, dtype=y.dtype, device=y.device).sinh()
+    first = t = mid + spread * grid[axes]
+    p = log_p(t)
+    for _ in range(4):
+        new = _follow(t, p, 96, deep=500.0)
+        t, places = torch.cat([t, new]).sort(dim=0)
+        p = torch.cat([p, log_p(new)]).gather(0, places)
+    t = torch.cat([first, _follow(t, p, 512, deep=25.0)]).sort(dim=0)[0]
+    return Histogram(t.movedim(0, -1), _between(t, log_p(t)).movedim(0, -1), validate_args=False)
+
+
+def _follow(t: Tensor, p: Tensor, n: int, deep: float) -> Tensor:
+    """``n`` values for a density with logarithm ``p`` at the sorted nodes ``t``: half of them where
+    it has its mass, half where its logarithm changes, down to ``deep`` below the peak."""
+    rise = (p - p.amax(0)).clamp_min(-deep).diff(dim=0).abs()
+    beside = torch.cat([rise[:1], rise, rise[-1:]])  # a peak may hide between two slopes
+    rise = torch.stack([beside[:-2], rise, beside[2:]]).amax(0)
+    mass = _between(t, p)
+    share = mass / mass.sum(0) + rise / rise.sum(0).clamp_min(torch.finfo(p.dtype).tiny)
+    bins = Histogram(t.movedim(0, -1), share.movedim(0, -1), validate_args=False)
+    level = (torch.arange(n, dtype=t.dtype, device=t.device) + 0.5) / n
+    return bins.icdf(level[(...,) + (None,) * (t.dim() - 1)].expand(-1, *t.shape[1:]))
+
+
+def _between(t: Tensor, p: Tensor) -> Tensor:
+    """The mass between neighbouring nodes ``t`` of a density whose logarithm ``p`` is linear
+    between them, up to one factor for each row."""
+    p = (p - p.amax(0)).clamp_min(-1e6)  # -inf outside the support has no differences
+    step = p.diff(dim=0).abs()
+    large = step > 1e-3
+    safe = torch.where(large, step, 1.0)
+    mean = torch.where(large, -torch.expm1(-safe) / safe, 1.0 - 0.5 * step)
+    return t.diff(dim=0) * torch.maximum(p[1:], p[:-1]).exp() * mean

@@ -20,6 +20,8 @@ the true conditional distribution when the family contains it. Choosing a
 family is choosing a noise model: a fixed-variance Gaussian gives the mean
 squared error, a fixed-scale Laplace the mean absolute error.
 
+![Densities of a Gaussian, a Student-t, a mixture, a log-normal and a Poisson law](../assets/math/families.png){ width="861" }
+
 ## Gaussian
 
 <a id="gaussian-nll"></a>
@@ -266,9 +268,12 @@ A density trained by least squares, with a network of any form. A velocity field
 <a id="eq-flow-matching"></a>
 
 $$
+\begin{gathered}
 \ell = \frac1d \big\lVert v_\theta(y_t, t, x) - (y - y_0) \big\rVert^2,
-\qquad y_t = (1 - t)\, y_0 + t\, y,
-\quad y_0 \sim \N(0, I), \ t \sim \operatorname{Uniform}(0, 1) .
+\\[0.3em]
+y_t = (1 - t)\, y_0 + t\, y,
+\quad y_0 \sim \N(0, I), \quad t \sim \operatorname{Uniform}(0, 1) .
+\end{gathered}
 \tag{L14}
 $$
 

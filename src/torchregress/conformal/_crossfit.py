@@ -19,18 +19,17 @@ from __future__ import annotations
 
 import copy
 import math
-from typing import Any, Callable, Optional, Sequence, Union
+from collections.abc import Callable, Sequence
+from typing import Any
 
 import torch
 from torch import Tensor
 from torch.distributions import Distribution
 
-from .._rows import _FIT, Provenance, Step, provenance
+from .._rows import _FIT, Prediction, Provenance, Step, provenance
 from ..distributions.pytree import tree_map
 from ..utils.numerics import row_blocks, to_tensor
 from ._thresholds import rank
-
-Prediction = Union[Distribution, Tensor]
 
 
 def n_rows(pred: Any) -> int:
@@ -81,7 +80,7 @@ def take_rows(pred: Any, idx: Tensor) -> Any:
     return out
 
 
-def take_arg(value: Any, idx: Optional[Tensor], n: int) -> Any:
+def take_arg(value: Any, idx: Tensor | None, n: int) -> Any:
     """Rows ``idx`` of a per-row argument (a tensor with ``n`` rows); other arguments as they
     are."""
     if idx is not None and isinstance(value, Tensor) and value.dim() and value.shape[0] == n:
@@ -89,7 +88,7 @@ def take_arg(value: Any, idx: Optional[Tensor], n: int) -> Any:
     return value
 
 
-def _match(fitted: Tensor, ours: Tensor) -> tuple[Optional[Tensor], int]:
+def _match(fitted: Tensor, ours: Tensor) -> tuple[Tensor | None, int]:
     """Where each of ``ours`` sits among ``fitted`` (equal values matched in order, so
     repeated rows pair one to one), and how many of ``ours`` are there.
 
@@ -119,7 +118,7 @@ def _key(step: Step) -> tuple[int, int]:
     return (id(step.obj), id(step.fit))
 
 
-def _through(prov: Provenance, chain: Sequence[Any], idx: Optional[Tensor]) -> Any:
+def _through(prov: Provenance, chain: Sequence[Any], idx: Tensor | None) -> Any:
     """Rows ``idx`` (all when ``None``) of the base of ``prov`` through ``chain``, with
     the call arguments of the steps of ``prov``."""
     out = prov.base if idx is None else take_rows(prov.base, idx)
@@ -136,13 +135,13 @@ class CrossFit:
     def __init__(
         self,
         pred: Prediction,
-        keys: Optional[Tensor],
-        ids: Optional[Tensor],
+        keys: Tensor | None,
+        ids: Tensor | None,
         folds: Tensor,
         who: str,
     ) -> None:
         prov = provenance(pred)
-        self.prov: Optional[Provenance] = prov  # the calibration rows, until freeze()
+        self.prov: Provenance | None = prov  # the calibration rows, until freeze()
         self.steps: tuple[Step, ...] = prov.steps
         self.folds = folds
         self.k = int(folds.max()) + 1
@@ -150,10 +149,10 @@ class CrossFit:
         self._keys, self._ids = keys, ids
         # Caches of the fit, keyed by the identity of a step's object and fit record
         # (kept alive by ``steps``); ``freeze`` replaces them by the fold chains.
-        self._positions: dict[tuple[int, int], Optional[Tensor]] = {}
+        self._positions: dict[tuple[int, int], Tensor | None] = {}
         self._needs: dict[tuple[int, int], bool] = {}
         self._versions: list[dict[tuple[int, int], Any]] = [{} for _ in range(self.k)]
-        self._chains: Optional[list[list[Any]]] = None
+        self._chains: list[list[Any]] | None = None
         self.active = any(self._needs_refit(s) for s in self.steps)
 
     def __deepcopy__(self, memo: dict) -> CrossFit:
@@ -161,7 +160,7 @@ class CrossFit:
 
     # -- which steps are refitted --------------------------------------------
 
-    def _position(self, step: Step) -> Optional[Tensor]:
+    def _position(self, step: Step) -> Tensor | None:
         """Positions of the conformal rows among the rows ``step`` was fitted on, or
         ``None`` when it saw none of them."""
         key = _key(step)
@@ -183,7 +182,7 @@ class CrossFit:
                 f"{self.who}: cannot match these rows with the rows {name} was fitted "
                 "on; pass rows= ids to both fits"
             )
-        pos: Optional[Tensor] = None
+        pos: Tensor | None = None
         if mine is not None and theirs is not None:
             pos, count = _match(theirs, mine)
             if count and rec is None:
@@ -247,7 +246,7 @@ class CrossFit:
             versions[key] = fresh
         return versions[key]
 
-    def apply(self, prov: Provenance, k: int, idx: Optional[Tensor] = None) -> Any:
+    def apply(self, prov: Provenance, k: int, idx: Tensor | None = None) -> Any:
         """Rows ``idx`` (all when ``None``) of the base of ``prov`` through the fold-``k``
         versions of its steps (refitting them as needed, during the fit)."""
         chain = [self.version(step, k) for step in prov.steps]
@@ -263,7 +262,7 @@ class CrossFit:
         self.steps = tuple(Step(step.obj, step.fit, {}) for step in self.steps)
         self.prov = None
 
-    def predict(self, prov: Provenance, k: int, idx: Optional[Tensor] = None) -> Any:
+    def predict(self, prov: Provenance, k: int, idx: Tensor | None = None) -> Any:
         """Rows ``idx`` of a new prediction through the fold-``k`` chain (after
         :meth:`check_chain`): each step's call arguments come from ``prov``."""
         assert self._chains is not None, "freeze() the fit first"
@@ -288,7 +287,7 @@ class CrossFit:
 
 
 def cv_plus(
-    fold_pred: Callable[[int, Optional[Tensor]], Any],
+    fold_pred: Callable[[int, Tensor | None], Any],
     shape: Sequence[int],
     by_fold: Sequence[Tensor],
     alpha: float,

@@ -2,21 +2,24 @@
 
 The docstrings use the reST of PyTorch and SciPy (``:math:``, ``.. math::``, ``:class:``, simple
 tables), which reads well in ``help()``. This griffe extension, named in ``zensical.toml``, turns
-them into the Markdown of the site when mkdocstrings loads the package. ``gen_api_pages.py`` uses
+them into the Markdown of the site when mkdocstrings loads the package. It also writes out the type
+aliases in the signatures: a reader cannot look up ``_Bound``. ``gen_api_pages.py`` uses
 :func:`inline` for its tables.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import textwrap
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
 import griffe
 
 _RULE = re.compile(r"\s*=+( +=+)+\s*")
 _SECTIONS = {"Example:": "Examples:", "Reference:": "References:"}
+_TYPES = {"Callable", "Literal", "tuple"}
 
 
 def inline(text: str, names: Mapping[str, str]) -> str:
@@ -123,14 +126,26 @@ def to_markdown(text: str, names: Mapping[str, str]) -> str:
     return inline("\n".join(out), names)
 
 
+def _is_type_alias(value: Any) -> bool:
+    """Whether a module assigns a type, as in ``Edges = Tensor | Sequence[float]``."""
+    if isinstance(value, griffe.ExprBinOp):
+        return value.operator == "|"
+    return isinstance(value, griffe.ExprSubscript) and str(value.left) in _TYPES
+
+
 class DocstringMarkdown(griffe.Extension):
-    """Convert every docstring once the package is loaded."""
+    """Convert every docstring and signature once the package is loaded."""
 
     def __init__(self) -> None:
         self.names: dict[str, str] = {}
+        self.types: dict[str, griffe.Expr] = {}
 
     def on_package(self, *, pkg: griffe.Module, **kwargs: Any) -> None:
-        """Learn the public names, then convert."""
+        """Learn the public names and the type aliases, then convert."""
+        for module in self._modules(pkg):
+            for member in module.members.values():
+                if not member.is_alias and member.is_attribute and _is_type_alias(member.value):
+                    self.types[member.path] = member.value
         for module in pkg.modules.values():
             self.names[module.path] = module.path
             for name in module.exports or ():
@@ -138,10 +153,35 @@ class DocstringMarkdown(griffe.Extension):
                 self.names[str(name)] = self.names[path] = path
         self._convert(pkg)
 
+    def _modules(self, module: griffe.Module) -> Iterator[griffe.Module]:
+        yield module
+        for inner in module.modules.values():
+            yield from self._modules(inner)
+
     def _convert(self, obj: Any) -> None:
         if obj.is_alias:
             return
         if obj.docstring:
             obj.docstring.value = to_markdown(obj.docstring.value, self.names)
+        if obj.is_function:
+            obj.returns = self._written_out(obj.returns)
+            for parameter in obj.parameters:
+                parameter.annotation = self._written_out(parameter.annotation)
+        elif obj.is_attribute:
+            obj.annotation = self._written_out(obj.annotation)
         for member in obj.members.values():
             self._convert(member)
+
+    def _written_out(self, value: Any) -> Any:
+        """An annotation with the type aliases of the package replaced by their values."""
+        if isinstance(value, griffe.ExprName):
+            alias = self.types.get(value.canonical_path)
+            return value if alias is None else self._written_out(alias)
+        if isinstance(value, griffe.Expr):
+            parts = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
+            return dataclasses.replace(
+                value, **{name: self._written_out(part) for name, part in parts.items()}
+            )
+        if isinstance(value, Sequence) and not isinstance(value, str):
+            return [self._written_out(part) for part in value]
+        return value

@@ -9,6 +9,7 @@ from enum import IntEnum
 from types import MappingProxyType
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import Distribution
 
@@ -424,13 +425,13 @@ class _Family:
 @full_precision
 def batched_iteratively_reweighted_fit(
     problem: BatchedIRLSProblem,
-    initial_theta: Tensor,
-    target: Tensor,
-    precision: Tensor,
-    mask: Tensor | None = None,
+    initial_theta: ArrayLike,
+    target: ArrayLike,
+    precision: ArrayLike,
+    mask: ArrayLike | None = None,
     config: BatchedIRLSFitConfig | None = None,
     *,
-    initial_weights: Tensor | None = None,
+    initial_weights: ArrayLike | None = None,
 ) -> BatchedIRLSFitResult:
     r"""Fit many independent rows under a Student-t or another robust likelihood.
 

@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, Optional, Union
 
 import torch
 import torch.nn.functional as F
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import Distribution
 
@@ -19,10 +19,10 @@ __all__ = ["risk_coverage_curve", "uncertainty_decomposition"]
 
 
 def uncertainty_decomposition(
-    components: Union[Distribution, Sequence[Distribution]],
-    logits: Optional[Tensor] = None,
+    components: Distribution | Sequence[Distribution],
+    logits: Tensor | None = None,
     *,
-    dim: Optional[int] = None,
+    dim: int | None = None,
     measure: str = "variance",
     n_samples: int = 256,
 ) -> dict[str, Tensor]:
@@ -107,7 +107,7 @@ def uncertainty_decomposition(
     }
 
 
-def _member_weights(logits: Optional[Tensor], values: Tensor) -> Tensor:
+def _member_weights(logits: Tensor | None, values: Tensor) -> Tensor:
     """Weights of the members, broadcastable to ``values [K, *batch, ...]``."""
     if logits is None:
         return torch.full_like(values, 1.0 / values.shape[0])
@@ -117,9 +117,9 @@ def _member_weights(logits: Optional[Tensor], values: Tensor) -> Tensor:
 
 
 def _entropies(
-    components: Union[Distribution, Sequence[Distribution]],
-    logits: Optional[Tensor],
-    dim: Optional[int],
+    components: Distribution | Sequence[Distribution],
+    logits: Tensor | None,
+    dim: int | None,
     axis: int,
     n_samples: int,
 ) -> dict[str, Tensor]:
@@ -142,7 +142,7 @@ def _entropies(
 
 
 def risk_coverage_curve(
-    risk: Any, uncertainty: Any, /, *, n_points: int = 100
+    risk: ArrayLike, uncertainty: ArrayLike, /, *, n_points: int = 100
 ) -> dict[str, Tensor]:
     r"""Mean risk of the rows a model keeps when it rejects its most uncertain ones.
 

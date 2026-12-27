@@ -6,7 +6,8 @@ icon: lucide/download
 
 ```bash
 pip install torchregress
-pip install "torchregress[viz]"   # with matplotlib, for the plots
+pip install "torchregress[viz]"       # with matplotlib, for the plots
+pip install scikit-learn statsmodels  # for the data of the quick start and the examples
 ```
 
 torchregress needs Python 3.12 or newer and PyTorch 2.13 or newer. For a specific CUDA version,

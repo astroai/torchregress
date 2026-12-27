@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, Optional
+from typing import Any
 
 from torch import nn
 
@@ -35,7 +35,7 @@ def create_flow_model(
     *,
     n_transforms: int = 5,
     hidden_dims: Sequence[int] = (64, 64),
-    bound: Optional[float] = None,
+    bound: float | None = None,
     **kwargs: Any,
 ) -> nn.Module:
     r"""A flow over ``n_targets`` targets given a context, such as the output of a network.

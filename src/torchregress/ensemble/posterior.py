@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 import torch
 from torch import Tensor, nn
@@ -45,7 +45,7 @@ def posterior_predictive(
     x: Tensor,
     head: Head,
     *,
-    posterior: Optional[Distribution] = None,
+    posterior: Distribution | None = None,
     n_samples: int = 50,
     linearize: bool = False,
 ) -> Distribution:
@@ -161,7 +161,7 @@ def laplace(
     x: Tensor,
     head: Head,
     *,
-    prior_precision: Optional[float] = None,
+    prior_precision: float | None = None,
     n_samples: int = 64,
 ) -> MultivariateNormal:
     r"""Gaussian posterior over the weights of a trained network, from the curvature.
@@ -250,7 +250,7 @@ def laplace(
         else float(prior_precision)
     )
     factor = _lower_factor(vectors * (eigenvalues + delta).rsqrt())
-    return MultivariateNormal(weights, scale_tril=factor.to(weights))
+    return MultivariateNormal(weights, scale_tril=factor.to(weights), validate_args=False)
 
 
 def _output_information(head: Head, out: Tensor, n_samples: int) -> Tensor:
@@ -388,7 +388,8 @@ class SWAG(nn.Module):
         k = min(n, self.rank)
         factor = self.deviations[:k].T / math.sqrt(2.0 * (k - 1))
         diagonal = (self.squares / (2.0 * n)).clamp_min(1e-30)
-        return LowRankMultivariateNormal(cast(Tensor, self.mean), factor, diagonal)
+        mean = cast(Tensor, self.mean)
+        return LowRankMultivariateNormal(mean, factor, diagonal, validate_args=False)
 
     def extra_repr(self) -> str:
         return f"rank={self.rank}"

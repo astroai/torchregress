@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
 import torch
 import torch.nn.functional as F
 from torch import Tensor
@@ -68,8 +66,8 @@ class RankNContrastLoss(BaseLoss):
         self,
         y_pred: Tensor,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         z = self._outputs(y_pred)
         if z.dim() != 2 or target.shape[:1] != z.shape[:1]:
@@ -164,8 +162,8 @@ class RankSimLoss(BaseLoss):
         self,
         y_pred: Tensor,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         z = self._outputs(y_pred)
         if z.dim() != 2 or target.shape not in ((len(z),), (len(z), 1)):

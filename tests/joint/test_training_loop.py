@@ -3,7 +3,7 @@ skipped batches and CUDA graphs."""
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 import pytest
 import torch
@@ -101,7 +101,7 @@ def _fit(skip_every: int, **kw: Any) -> tuple[Any, nn.Linear, list[Tensor], list
 
 @pytest.mark.parametrize("clip_norm", [None, 0.5])
 def test_the_steps_are_those_of_a_plain_loop_without_the_skipped_batches(
-    clip_norm: Optional[float],
+    clip_norm: float | None,
 ) -> None:
     with pytest.warns(RuntimeWarning, match="skipped"):
         result, _, batches, weights = _fit(5, weight_decay=1e-3, clip_norm=clip_norm)

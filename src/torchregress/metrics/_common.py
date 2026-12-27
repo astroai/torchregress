@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import math
-from typing import Any
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import Distribution
 
@@ -18,7 +18,7 @@ from torchregress.utils.reduction import effective_weights, reduce_values
 from torchregress.utils.validation import carrier, match_rows
 
 
-def point_of(pred: Any, middle: bool = False) -> Tensor:
+def point_of(pred: Distribution | ArrayLike, middle: bool = False) -> Tensor:
     """Point predictions: a tensor as it is, or the mean of a distribution, or its median."""
     pred = carrier(pred)
     if not isinstance(pred, Distribution):
@@ -34,7 +34,11 @@ def finite(values: Tensor, name: str) -> Tensor:
 
 
 def point_pair(
-    pred: Any, y_true: Any, mask: Any = None, *, middle: bool = False
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
+    mask: ArrayLike | None = None,
+    *,
+    middle: bool = False,
 ) -> tuple[Tensor, Tensor]:
     """Point predictions (:func:`point_of`) and targets of one shape and dtype, zero where
     ``mask`` is false. One prediction is repeated for every row of the targets."""
@@ -56,21 +60,27 @@ def draws_of(dist: Distribution, n_samples: int, y: Tensor) -> Tensor:
     return beside(dist.samples if isinstance(dist, Empirical) else _draw(dist, n_samples), y)
 
 
-def _check_weights(weights: Any) -> None:
+def _check_weights(weights: ArrayLike | None) -> None:
     if weights is not None and not traced():
         w = to_tensor(weights)
         if not bool((torch.isfinite(w) & (w >= 0)).all()):
             raise ValueError("weights must be finite and non-negative")
 
 
-def entry_weights(values: Tensor, mask: Any = None, weights: Any = None) -> Tensor:
+def entry_weights(
+    values: Tensor, mask: ArrayLike | None = None, weights: ArrayLike | None = None
+) -> Tensor:
     """Weight of each entry of ``values`` (0 where masked), after checking the weights."""
     _check_weights(weights)
     return effective_weights(values, mask, weights)
 
 
 def reduce_scores(
-    values: Tensor, *, mask: Any = None, weights: Any = None, reduction: str = "mean"
+    values: Tensor,
+    *,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
+    reduction: str = "mean",
 ) -> Tensor:
     """Reduce per-entry scores as the losses do, after checking the weights. The mean of no entry
     is NaN: 0 would be a perfect score."""

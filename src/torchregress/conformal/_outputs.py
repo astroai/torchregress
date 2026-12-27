@@ -27,8 +27,9 @@ import copy
 import math
 import os
 import warnings
+from collections.abc import Callable
 from functools import cached_property
-from typing import Any, Callable
+from typing import Any
 
 import torch
 from torch import Tensor

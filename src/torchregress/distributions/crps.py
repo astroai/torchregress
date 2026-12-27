@@ -13,7 +13,8 @@ estimator).
 from __future__ import annotations
 
 import math
-from typing import Any, Callable, Optional, cast
+from collections.abc import Callable
+from typing import Any, cast
 
 import torch
 from torch import Tensor
@@ -42,6 +43,7 @@ from ._support import (
     log_density,
     ours,
     plain,
+    student_t,
     undo,
 )
 from ._univariate import _cdf
@@ -50,7 +52,7 @@ from .empirical import Empirical, _LinearCDF
 _INV_SQRT_PI = 1.0 / math.sqrt(math.pi)
 _INV_SQRT_2PI = 1.0 / math.sqrt(2.0 * math.pi)
 
-_CRPSFn = Callable[[Any, Tensor], Optional[Tensor]]
+_CRPSFn = Callable[[Any, Tensor], Tensor | None]
 _REGISTRY: dict[type, _CRPSFn] = {}
 
 
@@ -65,7 +67,7 @@ def closed_form(cls: type) -> Callable[[_CRPSFn], _CRPSFn]:
     return decorator
 
 
-def exact_crps(dist: Distribution, y: Tensor) -> Optional[Tensor]:
+def exact_crps(dist: Distribution, y: Tensor) -> Tensor | None:
     """CRPS of ``dist`` at ``y`` by a closed form or a quadrature of the CDF, or ``None`` without a
     CDF. It is infinite where ``y`` is."""
     score, finite = None, y.isfinite()
@@ -190,8 +192,8 @@ def _crps_student_t(d: Any, y: Tensor) -> Tensor:
 
 
 @closed_form(Cauchy)
-def _crps_cauchy(d: Any, y: Tensor) -> Optional[Tensor]:
-    return _crps_student_t(StudentT(1.0, d.loc, d.scale, validate_args=False), y)
+def _crps_cauchy(d: Any, y: Tensor) -> Tensor | None:
+    return _crps_student_t(student_t(1.0, d.loc, d.scale), y)
 
 
 def _a_term(m: Tensor, s: Tensor) -> Tensor:
@@ -203,11 +205,12 @@ def _a_term(m: Tensor, s: Tensor) -> Tensor:
 
 
 @closed_form(MixtureSameFamily)
-def _crps_mixture(d: Any, y: Tensor) -> Optional[Tensor]:
+def _crps_mixture(d: Any, y: Tensor) -> Tensor | None:
     comp = d.component_distribution
     w = d.mixture_distribution.probs  # [..., K]
     if isinstance(comp, Categorical):
-        return _crps_categorical(Categorical(probs=(w.unsqueeze(-1) * comp.probs).sum(-2)), y)
+        probs = (w.unsqueeze(-1) * comp.probs).sum(-2)
+        return _crps_categorical(Categorical(probs=probs, validate_args=False), y)
     if type(comp) is not Normal:
         from .operators import _components, _crps_with_draws, _crps_with_noise
 
@@ -226,12 +229,12 @@ def _crps_mixture(d: Any, y: Tensor) -> Optional[Tensor]:
 
 
 @closed_form(Independent)
-def _crps_independent(d: Any, y: Tensor) -> Optional[Tensor]:
+def _crps_independent(d: Any, y: Tensor) -> Tensor | None:
     return exact_crps(d.base_dist, y)
 
 
 @closed_form(TransformedDistribution)
-def _crps_affine(d: Any, y: Tensor) -> Optional[Tensor]:
+def _crps_affine(d: Any, y: Tensor) -> Tensor | None:
     """An affine map of the outcome scales the score."""
     *rest, last = d.transforms
     if type(last) is not AffineTransform or not _is_transformed(d):

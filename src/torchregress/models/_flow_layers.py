@@ -18,32 +18,31 @@ from __future__ import annotations
 
 import math
 from functools import partial
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 import torch
 from torch import Tensor, nn
 from torch.distributions import Transform, constraints
-from zuko.distributions import DiagNormal  # type: ignore[import-untyped]
-from zuko.flows import (  # type: ignore[import-untyped]
+
+from .._zuko import (
     BPF,
     MAF,
-    Flow,
-    GeneralCouplingTransform,
-    MaskedAutoregressiveTransform,
-    RealNVP,
-    UnconditionalDistribution,
-)
-from zuko.lazy import UnconditionalTransform  # type: ignore[import-untyped]
-from zuko.nn import MaskedLinear  # type: ignore[import-untyped]
-from zuko.transforms import (  # type: ignore[import-untyped]
     AutoregressiveTransform,
     BoundedBernsteinTransform,
     DependentTransform,
+    DiagNormal,
+    Flow,
+    GeneralCouplingTransform,
+    MaskedAutoregressiveTransform,
+    MaskedLinear,
     MonotonicAffineTransform,
     MonotonicRQSTransform,
     MonotonicTransform,
+    RealNVP,
+    UnconditionalDistribution,
+    UnconditionalTransform,
+    unpack,
 )
-from zuko.utils import unpack  # type: ignore[import-untyped]
 
 # Affine layers: soft bound on the log-scale (zuko's default allows a 1000x stretch per
 # layer), and half-width beyond which their conditioners see clipped inputs.
@@ -80,7 +79,7 @@ _ELEMENTWISE = (
 )
 
 
-def _conditioner_plan(layer: Any, device: torch.device) -> Optional[dict[str, Any]]:
+def _conditioner_plan(layer: Any, device: torch.device) -> dict[str, Any] | None:
     """Evaluation order of the units of a MADE conditioner, ``None`` if it is not a plain one.
 
     The rank of a unit is the number of sweeps after which all the coordinates it depends on
@@ -100,7 +99,7 @@ def _conditioner_plan(layer: Any, device: torch.device) -> Optional[dict[str, An
         and len(masks) == len(cached["masks"])
         and all(torch.equal(a, b) for a, b in zip(masks, cached["masks"], strict=True))
     ):
-        return cast(Optional[dict[str, Any]], cached["plan"])
+        return cast(dict[str, Any] | None, cached["plan"])
     with torch.inference_mode(False):
         plan = _build_plan(layer, modules, device)
         layer._grouped_plan = {
@@ -112,7 +111,7 @@ def _conditioner_plan(layer: Any, device: torch.device) -> Optional[dict[str, An
     return plan
 
 
-def _build_plan(layer: Any, modules: list[Any], device: torch.device) -> Optional[dict[str, Any]]:
+def _build_plan(layer: Any, modules: list[Any], device: torch.device) -> dict[str, Any] | None:
     plain = (
         layer.order is not None
         and len(modules) % 2 == 1
@@ -156,7 +155,7 @@ class _GroupedAutoregressiveTransform(AutoregressiveTransform):  # type: ignore[
     independent of everything not known yet. Any other conditioner uses zuko's inverse.
     """
 
-    def __init__(self, layer: Any, c: Optional[Tensor]) -> None:
+    def __init__(self, layer: Any, c: Tensor | None) -> None:
         super().__init__(partial(layer.meta, c), layer.passes)
         self._layer = layer
         self._context = c
@@ -204,7 +203,7 @@ class _GroupedInverseAutoregressiveTransform(MaskedAutoregressiveTransform):  # 
         """What the conditioner sees of the autoregressive inputs."""
         return x
 
-    def meta(self, c: Optional[Tensor], x: Tensor) -> Any:
+    def meta(self, c: Tensor | None, x: Tensor) -> Any:
         first, *others = self.hyper
         weight = first.mask * first.weight
         hidden = self._conditioner_input(x)
@@ -216,7 +215,7 @@ class _GroupedInverseAutoregressiveTransform(MaskedAutoregressiveTransform):  # 
         phi = unpack(hidden.unflatten(-1, (-1, self.total)), self.shapes)
         return DependentTransform(self.univariate(*phi), 1)
 
-    def forward(self, c: Optional[Tensor] = None) -> Any:
+    def forward(self, c: Tensor | None = None) -> Any:
         return _GroupedAutoregressiveTransform(self, c)
 
 
@@ -256,7 +255,7 @@ class _SoftClippedCouplingTransform(GeneralCouplingTransform):  # type: ignore[m
         super().__init__(*args, **kwargs)
         self.conditioner_bound = float(conditioner_bound)
 
-    def meta(self, c: Optional[Tensor], x: Tensor) -> Any:
+    def meta(self, c: Tensor | None, x: Tensor) -> Any:
         return super().meta(c, soft_clip(x, self.conditioner_bound))
 
 

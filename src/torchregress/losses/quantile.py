@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Union
 
 import torch
 import torch.nn.functional as F
@@ -16,7 +15,7 @@ from .base import BaseLoss
 
 __all__ = ["MultiExpectileLoss", "MultiQuantileLoss"]
 
-Levels = Union[int, Sequence[float], Tensor]
+Levels = int | Sequence[float] | Tensor
 
 
 def _checked_levels(levels: Levels, name: str) -> Tensor:

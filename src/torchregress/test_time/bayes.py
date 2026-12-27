@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import math
-from typing import Optional, Union
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import Normal, StudentT
 
 from .._parameters import Shown
 from .._rows import not_fitted
+from ..distributions._support import student_t
 from ..utils.numerics import to_f64, to_tensor
 
 __all__ = ["BayesianLinearHead"]
@@ -88,8 +89,8 @@ class BayesianLinearHead(Shown):
     def __init__(
         self,
         *,
-        prior_precision: Optional[float] = None,
-        noise_std: Optional[float] = None,
+        prior_precision: float | None = None,
+        noise_std: float | None = None,
         forgetting: float = 1.0,
     ) -> None:
         if prior_precision is not None and not prior_precision > 0:
@@ -102,14 +103,14 @@ class BayesianLinearHead(Shown):
         self.noise_std = noise_std
         self.forgetting = float(forgetting)
         # Weighted second moments of (1, features, targets), about an origin near the first rows.
-        self._moments: Optional[Tensor] = None
-        self._origin: Optional[Tensor] = None
+        self._moments: Tensor | None = None
+        self._origin: Tensor | None = None
         self._n_features = 0
         self._target_shape = torch.Size()
-        self._posterior: Optional[dict[str, Tensor]] = None
+        self._posterior: dict[str, Tensor] | None = None
 
     def fit(
-        self, features: Tensor, y: Tensor, *, weights: Optional[Tensor] = None
+        self, features: ArrayLike, y: ArrayLike, *, weights: ArrayLike | None = None
     ) -> BayesianLinearHead:
         """The posterior from rows ``features [n, d]`` and ``y [n]`` or ``[n, D]``, for which
         the ``D`` targets have their own coefficients and noise. ``weights`` multiply the log
@@ -118,9 +119,15 @@ class BayesianLinearHead(Shown):
         return self.update(features, y, weights=weights)
 
     def update(
-        self, features: Tensor, y: Tensor, *, weights: Optional[Tensor] = None
+        self, features: ArrayLike, y: ArrayLike, *, weights: ArrayLike | None = None
     ) -> BayesianLinearHead:
-        """Add rows to those seen so far, after forgetting some of these."""
+        """Add rows to those seen so far, after forgetting some of these.
+
+        Args:
+            features: Features ``[n, d]`` of the new rows.
+            y: Their targets, ``[n]`` or ``[n, D]``.
+            weights: Weight of each new row, which multiplies its log likelihood.
+        """
         phi, target = _rows(features), to_tensor(y).detach()
         n = len(phi)
         if not n:
@@ -128,6 +135,8 @@ class BayesianLinearHead(Shown):
         if target.dim() not in (1, 2) or len(target) != n:
             raise ValueError(f"y must be [{n}] or [{n}, D], got {list(target.shape)}")
         z = torch.cat([phi, to_f64(target).to(phi).reshape(n, -1)], 1)
+        if not bool(z.isfinite().all()):  # it would stay in the moments for good
+            raise ValueError("features and y must be finite; leave out rows with missing values")
         if self._moments is None or self._origin is None:
             self._n_features, self._target_shape = phi.shape[1], target.shape[1:]
             self._origin = z.mean(0)
@@ -140,7 +149,7 @@ class BayesianLinearHead(Shown):
         w = self.forgetting ** torch.arange(n - 1, -1, -1, dtype=z.dtype, device=z.device)
         if weights is not None:
             given = to_f64(weights).to(z).reshape(-1)
-            if len(given) != n or bool((given < 0).any()):
+            if len(given) != n or not bool(((given >= 0) & given.isfinite()).all()):
                 raise ValueError(f"weights must hold {n} non-negative values")
             w = w * given
         z = torch.cat([z.new_ones(n, 1), z - self._origin], 1)
@@ -148,9 +157,7 @@ class BayesianLinearHead(Shown):
         self._posterior = None
         return self
 
-    def distribution(
-        self, features: Tensor, *, include_noise: bool = True
-    ) -> Union[Normal, StudentT]:
+    def distribution(self, features: ArrayLike, *, include_noise: bool = True) -> Normal | StudentT:
         """The prediction for rows ``features [n, d]``, with the batch shape of ``y``. Without
         ``include_noise`` it is the posterior of the mean :math:`a + \\beta^\\top \\phi(x)`."""
         post = self._solve()
@@ -171,8 +178,9 @@ class BayesianLinearHead(Shown):
         shape = (len(phi), *self._target_shape)
         mean, scale = mean.to(ref).reshape(shape), scale.to(ref).reshape(shape)
         if self.noise_std is not None:
-            return Normal(mean, scale)
-        return StudentT(post["df"].to(ref).expand(shape), mean, scale)
+            return Normal(mean, scale, validate_args=False)
+        df = post["df"].to(ref).expand(shape)
+        return student_t(df, mean, scale)
 
     def _solve(self) -> dict[str, Tensor]:
         if self._moments is None or self._origin is None:
@@ -258,7 +266,7 @@ class BayesianLinearHead(Shown):
         return basis, gain, projected, evidence(log_tau.unsqueeze(0))[0]
 
 
-def _rows(features: Tensor) -> Tensor:
+def _rows(features: ArrayLike) -> Tensor:
     phi = to_f64(features).detach()
     if phi.dim() != 2:
         raise ValueError(f"features must be [n, d], got {list(phi.shape)}")

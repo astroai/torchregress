@@ -17,9 +17,9 @@ from __future__ import annotations
 
 import math
 from statistics import NormalDist
-from typing import Any
 
 import torch
+from numpy.typing import ArrayLike
 from scipy.special import chdtri
 from torch import Tensor
 
@@ -33,13 +33,13 @@ __all__ = [
 ]
 
 
-def _indicators(covered: Any) -> Tensor:
+def _indicators(covered: ArrayLike) -> Tensor:
     """One per row, ``[N]``; ``[N, 1]`` is the same."""
     hits = to_tensor(covered)
     return hits.squeeze(1) if hits.dim() == 2 and hits.shape[1] == 1 else hits
 
 
-def _inputs(covered: Any, x: Any) -> tuple[Tensor, Tensor]:
+def _inputs(covered: ArrayLike, x: ArrayLike) -> tuple[Tensor, Tensor]:
     """Indicators ``[N]`` and features ``[N, P]`` in double precision."""
     features, hits = to_tensor(x), _indicators(covered)
     features = features.unsqueeze(1) if features.dim() == 1 else features
@@ -84,7 +84,7 @@ def _logistic(basis: Tensor, hits: Tensor, penalty: Tensor) -> tuple[Tensor, Ten
 
 
 def coverage_by_group(
-    covered: Any, group: Any, /, *, confidence: float = 0.95
+    covered: ArrayLike, group: ArrayLike, /, *, confidence: float = 0.95
 ) -> dict[str, Tensor]:
     r"""Coverage in each group of rows, with intervals that hold for all groups at once.
 
@@ -139,10 +139,10 @@ def coverage_by_group(
 
 
 def conditional_coverage(
-    covered: Any,
-    x: Any,
+    covered: ArrayLike,
+    x: ArrayLike,
     /,
-    at: Any = None,
+    at: ArrayLike | None = None,
     *,
     degree: int = 3,
     confidence: float = 0.95,
@@ -211,8 +211,8 @@ def conditional_coverage(
 
 
 def conditional_coverage_gap(
-    covered: Any,
-    x: Any,
+    covered: ArrayLike,
+    x: ArrayLike,
     /,
     *,
     alpha: float,
@@ -294,8 +294,8 @@ def conditional_coverage_gap(
 
 
 def worst_slab_coverage(
-    covered: Any,
-    x: Any,
+    covered: ArrayLike,
+    x: ArrayLike,
     /,
     *,
     delta: float = 0.2,

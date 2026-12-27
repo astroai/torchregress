@@ -205,9 +205,11 @@ def test_crps_is_infinite_where_its_integral_is() -> None:
     assert crps(D.StudentT(0.5, _t(0.0)), _t(1.0)) == math.inf
     y = _t(math.inf, -math.inf, 0.3)
     for d in (D.Normal, D.Gumbel, D.Cauchy):
-        assert crps(d(0 * y, 1.0), y, reduction="none").isinf().tolist() == [True, True, False]
+        got = crps(d(torch.zeros_like(y), 1.0), y, reduction="none")
+        assert got.isinf().tolist() == [True, True, False]
     y = _t(math.nan, 0.3)
-    assert crps(D.Gumbel(0 * y, 1.0), y, reduction="none").isnan().tolist() == [True, False]
+    got = crps(D.Gumbel(torch.zeros_like(y), 1.0), y, reduction="none")
+    assert got.isnan().tolist() == [True, False]
 
 
 COUNTS = {

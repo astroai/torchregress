@@ -1,4 +1,4 @@
-"""The five operators: mixture, convolve, censor, truncate and marginal.
+"""The operators: mixture, convolve, censor, truncate and marginal.
 
 Closed forms are checked against the generic path or scipy, the wrappers
 against Monte Carlo, and the censored and truncated Normal CRPS against
@@ -1351,10 +1351,12 @@ def test_operators_name_what_is_not_a_distribution() -> None:
         assert f"{call} needs a torch.distributions.Distribution, got " in str(error.value)
     with pytest.raises(ValueError, match="pass a list of distributions"):
         mixture(law, law)
+    with pytest.raises(ValueError, match=r"low=2\.0 is above high=1\.0"):
+        truncate(law, 2.0, 1.0)
 
 
 def test_marginal_rejects_what_it_cannot_do() -> None:
-    with pytest.raises(ValueError, match="no event axis"):
+    with pytest.raises(ValueError, match="has one target"):
         marginal(D.Normal(0.0, 1.0), 0)
     with pytest.raises(ValueError, match="out of range"):
         marginal(D.MultivariateNormal(torch.zeros(2), torch.eye(2, dtype=torch.float32)), 2)

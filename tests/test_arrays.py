@@ -32,6 +32,7 @@ from torchregress.distributions import (
     Histogram,
     QuantileDistribution,
     cdf,
+    condition,
     contains,
     interval,
     quantile,
@@ -70,6 +71,8 @@ CONTAINERS: dict[str, Callable[[Tensor], Any]] = {
     "numpy": lambda t: t.numpy().copy(),
     "read-only": _read_only,
     "column-major": lambda t: np.asfortranarray(t.numpy()),
+    "big-endian": lambda t: t.numpy().astype(t.numpy().dtype.newbyteorder(">")),
+    "masked": lambda t: np.ma.masked_invalid(t.numpy()),
     "list": Tensor.tolist,
     "pandas": lambda t: (
         pd.Series(t.numpy(), index=range(len(t), 0, -1))
@@ -269,6 +272,7 @@ CASES: dict[str, tuple[Callable[..., Any], tuple[Tensor, ...]]] = {
     "contains": (lambda y: contains(LAW, y, alpha=0.1), (Y,)),
     "cdf": (lambda y: cdf(LAW, y), (Y,)),
     "quantile": (lambda q: quantile(LAW, q), (LEVELS,)),
+    "condition": (lambda y: condition(PLANE, 0, y), (Y,)),
 }
 
 

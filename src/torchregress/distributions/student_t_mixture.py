@@ -141,7 +141,7 @@ def _validated_df(df: float | Tensor, like: Tensor) -> Tensor:
 
 
 class StudentTMixture(Distribution):
-    r"""Batch of mixtures of multivariate Student-t distributions.
+    r"""Mixture of Student-t distributions over one or several targets, one mixture per row.
 
     .. math::
 
@@ -696,7 +696,8 @@ class StudentTMixture(Distribution):
     def _draws(self, n: int) -> Tensor:
         """``[n, *batch, P]``."""
         shape, n_dim = torch.Size((n,)) + self.batch_shape, self.event_shape[0]
-        idx = torch.distributions.Categorical(logits=self.log_weights).sample((n,))
+        chosen = torch.distributions.Categorical(logits=self.log_weights, validate_args=False)
+        idx = chosen.sample((n,))
         eps = torch.randn(*shape, n_dim, dtype=self.loc.dtype, device=self.loc.device)
         loc = _gather_component(self.loc, idx, shape, (n_dim,))
         if self._form == "diag":
@@ -711,7 +712,7 @@ class StudentTMixture(Distribution):
         nu = _gather_component(self.df, idx, shape, ())
         inf = torch.isinf(nu)
         nu_s = torch.where(inf, torch.ones_like(nu), nu)
-        g = torch.distributions.Chi2(nu_s).sample() / nu_s
+        g = torch.distributions.Chi2(nu_s, validate_args=False).sample() / nu_s
         g = torch.where(inf, torch.ones_like(g), g)
         return loc + draw * torch.rsqrt(g).unsqueeze(-1)
 

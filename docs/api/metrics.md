@@ -21,16 +21,16 @@ icon: lucide/ruler
 | [`r2`][torchregress.metrics.r2] | Coefficient of determination \(1 - \sum (y - \hat y)^2 / \sum (y - \bar y)^2\). |
 | [`rmse`][torchregress.metrics.rmse] | Root mean squared error, \(\sqrt{\overline{(\hat y - y)^2}}\). |
 | [`tail_mask`][torchregress.metrics.tail_mask] | Rows whose target lies in a tail of the target distribution, a ``mask`` for any metric. |
-| [`cde_loss`][torchregress.metrics.cde_loss] | Conditional density estimation loss \(\int \hat f(t)^2\,dt - 2 \hat f(y)\). |
+| [`cde_loss`][torchregress.metrics.cde_loss] | Squared error of a predicted density, up to a constant. |
 | [`crps`][torchregress.metrics.crps] | Continuous ranked probability score, one per target. |
 | [`dawid_sebastiani`][torchregress.metrics.dawid_sebastiani] | Dawid-Sebastiani score from the predictive mean and (co)variance. |
 | [`energy_score`][torchregress.metrics.energy_score] | Energy score, the CRPS of a vector (fair estimator from draws). |
 | [`nll`][torchregress.metrics.nll] | Negative log score, \(-\log f(y \mid x)\). |
 | [`pinball`][torchregress.metrics.pinball] | Mean pinball (quantile) loss over ``levels``. |
 | [`reduced_chi2`][torchregress.metrics.reduced_chi2] | Squared error in units of the predicted covariance, per target. |
-| [`variogram_score`][torchregress.metrics.variogram_score] | Variogram score of order ``p`` (Scheuerer & Hamill, 2015). |
+| [`variogram_score`][torchregress.metrics.variogram_score] | Variogram score: the differences between targets, against those predicted. |
 | [`coverage`][torchregress.metrics.coverage] | Fraction of targets inside the prediction set, \(\overline{\mathbf 1\{y \in C(x)\}}\). |
-| [`interval_score`][torchregress.metrics.interval_score] | Interval (Winkler) score of a central ``1 - alpha`` interval. |
+| [`interval_score`][torchregress.metrics.interval_score] | Interval (Winkler) score: the width, plus a penalty for each target outside. |
 | [`interval_width`][torchregress.metrics.interval_width] | Mean width of the intervals, \(\overline{u(x) - l(x)}\): lower is sharper. |
 | [`calibration_error`][torchregress.metrics.calibration_error] | Mean gap between nominal levels and the share of targets below those quantiles. |
 | [`dependence_error`][torchregress.metrics.dependence_error] | Predicted correlations of the targets against those of the residuals. |

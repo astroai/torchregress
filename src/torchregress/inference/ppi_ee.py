@@ -10,18 +10,19 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, Union
+from typing import Any, Literal
 
 import torch
+from numpy.typing import ArrayLike
 from scipy.special import chdtrc, chdtri, fdtrc
 from torch import Tensor
 
 from ..conformal._thresholds import rank
-from ..utils.numerics import row_blocks, to_f64, to_tensor
+from ..utils.numerics import read, row_blocks, to_f64, to_tensor
 from ..utils.quadratic import box_program
 
-Batch = Union[Tensor, Mapping[str, Tensor]]
-Lam = Union[float, Tensor]
+Batch = Tensor | Mapping[str, Tensor]
+Lam = float | Tensor
 """A scalar power-tuning parameter, or one per score component ``[Q]``."""
 ScoreFn = Callable[[Tensor, Any], Tensor]
 """``score(theta: Tensor[P], batch) -> Tensor[rows, Q]``; twice differentiable in theta."""
@@ -79,7 +80,7 @@ def _device(batch: Batch) -> torch.device:
     return torch.device("cpu") if rows.device.type == "mps" else rows.device
 
 
-def _weights(w: Tensor | None, n: int, name: str, device: torch.device) -> Tensor:
+def _weights(w: ArrayLike | None, n: int, name: str, device: torch.device) -> Tensor:
     if w is None:
         return torch.ones(n, dtype=_DTYPE, device=device)
     w = to_f64(w).to(device).reshape(-1)
@@ -97,7 +98,7 @@ def _weights(w: Tensor | None, n: int, name: str, device: torch.device) -> Tenso
 
 @dataclass(frozen=True)
 class PPIEstimate:
-    """Point estimate of a prediction-powered estimating equation.
+    """Solution of a prediction-powered estimating equation, with its covariance and checks.
 
     Attributes:
         theta: Solution ``[P]``, in float64: on the CPU if the rows are on an Apple GPU.
@@ -392,12 +393,12 @@ class EstimatingEquationPPI:
         labeled_pred: Batch,
         unlabeled_pred: Batch,
         *,
-        labeled_pred_mask: Tensor | None = None,
-        labeled_weights: Tensor | None = None,
-        unlabeled_weights: Tensor | None = None,
-        labeled_blocks: Tensor | None = None,
-        unlabeled_blocks: Tensor | None = None,
-        lam: float | Tensor | Literal["auto", "auto_diag"] = "auto",
+        labeled_pred_mask: ArrayLike | None = None,
+        labeled_weights: ArrayLike | None = None,
+        unlabeled_weights: ArrayLike | None = None,
+        labeled_blocks: ArrayLike | None = None,
+        unlabeled_blocks: ArrayLike | None = None,
+        lam: ArrayLike | Literal["auto", "auto_diag"] = "auto",
         external: Sequence[External] = (),
         chunk_size: int = 65_536,
     ) -> None:
@@ -413,8 +414,10 @@ class EstimatingEquationPPI:
             raise ValueError("chunk_size must be >= 1")
         if isinstance(lam, str):
             if lam not in ("auto", "auto_diag"):
-                raise ValueError("lam must be 'auto', 'auto_diag', a float or a [Q] tensor")
-        elif isinstance(lam, Tensor):
+                raise ValueError(
+                    "lam must be 'auto', 'auto_diag', a number or one per component [Q]"
+                )
+        elif isinstance(lam := read(lam), Tensor):
             lam = to_f64(lam.detach()).to(_device(labeled)).reshape(-1)
             if lam.numel() == 0 or not bool(torch.isfinite(lam).all()):
                 raise ValueError("lam must be finite")
@@ -454,7 +457,7 @@ class EstimatingEquationPPI:
     # -- blocks -------------------------------------------------------------
 
     def _index_blocks(
-        self, gold: Tensor | None, unlab: Tensor | None
+        self, gold: ArrayLike | None, unlab: ArrayLike | None
     ) -> tuple[Tensor, Tensor, int]:
         if (gold is None) != (unlab is None):
             raise ValueError("give both labeled_blocks and unlabeled_blocks, or neither")
@@ -529,6 +532,11 @@ class EstimatingEquationPPI:
         )
         if not (psi.shape[1] == mg.shape[1] == mu.shape[1]):
             raise ValueError("score must return the same Q for true and predicted batches")
+        if not bool(torch.cat([psi, mg, mu]).isfinite().all()):
+            raise ValueError(
+                "the score is not finite at this theta: leave out rows with missing values, or "
+                "start inside the domain of the score"
+            )
         n_k, n_pred_k, big_n_k = (
             torch.zeros(self.n_blocks, dtype=_DTYPE, device=self.device).index_add_(0, block, w)
             for block, w in (
@@ -738,7 +746,7 @@ class EstimatingEquationPPI:
 
     def fit(
         self,
-        theta0: Tensor | Sequence[float],
+        theta0: ArrayLike,
         *,
         method: Literal["solve", "one_step"] = "solve",
         fixed: Sequence[int] | Tensor | None = None,
@@ -890,7 +898,7 @@ class EstimatingEquationPPI:
 
     def test(
         self,
-        theta: Tensor | Sequence[float],
+        theta: ArrayLike,
         *,
         lam: Lam,
         nuisance: Sequence[int] | None = None,
@@ -906,6 +914,18 @@ class EstimatingEquationPPI:
         Returns ``(statistic, critical_value, pvalue, theta_profiled)``. As :meth:`fit`, it
         raises an error if the rows do not identify the nuisance coordinates at ``theta``. The
         others may be unidentified: the test keeps its level.
+
+        Args:
+            theta: Parameters under the null hypothesis, ``[P]``.
+            lam: Weight of the predictions, a number or one per component, such as the ``lam``
+                of a :class:`PPIEstimate`.
+            nuisance: Coordinates of ``theta`` that are not under test.
+            critical: ``"block_bootstrap"``, or ``"chi2"`` for many blocks.
+            alpha: Level of the test.
+            n_boot: Number of bootstrap draws.
+            seed: Seed of the bootstrap.
+            max_iter: Gauss-Newton iterations for the nuisance coordinates.
+            tol: Relative step tolerance of these.
         """
         if not 0 < alpha < 1:
             raise ValueError(f"alpha must be in (0, 1), got {alpha}")
@@ -942,7 +962,7 @@ class EstimatingEquationPPI:
     def region(
         self,
         estimate: PPIEstimate,
-        grid: Tensor,
+        grid: ArrayLike,
         *,
         interest: Sequence[int],
         alpha: float = 0.05,
@@ -957,6 +977,17 @@ class EstimatingEquationPPI:
         Coordinates not in ``interest`` are nuisances, profiled at each grid point
         from ``estimate.theta``.  The same bootstrap draws (``seed``) are used at
         every point, and ``lam`` is held at ``estimate.lam``.
+
+        Args:
+            estimate: What :meth:`fit` returned.
+            grid: Values of the interest coordinates to test, one row each.
+            interest: These coordinates, as indices into ``theta``.
+            alpha: One minus the confidence level.
+            critical: ``"block_bootstrap"``, or ``"chi2"`` for many blocks.
+            n_boot: Number of bootstrap draws.
+            seed: Seed of the bootstrap.
+            max_iter: Gauss-Newton iterations for the nuisance coordinates.
+            tol: Relative step tolerance of these.
         """
         interest_t = tuple(int(i) for i in interest)
         grid = to_f64(grid).to(self.device)
@@ -1101,12 +1132,18 @@ def _null_space(h: Tensor) -> tuple[int, Tensor]:
 
 
 def block_folds(
-    blocks: Tensor, n_folds: int, *, seed: int = 0, weights: Tensor | None = None
+    blocks: ArrayLike, n_folds: int, *, seed: int = 0, weights: ArrayLike | None = None
 ) -> Tensor:
     """Assign whole blocks to ``n_folds`` folds, balancing total size (or weight).
 
     Blocks are shuffled with ``seed`` and then placed greedily, largest first, into
     the currently lightest fold.  Returns a fold index per row.
+
+    Args:
+        blocks: Block label of each row, ``[n]``: rows that depend on each other share one.
+        n_folds: Number of folds, at most the number of blocks.
+        seed: Seed of the shuffle.
+        weights: Size of each row, for folds of equal weight instead of equal counts.
 
     Examples:
         >>> import torch

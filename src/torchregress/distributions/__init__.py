@@ -12,8 +12,8 @@ Every prediction is a :class:`torch.distributions.Distribution`. This package ad
   :class:`StudentTMixture` and :class:`FlowDistribution`;
 - pytree registration of every torch and torchregress distribution, so ``vmap``,
   ``torch.export`` and :func:`tree_map` treat a distribution as a tree of tensors;
-- six operators that take and return distributions: :func:`mixture`, :func:`convolve`,
-  :func:`propagate`, :func:`censor`, :func:`truncate` and :func:`marginal`;
+- seven operators that take and return distributions: :func:`mixture`, :func:`convolve`,
+  :func:`propagate`, :func:`censor`, :func:`truncate`, :func:`marginal` and :func:`condition`;
 - :func:`to_table` and :func:`from_table`, which store predictions as tensor
   columns plus string metadata (a FITS or Parquet table as it is);
 - :func:`cdf`, :func:`quantile` and :func:`interval`, the central prediction interval, of any
@@ -35,7 +35,7 @@ from .families import (
 )
 from .flow import FlowDistribution
 from .intervals import cdf, contains, interval, quantile
-from .operators import censor, convolve, marginal, mixture, truncate
+from .operators import censor, condition, convolve, marginal, mixture, truncate
 from .propagation import propagate
 from .pytree import tree_map
 from .student_t_mixture import StudentTMixture
@@ -56,6 +56,7 @@ __all__ = [
     "ZeroInflatedPoisson",
     "cdf",
     "censor",
+    "condition",
     "contains",
     "convolve",
     "from_table",

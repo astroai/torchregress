@@ -2,80 +2,120 @@
 icon: lucide/trophy
 ---
 
-# Compare models with proper scores
+# Is one law better, or only luckier?
 
-Points with a constant spread, a Gaussian head, quantiles and an ensemble all predict distributions, so the same scores rank them.
+A proper score such as the log score ranks predictions; resampling whole years tells which differences would last.
 
-**Data.** The [diabetes data](https://scikit-learn.org/stable/datasets/toy_dataset.html#diabetes-dataset) of scikit-learn: 442 patients, 10 inputs, disease progression one year later. Each model is trained twice: for 100 steps, and for 300, which is too long for 250 patients.
+**Data.** The [temperature of the sea off Peru](https://www.statsmodels.org/stable/datasets/generated/elnino.html) for each month from 1950 to 2010, from statsmodels. Some years, those of El Niño, are far warmer. 40 years train, 21 test.
 
 ```python
-from functools import partial
-
 import matplotlib.pyplot as plt
+import statsmodels.api as sm
 import torch
-from sklearn.datasets import load_diabetes
-from torch.distributions import AffineTransform, Normal
+from torch.distributions import AffineTransform, StudentT
 
-from torchregress import losses
-from torchregress.distributions import mixture, propagate
-from torchregress.metrics import report, rmse
+from torchregress.distributions import JohnsonSU, SkewNormal, interval, propagate
+from torchregress.losses import DistributionNLLLoss, GaussianNLLLoss, MixtureDensityLoss
+from torchregress.metrics import block_bootstrap_ci, nll
 
-X, y = (torch.tensor(a, dtype=torch.float32) for a in load_diabetes(return_X_y=True))
-X, y = X * len(X) ** 0.5, y[:, None]  # inputs of unit spread, one column for the target
-torch.manual_seed(0)
-train, cal, test = torch.randperm(442).split([250, 90, 102])
+table = sm.datasets.elnino.load_pandas().data.sample(frac=1, random_state=0)
+sea = torch.tensor(table.iloc[:, 1:].to_numpy(), dtype=torch.float32)  # [year, month]
+units = AffineTransform(sea[:40].mean(), sea[:40].std())
 
 
-def fit(x, y, loss_fn, n_outputs, seed=0, steps=100):
-    """Train a small network; return the function from inputs to predictions."""
-    torch.manual_seed(seed)
-    units = AffineTransform(y.mean(), y.std())  # train on targets of unit spread
+def season(month):
+    """The month as a point on a circle, so that December is next to January."""
+    angle = 2 * torch.pi * month / 12
+    return torch.stack([angle.cos(), angle.sin()], -1)
+
+
+def fit(loss_fn, n_outputs):
+    torch.manual_seed(0)
     net = torch.nn.Sequential(
-        torch.nn.Linear(x.shape[1], 64), torch.nn.SiLU(), torch.nn.Linear(64, n_outputs)
+        torch.nn.Linear(2, 32), torch.nn.SiLU(), torch.nn.Linear(32, n_outputs)
     )
-    opt = torch.optim.AdamW(net.parameters(), lr=3e-3, weight_decay=1e-2)
-    for _ in range(steps):  # few: with so few rows it soon overfits
+    opt = torch.optim.AdamW(net.parameters(), lr=1e-2)
+    x, y = season(torch.arange(12.0)).repeat(40, 1), units.inv(sea[:40].reshape(-1, 1))
+    for _ in range(300):
         opt.zero_grad()
-        loss_fn(net(x), units.inv(y)).backward()
+        loss_fn(net(x), y).backward()
         opt.step()
-    return lambda x_new: propagate(units, loss_fn.distribution(net(x_new).detach()))
+    out = lambda month: net(season(month)).detach()  # noqa: E731
+    return lambda month: propagate(units, loss_fn.distribution(out(month)))
 
 
-squared_error = losses.DistributionNLLLoss(partial(Normal, scale=1.0))
-quantiles = losses.MultiQuantileLoss()  # 19 levels, 0.05 to 0.95
-
-
-def predictions(steps):
-    data = X[train], y[train]
-    point = fit(*data, squared_error, 1, steps=steps)
-    members = [fit(*data, losses.GaussianNLLLoss(), 2, s, steps)(X[test]) for s in range(5)]
-    return {
-        "constant spread": Normal(point(X[test]).mean, rmse(point(X[cal]).mean, y[cal])),
-        "Gaussian head": members[0],
-        "19 quantiles": fit(*data, quantiles, 19, steps=steps)(X[test]),
-        "ensemble of 5": mixture(members),
-    }
-
-
-names = {"rmse": "RMSE", "crps": "CRPS", "interval_score": "90% interval score", "coverage": "coverage"}
-fig, axes = plt.subplots(1, 4, figsize=(10, 2.7), sharey=True, layout="constrained")
-for steps, color in [(100, "C0"), (300, "C2")]:
-    scores = {name: report(p, y[test], alpha=0.1) for name, p in predictions(steps).items()}
-    for ax, key in zip(axes, names):
-        values = [s[key] for s in scores.values()]
-        ax.plot(values, list(scores), "o", c=color, ms=9, label=f"{steps} steps")
-for ax, title in zip(axes, names.values()):
-    ax.set_title(title, fontsize=10)
-    ax.margins(x=0.1, y=0.15)
-    ax.grid(axis="y", c="0.9")
-axes[0].invert_yaxis()
-axes[0].legend(fontsize=8)
-axes[3].axvline(0.9, c="k", ls=":", lw=1)
+laws = {
+    "normal": fit(GaussianNLLLoss(), 2),
+    "Student's t": fit(DistributionNLLLoss(StudentT), 3),
+    "two normals": fit(MixtureDensityLoss(2), 6),
+    "skew-normal": fit(DistributionNLLLoss(SkewNormal), 3),
+    "Johnson's SU": fit(DistributionNLLLoss(JohnsonSU), 4),
+}
 ```
 
-![RMSE, CRPS, interval score and coverage of four models, trained for 100 and for 300 steps](../assets/gallery/compare-models.png)
+Every law is scored on the same months, so compare month by month. The twelve months of a year are warm or cold together: they are one observation, not twelve.
 
-- After 100 steps the four models score alike, within the noise of 102 patients.
-- After 300, the constant spread has the worst RMSE and the best interval score: it was measured on held-out patients. The other models learned their spread on patients that they had seen, and their 90% intervals hold 68 to 76% of the new ones.
+```python
+month, seen = torch.arange(12.0).repeat(21), sea[40:].flatten()
+year = torch.arange(21).repeat_interleave(12)
 
-**Used here:** [`report`][torchregress.metrics.report], [`mixture`][torchregress.distributions.mixture], [`DistributionNLLLoss`][torchregress.losses.DistributionNLLLoss], [proper scores](../math/scores.md).
+
+def score(law):
+    p = law(month)
+    return nll(p, seen.view(p.batch_shape), reduction="none").flatten()
+
+
+found, others = {}, list(laws)[1:]
+print("              gain  95% by years   95% by months")
+for name in others:
+    gain = score(laws["normal"]) - score(laws[name])
+    for block, ids in {"year": year, "month": torch.arange(252)}.items():
+        ci = block_bootstrap_ci(lambda rows, gain=gain: gain[rows].mean(), ids)
+        found[name, block] = [ci[key].item() for key in ("value", "lower", "upper")]
+    ranges = [f"{a:5.2f} to {b:.2f}" for _, a, b in list(found.values())[-2:]]
+    print(f"{name:13} {ci['value']:.2f} ", "  ".join(ranges))
+```
+
+```text
+              gain  95% by years   95% by months
+Student's t   0.09   0.00 to 0.23   0.03 to 0.17
+two normals   0.09  -0.00 to 0.23   0.01 to 0.19
+skew-normal   0.14   0.02 to 0.29   0.07 to 0.21
+Johnson's SU  0.17   0.03 to 0.37   0.09 to 0.26
+```
+
+```python
+fig, (left, right) = plt.subplots(
+    1, 2, figsize=(10, 3.6), width_ratios=[1.4, 1], layout="constrained"
+)
+grid = torch.linspace(-0.4, 11.4, 200)
+left.plot(sea.T, "o", ms=2, c="0.6")
+bands = {
+    "Johnson's SU": dict(fc="C0", alpha=0.25, lw=0),
+    "normal": dict(fc="none", ec="C2", lw=1.5),
+}
+for name, style in bands.items():
+    low, high = (end.flatten() for end in interval(laws[name](grid), alpha=0.1))
+    left.fill_between(grid, low, high, label=f"{name}, 90%", **style)
+left.set_xticks(range(12), "JFMAMJJASOND")
+left.set_ylabel("temperature of the sea [°C]")
+left.legend()
+
+for block, at, color, lw in [("year", 0.12, "C0", 4), ("month", -0.12, "C2", 1.5)]:
+    value, a, b = torch.tensor([found[name, block] for name in others]).T
+    rows = torch.arange(4) + at
+    right.hlines(rows, a, b, color=color, lw=lw, label=f"by {block}s")
+    right.plot(value, rows, "o", c="k", ms=4)
+right.axvline(0, c="k", ls=":", lw=1)
+right.set_yticks(range(4), others)
+right.set_xlabel("gain in log score over the normal law, 95%")
+right.legend(loc="lower right")
+```
+
+![The temperature of the sea by month with the 90% bands of two laws, and the gain of four laws over the normal one](../assets/gallery/compare-models.png){ width="1011" }
+
+- The normal law spends probability on cold months that never come and too little on the warm ones of El Niño. A law with one long side does better.
+- Twelve warm months of one year are one event. Resampled by months, all four laws look better for sure; resampled by years, two of them may only have been lucky.
+- Any score of [`metrics`](../api/metrics.md) with `reduction="none"` can take the place of `nll`, for any two models that predict the same rows.
+
+**Used here:** [`block_bootstrap_ci`][torchregress.metrics.block_bootstrap_ci], [`nll`][torchregress.metrics.nll], [`DistributionNLLLoss`][torchregress.losses.DistributionNLLLoss], [`JohnsonSU`][torchregress.distributions.JohnsonSU], [proper scores](../math/scores.md).

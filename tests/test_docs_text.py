@@ -22,16 +22,25 @@ def _hits(pattern: str, flags: int = 0) -> list[str]:
     ]
 
 
+def _lines(page: Path) -> Iterator[tuple[int, str, bool]]:
+    """Numbered lines, and whether they are fenced code; without the fences and their indent."""
+    fence, indent = "", 0
+    for number, line in enumerate(page.read_text().splitlines(), 1):
+        mark = re.match(r"(\s*)(```+|~~~+)", line)
+        if fence and line.strip() == fence:
+            fence = ""
+        elif fence:
+            yield number, line[indent:], True
+        elif mark:
+            indent, fence = len(mark[1]), mark[2]
+        else:
+            yield number, line, False
+
+
 def _prose(page: Path) -> Iterator[tuple[int, str]]:
     """Numbered lines outside fenced code, without the inline code."""
-    fence = ""
-    for number, line in enumerate(page.read_text().splitlines(), 1):
-        mark = re.match(r"\s*(```+|~~~+)", line)
-        if fence:
-            fence = "" if line.strip() == fence else fence
-        elif mark:
-            fence = mark[1]
-        else:
+    for number, line, code in _lines(page):
+        if not code:
             yield number, re.sub(r"`[^`]*`", "", line)
 
 
@@ -48,6 +57,18 @@ def test_readme_links_are_absolute() -> None:
 
 def test_no_unqualified_claims() -> None:
     assert not _hits(r"\bSOTA\b|state[- ]of[- ]the[- ]art", re.IGNORECASE)
+
+
+def test_code_fits_the_page() -> None:
+    """Up to 88 characters show without a scroll bar on a laptop."""
+    wrong = [
+        f"{page.relative_to(ROOT)}:{number}: {line}"
+        for page in PAGES
+        if page.parent.name != "benchmarks"
+        for number, line, code in _lines(page)
+        if code and len(line) > 88
+    ]
+    assert not wrong
 
 
 def test_display_math_stands_alone() -> None:

@@ -341,8 +341,10 @@ def test_draws_become_a_density_with_a_few_dozen_levels() -> None:
 def test_quantiles_are_checked() -> None:
     with pytest.raises(ValueError, match="strictly increasing inside"):
         QuantileDistribution([0.0, 0.5], torch.zeros(2))
-    with pytest.raises(ValueError, match="strictly increasing inside"):
-        QuantileDistribution([0.5, 0.4], torch.zeros(2))
+    with pytest.raises(
+        ValueError, match=r"strictly increasing inside \(0, 1\), got \[10.0, 90.0\]"
+    ):
+        QuantileDistribution([10, 90], torch.zeros(2))
     with pytest.raises(ValueError, match="at least two entries"):
         QuantileDistribution([0.5], torch.zeros(1))
     with pytest.raises(ValueError, match=r"one quantile per level \(2\)"):
@@ -376,6 +378,16 @@ def test_a_histogram_is_that_of_scipy() -> None:
     draws = dist.sample((50_000,))[:, 0]
     assert bool(((draws <= 0.0) | (draws >= 1.0)).all())  # the empty bin stays empty
     torch.testing.assert_close(draws.mean(), dist.mean[0], atol=0.03, rtol=0)
+
+
+def test_a_narrow_histogram_with_edges_far_out_keeps_the_digits_of_its_spread() -> None:
+    edges = torch.cat(
+        [torch.tensor([-2000.0]), torch.linspace(0.99, 1.01, 41), torch.tensor([9.0])]
+    )
+    probs = torch.cat([torch.zeros(1), torch.rand(40), torch.zeros(1)])
+    single, exact = (Histogram(edges.to(t), probs.to(t)) for t in (torch.float32, F64))
+    torch.testing.assert_close(single.stddev.double(), exact.stddev, rtol=1e-4, atol=0)
+    torch.testing.assert_close(single.mean.double(), exact.mean, rtol=1e-6, atol=0)
 
 
 def test_normal_scores_are_infinite_outside_a_histogram() -> None:
@@ -444,3 +456,8 @@ def test_gradients_of_the_scores_reach_the_quantiles_and_the_masses() -> None:
         return torch.cat([dist.cdf(y), dist.log_prob(y), dist.mean, dist.variance])
 
     assert torch.autograd.gradcheck(histogram, probs)
+
+
+def test_draws_with_the_rows_first_are_named() -> None:
+    with pytest.raises(ValueError, match="an Empirical has its draws on the first axis"):
+        crps(Empirical(torch.randn(5, 3)), torch.randn(5))

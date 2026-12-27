@@ -3,7 +3,8 @@ r"""Layers that hold many networks in one: BatchEnsemble and variational weights
 from __future__ import annotations
 
 import math
-from typing import Any, Optional, cast
+from functools import partial
+from typing import Any, cast
 
 import torch
 import torch.nn.functional as F
@@ -31,6 +32,8 @@ class BatchEnsembleLinear(nn.Module):
         out_features: Size of the outputs.
         n_members: Number of members :math:`M`.
         bias: Learn an offset :math:`b_m` per member.
+        device: Device of the parameters.
+        dtype: Data type of the parameters.
 
     Example:
         >>> import torch
@@ -58,7 +61,7 @@ class BatchEnsembleLinear(nn.Module):
         n_members: int = 16,
         bias: bool = True,
         device: Any = None,
-        dtype: Optional[torch.dtype] = None,
+        dtype: torch.dtype | None = None,
     ) -> None:
         super().__init__()
         kw: dict[str, Any] = {"device": device, "dtype": dtype}
@@ -120,6 +123,8 @@ class VariationalLinear(nn.Module):
         out_features: Size of the outputs.
         bias: Learn an offset, with a posterior of its own.
         prior_std: Standard deviation :math:`\sigma_p` of the prior.
+        device: Device of the parameters.
+        dtype: Data type of the parameters.
 
     Example:
         >>> import torch
@@ -150,7 +155,7 @@ class VariationalLinear(nn.Module):
         *,
         prior_std: float = 1.0,
         device: Any = None,
-        dtype: Optional[torch.dtype] = None,
+        dtype: torch.dtype | None = None,
     ) -> None:
         super().__init__()
         if not prior_std > 0:
@@ -183,10 +188,11 @@ class VariationalLinear(nn.Module):
 
     def kl_divergence(self) -> Tensor:
         r""":math:`\mathrm{KL}(q \,\|\, p)`, summed over the weights of the layer."""
-        prior = Normal(self.weight_mu.new_zeros(()), self.prior_std)
-        total = kl_divergence(Normal(self.weight_mu, self.weight_log_sigma.exp()), prior).sum()
+        law = partial(Normal, validate_args=False)
+        prior = law(self.weight_mu.new_zeros(()), self.prior_std)
+        total = kl_divergence(law(self.weight_mu, self.weight_log_sigma.exp()), prior).sum()
         if self.bias_mu is not None and self.bias_log_sigma is not None:
-            posterior = Normal(self.bias_mu, self.bias_log_sigma.exp())
+            posterior = law(self.bias_mu, self.bias_log_sigma.exp())
             total = total + kl_divergence(posterior, prior).sum()
         return cast(Tensor, total)
 

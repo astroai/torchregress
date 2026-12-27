@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import pytest
@@ -35,6 +35,7 @@ from torchregress.distributions import (
     StudentTMixture,
     cdf,
     censor,
+    condition,
     convolve,
     mixture,
     propagate,
@@ -63,12 +64,7 @@ SURROGATES = {
 CORNERS = {"nmad", "hpd_level[histogram]"}
 
 
-@pytest.fixture(autouse=True)
-def _no_argument_checks() -> Iterator[None]:
-    before = Distribution._validate_args
-    Distribution.set_default_validate_args(False)
-    yield
-    Distribution.set_default_validate_args(before)
+pytestmark = pytest.mark.usefixtures("no_checks")
 
 
 def _total(out: Any) -> Tensor:
@@ -185,6 +181,7 @@ FUNCTIONS: dict[str, Callable[[JointPredictive, Tensor], Any]] = {
     "to_latent": lambda d, y: d.to_latent(y),
     "from_latent": lambda d, y: d.from_latent(y),
     "marginal": lambda d, y: d.marginal([0, 2]).log_prob(y[:, :2]),
+    "condition": lambda d, y: condition(d, [1], y[:, [1]]).log_prob(y[:, [0, 2]]),
     "covariance_matrix": lambda d, y: d.covariance_matrix,
     "center": lambda d, y: d.center,
     "rsample": lambda d, y: d.rsample((5,)),

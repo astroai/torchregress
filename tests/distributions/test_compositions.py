@@ -222,6 +222,7 @@ NOISES = {
 }
 
 
+@pytest.mark.usefixtures("no_checks")  # torch refuses what lies below a bound
 @pytest.mark.parametrize("name", NOISES)
 def test_draws_with_noise(name: str) -> None:
     """The mixture of the noise around each draw, in either order of the sum."""

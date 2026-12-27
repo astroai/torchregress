@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
 import torch.nn.functional as F
 from torch import Tensor
 from torch.distributions import StudentT
 
-from ..distributions._support import log_density
+from ..distributions._support import log_density, student_t
 from ..utils.validation import validate_positive
 from .base import DistributionLoss
 
@@ -86,14 +84,14 @@ class EvidentialRegressionLoss(DistributionLoss):
     def distribution(self, y_pred: Tensor) -> StudentT:
         gamma, nu, alpha, beta = self.evidence(y_pred)
         scale = (beta * (1.0 + nu) / (nu * alpha)).sqrt()
-        return StudentT(2.0 * alpha, gamma, scale, validate_args=False)
+        return student_t(2.0 * alpha, gamma, scale)
 
     def forward(
         self,
         y_pred: Tensor,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         if not isinstance(y_pred, Tensor) or not self.coeff_nig:
             return super().forward(y_pred, target, mask, weights)

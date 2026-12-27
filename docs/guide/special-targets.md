@@ -7,6 +7,8 @@ icon: lucide/shapes
 Limits, counts, waiting times and ratings are not Gaussian, and treating them as if they were
 biases the fit. The likelihood of each kind is one call away.
 
+![A law with a limit: values below it reported at the limit, or missing from the data; and a law cut into four ordered classes](../assets/math/limits.png){ width="861" }
+
 | Target | Score it with |
 |:--|:--|
 | a value known only up to a limit | [`censor(pred, low=, high=)`][torchregress.distributions.censor] |
@@ -58,12 +60,17 @@ def train(net, loss, steps=400):
 head = GaussianNLLLoss().distribution
 naive = train(make_net(2), lambda out: nll(head(out), seen))
 aware = train(make_net(2), lambda out: nll(censor(head(out), high=limit), seen))
-print(rmse(head(naive(x)).mean, truth), rmse(head(aware(x)).mean, truth))
+for name, net in {"limits taken as values": naive, "with censor": aware}.items():
+    print(f"{name:24}error of the mean {rmse(head(net(x)).mean, truth):.3f}")
 ```
 
-The error of the mean falls from 0.21 to 0.03. Bounds can differ from row to row; `inf` means that a row has none.
-They are in the units of the targets, so a change of units comes first:
-`censor(propagate(units, pred), high=limit)`.
+```text
+limits taken as values  error of the mean 0.206
+with censor             error of the mean 0.035
+```
+
+Bounds can differ from row to row; `inf` means that a row has none. They are in the units of the
+targets, so a change of units comes first: `censor(propagate(units, pred), high=limit)`.
 Keep the rows at the limit: dropping them biases the fit as much as believing them. If they never
 reached the table, use `truncate`.
 
@@ -77,10 +84,10 @@ from torch.distributions import Exponential, LogNormal
 from torchregress.metrics import concordance_index, pit, pit_ks
 
 time = LogNormal(truth, 0.4).sample()
-end = Exponential(torch.full_like(x, 0.3)).sample()   # when each row leaves the study
+end = Exponential(torch.full_like(x, 0.3)).sample()  # when each row leaves the study
 waiting = time > end
 observed = torch.where(waiting, end, time)
-limit = torch.where(waiting, end, torch.inf)          # only for the rows that still wait
+limit = torch.where(waiting, end, torch.inf)         # only for the rows that still wait
 
 
 def survival(out):
@@ -89,12 +96,22 @@ def survival(out):
 
 net = train(make_net(2), lambda out: nll(censor(survival(out), high=limit), observed))
 pred = survival(net(x))
-print(rmse(pred.loc, truth), concordance_index(pred.mean, observed, censoring=waiting.int()))
-print(pit_ks(pit(censor(pred, high=limit), observed)))   # distance of the levels from uniform
+order = concordance_index(pred.mean, observed, censoring=waiting.int())
+levels = pit(censor(pred, high=limit), observed)
+print(f"error of the log time {rmse(pred.loc, truth):.3f}")
+print(f"pairs in the right order {order:.0%}")
+print(f"levels at most {pit_ks(levels):.3f} from uniform")
+```
+
+```text
+error of the log time 0.026
+pairs in the right order 85%
+levels at most 0.016 from uniform
 ```
 
 A row that still waits has a random level above that of its limit, so the levels of a right model are
-uniform and the usual [calibration plots](plots.md) apply.
+uniform and the usual [calibration plots](plots.md) apply. The example
+[Learn from patients who are still alive](../examples/censored-targets.md) has real waiting times.
 
 ## Counts
 
@@ -109,8 +126,15 @@ counts = NegativeBinomial(3.0, logits=truth).sample()
 for family in (Poisson, NegativeBinomial):
     loss_fn = DistributionNLLLoss(family)
     net = train(make_net(loss_fn.n_outputs), lambda out: loss_fn(out, counts))
-    print(family.__name__, loss_fn(net(x), counts))
+    print(f"{family.__name__:17} nll {loss_fn(net(x), counts):.2f}")
 ```
+
+```text
+Poisson           nll 2.45
+NegativeBinomial  nll 2.21
+```
+
+The example [Let the score choose a law for counts](../examples/doctor-visits.md) builds more of them.
 
 A detector does not return counts but `gain * count + bias`, with its own read noise.
 `PoissonGaussianLoss` sums over the counts that a reading can come from, and the network predicts
@@ -123,10 +147,18 @@ from torchregress.metrics import coverage
 
 rate = 5 * truth.exp()                                # a faint source
 reading = 2.0 * Poisson(rate).sample() + 100 + 3.0 * torch.randn_like(x)
-ccd = PoissonGaussianLoss(gain=2.0, offset=100.0, read_noise_variance=9.0, log_input=True)
+ccd = PoissonGaussianLoss(
+    gain=2.0, offset=100.0, read_noise_variance=9.0, log_input=True
+)
 net = train(make_net(1), lambda out: ccd(out, reading))
-print(rmse(net(x).exp(), rate) / rate.mean())
-print(coverage(ccd.distribution(net(x)), reading, alpha=0.1))   # of the 90% interval of a reading
+print(f"error of the rate {rmse(net(x).exp(), rate) / rate.mean():.0%}")
+inside = coverage(ccd.distribution(net(x)), reading, alpha=0.1)
+print(f"90% intervals of a reading hold {inside:.0%}")
+```
+
+```text
+error of the rate 4%
+90% intervals of a reading hold 91%
 ```
 
 ## Amounts that are often zero
@@ -149,8 +181,14 @@ def amount(out):
 
 net = train(make_net(3), lambda out: nll(amount(out), rain))
 pred = amount(net(x))
-print(rmse(cdf(pred, 0.0), torch.sigmoid(2 * x)))    # error of the chance of a dry day
-print(coverage(pred, rain, alpha=0.1))
+error = rmse(cdf(pred, 0.0), torch.sigmoid(2 * x))
+print(f"error of the chance of a dry day {error:.3f}")
+print(f"90% intervals hold {coverage(pred, rain, alpha=0.1):.0%}")
+```
+
+```text
+error of the chance of a dry day 0.025
+90% intervals hold 95%
 ```
 
 At zero the loss is the log probability of a zero, elsewhere the log density of the amount. Every
@@ -167,15 +205,22 @@ from torchregress.models import CORALHead
 
 rating = torch.bucketize(y[:, 0], torch.tensor([-0.8, -0.2, 0.2, 0.8]))  # 5 classes
 loss_fn = CumulativeLinkLoss()
-net = torch.nn.Sequential(torch.nn.Linear(1, 64), torch.nn.SiLU(), CORALHead(64, n_classes=5))
+net = torch.nn.Sequential(
+    torch.nn.Linear(1, 64), torch.nn.SiLU(), CORALHead(64, n_classes=5)
+)
 net = train(net, lambda out: loss_fn(out, rating))
-pred = loss_fn.distribution(net(x))                   # a Categorical over the classes
-print(crps(pred, rating), (pred.probs.argmax(-1) == rating).float().mean())
+pred = loss_fn.distribution(net(x))  # a Categorical over the classes
+right = (pred.probs.argmax(-1) == rating).float().mean()
+print(f"CRPS {crps(pred, rating):.3f}, the likeliest class is right in {right:.0%}")
+```
+
+```text
+CRPS 0.277, the likeliest class is right in 62%
 ```
 
 The loss compares the probability of exceeding each class, so an error by three classes costs more
 than an error by one. `CORALHead` keeps these probabilities in order. For a network with one logit
-per class, [`crps`][torchregress.metrics.crps]`(Categorical(logits=out), rating)` has the same
+per class, [`crps(Categorical(logits=out), rating)`][torchregress.metrics.crps] has the same
 property.
 
 ## Other recipes

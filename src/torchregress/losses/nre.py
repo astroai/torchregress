@@ -12,7 +12,6 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from contextlib import nullcontext
-from typing import Optional, Union
 
 import torch
 import torch.nn.functional as F
@@ -27,7 +26,7 @@ __all__ = ["NeuralRatioLoss"]
 _CRITERIA = ("bce", "multiclass", "cnre")
 
 
-def _other_rows(n: int, k: int, keep: Optional[Tensor], device: torch.device) -> Tensor:
+def _other_rows(n: int, k: int, keep: Tensor | None, device: torch.device) -> Tensor:
     """Index ``[n, k]`` of ``k`` other rows for each row, among those to ``keep``.
 
     The rows stand in random order on a ring, and each takes the ``k`` that follow it: distinct
@@ -140,10 +139,10 @@ class NeuralRatioLoss(BaseLoss):
         self,
         y_pred: Tensor,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
         *,
-        negatives: Union[int, Tensor] = 8,
+        negatives: int | Tensor = 8,
     ) -> Tensor:
         theta = y_pred.unsqueeze(-1) if y_pred.dim() == 1 else y_pred
         x = target.unsqueeze(-1) if target.dim() == 1 else target

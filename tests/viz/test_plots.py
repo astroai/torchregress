@@ -31,6 +31,7 @@ from torchregress.viz import (
     plot_pit,
     plot_uncertainty,
 )
+from torchregress.viz._common import ALERT
 from torchregress.viz.corner import _estimate, _kde, _thresholds
 
 F64 = torch.float64
@@ -348,7 +349,7 @@ def test_joint_diagnostics_from_draws_show_the_worst_pits_of_many_targets():
     draws = Empirical(torch.randn(30, 60, 9, generator=gen, dtype=F64), event_dims=1)
     y = torch.randn(60, 9, generator=gen, dtype=F64)
     _, axes = plot_joint_diagnostics(draws, y, n_samples=30)
-    assert sum(name.startswith("pit_") for name in axes) == 6
+    assert sum(name.startswith("pit_") for name in axes) == 8
     labels = {line.get_label().split(" ")[0] for line in axes["coverage"].get_lines()}
     assert "TARP" in labels and "HPD" not in labels  # draws have no density
 
@@ -398,3 +399,4 @@ def test_joint_coverage_panel_flags_an_over_confident_prediction(scale, inside):
         nominal, held = (np.asarray(v) for v in lines[name].get_data())
         mid = (nominal > 0.3) & (nominal < 0.7)
         assert (np.abs(held[mid] - nominal[mid]).max() < 0.08) is np.bool_(inside), name
+        assert (lines[name].get_color() != ALERT) is inside, name

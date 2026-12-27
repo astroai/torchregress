@@ -58,6 +58,8 @@ increasing curve between them. If those rows and the test row are exchangeable, 
 is below \(k / (n + 1)\) with probability exactly \(k / (n + 1)\) at each knot \(k\), on average
 over \(x\).
 
+![Levels of held-out rows that pile up near one, the curve G through them, and the density of a prediction before and after](../assets/math/levels.png){ width="861" }
+
 Where \(F\) jumps at \(y_i\) (counts, limits, exact zeros), a row says only that its level lies
 between \(F(y_i^- \given x_i)\) and \(F(y_i \given x_i)\). \(G\) is then the maximum-likelihood CDF of
 levels that are known up to such ranges ([Turnbull 1976](https://doi.org/10.1111/j.2517-6161.1976.tb01597.x)),
@@ -88,10 +90,12 @@ A histogram with the masses \(p_1, \dots, p_K\) that takes targets of one bin fo
 <a id="eq-dirichlet"></a>
 
 $$
+\begin{gathered}
 p'_k = \frac{p_k \exp\big( b_k + \sum_j W_{kj} \log p_j \big)}{\sum_l p_l \exp\big( b_l + \sum_j W_{lj} \log p_j \big)},
-\qquad
+\\[0.7em]
 (b, W) = \argmax \; \sum_i \log p'_{k(y_i)}(x_i) - \lambda \big( \lVert b \rVert^2 + \lVert W - \bar w I \rVert^2 \big) ,
 \quad \bar w = \tfrac1K \operatorname{tr} W .
+\end{gathered}
 \tag{K4}
 $$
 
@@ -102,6 +106,8 @@ same for all \(k\). The penalty leaves the mean \(\bar w\) of the diagonal free:
 \(\lambda\) is chosen among powers of ten, by how well a fit to one half of the rows predicts the other.
 
 ## Covariate shift
+
+![Old and new rows when the inputs move, when the targets move, and when the relation between them moves](../assets/math/shifts.png){ width="861" }
 
 The inputs move, \(p_t(x) \ne p_s(x)\), and \(p(y \given x)\) does not. A logistic regression
 between the two samples, with the same total weight for both, gives the density ratio

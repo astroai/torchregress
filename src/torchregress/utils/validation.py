@@ -1,14 +1,14 @@
 """Checks of arguments shared by the whole library (private)."""
 
 from collections.abc import Sequence
-from typing import Any, TypeVar, Union
+from typing import Any, TypeVar
 
 import torch
 from torch.distributions import Distribution
 
 from .numerics import traced
 
-_Value = TypeVar("_Value", bound=Union[float, torch.Tensor])
+_Value = TypeVar("_Value", bound=float | torch.Tensor)
 
 
 def carrier(pred: Any) -> Any:
@@ -25,9 +25,9 @@ def as_dist(pred: Any, what: str) -> Distribution:
         _adopt(pred)
         return pred
     raise TypeError(
-        f"{what} needs a torch.distributions.Distribution, got {type(pred).__name__}. "
-        "Wrap draws in Empirical(samples), quantiles in QuantileDistribution(levels, "
-        "values), a Gaussian in Normal(mean, std)."
+        f"{what} needs a torch.distributions.Distribution, got {type(pred).__name__}. For a "
+        "Gaussian use torch.distributions.Normal(mean, std), for draws or quantiles "
+        "Empirical(samples) or QuantileDistribution(levels, values) of torchregress.distributions."
     )
 
 
@@ -62,7 +62,7 @@ def match_rows(target: torch.Tensor, shape: tuple[int, ...]) -> torch.Tensor:
         raise
 
 
-def alpha_levels(alpha: Union[float, Sequence[float]]) -> tuple[tuple[float, ...], bool]:
+def alpha_levels(alpha: float | Sequence[float]) -> tuple[tuple[float, ...], bool]:
     """Miscoverage levels as a tuple, and whether ``alpha`` was a single number."""
     scalar = isinstance(alpha, (int, float))
     levels = (float(alpha),) if scalar else tuple(float(a) for a in alpha)  # type: ignore
@@ -71,6 +71,16 @@ def alpha_levels(alpha: Union[float, Sequence[float]]) -> tuple[tuple[float, ...
     if len(set(levels)) != len(levels):
         raise ValueError(f"the levels of alpha must be distinct, got {alpha}")
     return levels, scalar
+
+
+def refuse_missing(
+    who: str, name: str, value: torch.Tensor, seen: torch.Tensor | None = None
+) -> None:
+    """Raise if ``value`` holds NaN, the mark of a missing value; with a mask, where it is true."""
+    missing = value.isnan() if seen is None else value.isnan() & seen
+    if bool(missing.any()):
+        hint = "" if seen is None else ", or mask them"
+        raise ValueError(f"{who}: NaN in {name}; leave out rows with missing values{hint}")
 
 
 def validate_reduction(reduction: str) -> str:

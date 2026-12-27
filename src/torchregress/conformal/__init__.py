@@ -7,10 +7,19 @@ A predictor is fitted on held-out rows and called on new predictions::
     lower, upper = interval(out)  # the conformal sets
     contains(out, y_test).float().mean()
 
-Predictions are distributions, or tensors of points for :class:`SplitConformal`. If the
-calibration rows and the new row are exchangeable, the set of the new row holds its target with
-probability at least :math:`1 - \alpha`, whatever the model. Calibration rows that an earlier
-step (a calibrator, say) was fitted on void this, and ``fit`` refuses them.
+What the model predicts decides which predictor to use:
+
+- :class:`SplitConformal`: points, for intervals of one width; or a mean and a spread.
+- :class:`CQR`: quantiles, whose interval is widened or narrowed by one amount.
+- :class:`DistributionalConformal`: a full distribution, whose central interval is taken at another
+  level.
+- :class:`CTI`: a density with several modes, or bins; the smallest set, in pieces if need be.
+- :class:`CVPlus`: the models of a cross-validation, so that no rows are held out.
+
+If the calibration rows and the new row are exchangeable, the set of the new row holds its target
+with probability at least :math:`1 - \alpha`, whatever the model (:class:`CVPlus`:
+:math:`1 - 2\alpha`). Calibration rows that an earlier step (a calibrator, say) was fitted on void
+this, and ``fit`` refuses them; ``folds=`` cross-fits that step on the same rows.
 
 The guarantee is an average over rows. Three arguments of ``fit``, repeated in the call, change
 which rows count:
@@ -25,8 +34,8 @@ which rows count:
 In a time series or another stream the rows are not exchangeable. ``cp.update(pred, y)`` after each
 new target moves the threshold, and the share of rows outside their sets returns to ``alpha``.
 
-:class:`CVPlus` needs no held-out rows, and ``folds=`` in ``fit`` cross-fits earlier steps on the
-same rows. For sets of several targets with a shape of their own see :mod:`torchregress.joint`.
+For regions of several targets see :mod:`torchregress.joint`; for a score of your own,
+:func:`finite_sample_quantile` is the threshold.
 
 References:
     Tibshirani, Barber, Candès & Ramdas (2019). Conformal Prediction Under Covariate Shift.

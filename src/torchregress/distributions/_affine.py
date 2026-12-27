@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, Union, cast
+from typing import Any, cast
 
 import torch
 import torch.distributions as D
@@ -36,7 +36,9 @@ from .operators import (
     Mixture,
     Truncated,
     _covariance,
+    _given_transformed,
     _marginal_transformed,
+    _register_condition,
     _register_marginal,
 )
 from .pytree import _expand_transform, _register
@@ -44,7 +46,7 @@ from .student_t_mixture import StudentTMixture
 
 __all__ = ["onto", "scale_about", "shift"]
 
-_Num = Union[Tensor, float]
+_Num = Tensor | float
 
 
 @dataclass(frozen=True)
@@ -315,6 +317,9 @@ def _marginal_affine(d: AffineTransformed, idx: list[int], squeeze: bool) -> Dis
     part = cast(D.TransformedDistribution, _marginal_transformed(d, idx, squeeze))
     t = cast(AffineTransform, part.transforms[0])
     return _apply(part.base_dist, _Map(k=t.scale, delta=t.loc, flips=True))
+
+
+_register_condition(AffineTransformed)(_given_transformed)
 
 
 def _transform(d: Distribution, f: _Map) -> AffineTransform:

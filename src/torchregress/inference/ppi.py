@@ -36,12 +36,12 @@ blocks of dependent rows, regression coefficients or any other parameter see
 
 from __future__ import annotations
 
-from typing import Optional
-
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import StudentT
 
+from ..distributions._support import student_t
 from ..distributions._univariate import _cdf
 from ..distributions.empirical import QuantileDistribution
 from ..utils.numerics import as_float, to_f64
@@ -53,7 +53,7 @@ _LEVELS = 200
 
 
 def _samples(
-    y: Tensor, pred: Tensor, pred_unlabeled: Tensor, least: int
+    y: ArrayLike, pred: ArrayLike, pred_unlabeled: ArrayLike, least: int
 ) -> tuple[Tensor, Tensor, Tensor]:
     """The three samples in float64, with matching columns."""
     y, pred, other = (to_f64(as_float(v).detach()) for v in (y, pred, pred_unlabeled))
@@ -77,7 +77,7 @@ def _combine(
     means: tuple[Tensor, Tensor, Tensor],
     variances: tuple[Tensor, Tensor, Tensor],
     covariance: Tensor,
-    power: Optional[float],
+    power: float | None,
 ) -> tuple[Tensor, Tensor, Tensor]:
     """Estimate, standard error and degrees of freedom, from the moments of the samples."""
     var_y, var_f, var_u = variances
@@ -101,7 +101,7 @@ def _combine(
 
 
 def ppi_mean(
-    y: Tensor, pred: Tensor, pred_unlabeled: Tensor, *, power: Optional[float] = None
+    y: ArrayLike, pred: ArrayLike, pred_unlabeled: ArrayLike, *, power: float | None = None
 ) -> StudentT:
     r"""Mean of an outcome, from a few labels and many predictions.
 
@@ -144,11 +144,16 @@ def ppi_mean(
     variances = (y.var(0), pred.var(0), other.var(0))
     loc, scale, df = _combine(n, m, means, variances, covariance, power)
     scale = scale.to(like).clamp_min(torch.finfo(like.dtype).tiny)
-    return StudentT(df.to(like), loc.to(like), scale)
+    return student_t(df.to(like), loc.to(like), scale)
 
 
 def ppi_quantile(
-    y: Tensor, pred: Tensor, pred_unlabeled: Tensor, q: float, *, power: Optional[float] = None
+    y: ArrayLike,
+    pred: ArrayLike,
+    pred_unlabeled: ArrayLike,
+    q: float,
+    *,
+    power: float | None = None,
 ) -> QuantileDistribution:
     r"""Quantile of an outcome, from a few labels and many predictions.
 
@@ -209,7 +214,7 @@ def ppi_quantile(
     # Without spread the share is exactly 0 or 1, and the limits are the right values.
     z = (cdf - q) / scale.clamp_min(torch.finfo(torch.float64).tiny)
     # Differences of shares can decrease: sorting is the monotone rearrangement.
-    level = _cdf(StudentT(df, 0.0, 1.0), z).sort().values
+    level = _cdf(student_t(df), z).sort().values
     levels = torch.arange(1, _LEVELS, dtype=torch.float64, device=y.device) / _LEVELS
     at = points[torch.searchsorted(level, levels).clamp_max(len(points) - 1)]
     # The CDF jumps at a point: the lowest and the highest level there say all.

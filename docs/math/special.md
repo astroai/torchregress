@@ -4,6 +4,8 @@ icon: lucide/shapes
 
 # Special targets
 
+![A law with a limit: values below it reported at the limit, or missing from the data; and a law cut into four ordered classes](../assets/math/limits.png){ width="861" }
+
 ## Censored targets
 
 A row is censored when only a bound on \(y\) is seen: right-censored
@@ -75,10 +77,12 @@ threshold, and is trained on the \(K - 1\) questions "is \(y\) above \(k\)?"
 <a id="eq-cumulative-link"></a>
 
 $$
+\begin{gathered}
 \Prob(y > k \given x) = \sigma\big( z_k(x) \big),
-\qquad
+\\[0.3em]
 \ell = -\frac{1}{K - 1} \sum_{k=0}^{K-2} \Big[ \1\{y > k\} \log \sigma(z_k)
 + \1\{y \le k\} \log\big( 1 - \sigma(z_k) \big) \Big],
+\end{gathered}
 \tag{T3}
 $$
 
@@ -92,6 +96,8 @@ decrease with \(k\), which the proportional-odds form
 ## Imbalanced targets
 
 When some ranges of \(y\) are rare, the fit is pulled towards the common ones.
+
+![Many small targets and few large ones, what a plain and a balanced fit answer to a measurement, and their mean error for each target](../assets/math/rare.png){ width="861" }
 
 **Weights** that rise where the density \(\hat p\) of the training targets is low
 ([`DensityWeights`][torchregress.losses.DensityWeights]), with \(s = 1\) the inverse density and

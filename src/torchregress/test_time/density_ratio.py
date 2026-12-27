@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 
 from .._parameters import Shown
@@ -58,19 +57,26 @@ class DensityRatio(Shown):
         if not l2 >= 0:
             raise ValueError(f"l2 must be at least 0, got {l2}")
         self.l2 = float(l2)
-        self._center: Optional[Tensor] = None
-        self._scale: Optional[Tensor] = None
-        self._beta: Optional[Tensor] = None  # intercept first
+        self._center: Tensor | None = None
+        self._scale: Tensor | None = None
+        self._beta: Tensor | None = None  # intercept first
 
     def fit(
         self,
-        source: Tensor,
-        target: Tensor,
+        source: ArrayLike,
+        target: ArrayLike,
         *,
-        source_weights: Optional[Tensor] = None,
-        target_weights: Optional[Tensor] = None,
+        source_weights: ArrayLike | None = None,
+        target_weights: ArrayLike | None = None,
     ) -> DensityRatio:
-        """Fit on the features ``[n, d]`` of the source and of the target rows."""
+        """Fit on the features of both samples.
+
+        Args:
+            source: Features of the rows that the weights are for, ``[n, d]``.
+            target: Features of the rows they should stand for, ``[m, d]``.
+            source_weights: Weight of each source row, if it has one already.
+            target_weights: Weight of each target row.
+        """
         x_s = _features(source, "source")
         x_t = _features(target, "target").to(x_s.device)
         if x_s.shape[1] != x_t.shape[1]:
@@ -84,7 +90,7 @@ class DensityRatio(Shown):
         self._beta = _logistic_regression((x - center) / scale, label, w, self.l2)
         return self
 
-    def __call__(self, x: Tensor) -> Tensor:
+    def __call__(self, x: ArrayLike) -> Tensor:
         """Weights ``[n]`` of rows ``x [n, d]``."""
         if self._beta is None or self._center is None or self._scale is None:
             raise not_fitted(self, "fit(source, target)")
@@ -96,7 +102,7 @@ class DensityRatio(Shown):
         return (self._beta[0] + z @ self._beta[1:]).exp().to(device=x.device, dtype=dtype)
 
 
-def _features(x: Tensor, name: str) -> Tensor:
+def _features(x: ArrayLike, name: str) -> Tensor:
     x = to_f64(x).detach()
     x = x.unsqueeze(1) if x.dim() == 1 else x
     if x.dim() != 2:
@@ -106,7 +112,7 @@ def _features(x: Tensor, name: str) -> Tensor:
     return x
 
 
-def _shares(weights: Optional[Tensor], x: Tensor, name: str) -> Tensor:
+def _shares(weights: ArrayLike | None, x: Tensor, name: str) -> Tensor:
     """Row weights that sum to one."""
     if not len(x):
         raise ValueError(f"{name} needs at least one row")

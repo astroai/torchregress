@@ -15,6 +15,8 @@ two kinds of uncertainty
 - **epistemic**: uncertainty about the parameters \(\theta\), which shrinks
   with more data and grows far from the training inputs.
 
+![Twelve curves that fit the same points: close together where the points are, far apart in the gap](../assets/concepts/kinds.png){ width="861" }
+
 With a posterior \(q(\theta)\), or an ensemble of \(M\) networks, the prediction is a mixture
 ([`mixture`][torchregress.distributions.mixture],
 [`posterior_predictive`][torchregress.ensemble.posterior_predictive]):

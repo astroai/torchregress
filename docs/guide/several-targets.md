@@ -37,12 +37,18 @@ x_new, y_new = simulate(2000, seed=1)
 model = JointRegressor("gaussian").fit(x, y)  # NaN marks a missing target
 pred = model.predict(x_new)                   # one joint distribution per row
 region = model.region(x_new, alpha=0.1)       # one 90% region per row
-print(coverage(region, y_new))                # is the whole vector inside?
+print(f"90% regions hold {coverage(region, y_new):.1%} of the new vectors")
+```
+
+```text
+90% regions hold 90.2% of the new vectors
 ```
 
 `"gaussian"` is quick and often enough. `JointRegressor()` also trains a mixture, a normalizing
 flow and one model per target with a copula, and weighs them by their likelihood on held-out
-rows. With a few hundred rows, `cv=5` lets every row train and calibrate.
+rows. Up to 2,000 rows it adds a
+[Gaussian process](../math/joint.md#a-gaussian-process-for-few-rows), and trains in five folds,
+so that every row also serves to weigh and to calibrate.
 
 A corner plot shows one prediction: each target alone, each pair, the true values and the region.
 
@@ -54,19 +60,27 @@ fig, axes = plot_corner(
 )
 ```
 
-![Corner plot of one joint prediction, with its 90% region and the true values](../assets/images/joint/guide/example_corner.png)
+![Corner plot of one joint prediction, with its 90% region and the true values](../assets/images/joint/guide/example_corner.png){ width="704" }
 
 ## Three intervals are not a region
 
 ```python
-each = torch.cat(
-    [model.region(x_new, interest=[j]).contains(y_new[:, [j]])[:, None] for j in range(3)], dim=1
+each = torch.stack(
+    [model.region(x_new, interest=[j]).contains(y_new[:, [j]]) for j in range(3)], dim=1
 )
-print(each.float().mean(0), each.all(1).float().mean())
+for j in range(3):
+    print(f"90% intervals of y{j + 1} hold {each[:, j].float().mean():.0%}")
+print(f"all three together hold {each.all(1).float().mean():.0%}")
 ```
 
-Each interval covers its own target in 90% of the rows, but all three hold together in only 78%. If
-the claim is about the object, use a region.
+```text
+90% intervals of y1 hold 91%
+90% intervals of y2 hold 89%
+90% intervals of y3 hold 91%
+all three together hold 78%
+```
+
+If the claim is about the object, use a region.
 
 ## Your own network
 
@@ -85,7 +99,7 @@ Their `distribution(net(x))` predicts whole vectors, and
 ```python
 from torchregress.joint import JointConformal
 from torchregress.losses import MultivariateGaussianLoss
-from torchregress.metrics import report
+from torchregress.metrics import energy_score
 
 loss_fn = MultivariateGaussianLoss(n_targets=3)
 net = torch.nn.Sequential(
@@ -104,8 +118,13 @@ x_cal, y_cal = simulate(1000, seed=2)
 with torch.no_grad():
     mine_cal, mine = loss_fn.distribution(net(x_cal)), loss_fn.distribution(net(x_new))
 conformal = JointConformal(alpha=0.1).fit(mine_cal, y_cal)
-out = conformal(mine)                         # the predictions, carrying their regions
-print(coverage(out, y_new), report(mine, y_new))
+out = conformal(mine)  # the predictions, carrying their regions
+print(f"90% regions hold {coverage(out, y_new):.1%}, "
+      f"energy score {energy_score(mine, y_new):.3f}")
+```
+
+```text
+90% regions hold 88.7%, energy score 0.480
 ```
 
 The score decides the shape of the region, and the calibration its size:
@@ -129,10 +148,10 @@ unlinked = Independent(Normal(pred.mean, pred.stddev), 1)  # the same, without t
 fig, axes = plot_joint_diagnostics(unlinked, y_new)
 ```
 
-![Diagnostics of a model that ignores the link between the targets](../assets/images/joint/guide/example_diagnostics.png)
+![Diagnostics of a model that ignores the link between the targets](../assets/images/joint/guide/example_diagnostics.png){ width="1114" }
 
-Red marks a departure at the 5% level. Each target alone is right here (the PIT curves are blue), but
-the joint checks are not: this model thinks the targets are unrelated. The same numbers come from
+Orange marks a departure at the 5% level. Each target alone is right here (the PIT curves are teal),
+but the joint checks are not: this model thinks the targets are unrelated. The same numbers come from
 [`dependence_error`][torchregress.metrics.dependence_error],
 [`hpd_coverage`][torchregress.metrics.hpd_coverage] and
 [`tarp_level`][torchregress.metrics.tarp_level]; [`energy_score`][torchregress.metrics.energy_score]
@@ -140,19 +159,31 @@ and [`variogram_score`][torchregress.metrics.variogram_score] rank models.
 
 ## Missing targets and targets of interest
 
-[`as_joint`][torchregress.joint.as_joint] gives any joint distribution the operations on some of its
-targets: a mask integrates the missing ones out, and `marginal` keeps the ones you ask for.
+[`as_joint`][torchregress.joint.as_joint] gives any joint distribution a density for rows with missing
+targets: a mask integrates them out. [`marginal`][torchregress.distributions.marginal] keeps the
+targets you ask for, and [`condition`][torchregress.distributions.condition] fixes the ones you know.
 
 ```python
+from torchregress.distributions import condition, marginal
 from torchregress.joint import as_joint
 
-joint = as_joint(mine)
 seen = torch.rand_like(y_new) < 0.7
-print(joint.log_prob(y_new, mask=seen).mean())    # the density of the targets that were seen
-pair = joint.marginal([0, 1])                     # y1 and y2, whatever y3 is
-given = joint.condition([0], y_new[:, [0]])       # y2 and y3, once y1 is known (Gaussians)
-print(joint.stddev.mean(0), given.stddev.mean(0))
+score = as_joint(mine).log_prob(y_new, mask=seen)  # of the targets that were seen
+pair = marginal(mine, [0, 1])                      # y1 and y2, whatever y3 is
+given = condition(mine, 0, y_new[:, 0])            # y2 and y3, once y1 is known
+for j, spread in enumerate(given.stddev.mean(0), start=1):
+    print(f"spread of y{j + 1}: {mine.stddev[:, j].mean():.2f}, given y1 {spread:.2f}")
 ```
+
+```text
+spread of y2: 0.50, given y1 0.22
+spread of y3: 0.30, given y1 0.30
+```
+
+`condition` is exact for Gaussians, their mixtures, Student-t mixtures and Gaussian copulas. Any
+other density, such as a flow's, is integrated along the last target once the others are known.
+[Predict two blood values together](../examples/joint-targets.md) and
+[Forecast a whole year, not twelve months](../examples/whole-path.md) use it.
 
 The likelihood losses take the same `mask=`. `JointConformal().fit(pred, y, mask=seen)` calibrates
 on rows with holes; [`JointRegressor.region(x, interest=[0, 1])`][torchregress.joint.JointRegressor]
@@ -168,7 +199,7 @@ from torchregress.joint import GaussianCopula, SklarJoint
 from torchregress.metrics import pit
 
 
-def marginals(p):                                 # one distribution per row and target
+def marginals(p):  # one distribution per row and target
     return Normal(p.mean, p.stddev)
 
 
@@ -176,16 +207,21 @@ z = torch.special.ndtri(pit(marginals(mine_cal), y_cal))  # normal scores
 copula = GaussianCopula().fit(z)
 linked = SklarJoint(marginals(mine), copula.predictive(len(x_new)))
 apart = Independent(marginals(mine), 1)
-print(apart.log_prob(y_new).mean(), linked.log_prob(y_new).mean())
+print(f"nll without the link {-apart.log_prob(y_new).mean():.2f}, "
+      f"with it {-linked.log_prob(y_new).mean():.2f}")
+```
+
+```text
+nll without the link 1.67, with it 0.86
 ```
 
 [`ConditionalGaussianCopula`][torchregress.joint.ConditionalGaussianCopula],
 [`MixtureDependence`][torchregress.joint.MixtureDependence] and
 [`FlowDependence`][torchregress.joint.FlowDependence] let the link change with the input or bend: keep
-one if it raises the likelihood of held-out rows. [`SchaakeShuffle`][torchregress.joint.SchaakeShuffle] reorders draws of the targets into the
-ranks of past rows, as weather forecasters do. `JointRegressor("sklar", marginals=engine)` runs all of
-this for you, with any [engine][torchregress.joint.MarginalEngine] that predicts one distribution per
-target.
+one if it raises the likelihood of held-out rows. [`SchaakeShuffle`][torchregress.joint.SchaakeShuffle]
+reorders draws of the targets into the ranks of past rows, as weather forecasters do.
+`JointRegressor("sklar", marginals=engine)` runs all of this for you, with any
+[engine][torchregress.joint.MarginalEngine] that predicts one distribution per target.
 
 ## Notes
 
@@ -197,7 +233,7 @@ target.
   they are the most flexible choice.
 - **Units.** Standardize the targets before training. With `units = AffineTransform(mean, std)`, one
   entry per target, train on `units.inv(y)` and predict with
-  [`propagate`][torchregress.distributions.propagate]`(units, pred)`.
+  [`propagate(units, pred)`][torchregress.distributions.propagate].
 
 Definitions: [joint prediction](../math/joint.md),
 [Gaussians with a covariance](../math/likelihood.md#full-and-low-rank-covariance),

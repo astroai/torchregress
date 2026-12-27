@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Optional, Union
 
 import torch
 from torch import Tensor
@@ -55,13 +54,13 @@ class DiscreteWasserstein1Loss(BaseLoss):
 
     def __init__(
         self,
-        bin_edges: Union[Tensor, Sequence[float], None] = None,
+        bin_edges: Tensor | Sequence[float] | None = None,
         from_logits: bool = False,
         reduction: str = "mean",
     ) -> None:
         super().__init__(reduction)
         self.from_logits = bool(from_logits)
-        self.bin_edges: Optional[Tensor]
+        self.bin_edges: Tensor | None
         self.register_buffer("bin_edges", None if bin_edges is None else _checked_edges(bin_edges))
         self.n_outputs = None if self.bin_edges is None else len(self.bin_edges) - 1
 
@@ -69,8 +68,8 @@ class DiscreteWasserstein1Loss(BaseLoss):
         self,
         y_pred: Tensor,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         y_pred = self._outputs(y_pred)
         if self.bin_edges is None:

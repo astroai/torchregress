@@ -8,10 +8,12 @@ censored.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import math
+import threading
 from collections.abc import Sequence
-from typing import Any, Optional, TypeGuard, TypeVar, cast
+from typing import Any, TypeGuard, TypeVar, cast
 
 import torch
 import torch.utils._pytree as _pytree
@@ -19,6 +21,7 @@ from torch import Tensor
 from torch.distributions import (
     AffineTransform,
     Beta,
+    Chi2,
     ComposeTransform,
     Distribution,
     Gamma,
@@ -28,17 +31,63 @@ from torch.distributions import (
     LowRankMultivariateNormal,
     MixtureSameFamily,
     MultivariateNormal,
+    StudentT,
     Transform,
     TransformedDistribution,
     Weibull,
     constraints,
 )
+from torch.distributions.utils import broadcast_all
 from torch.types import _size
 
 from ..utils.numerics import as_like, traced
 from . import _elementary
 
 _T = TypeVar("_T")
+
+
+class _ChecksOff(contextlib.AbstractContextManager[None]):
+    """torch has one switch for the whole process: the first thread turns it, the last one back."""
+
+    def __init__(self) -> None:
+        self.lock, self.inside, self.before = threading.Lock(), 0, True
+
+    def __enter__(self) -> None:
+        with self.lock:
+            if not self.inside:
+                self.before = Distribution._validate_args
+                Distribution.set_default_validate_args(False)
+            self.inside += 1
+
+    def __exit__(self, *_: object) -> None:
+        with self.lock:
+            self.inside -= 1
+            if not self.inside:
+                Distribution.set_default_validate_args(self.before)
+
+
+_CHECKS_OFF = _ChecksOff()
+
+
+def unchecked() -> contextlib.AbstractContextManager[None]:
+    """Without torch's checks of parameters and values, unless ``validate_args=True`` asked for
+    them. They refuse a missing value and a batch without rows, a GPU waits for them, and they
+    branch on values, which neither ``vmap`` nor the capture of a CUDA graph allows.
+    ``torch.compile`` leaves them out itself, and cannot trace the switch."""
+    return contextlib.nullcontext() if torch.compiler.is_compiling() else _CHECKS_OFF
+
+
+def student_t(df: Any, loc: Any = 0.0, scale: Any = 1.0) -> StudentT:
+    """``StudentT(df, loc, scale, validate_args=False)``, for which a GPU does not wait: torch
+    checks the chi-square law that it builds inside all the same, and copies a number for it."""
+    if torch.compiler.is_compiling():
+        return StudentT(df, loc, scale, validate_args=False)
+    law = object.__new__(StudentT)
+    law.df, law.loc, law.scale = broadcast_all(df, loc, scale)
+    law._chi2 = object.__new__(Chi2)
+    Gamma.__init__(law._chi2, 0.5 * law.df, torch.full_like(law.df, 0.5), validate_args=False)
+    Distribution.__init__(law, law.df.shape, validate_args=False)
+    return law
 
 
 def shown(dist: Distribution) -> str:
@@ -348,8 +397,8 @@ def _between(low: Any, high: Any, discrete: bool) -> Any:
 
 
 def into_support(
-    constraint: Any, y: Tensor, ends: bool = True, out: Optional[Tensor] = None
-) -> tuple[Tensor, Optional[Tensor]]:
+    constraint: Any, y: Tensor, ends: bool = True, out: Tensor | None = None
+) -> tuple[Tensor, Tensor | None]:
     """``y`` with the values outside the bounds of ``constraint`` moved to a point between them,
     and where each was: -1 below, 1 above, 0 inside. ``None`` if there are no bounds, which
     themselves count as outside unless ``ends``; so do the values that ``out`` marks, and an
@@ -425,7 +474,7 @@ def undo(t: Transform, y: Tensor) -> Tensor:
     return cast(Tensor, x)
 
 
-def invert(t: Transform, y: Tensor, ends: bool = True) -> tuple[Tensor, Tensor, Optional[Tensor]]:
+def invert(t: Transform, y: Tensor, ends: bool = True) -> tuple[Tensor, Tensor, Tensor | None]:
     """``y`` moved into the range of ``t``, where it comes from, and where it was (see
     :func:`into_support`). An end of the range that only an infinite value reaches, as for a tanh,
     counts as outside."""
@@ -439,7 +488,7 @@ def invert(t: Transform, y: Tensor, ends: bool = True) -> tuple[Tensor, Tensor, 
 
 def _back(
     transforms: Sequence[Transform], y: Tensor, ends: bool = True
-) -> tuple[Tensor, Any, Optional[Tensor]]:
+) -> tuple[Tensor, Any, Tensor | None]:
     """Where ``y`` comes from, the sign of the map there, and where ``y`` lies outside its range
     (see :func:`invert`)."""
     sign, outside = 1, None
@@ -452,7 +501,7 @@ def _back(
     return y, sign, outside
 
 
-def _endless(x: Tensor, sign: Any, outside: Optional[Tensor]) -> Tensor:
+def _endless(x: Tensor, sign: Any, outside: Tensor | None) -> Tensor:
     """``x`` of :func:`_back`, infinite where ``y`` lies beyond the range of the map."""
     return x if outside is None else torch.where(outside == 0, x, sign * outside * math.inf)
 
@@ -472,7 +521,7 @@ def _masses(d: Any, y: Tensor, x: Tensor, masses: int = 1) -> tuple[Tensor, Tens
     return mass, same, same | massive(base, x)
 
 
-def _pull(d: Any, y: Tensor) -> tuple[Tensor, Any, Optional[Tensor]]:
+def _pull(d: Any, y: Tensor) -> tuple[Tensor, Any, Tensor | None]:
     """:func:`_back` for a transformed ``d``, onto the values where its CDF jumps. The ends of the
     range have probabilities of 0 and 1 below them, also where the inverse is finite there, as
     torch's logit is."""
@@ -490,7 +539,7 @@ def origin(d: Any, y: Tensor) -> Tensor:
     return _endless(*_pull(d, y))
 
 
-def elementwise(dist: TransformedDistribution) -> Optional[list[Transform]]:
+def elementwise(dist: TransformedDistribution) -> list[Transform] | None:
     """The transforms of ``dist`` as maps of single targets, or ``None`` if one mixes targets."""
     out = []
     for t in steps(dist.transforms):
@@ -531,7 +580,7 @@ def _sum(t: Tensor, n: int) -> Tensor:
     return t.flatten(-n).sum(-1) if n else t
 
 
-def _all(inside: Optional[Tensor], more: Optional[Tensor], n: int) -> Optional[Tensor]:
+def _all(inside: Tensor | None, more: Tensor | None, n: int) -> Tensor | None:
     """``inside``, and ``more`` on all of its last ``n`` axes."""
     if more is None:
         return inside
@@ -539,7 +588,7 @@ def _all(inside: Optional[Tensor], more: Optional[Tensor], n: int) -> Optional[T
     return more if inside is None else inside & more
 
 
-Density = tuple[Tensor, Optional[Tensor]]
+Density = tuple[Tensor, Tensor | None]
 
 
 def density(dist: Distribution, y: Tensor) -> Density:
@@ -550,17 +599,21 @@ def density(dist: Distribution, y: Tensor) -> Density:
     its parts answers by a method ``_density(y)``.
     """
     if not ours(next(base for base in type(dist).__mro__ if "log_prob" in vars(base))):
-        support = _constraint(dist)  # a user wrote it
+        support, n = _constraint(dist), 0  # a user wrote it
+        while isinstance(support, constraints.independent):  # the same bounds for every target
+            support, n = support.base_constraint, n + support.reinterpreted_batch_ndims
         at, side = into_support(support, y)
-        lp = dist.log_prob(at)
+        with unchecked():
+            lp = dist.log_prob(at)
         if side is not None and not support.is_discrete:
             odd = ~lp.isfinite()
             if traced() or bool(odd.any()):  # an end where it is 0 or infinite, as for a Gamma
                 odd = odd.reshape(odd.shape + (1,) * len(dist.event_shape))
                 odd = odd & (into_support(support, y, ends=False)[1] != 0)
                 at, side = into_support(support, y, out=odd)
-                lp = dist.log_prob(at)
-        return lp, None if side is None else side == 0
+                with unchecked():
+                    lp = dist.log_prob(at)
+        return lp, None if side is None else _all(None, side == 0, n)
     dist = plain(dist)
     if hasattr(dist, "_density"):
         return dist._density(y)
@@ -604,7 +657,10 @@ def density(dist: Distribution, y: Tensor) -> Density:
     lp = _elementary.log_density(dist, y)
     if lp is None and not y.numel() and is_a(dist, MultivariateNormal, LowRankMultivariateNormal):
         lp = (y - dist.loc).sum(-1)  # torch divides by the number of rows
-    return dist.log_prob(y) if lp is None else lp, None if side is None else side == 0
+    if lp is None:
+        with unchecked():
+            lp = dist.log_prob(y)
+    return lp, None if side is None else side == 0
 
 
 def stacked(parts: Sequence[Density]) -> Density:
@@ -626,9 +682,9 @@ def log_sum(parts: Tensor, dim: int) -> Tensor:
 
 def pooled(
     parts: Tensor,
-    inside: Optional[Tensor],
+    inside: Tensor | None,
     dim: int,
-    sure: Optional[Tensor] = None,
+    sure: Tensor | None = None,
     past: Any = 0,
 ) -> Density:
     """The density of a mixture from the weighted ones of its components on axis ``dim``, of
@@ -646,7 +702,7 @@ def pooled(
     return log_sum(torch.where(inside | ~some, parts, -math.inf), dim), some.squeeze(dim)
 
 
-def within(lp: Tensor, inside: Optional[Tensor]) -> Tensor:
+def within(lp: Tensor, inside: Tensor | None) -> Tensor:
     """``lp`` inside the support, and ``-inf`` outside."""
     return lp if inside is None else torch.where(inside, lp, -math.inf)
 

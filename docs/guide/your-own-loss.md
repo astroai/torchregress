@@ -24,7 +24,8 @@ class RelativeError(BaseLoss):
 
 
 y = torch.tensor([0.5, float("nan"), 2.0])
-loss = RelativeError()(torch.ones(3), y, mask=y.isfinite(), weights=torch.tensor([1.0, 1.0, 3.0]))
+w = torch.tensor([1.0, 1.0, 3.0])
+loss = RelativeError()(torch.ones(3), y, mask=y.isfinite(), weights=w)
 ```
 
 `y_pred` and `target` arrive with the same shape and dtype, and a masked target is replaced by 1, so
@@ -55,7 +56,8 @@ class WithBackground(DistributionLoss):
 
     def distribution(self, y_pred):
         mean, log_scale, logit = y_pred.unbind(-1)
-        signal, background = Normal(mean, log_scale.exp()), Normal(torch.zeros_like(mean), 10.0)
+        signal = Normal(mean, log_scale.exp())
+        background = Normal(torch.zeros_like(mean), 10.0)
         return mixture([signal, background], torch.stack([-logit, logit], -1))
 
 
@@ -84,7 +86,9 @@ class SplitNormal(Distribution):
     """Two halves of a normal distribution, each with its own width."""
 
     arg_constraints = {
-        "loc": constraints.real, "left": constraints.positive, "right": constraints.positive
+        "loc": constraints.real,
+        "left": constraints.positive,
+        "right": constraints.positive,
     }
     support = constraints.real
 
@@ -98,7 +102,8 @@ class SplitNormal(Distribution):
 
     def log_prob(self, y):
         z, _ = self._half(y)
-        return math.log(math.sqrt(2 / math.pi)) - (self.left + self.right).log() - z.square() / 2
+        peak = math.sqrt(2 / math.pi) / (self.left + self.right)
+        return peak.log() - z.square() / 2
 
     def cdf(self, y):
         z, share = self._half(y)
@@ -112,7 +117,7 @@ It is now a head for a network, and a prediction in every function:
 from torchregress.distributions import convolve, interval
 from torchregress.losses import DistributionNLLLoss
 
-split_fn = DistributionNLLLoss(SplitNormal)              # 3 outputs per target
+split_fn = DistributionNLLLoss(SplitNormal)  # 3 outputs per target
 p = split_fn.distribution(torch.zeros(4, 3))
 low, high = interval(convolve(p, Normal(0.0, 0.2)), alpha=0.1)
 ```
@@ -136,8 +141,8 @@ Draw data from a known distribution and fit one row of outputs. A correct loss f
 
 ```python
 torch.manual_seed(0)
-truth = torch.tensor([1.0, -0.7, -1.1])                  # mean 1, scale 0.5, 10% background
-y = loss_fn.distribution(truth).sample((50_000,))
+truth = [1.0, -0.7, -1.1]  # mean 1, scale 0.5, 10% background
+y = loss_fn.distribution(torch.tensor(truth)).sample((50_000,))
 raw = torch.zeros(3, requires_grad=True)
 opt = torch.optim.LBFGS([raw], max_iter=100, line_search_fn="strong_wolfe")
 
@@ -150,17 +155,26 @@ def closure():
 
 
 opt.step(closure)
-print(raw.detach())
+print("truth", truth)
+print("found", [round(v, 2) for v in raw.tolist()])
 ```
 
-The same check shows what a point loss aims at. The mean of these targets is 1.65, and the relative
-error is smallest at 0.70:
+```text
+truth [1.0, -0.7, -1.1]
+found [1.0, -0.71, -1.1]
+```
+
+The same check shows what a point loss aims at. The relative error does not aim at the mean:
 
 ```python
 y = torch.distributions.LogNormal(0.0, 1.0).sample((200_000,))
 grid = torch.linspace(0.5, 2.5, 401)
 best = torch.stack([RelativeError()(g.expand_as(y), y) for g in grid]).argmin()
-print(y.mean(), grid[best])
+print(f"mean of the targets {y.mean():.2f}, smallest loss at {grid[best]:.2f}")
+```
+
+```text
+mean of the targets 1.65, smallest loss at 0.70
 ```
 
 ## Proper losses

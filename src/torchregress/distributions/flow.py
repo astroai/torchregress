@@ -8,13 +8,14 @@ from contextlib import contextmanager
 from typing import Any, cast
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor, nn
 from torch.distributions import Distribution, Independent, constraints
 from torch.nn.functional import pad
-from zuko.distributions import NormalizingFlow  # type: ignore[import-untyped]
 
+from .._zuko import NormalizingFlow
 from ..utils.numerics import normal_cdf, normal_icdf, row_blocks, to_tensor
-from ._support import Integrated, is_a
+from ._support import Integrated, is_a, unchecked
 from ._univariate import _from_normal_scores, _normal_scores
 from .operators import _register_marginal
 from .pytree import _register, _widest
@@ -86,13 +87,14 @@ class FlowDistribution(Integrated, NormalizingFlow):  # type: ignore[misc]
 
     support = constraints.real_vector
 
-    def __init__(self, flow: nn.Module, context: Tensor) -> None:
+    def __init__(self, flow: nn.Module, context: ArrayLike) -> None:
         weight, context = _widest(flow.parameters()), to_tensor(context)
         self._dtype = context.dtype if weight is None else weight.dtype
         self.flow, self.context = flow, context.to(self._dtype)
         # create_flow_model records the size of the context; an unconditional flow reads none.
         given = self.context[..., :0] if getattr(flow, "context", None) == 0 else self.context
-        law = cast(Any, flow)(given)
+        with unchecked():
+            law = cast(Any, flow)(given)
         super().__init__(law.transform, law.base)
 
     def expand(self, batch_shape: Any, _instance: Any = None) -> FlowDistribution:
@@ -121,15 +123,16 @@ class FlowDistribution(Integrated, NormalizingFlow):  # type: ignore[misc]
         """``fn(self, value)``, in blocks if no gradient is recorded."""
         value = value.to(self._dtype)
         shape = torch.broadcast_shapes(value.shape[:-1], self.batch_shape)
-        if not shape.numel():  # torch cannot add up a determinant without rows: take one, drop it
-            context = pad(self.context[None].flatten(0, -2), (0, 0, 0, 1))[-1:]
-            one = fn(FlowDistribution(self.flow, context), value.new_zeros(1, value.shape[-1]))
-            return one[:0].reshape(shape + one.shape[1:])
-        blocks = row_blocks(shape.numel(), self._held)
-        if torch.is_grad_enabled() or len(blocks) < 2:
-            return fn(self, value)
-        value = value.expand(*shape, -1).reshape(-1, self.batch_shape.numel(), value.shape[-1])
-        out = self._in_blocks(len(value), lambda law, draws, rows: fn(law, value[draws, rows]))
+        with unchecked():
+            if not shape.numel():  # torch cannot add up a determinant without rows: take one row
+                context = pad(self.context[None].flatten(0, -2), (0, 0, 0, 1))[-1:]
+                one = fn(FlowDistribution(self.flow, context), value.new_zeros(1, value.shape[-1]))
+                return one[:0].reshape(shape + one.shape[1:])
+            blocks = row_blocks(shape.numel(), self._held)
+            if torch.is_grad_enabled() or len(blocks) < 2:
+                return fn(self, value)
+            value = value.expand(*shape, -1).reshape(-1, self.batch_shape.numel(), value.shape[-1])
+            out = self._in_blocks(len(value), lambda law, draws, rows: fn(law, value[draws, rows]))
         return out.reshape(shape + out.shape[2:])
 
     def log_prob(self, value: Tensor) -> Tensor:

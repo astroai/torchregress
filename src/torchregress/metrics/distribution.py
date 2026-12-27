@@ -22,9 +22,9 @@ weighted scores. Every function returns a tensor.
 from __future__ import annotations
 
 import math
-from typing import Any, Optional, Sequence, Union
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import (
     Distribution,
@@ -63,11 +63,11 @@ __all__ = [
 
 def nll(
     pred: Distribution,
-    y_true: Any,
+    y_true: ArrayLike,
     /,
     *,
-    mask: Any = None,
-    weights: Any = None,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
     reduction: str = "mean",
 ) -> Tensor:
     r"""Negative log score, :math:`-\log f(y \mid x)`.
@@ -76,6 +76,14 @@ def nll(
     its observed entries (independent dimensions, Gaussians, Gaussian mixtures,
     :class:`~torchregress.distributions.StudentTMixture`), as in the losses.
     A target outside the support has an infinite score.
+
+    Args:
+        pred: Predictive distribution with a density.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+        weights: Weight of each row or of each target, zero or more.
+        reduction: ``"mean"``, ``"sum"``, or ``"none"`` for one score per row.
 
     Example:
         >>> import torch
@@ -95,12 +103,12 @@ def nll(
 
 def crps(
     pred: Distribution,
-    y_true: Any,
+    y_true: ArrayLike,
     /,
     *,
     n_samples: int = 256,
-    mask: Any = None,
-    weights: Any = None,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
     reduction: str = "mean",
 ) -> Tensor:
     r"""Continuous ranked probability score, one per target.
@@ -113,11 +121,20 @@ def crps(
     :class:`~torchregress.distributions.Empirical` (fair estimator),
     :class:`~torchregress.distributions.QuantileDistribution` and
     :class:`~torchregress.distributions.Histogram` (piecewise-linear CDF). Any other
-    distribution with a CDF is integrated numerically, with an error near 1e-5 of the score if it
-    has a mean.
-    Only one without a CDF, such as a flow over several targets, is scored on ``n_samples``
-    draws, by the same fair estimator, which has no bias at any number of draws. A vector event
-    is scored target by target, ``[N, D]``; :func:`energy_score` is its joint counterpart.
+    distribution with a CDF is integrated numerically, to a relative error near :math:`10^{-5}` if
+    it has a mean. Only one without a CDF, such as a flow over several targets, is scored on
+    ``n_samples`` draws, by the same fair estimator, which has no bias at any number of draws. A
+    vector event is scored target by target, ``[N, D]``; :func:`energy_score` is its joint
+    counterpart.
+
+    Args:
+        pred: Predictive distribution.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        n_samples: Number of draws, for a distribution without a CDF.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+        weights: Weight of each row or of each target, zero or more.
+        reduction: ``"mean"``, ``"sum"``, or ``"none"`` for one score per target.
 
     Example:
         >>> import torch
@@ -153,23 +170,23 @@ def _energy(draws: Tensor, y: Tensor, beta: float) -> Tensor:
     if s < 2:
         return term1
     batch, spread = draws.shape[1:-1], []
-    by_row = draws.reshape(s, -1, draws.shape[-1]).transpose(0, 1)  # [N, S, D]
-    for b in row_blocks(len(by_row), s**2):
+    members = draws.reshape(s, -1, draws.shape[-1]).transpose(0, 1)  # [N, S, D]
+    for b in row_blocks(len(members), s**2):
         # Direct differences: the matmul path of cdist cancels in float32 for offset data.
-        pair = torch.cdist(by_row[b], by_row[b], compute_mode="donot_use_mm_for_euclid_dist")
+        pair = torch.cdist(members[b], members[b], compute_mode="donot_use_mm_for_euclid_dist")
         spread.append((pair if beta == 1.0 else pair.pow(beta)).sum(dim=(1, 2)))
     return term1 - torch.cat(spread).reshape(batch) / (2.0 * s * (s - 1))
 
 
 def energy_score(
     pred: Distribution,
-    y_true: Any,
+    y_true: ArrayLike,
     /,
     *,
     beta: float = 1.0,
     n_samples: int = 256,
-    mask: Any = None,
-    weights: Any = None,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
     reduction: str = "mean",
 ) -> Tensor:
     r"""Energy score, the CRPS of a vector (fair estimator from draws).
@@ -179,10 +196,17 @@ def energy_score(
         - \tfrac12\, \mathbb E \lVert X - X' \rVert^\beta, \qquad X, X' \sim F,
         \quad 0 < \beta < 2
 
-    ``pred`` is an :class:`~torchregress.distributions.Empirical` (``event_dims=1`` scores a row
-    as one vector; ``event_dims=0`` scores each entry, which is the CRPS at ``beta=1``) or any
-    distribution, scored on ``n_samples`` draws. ``mask`` drops whole rows (shape
-    ``batch_shape``).
+    Args:
+        pred: Predictive distribution of several targets: any, or draws in an
+            :class:`~torchregress.distributions.Empirical` (``event_dims=1`` scores a row as one
+            vector; ``event_dims=0`` scores each entry, which is the CRPS at ``beta=1``).
+        y_true: Targets, ``[N, D]``.
+        beta: Exponent of the distances, above 0 and below 2.
+        n_samples: Number of draws, for a distribution that is not an ``Empirical``.
+        mask: True where a target counts, ``[N]`` or ``[N, D]``; the others may be NaN. A row of
+            several targets needs all of them.
+        weights: Weight of each row, zero or more.
+        reduction: ``"mean"``, ``"sum"``, or ``"none"`` for one score per row.
 
     Example:
         >>> import torch
@@ -223,7 +247,7 @@ def _covariance_factor(dist: Distribution, what: str) -> Tensor:
     return safe_cholesky(_covariance_of(dist, what)) if root is None else _lower_factor(root)
 
 
-def _gaussian_variogram(dist: Distribution, p: float) -> Optional[Tensor]:
+def _gaussian_variogram(dist: Distribution, p: float) -> Tensor | None:
     """``E|X_i - X_j|^p`` of a Gaussian for ``p`` in {1, 2}, ``[..., D, D]``."""
     gaussian = is_a(dist, MultivariateNormal, LowRankMultivariateNormal) or (
         is_a(dist, Independent) and is_a(dist.base_dist, Normal)
@@ -244,24 +268,33 @@ def _gaussian_variogram(dist: Distribution, p: float) -> Optional[Tensor]:
 
 def variogram_score(
     pred: Distribution,
-    y_true: Any,
+    y_true: ArrayLike,
     /,
     *,
     p: float = 0.5,
     n_samples: int = 256,
-    mask: Any = None,
-    weights: Any = None,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
     reduction: str = "mean",
 ) -> Tensor:
-    r"""Variogram score of order ``p`` (Scheuerer & Hamill, 2015).
+    r"""Variogram score: the differences between targets, against those predicted.
 
     .. math:: \mathrm{VS}_p(F, y) = \sum_{i<j} \big(|y_i - y_j|^p - \mathbb E_F|X_i - X_j|^p\big)^2
 
-    It sees the dependence between the targets, which the energy score barely
-    does. ``pred`` has event shape ``[D]``. Exact for
-    :class:`~torchregress.distributions.Empirical` (``event_dims=1``) and, for
-    ``p`` = 1 or 2, for Gaussians (``MultivariateNormal``,
-    ``LowRankMultivariateNormal``, ``Independent(Normal)``), else from ``n_samples`` draws.
+    It sees the dependence between the targets, which the energy score barely does (Scheuerer &
+    Hamill 2015). Exact for :class:`~torchregress.distributions.Empirical` (``event_dims=1``)
+    and, for ``p`` = 1 or 2, for Gaussians (``MultivariateNormal``,
+    ``LowRankMultivariateNormal``, ``Independent(Normal)``).
+
+    Args:
+        pred: Predictive distribution of several targets.
+        y_true: Targets, ``[N, D]``.
+        p: Order. The usual choice is 0.5; a larger one gives more weight to large differences.
+        n_samples: Number of draws, for a distribution without an exact form.
+        mask: True where a target counts, ``[N]`` or ``[N, D]``; the others may be NaN. A row of
+            several targets needs all of them.
+        weights: Weight of each row, zero or more.
+        reduction: ``"mean"``, ``"sum"``, or ``"none"`` for one score per row.
 
     Example:
         >>> import torch
@@ -299,11 +332,11 @@ def variogram_score(
 
 def dawid_sebastiani(
     pred: Distribution,
-    y_true: Any,
+    y_true: ArrayLike,
     /,
     *,
-    mask: Any = None,
-    weights: Any = None,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
     reduction: str = "mean",
 ) -> Tensor:
     r"""Dawid-Sebastiani score from the predictive mean and (co)variance.
@@ -311,6 +344,14 @@ def dawid_sebastiani(
     Univariate: :math:`(y - \mu)^2 / \sigma^2 + \log \sigma^2`. Vector events
     (``MultivariateNormal``, ``Empirical`` with ``event_dims=1``, ...):
     :math:`\log\det\Sigma + (y - \mu)^\top \Sigma^{-1} (y - \mu)`.
+
+    Args:
+        pred: Predictive distribution with a mean and a variance or covariance.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        mask: True where a target counts, ``[N]`` or ``[N, D]``; the others may be NaN. A row of
+            several targets needs all of them.
+        weights: Weight of each row or of each target, zero or more.
+        reduction: ``"mean"``, ``"sum"``, or ``"none"`` for one score per row.
 
     Example:
         >>> import torch
@@ -333,11 +374,11 @@ def dawid_sebastiani(
 
 def reduced_chi2(
     pred: Distribution,
-    y_true: Any,
+    y_true: ArrayLike,
     /,
     *,
-    mask: Any = None,
-    weights: Any = None,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
     reduction: str = "mean",
 ) -> Tensor:
     r"""Squared error in units of the predicted covariance, per target.
@@ -353,8 +394,14 @@ def reduced_chi2(
     Also known as the normalised estimation error squared (NEES; Bar-Shalom, Li &
     Kirubarajan 2001, sec. 5.4).
 
-    ``reduction="none"`` gives :math:`r_i^\top \Sigma_i^{-1} r_i / |O_i|` per row, and
-    ``"sum"`` the total :math:`\chi^2`.
+    Args:
+        pred: Predictive distribution with a mean and a variance or covariance.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+        weights: Weight of each row or of each target, zero or more.
+        reduction: ``"mean"`` for :math:`\chi^2_\mathrm{red}`, ``"sum"`` for the total
+            :math:`\chi^2`, ``"none"`` for :math:`r_i^\top \Sigma_i^{-1} r_i / |O_i|` per row.
 
     Example:
         >>> import torch
@@ -387,27 +434,37 @@ def reduced_chi2(
     else:
         chi2 = _observed_terms(_covariance_factor(dist, "reduced_chi2"), resid, seen)[0]
     if reduction != "none":  # rows count by their number of observed targets
-        weights = count if weights is None else count * as_like(weights, count)
+        row = by_row(count, seen, weights)[1]
+        weights = count if row is None else count * row
     score = chi2 / count.clamp_min(1.0)
     return reduce_scores(score, mask=count > 0, weights=weights, reduction=reduction)
 
 
 def pinball(
     pred: Distribution,
-    y_true: Any,
+    y_true: ArrayLike,
     /,
     *,
-    levels: Optional[Union[Sequence[float], Tensor]] = None,
-    mask: Any = None,
-    weights: Any = None,
+    levels: ArrayLike | None = None,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
     reduction: str = "mean",
 ) -> Tensor:
     r"""Mean pinball (quantile) loss over ``levels``.
 
-    The levels default to those of a :class:`~torchregress.distributions.QuantileDistribution`,
-    else to 0.05, 0.10, ..., 0.95. The score per entry is the average over levels of
-    :math:`\max(\tau (y - q_\tau), (\tau - 1)(y - q_\tau))`. A vector event is scored target by
-    target.
+    .. math:: \frac1K \sum_{k=1}^K \max\big(\tau_k (y - q_k),\ (\tau_k - 1)(y - q_k)\big)
+
+    A vector event is scored target by target.
+
+    Args:
+        pred: Predictive distribution.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        levels: Levels of the quantiles. Default: those of a
+            :class:`~torchregress.distributions.QuantileDistribution`, else 0.05, 0.10, ..., 0.95.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+        weights: Weight of each row or of each target, zero or more.
+        reduction: ``"mean"``, ``"sum"``, or ``"none"`` for one score per target.
 
     Example:
         >>> import torch
@@ -431,18 +488,28 @@ def pinball(
 
 def cde_loss(
     pred: Distribution,
-    y_true: Any,
+    y_true: ArrayLike,
     /,
     *,
-    mask: Any = None,
-    weights: Any = None,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
     reduction: str = "mean",
 ) -> Tensor:
-    r"""Conditional density estimation loss :math:`\int \hat f(t)^2\,dt - 2 \hat f(y)`.
+    r"""Squared error of a predicted density, up to a constant.
+
+    .. math:: \int \hat f(t)^2\,dt - 2 \hat f(y)
 
     Exact for the piecewise-constant density of a
     :class:`~torchregress.distributions.Histogram` (Izbicki & Lee 2017), the only type
     it takes.
+
+    Args:
+        pred: A :class:`~torchregress.distributions.Histogram`.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+        weights: Weight of each row or of each target, zero or more.
+        reduction: ``"mean"``, ``"sum"``, or ``"none"`` for one score per target.
 
     Example:
         >>> import torch
@@ -456,6 +523,6 @@ def cde_loss(
     if not isinstance(dist, Histogram):
         raise TypeError(f"cde_loss needs a Histogram, got {type(dist).__name__}")
     y = match_target(dist, y_true)
-    integral = (dist.probs.square() / dist.widths).sum(-1)
+    integral = (dist.probs * dist.density).sum(-1)
     score = integral - 2.0 * dist.log_prob(y).exp()
     return reduce_scores(score, mask=mask, weights=weights, reduction=reduction)

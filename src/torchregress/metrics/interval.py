@@ -10,9 +10,10 @@ conformal predictor needs no ``alpha``. It has one level, that of its calibrated
 from __future__ import annotations
 
 import math
-from typing import Any, Optional
+from typing import Any
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import Distribution
 
@@ -27,7 +28,7 @@ from ._common import reduce_scores
 __all__ = ["coverage", "interval_score", "interval_width"]
 
 
-def _bounds(pred: Any, alpha: Optional[float]) -> tuple[Tensor, Tensor]:
+def _bounds(pred: Any, alpha: float | None) -> tuple[Tensor, Tensor]:
     """``(lower, upper)`` of a tuple, or of a distribution at ``alpha``."""
     pred = carrier(pred)
     if isinstance(pred, Distribution):
@@ -43,7 +44,7 @@ def _bounds(pred: Any, alpha: Optional[float]) -> tuple[Tensor, Tensor]:
     return lo, hi
 
 
-def _targets(y_true: Any, lo: Tensor) -> Tensor:
+def _targets(y_true: ArrayLike, lo: Tensor) -> Tensor:
     """``y_true`` shaped as the bounds; ``[N]`` and ``[N, 1]`` match."""
     y = as_like(y_true, lo)
     if y.shape == lo.shape + (1,):
@@ -56,20 +57,28 @@ def _targets(y_true: Any, lo: Tensor) -> Tensor:
 
 
 def interval_score(
-    pred: Any,
-    y_true: Any,
+    pred: Distribution | tuple[ArrayLike, ArrayLike],
+    y_true: ArrayLike,
     /,
     *,
-    alpha: Optional[float] = None,
-    mask: Any = None,
-    weights: Any = None,
+    alpha: float | None = None,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
     reduction: str = "mean",
 ) -> Tensor:
-    r"""Interval (Winkler) score of a central ``1 - alpha`` interval.
+    r"""Interval (Winkler) score: the width, plus a penalty for each target outside.
 
     .. math:: (u - l) + \tfrac{2}{\alpha}\big[(l - y)_+ + (y - u)_+\big]
 
-    ``alpha`` is needed, for a tuple too, except for the output of a conformal predictor.
+    Args:
+        pred: A distribution, or a tuple ``(lower, upper)``, which is used as given.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        alpha: Miscoverage rate, 0.1 for a 90% interval, which sets the penalty. Needed for a
+            tuple too: only the output of a conformal predictor knows its own.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+        weights: Weight of each row or of each target, zero or more.
+        reduction: ``"mean"``, ``"sum"``, or ``"none"`` for one score per target.
 
     Example:
         >>> import torch
@@ -87,13 +96,13 @@ def interval_score(
 
 
 def coverage(
-    pred: Any,
-    y_true: Any,
+    pred: Distribution | tuple[ArrayLike, ArrayLike],
+    y_true: ArrayLike,
     /,
     *,
-    alpha: Optional[float] = None,
-    mask: Any = None,
-    weights: Any = None,
+    alpha: float | None = None,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
     reduction: str = "mean",
 ) -> Tensor:
     r"""Fraction of targets inside the prediction set, :math:`\overline{\mathbf 1\{y \in C(x)\}}`.
@@ -133,18 +142,26 @@ def coverage(
 
 
 def interval_width(
-    pred: Any,
+    pred: Distribution | tuple[ArrayLike, ArrayLike],
     /,
     *,
-    alpha: Optional[float] = None,
-    mask: Any = None,
-    weights: Any = None,
+    alpha: float | None = None,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
     reduction: str = "mean",
 ) -> Tensor:
     r"""Mean width of the intervals, :math:`\overline{u(x) - l(x)}`: lower is sharper.
 
     For the output of a level-set conformal predictor, the width of the smallest interval
-    that holds its set. ``alpha`` is needed for a distribution, as in :func:`coverage`.
+    that holds its set.
+
+    Args:
+        pred: A distribution, or a tuple ``(lower, upper)``, which is used as given.
+        alpha: Miscoverage rate, 0.1 for a 90% interval. Needed for a distribution, except for the
+            output of a conformal predictor.
+        mask: True where a target counts.
+        weights: Weight of each row or of each target, zero or more.
+        reduction: ``"mean"``, ``"sum"``, or ``"none"`` for one score per target.
 
     Example:
         >>> import torch

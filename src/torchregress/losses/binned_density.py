@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Optional, Union
 
 import torch
 import torch.nn.functional as F
@@ -17,7 +16,7 @@ from .base import BaseLoss
 
 __all__ = ["BinnedDensityLoss"]
 
-Edges = Union[Tensor, Sequence[float]]
+Edges = Tensor | Sequence[float]
 
 
 def _checked_edges(edges: Edges) -> Tensor:
@@ -37,7 +36,7 @@ def _checked_smoothing(value: float) -> float:
     return float(value)
 
 
-def _bin_masses(target: Tensor, edges: Tensor, sigma: Optional[Tensor]) -> Tensor:
+def _bin_masses(target: Tensor, edges: Tensor, sigma: Tensor | None) -> Tensor:
     """Mass of ``N(target, sigma^2)`` in each bin, ``[..., K]``; one-hot without ``sigma``.
 
     The end bins hold everything beyond the edges. A NaN target has NaN masses.
@@ -111,7 +110,7 @@ class BinnedDensityLoss(BaseLoss):
         self,
         bin_edges: Edges,
         *,
-        sigma: Optional[float] = None,
+        sigma: float | None = None,
         label_smoothing: float = 0.0,
         reduction: str = "mean",
     ) -> None:
@@ -126,10 +125,10 @@ class BinnedDensityLoss(BaseLoss):
         self,
         y_pred: Tensor,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
         *,
-        sigma: Union[Tensor, float, None] = None,
+        sigma: Tensor | float | None = None,
     ) -> Tensor:
         y_pred = self._outputs(y_pred)
         target = self._observed_target(y_pred, target, mask)

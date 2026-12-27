@@ -33,6 +33,8 @@ since the derivative in \(q\) is \(F_Y(q) - \tau\). So a network trained with
 assumption on the shape of the noise. \(\tau = \tfrac12\) gives half the
 absolute error and the median.
 
+![The pinball loss and the expectile loss at the levels 0.1, 0.5 and 0.9, and the quantiles and expectiles of a skewed law](../assets/math/quantiles.png){ width="861" }
+
 **Several levels.** [`MultiQuantileLoss`][torchregress.losses.MultiQuantileLoss]
 averages (Q1) over \(Q\) increasing levels, one output per level. Separate outputs can
 cross (\(q_{0.9} < q_{0.1}\) on some rows); `crossing_penalty` \(= \lambda\) adds

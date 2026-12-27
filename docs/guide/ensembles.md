@@ -8,6 +8,8 @@ A network that predicts a spread knows the noise in its data. It does not know t
 seen an input like this one. Several networks do: they agree where there was data and disagree
 elsewhere.
 
+![Twelve curves that fit the same points: close together where the points are, far apart in the gap](../assets/concepts/kinds.png){ width="861" }
+
 ## Deep ensemble
 
 Train the same network from several random starts, and pool the predictions with
@@ -54,9 +56,21 @@ pred = mixture([head(net(x_new)) for net in nets])  # one predictive distributio
 low, high = interval(pred, alpha=0.1)
 
 parts = uncertainty_decomposition([head(net(x_far)) for net in nets])
-print(parts["aleatoric"].sqrt().T)  # the noise, as the members see it
-print(parts["epistemic"].sqrt().T)  # their disagreement
+noise, doubt = parts["aleatoric"].sqrt(), parts["epistemic"].sqrt()
+for i in range(4):
+    print(f"x = {x_far[i, 0]:2.0f}: noise {noise[i, 0]:.2f}, "
+          f"disagreement {doubt[i, 0]:.2f}")
 ```
+
+```text
+x = -1: noise 0.18, disagreement 0.04
+x =  1: noise 0.19, disagreement 0.07
+x =  2: noise 0.14, disagreement 0.31
+x =  3: noise 0.14, disagreement 0.60
+```
+
+The true noise is 0.20. The example [Know when the model is guessing](../examples/deep-ensemble.md)
+draws both parts.
 
 ## One network, many versions
 
@@ -188,28 +202,32 @@ def deep_pred(x_new):
 
 methods = {
     "one network": lambda x_new: head(nets[0](x_new)),
-    "deep ensemble": deep_pred, "BatchEnsemble": batch_pred, "Laplace": laplace_pred,
-    "SWAG": swag_pred, "IVON": ivon_pred, "MC dropout": dropout_pred, "snapshots": snapshot_pred,
+    "deep ensemble": deep_pred,
+    "BatchEnsemble": batch_pred,
+    "Laplace": laplace_pred,
+    "SWAG": swag_pred,
+    "IVON": ivon_pred,
+    "MC dropout": dropout_pred,
+    "snapshots": snapshot_pred,
 }
-x_out = 1 + torch.rand(1000, 1)  # beyond the training inputs
-y_out = torch.sin(2 * x_out) + 0.2 * torch.randn_like(x_out)
 for name, predict in methods.items():
     with torch.no_grad():
-        inside, outside = nll(predict(x_new), y_new), nll(predict(x_out), y_out)
-        spread = predict(x_far).stddev[:, 0]
-    print(f"{name:14s} {inside:.3f} {outside:.2f}", [round(s, 2) for s in spread.tolist()])
+        inside = nll(predict(x_new), y_new)
+        at_2, at_3 = predict(x_far).stddev[2:, 0]
+    print(f"{name:13}  nll {inside:.3f}, "
+          f"spread at x = 2: {at_2:.2f}, at x = 3: {at_3:.2f}")
 ```
 
-| On this run | NLL inside | NLL outside | Spread at 2 and 3 |
-|:--|--:|--:|--:|
-| one network | −0.165 | 8.91 | 0.12, 0.09 |
-| deep ensemble | −0.178 | 4.66 | 0.34, 0.62 |
-| BatchEnsemble | −0.169 | 4.72 | 0.31, 0.67 |
-| Laplace | −0.167 | 1.84 | 0.60, 1.62 |
-| SWAG | −0.182 | 8.27 | 0.12, 0.09 |
-| IVON | −0.148 | 4.48 | 0.33, 0.43 |
-| MC dropout | −0.100 | 25.04 | 0.27, 0.49 |
-| snapshots | −0.184 | 4.13 | 0.22, 0.22 |
+```text
+one network    nll -0.165, spread at x = 2: 0.12, at x = 3: 0.09
+deep ensemble  nll -0.178, spread at x = 2: 0.34, at x = 3: 0.62
+BatchEnsemble  nll -0.169, spread at x = 2: 0.31, at x = 3: 0.67
+Laplace        nll -0.167, spread at x = 2: 0.65, at x = 3: 1.62
+SWAG           nll -0.182, spread at x = 2: 0.12, at x = 3: 0.10
+IVON           nll -0.159, spread at x = 2: 0.30, at x = 3: 0.42
+MC dropout     nll -0.099, spread at x = 2: 0.23, at x = 3: 0.50
+snapshots      nll -0.184, spread at x = 2: 0.22, at x = 3: 0.22
+```
 
 The order changes with the problem, but one thing is general: a single network is the most confident
 where it knows the least.
@@ -242,13 +260,26 @@ Members of different kinds deserve different weights.
 ```python
 from torchregress.ensemble import stacking_weights
 
-models = [methods[name] for name in ("deep ensemble", "Laplace", "IVON")]
+names = ("one network", "IVON", "MC dropout")
 val, test = slice(0, 300), slice(300, None)
 with torch.no_grad():
-    weights = stacking_weights([predict(x_new[val]) for predict in models], y_new[val])
-    pool = mixture([predict(x_new[test]) for predict in models], logits=weights.log())
-print(weights, nll(pool, y_new[test]))
+    weights = stacking_weights([methods[k](x_new[val]) for k in names], y_new[val])
+    preds = [methods[k](x_new[test]) for k in names]
+for name, w, p in zip(names, weights, preds):
+    print(f"{name:12} weight {w:.2f}, nll {nll(p, y_new[test]):.3f}")
+pool = mixture(preds, logits=weights.log())
+print(f"the pool: nll {nll(pool, y_new[test]):.3f}, "
+      f"with equal weights {nll(mixture(preds), y_new[test]):.3f}")
 ```
+
+```text
+one network  weight 0.62, nll -0.180
+IVON         weight 0.31, nll -0.157
+MC dropout   weight 0.07, nll -0.107
+the pool: nll -0.183, with equal weights -0.166
+```
+
+[Pool models of different kinds](../examples/pool-models.md) does so with a line, trees and neighbours.
 
 ## Notes
 

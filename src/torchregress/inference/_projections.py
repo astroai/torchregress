@@ -19,8 +19,6 @@ example :meth:`torchregress.inference.EstimatingEquationPPI.region`).
 
 from __future__ import annotations
 
-from typing import Optional
-
 import torch
 from torch import Tensor
 
@@ -28,7 +26,7 @@ from ..utils.numerics import to_f64, to_tensor
 from ..utils.quadratic import simplex_program
 
 
-def project_simplex(x: Tensor, metric: Optional[Tensor] = None) -> Tensor:
+def project_simplex(x: Tensor, metric: Tensor | None = None) -> Tensor:
     r"""Nearest point to ``x`` with entries :math:`\ge 0` that sum to one.
 
     Args:
@@ -64,7 +62,7 @@ def project_simplex(x: Tensor, metric: Optional[Tensor] = None) -> Tensor:
     return (x - excess.gather(-1, last)).clamp_min(0.0)
 
 
-def project_monotone_cdf(x: Tensor, metric: Optional[Tensor] = None) -> Tensor:
+def project_monotone_cdf(x: Tensor, metric: Tensor | None = None) -> Tensor:
     r"""Nearest point to ``x`` with :math:`0 \le \theta_1 \le \dots \le \theta_K \le 1`.
 
     Args:

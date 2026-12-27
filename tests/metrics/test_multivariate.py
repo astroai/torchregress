@@ -10,7 +10,12 @@ from torch import Tensor
 from torch.distributions import MultivariateNormal
 
 from torchregress.distributions import Empirical
-from torchregress.metrics import dependence_error, multivariate_ranks, rank_pvalues
+from torchregress.metrics import (
+    dependence_error,
+    multivariate_ranks,
+    rank_pvalues,
+    reduced_chi2,
+)
 
 F64 = torch.float64
 D, N, S = 4, 600, 59
@@ -88,3 +93,23 @@ def test_arrays_and_errors() -> None:
         multivariate_ranks(one, torch.randn(5, 1))
     with pytest.raises(ValueError, match="vector event"):
         dependence_error(Empirical(torch.randn(10, 5)), torch.randn(5))
+
+
+def test_reduced_chi2_counts_the_observed_targets() -> None:
+    """The mean of the squared errors in units of the covariance of what a row has, for weights
+    of the rows in any of their shapes."""
+    y, preds = _problem()
+    y, pred = y[:40], MultivariateNormal(preds["right"].mean[:40], COV)
+    seen, w = torch.rand(40, D, dtype=F64) > 0.4, 0.1 + torch.rand(40, dtype=F64)
+    chi2 = torch.zeros(40, dtype=F64)
+    for i, s in enumerate(seen):
+        if s.any():
+            r = (y - pred.mean)[i, s]
+            chi2[i] = r @ torch.linalg.solve(COV[s][:, s], r)
+    want = (w * chi2).sum() / (w * seen.sum(1)).sum()
+    gaps = torch.where(seen, y, torch.nan)
+    for weights in (w, w[:, None], w[:, None].expand(40, D)):
+        got = reduced_chi2(pred, gaps, mask=seen, weights=weights)
+        assert torch.isclose(got, want, rtol=1e-12)
+    total = reduced_chi2(pred, gaps, mask=seen, reduction="sum")
+    assert torch.isclose(total, chi2.sum(), rtol=1e-12)

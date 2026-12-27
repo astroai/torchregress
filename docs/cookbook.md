@@ -18,7 +18,8 @@ import torchregress as tr
 
 torch.manual_seed(0)
 X = torch.randn(3000, 5)
-y = torch.sin(2 * X[:, :1]) + X[:, 1:2] + (0.2 + 0.4 * X[:, :1].abs()) * torch.randn(3000, 1)
+noise = 0.2 + 0.4 * X[:, :1].abs()
+y = torch.sin(2 * X[:, :1]) + X[:, 1:2] + noise * torch.randn(3000, 1)
 X_train, X_cal, X_test = X.split([2000, 500, 500])
 y_train, y_cal, y_test = y.split([2000, 500, 500])
 ```
@@ -75,8 +76,8 @@ missing targets and `weights=`.
 === "Arrays in, distributions out"
 
     ```python
-    auto = tr.JointRegressor("gaussian").fit(X_train, y_train)  # trains, stops early, recalibrates
-    auto_pred = auto.predict(X_test)
+    auto = tr.JointRegressor("gaussian")  # trains, stops early, recalibrates
+    auto_pred = auto.fit(X_train, y_train).predict(X_test)
     ```
 
 === "scikit-learn"
@@ -86,13 +87,14 @@ missing targets and `weights=`.
     from sklearn.gaussian_process.kernels import RBF, WhiteKernel
 
     gp = GaussianProcessRegressor(RBF() + WhiteKernel(), random_state=0)
-    gp.fit(X_train[:500], y_train[:500, 0])     # the cost grows as n^3
+    gp.fit(X_train[:500], y_train[:500, 0])  # the cost grows as n^3
     gp_mean, gp_std = gp.predict(X_test, return_std=True)
     ```
 
 The network learns how the noise depends on the inputs ([L2](math/likelihood.md#eq-gaussian-nll)); a
-Gaussian process with a white kernel takes it as constant. For skewed, heavy-tailed or two-peaked
-targets, only the loss changes: [Distributions](guide/distributions.md).
+Gaussian process takes it as constant. `tr.JointRegressor("gp")` is one, for several targets too. For
+skewed, heavy-tailed or two-peaked targets, only the loss changes:
+[Distributions](guide/distributions.md).
 
 ## Quantiles
 
@@ -144,8 +146,8 @@ per level.
     from sklearn.ensemble import RandomForestRegressor
 
     forest = RandomForestRegressor(min_samples_leaf=5, random_state=0)
-    model = tr.ConformalRegressor(forest).fit(X_train, y_train[:, 0])  # holds out 25% of the rows
-    rf_low, rf_high = model.predict_interval(X_test)
+    model = tr.ConformalRegressor(forest)  # holds out 25% of the rows
+    rf_low, rf_high = model.fit(X_train, y_train[:, 0]).predict_interval(X_test)
     ```
 
 The calibration rows set one width for all inputs ([C1](math/conformal.md#eq-conformal-quantile)). When
@@ -185,7 +187,9 @@ group_low, group_high = tr.interval(per_group(point(X_test), groups=group(X_test
 ```
 
 Each group gets a threshold of its own, so the coverage holds in each
-([group-wise coverage](math/conformal.md#group-wise-coverage)).
+([group-wise coverage](math/conformal.md#group-wise-coverage)). Groups are integers:
+`names, groups = np.unique(labels, return_inverse=True)` numbers a column of names, and
+`np.searchsorted(names, new_labels)` the new rows.
 
 ## Outliers
 
@@ -195,7 +199,7 @@ Each group gets a threshold of its own, so the coverage holds in each
     from torchregress.losses import WeightedHuberLoss
 
     y_dirty = y_train.clone()
-    y_dirty[:100] += 15.0                       # 5% of the labels are wrong
+    y_dirty[:100] += 15.0  # 5% of the labels are wrong
     robust = fit(WeightedHuberLoss(delta=1.0), 1, y=y_dirty)
     ```
 
@@ -216,7 +220,7 @@ from torchregress.metrics import uncertainty_decomposition
 
 members = [loss_fn.distribution(fit(loss_fn, 2, seed=s)(X_test)) for s in range(3)]
 ensemble = tr.mixture(members)
-parts = uncertainty_decomposition(members)      # variances: aleatoric, epistemic, total
+parts = uncertainty_decomposition(members)  # variances: aleatoric, epistemic, total
 ```
 
 The epistemic part is the disagreement of the members
@@ -229,11 +233,26 @@ The epistemic part is the disagreement of the members
     ```python
     from torchregress.metrics import report
 
-    laws = {"Gaussian": pred, "quantiles": q_pred, "ensemble": ensemble, "one call": auto_pred}
+    laws = {
+        "Gaussian": pred,
+        "quantiles": q_pred,
+        "ensemble": ensemble,
+        "one call": auto_pred,
+    }
     for name, p in laws.items():
-        print(f"{name:10s} CRPS {tr.crps(p, y_test):.3f}  coverage {tr.coverage(p, y_test, alpha=0.1):.3f}")
-    print(tr.interval_score(out, y_test), tr.rmse(point(X_test), y_test))
-    print(report(pred, y_test))                 # all of them
+        inside = tr.coverage(p, y_test, alpha=0.1)
+        print(f"{name:9}  CRPS {tr.crps(p, y_test):.3f}, intervals hold {inside:.0%}")
+
+    tr.rmse(point(X_test), y_test)  # of a point prediction
+    tr.interval_score(out, y_test)  # of intervals: narrow ones that hold do best
+    report(pred, y_test)            # all the scores that apply, by name
+    ```
+
+    ```text
+    Gaussian   CRPS 0.347, intervals hold 86%
+    quantiles  CRPS 0.340, intervals hold 87%
+    ensemble   CRPS 0.347, intervals hold 86%
+    one call   CRPS 0.335, intervals hold 90%
     ```
 
 === "torchmetrics"
@@ -263,8 +282,8 @@ the units of \(y\) ([S6](math/scores.md#eq-crps-gaussian)); [Metrics](guide/metr
     ```python
     Y_train = torch.cat([y_train, 0.8 * y_train + 0.3 * torch.randn_like(y_train)], 1)
     model = tr.JointRegressor("gaussian").fit(X_train, Y_train)
-    joint = model.predict(X_test)               # one distribution over both targets, per row
-    region = model.region(X_test, alpha=0.1)    # 90% regions for the pair
+    joint = model.predict(X_test)             # one distribution over both targets, per row
+    region = model.region(X_test, alpha=0.1)  # 90% regions for the pair
     ```
 
 === "Your own network"
@@ -303,15 +322,31 @@ pipe = make_pipeline(prepare, tr.JointRegressor("gaussian"))
 
 
 def crps(model, X, y):
-    return -float(tr.crps(model.predict(X), y))   # scikit-learn wants the largest score
+    return -float(tr.crps(model.predict(X), y))  # scikit-learn wants the largest score
 
 
-print(cross_val_score(pipe, table, y_train, cv=3, scoring=crps))
+scores = cross_val_score(pipe, table, y_train, cv=3, scoring=crps)
+print(f"CRPS on rows left out: {-scores.mean():.3f}")
 model = tr.ConformalRegressor(pipe).fit(table, y_train)
 table_low, table_high = model.predict_interval(table)
+```
+
+```text
+CRPS on rows left out: 0.363
 ```
 
 `JointRegressor` and `ConformalRegressor` are scikit-learn estimators, for its pipelines,
 `cross_val_score` and `GridSearchCV`. Without `scoring=`, these compare the R² of the means, which does
 not see the spreads. `ConformalRegressor` takes any estimator, a whole pipeline included. A gap in the
 targets (NaN) needs no step of its own: `JointRegressor` learns from the others.
+
+## Save a model
+
+```python
+torch.save(model, "model.pt")  # any fitted object, or a prediction
+model = torch.load("model.pt", weights_only=False)  # only a file that you trust
+table_low, table_high = model.predict_interval(table)
+```
+
+Load it with the version of torchregress that saved it. `map_location="cpu"` brings a model from a GPU
+to a computer without one.

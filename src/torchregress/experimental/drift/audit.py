@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Dict, List, Union
 
 import numpy as np
 import torch
@@ -90,9 +89,9 @@ class SubgroupBudget:
     family: BudgetFamily
     alpha: float
     local: float
-    per_group: Dict[object, float]
-    coverage_at_zero: Dict[object, float]
-    group_sizes: Dict[object, int]
+    per_group: dict[object, float]
+    coverage_at_zero: dict[object, float]
+    group_sizes: dict[object, int]
     worst: float
     worst_group: object
     n: int
@@ -121,7 +120,7 @@ class SubgroupBudget:
 
 def worst_subgroup_budget(
     scores: Tensor,
-    groups: Union[Tensor, np.ndarray, List[object]],
+    groups: Tensor | np.ndarray | list[object],
     family: BudgetFamily,
     alpha: float,
     *,
@@ -174,9 +173,9 @@ def worst_subgroup_budget(
     pooled = torch.sort(flat).values
     zero_thr = float(finite_sample_quantile(flat, alpha))
     label_arr = np.asarray(labels, dtype=object)
-    per_group: Dict[object, float] = {}
-    coverage: Dict[object, float] = {}
-    sizes: Dict[object, int] = {}
+    per_group: dict[object, float] = {}
+    coverage: dict[object, float] = {}
+    sizes: dict[object, int] = {}
     for g in dict.fromkeys(labels):
         mask = torch.from_numpy(label_arr == g)
         sg = flat[mask]
@@ -257,7 +256,7 @@ class BudgetCheck:
 
 
 def check_budget(
-    covered: Union[Tensor, np.ndarray, List[bool]], alpha: float, *, level: float = 0.05
+    covered: Tensor | np.ndarray | list[bool], alpha: float, *, level: float = 0.05
 ) -> BudgetCheck:
     """Test whether a few labelled target rows miss more often than the budget allows.
 

@@ -7,18 +7,17 @@ moments, quantiles and densities off them, with errors that name the caller (``w
 
 from __future__ import annotations
 
-from typing import Any, Union
+from typing import Any
 
 import torch
 from torch import Tensor
 from torch.distributions import Distribution, Independent
 
+from ._rows import Prediction
 from .distributions._support import atoms, is_a, with_moments
 from .distributions.pytree import _reference_tensor
 from .utils.numerics import to_tensor
 from .utils.validation import as_dist, match_shape
-
-Prediction = Union[Distribution, Tensor]
 
 
 def value_shape(pred: Prediction, who: str) -> torch.Size:

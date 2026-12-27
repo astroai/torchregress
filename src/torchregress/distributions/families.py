@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import math
 from functools import lru_cache
-from typing import Optional, Union, cast
+from typing import cast
 
 import numpy as np
 import torch
@@ -62,7 +62,7 @@ _GEV_NEAR_0 = {
     2: (1.6449340668482264, 4.30307722854915, 11.7183391772189),
 }
 
-_Param = Union[Tensor, float]
+_Param = Tensor | float
 
 
 @lru_cache
@@ -77,13 +77,13 @@ class _Family(Distribution):
 
     has_rsample = True
 
-    def __init__(self, *params: _Param, validate_args: Optional[bool] = None) -> None:
+    def __init__(self, *params: _Param, validate_args: bool | None = None) -> None:
         values = broadcast_all(*params)
         for name, value in zip(self.arg_constraints, values, strict=True):
             setattr(self, name, value)
         super().__init__(batch_shape=values[0].shape, validate_args=validate_args)
 
-    def expand(self, batch_shape: _size, _instance: Optional[Distribution] = None) -> "_Family":
+    def expand(self, batch_shape: _size, _instance: Distribution | None = None) -> _Family:
         new = self._get_checked_instance(type(self), _instance)
         batch_shape = torch.Size(batch_shape)
         for name in self.arg_constraints:
@@ -174,9 +174,14 @@ class _Skewed(_Family):
 
 
 class SkewNormal(_Skewed):
-    r"""Azzalini skew-normal: :math:`f(y) = \tfrac{2}{\omega}\phi(z)\Phi(\alpha z)`.
+    r"""Skew-normal (Azzalini): a normal that leans to one side.
 
-    ``z = (y - loc) / scale``; ``alpha = 0`` is the normal distribution.
+    :math:`f(y) = \tfrac{2}{\omega}\,\phi(z)\,\Phi(\alpha z)` with :math:`z = (y - \xi)/\omega`.
+
+    Args:
+        loc: Location :math:`\xi`; the mean only at ``alpha = 0``.
+        scale: Scale :math:`\omega > 0`.
+        alpha: Skewness, positive for a longer tail on the right; 0 gives the normal.
 
     Example:
         >>> import torch
@@ -194,7 +199,7 @@ class SkewNormal(_Skewed):
     support = constraints.real
 
     def __init__(
-        self, loc: _Param, scale: _Param, alpha: _Param, validate_args: Optional[bool] = None
+        self, loc: _Param, scale: _Param, alpha: _Param, validate_args: bool | None = None
     ) -> None:
         super().__init__(loc, scale, alpha, validate_args=validate_args)
 
@@ -238,11 +243,20 @@ class SkewNormal(_Skewed):
 
 
 class SkewT(_Skewed):
-    r"""Azzalini-Capitanio skew-t with ``df`` degrees of freedom.
+    r"""Skew-t (Azzalini and Capitanio): a skew-normal with the heavy tails of a Student-t.
 
     .. math::
 
-        f(y) = \tfrac{2}{\omega} t_\nu(z)\,T_{\nu+1}\!\big(\alpha z\sqrt{(\nu+1)/(\nu+z^2)}\big)
+        f(y) = \tfrac{2}{\omega}\, t_\nu(z)\,
+        T_{\nu+1}\!\Big(\alpha z\sqrt{\tfrac{\nu+1}{\nu+z^2}}\Big),
+        \qquad z = \frac{y - \xi}{\omega}
+
+    Args:
+        loc: Location :math:`\xi`.
+        scale: Scale :math:`\omega > 0`.
+        alpha: Skewness, positive for a longer tail on the right; 0 gives the Student-t.
+        df: Degrees of freedom :math:`\nu > 0`, fewer for heavier tails. The mean needs more
+            than 1 and the variance more than 2.
 
     Examples:
         >>> import torch
@@ -274,7 +288,7 @@ class SkewT(_Skewed):
         scale: _Param,
         alpha: _Param,
         df: _Param,
-        validate_args: Optional[bool] = None,
+        validate_args: bool | None = None,
     ) -> None:
         super().__init__(loc, scale, alpha, df, validate_args=validate_args)
 
@@ -316,7 +330,7 @@ class SkewT(_Skewed):
         shape = self._extended_shape(torch.Size(sample_shape))
         sn = SkewNormal(torch.zeros_like(self.loc), torch.ones_like(self.scale), self.alpha)
         z = sn.rsample(torch.Size(sample_shape))
-        gamma = torch.distributions.Gamma(self.df / 2.0, self.df / 2.0)
+        gamma = torch.distributions.Gamma(self.df / 2.0, self.df / 2.0, validate_args=False)
         w = gamma.rsample(torch.Size(sample_shape)).expand(shape)
         return self.loc + self.scale * z / torch.sqrt(w)
 
@@ -343,7 +357,15 @@ class _NormalMap(_Family):
 
 
 class JohnsonSU(_NormalMap):
-    r"""Johnson SU: :math:`\gamma + \delta\,\mathrm{asinh}((y-\xi)/\lambda) \sim N(0, 1)`.
+    r"""Johnson's SU: a normal stretched by a sinh, for skewness and heavy tails.
+
+    :math:`\gamma + \delta\,\mathrm{asinh}\big((y-\xi)/\lambda\big) \sim N(0, 1)`.
+
+    Args:
+        loc: Location :math:`\xi`.
+        scale: Scale :math:`\lambda > 0`.
+        gamma: Skewness, negative for a longer tail on the right; 0 is symmetric.
+        delta: Weight of the tails, positive; the smaller, the heavier they are.
 
     Examples:
         >>> import torch
@@ -377,7 +399,7 @@ class JohnsonSU(_NormalMap):
         scale: _Param,
         gamma: _Param,
         delta: _Param,
-        validate_args: Optional[bool] = None,
+        validate_args: bool | None = None,
     ) -> None:
         super().__init__(loc, scale, gamma, delta, validate_args=validate_args)
 
@@ -428,11 +450,17 @@ def _asinh_rule() -> tuple[list[float], list[float]]:
 
 
 class SinhArcsinh(_NormalMap):
-    r"""Jones-Pewsey sinh-arcsinh distribution.
+    r"""Sinh-arcsinh (Jones and Pewsey): a normal with adjustable skewness and tails.
 
-    :math:`y = \mu + \sigma\sinh(\delta\,\mathrm{asinh}(Z) + \epsilon)`.
+    :math:`y = \mu + \sigma\sinh(\delta\,\mathrm{asinh}(Z) + \epsilon)` with a standard normal
+    :math:`Z`.
 
-    ``Z`` is standard normal; ``skewness = 0, tailweight = 1`` is the normal.
+    Args:
+        loc: Location :math:`\mu`.
+        scale: Scale :math:`\sigma > 0`.
+        skewness: :math:`\epsilon`, positive for a longer tail on the right; 0 is symmetric.
+        tailweight: :math:`\delta > 0`: above 1 for heavier tails than a normal, below for
+            lighter ones.
 
     Examples:
         >>> import torch
@@ -470,7 +498,7 @@ class SinhArcsinh(_NormalMap):
         scale: _Param,
         skewness: _Param,
         tailweight: _Param,
-        validate_args: Optional[bool] = None,
+        validate_args: bool | None = None,
     ) -> None:
         super().__init__(loc, scale, skewness, tailweight, validate_args=validate_args)
 
@@ -519,10 +547,17 @@ class SinhArcsinh(_NormalMap):
 
 
 class GEV(_Family):
-    r"""Generalized extreme value (Coles), a Gumbel distribution at :math:`\xi = 0`.
+    r"""Generalized extreme value distribution, for the largest of many values.
 
-    :math:`F(y) = \exp(-t^{-1/\xi})`, :math:`t = 1 + \xi (y - \mu)/\sigma`; values outside
-    the support ``t > 0`` have zero density (``log_prob`` is ``-inf``).
+    :math:`F(y) = \exp(-t^{-1/\xi})` with :math:`t = 1 + \xi (y - \mu)/\sigma`. Values outside
+    the support :math:`t > 0` have zero density (``log_prob`` is ``-inf``).
+
+    Args:
+        loc: Location :math:`\mu`.
+        scale: Scale :math:`\sigma > 0`.
+        shape: Tail :math:`\xi`: positive for a heavy tail (Fréchet), negative for an upper limit
+            (Weibull), 0 for the Gumbel distribution. The sign is that of Coles, the opposite of
+            ``scipy.stats.genextreme``.
 
     Examples:
         >>> import torch
@@ -544,7 +579,7 @@ class GEV(_Family):
     support = constraints.real
 
     def __init__(
-        self, loc: _Param, scale: _Param, shape: _Param, validate_args: Optional[bool] = None
+        self, loc: _Param, scale: _Param, shape: _Param, validate_args: bool | None = None
     ) -> None:
         super().__init__(loc, scale, shape, validate_args=validate_args)
 
@@ -601,15 +636,18 @@ class GEV(_Family):
 
 
 class AsymmetricLaplace(_Family):
-    r"""Asymmetric Laplace with location, scale and asymmetry ``kappa > 0``.
+    r"""Asymmetric Laplace: exponential tails, a longer one on one side.
 
     .. math::
 
         f(y) = \frac{\sqrt2\kappa}{\sigma(1+\kappa^2)}\exp\!\Big(
             -\frac{\sqrt2}{\sigma\kappa}(y-\mu)^+ - \frac{\sqrt2\kappa}{\sigma}(\mu-y)^+\Big)
 
-    ``loc`` is its quantile at level ``1 / (1 + kappa**2)``, and ``kappa > 1`` skews it to the
-    right: ``kappa`` is the inverse of the one in ``scipy.stats.laplace_asymmetric``.
+    Args:
+        loc: Peak :math:`\mu`, the quantile at level ``1 / (1 + kappa**2)``.
+        scale: Scale :math:`\sigma > 0`, the standard deviation at ``kappa = 1``.
+        kappa: Asymmetry, positive: above 1 for a longer tail on the right. It is the inverse of
+            the one in ``scipy.stats.laplace_asymmetric``.
 
     Examples:
         >>> import torch
@@ -631,7 +669,7 @@ class AsymmetricLaplace(_Family):
     support = constraints.real
 
     def __init__(
-        self, loc: _Param, scale: _Param, kappa: _Param, validate_args: Optional[bool] = None
+        self, loc: _Param, scale: _Param, kappa: _Param, validate_args: bool | None = None
     ) -> None:
         super().__init__(loc, scale, kappa, validate_args=validate_args)
 
@@ -680,11 +718,15 @@ class AsymmetricLaplace(_Family):
 
 
 class ZeroInflatedPoisson(_Family):
-    r"""Zero-inflated Poisson: an extra zero with probability ``sigmoid(gate_logits)``.
+    r"""Zero-inflated Poisson: a Poisson count, or else an extra zero.
 
     .. math::
         \Pr(y) = \pi\, \mathbf 1\{y = 0\} + (1 - \pi)\, \frac{\lambda^y e^{-\lambda}}{y!},
         \qquad \pi = \operatorname{sigmoid}(\text{gate\_logits})
+
+    Args:
+        rate: Mean :math:`\lambda` of the Poisson part, positive.
+        gate_logits: Logit of the probability :math:`\pi` of an extra zero.
 
     Examples:
         >>> import torch
@@ -704,7 +746,7 @@ class ZeroInflatedPoisson(_Family):
     has_rsample = False
 
     def __init__(
-        self, rate: _Param, gate_logits: _Param, validate_args: Optional[bool] = None
+        self, rate: _Param, gate_logits: _Param, validate_args: bool | None = None
     ) -> None:
         super().__init__(rate, gate_logits, validate_args=validate_args)
 

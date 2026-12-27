@@ -5,18 +5,13 @@ from __future__ import annotations
 
 import copy
 import math
+from functools import partial
 
 import pytest
 import torch
+import torch.distributions as D
 from torch import nn
-from torch.distributions import (
-    Independent,
-    LowRankMultivariateNormal,
-    MultivariateNormal,
-    Normal,
-    StudentT,
-    Uniform,
-)
+from torch.distributions import Independent, LowRankMultivariateNormal, StudentT, Uniform
 
 from tests.accelerator import DEVICE
 from torchregress.distributions import (
@@ -34,7 +29,9 @@ from torchregress.experimental.latent import (
     jacobian_rows,
 )
 
-NAN = math.nan
+NAN = math.nan  # a label that is missing, which torch's checks refuse
+Normal = partial(D.Normal, validate_args=False)
+MultivariateNormal = partial(D.MultivariateNormal, validate_args=False)
 GRID = torch.linspace(-12.0, 12.0, 24_001, dtype=torch.float64)
 
 

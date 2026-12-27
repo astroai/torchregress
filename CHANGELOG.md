@@ -31,9 +31,11 @@ one.
   they are infinite where its tails are that heavy. A flow over several targets takes them from 512 draws, the same ones
   each time.
 - **Operators**: `mixture`, `convolve` (add known noise, to counts too), `propagate` (send a distribution through a
-  function), `censor`, `truncate` and `marginal`. They use closed forms where these exist, and quadrature or draws
-  elsewhere: intervals and scores of each target also come out of a flow over several targets, or of a mixture that
-  holds one. The noise may itself be a mixture, such as a Gaussian with rare gross errors: sums go component by
+  function), `censor`, `truncate`, `marginal` and `condition` (the other targets, once some are known: exact for
+  Gaussians, their mixtures, Student-t and Gaussian copulas, also in other units, and by integration for any other
+  density, such as that of a flow, once one target is left). They use closed forms where these exist, and quadrature or
+  draws elsewhere: intervals and scores of each target also come out of a flow over several targets, or of a mixture
+  that holds one. The noise may itself be a mixture, such as a Gaussian with rare gross errors: sums go component by
   component, and `convolve` takes several laws at once, such as a source, a sky and read noise. Draws need no
   approximation either: `convolve` puts the noise around each of them, and `propagate` maps them one by one, through a
   function too. Predictions and values per row of one target combine whether they have shape `[N]` or `[N, 1]`.
@@ -100,6 +102,11 @@ one.
   `stacking_weights` for the weights of a mixture.
 - **scikit-learn**: `JointRegressor` and `ConformalRegressor` work in its pipelines, `cross_val_score` and `GridSearchCV`.
   Their `score(X, y)` is the R² of the predicted means; give `scoring=` a proper score to compare distributions.
+- **Small tables**: with up to 2,000 rows `JointRegressor()` trains in five folds, so that every row trains, weighs the
+  heads and calibrates the regions, and its stack has an exact Gaussian process with Student-t errors as well, also
+  alone as `JointRegressor("gp")`. On seven real tables with 60 to 1,000 rows its log score is better than with one
+  split in nine comparisons of ten and its energy score 6% lower on average, for 2.5 times the training time. `cv=None`
+  gives one split again.
 - **Printing**: a composed prediction shows its parts, and a calibrator or a conformal predictor the call that makes it.
 - **Estimates with uncertainty**: `ppi_mean`, `ppi_quantile` and `partially_linear_effect` return the distribution of the
   estimate, so `interval(estimate, alpha=0.1)` is its confidence interval. `partially_linear_effect` takes several inputs
@@ -114,8 +121,9 @@ one.
 - **Evidence against a prediction**: in `experimental.multiple_testing`, `shift_log_e_value` gives the e-value of a shift
   of the observation, `combine_log_e_values` averages or multiplies e-values, and `calibrate_log_e_values` makes those of
   a learned density valid with any number of draws under the null.
-- **Documentation**: a quick start, short guides, a cookbook, a gallery of examples, the full mathematical definitions,
-  and an API reference made from the docstrings. The tests run the code of every page.
+- **Documentation**: a quick start, short guides, a cookbook, a gallery of 27 examples, most of them on real data, the
+  full mathematical definitions with pictures, and an API reference made from the docstrings. The tests run the code of
+  every page.
 
 ### Upgrade from 0.5.0
 
@@ -167,7 +175,7 @@ In the tables, `Normal`, `StudentT`, `MultivariateNormal`, `Categorical` and the
 | `GaussianLatentForwardObservationNLLLoss` | `nll(convolve(propagate(forward, latent), Normal(0.0, sigma)), y)`, with `forward` a torch transform such as `ExpTransform()` |
 | `MixtureDensityLoss(k, d)`: `.predict_mean_std(out)`, `.predict_interval(out)`, `.expected_output_size` | `MixtureDensityLoss(k, d)`: `.distribution(out)` with its `mean` and `stddev`, `interval(...)`, `.n_outputs` |
 | `EvidentialRegressionLoss.predict_with_uncertainty(out)` | `.distribution(out)` (Student-t), or `.evidence(out)` for the two parts of the variance |
-| `SkewNormalNLLLoss`, `SkewTLoss`, `JohnsonSUNLLLoss`, `SinhArcsinhNLLLoss`, `GEVNLLLoss`, `AsymmetricLaplaceNLLLoss`, `BetaRegressionNLLLoss`, `NegativeBinomialNLLLoss`, `ZeroInflatedPoissonNLLLoss` | `DistributionNLLLoss(SkewNormal)` and so on, with the family from `torchregress.distributions` or torch. The networks for `SkewT` and `GEV` have to be trained again: `df` and `shape` have links now that keep the variance finite |
+| `SkewNormalNLLLoss`, `SkewTLoss`, `JohnsonSUNLLLoss`, `SinhArcsinhNLLLoss`, `GEVNLLLoss`, `AsymmetricLaplaceNLLLoss`, `BetaRegressionNLLLoss`, `NegativeBinomialNLLLoss`, `ZeroInflatedPoissonNLLLoss` | `DistributionNLLLoss(SkewNormal)` and so on, with the family from `torchregress.distributions` or torch. The networks for `SkewT`, `GEV`, `JohnsonSU` and `SinhArcsinh` have to be trained again: their shapes have links now that keep the variance finite. On taxi fares a few intervals of `JohnsonSU` were 1e6 times too wide |
 | `skew_normal_nll`, `skew_t_nll`, `johnson_su_nll`, `sinh_arcsinh_nll`, `gev_nll`, `asymmetric_laplace_nll`, `beta_regression_nll`, `WeightedNLLLoss` | `nll(SkewNormal(loc, scale, alpha), y)` and so on |
 | `AFTLoss`, `CensoredGaussianNLLLoss` | `nll(censor(dist, low=low, high=high), y)`, with the limits equal to `y` in the censored rows and infinite elsewhere |
 | `TransformedTargetLoss("log")` | `nll(LogNormal(mean, std), y)`; any other transform: `TransformedDistribution` |
@@ -272,8 +280,9 @@ In the tables, `Normal`, `StudentT`, `MultivariateNormal`, `Categorical` and the
 | `MixtureJoint(members, weights)`, `MixtureMarginals` | `mixture(members, weights.log())` |
 | `MaskedMarginalJoint(joint, dims)`, `ProjectedJoint(joint, dims)` | `marginal(joint, dims)` |
 | `AffineJoint(joint, loc, scale)` | `propagate(AffineTransform(loc, scale), joint)` |
+| `GaussianJoint.condition(dims, values)` | `condition(joint, dims, values)`, for mixtures and copulas too |
 | `FlowJoint(loss, context)`, `CopulaSplineJoint(head, context)`, `ConditionalModelJoint(model, context)` | `loss.distribution(context)` |
-| `as_joint(loss, output)`, `DistributionJoint(dist)`, `Marginals` | Any distribution over the targets serves as it is; `as_joint(dist)` adds conditioning and latent scores |
+| `as_joint(loss, output)`, `DistributionJoint(dist)`, `Marginals` | Any distribution over the targets serves as it is; `as_joint(dist)` adds masks of missing targets and latent scores |
 | `joint.mean()`, `joint.covariance()`, `joint.hpd_level(y)` | `joint.mean`, `joint.covariance_matrix`, `metrics.hpd_level(joint, y)` |
 | `JointRegressor(location="mse")` | `JointRegressor()`: its networks find the centres themselves |
 | `JointRegressor(recal_fraction=, max_holdout=, defensive=, n_folds=, noise_dim=, energy_draws=)` | `JointRegressor()`: these are fixed now, and `recalibrate=False` trains on the rows that a recalibration would need |
@@ -442,8 +451,10 @@ The names stay, but the numbers differ from 0.5.0.
 - `MultivariateGaussianLoss` and `LowRankGaussianLoss` read the raw output of a network. A full covariance, also in a
   `MixtureDensityLoss` or a `GaussianCopulaSplineLoss`, is a regression of each target on others. Its slopes are divided
   by the number of targets, and low-rank loadings by the square root: with many targets networks learn better that way.
-  Partly observed rows are scored by the exact marginal of what was observed.
-- `iteratively_reweighted_fit` takes the MAD about zero, as statsmodels does.
+  Partly observed rows are scored by the exact marginal of what was observed. In a `GaussianCopulaSplineLoss` spreads
+  beyond `bound` grow like a logarithm: on unusual rows they could reach thousands.
+- `iteratively_reweighted_fit` takes the MAD about zero, as statsmodels does. In single precision it stops once only
+  rounding moves the weights: for targets such as 1000 ± 1 it made all 50 refits and said that it had not converged.
 - `simex` extrapolates in the reliability of the inputs instead of fitting a parabola to the added noise.
 - A missing target (`NaN`) without a `mask` gives `NaN` in every metric. The coverage of an interval counted it as a
   miss.
@@ -453,12 +464,16 @@ The names stay, but the numbers differ from 0.5.0.
   of 88%.
 - The conformal intervals of several targets that together cover the whole vector have one width per target, in the units
   of each (Rousseau and Messoudi 2026). They all had the same width, that of the target with the largest errors.
-- `VarianceTemperatureScaler` refuses rows that are not finite; pass a `mask`.
+- Every `fit` refuses a missing target (`NaN`) and says so, except those that learn from the others, such as that of
+  `JointRegressor`. Many take a `mask`. One missing target switched `ScaleRecalibrator` off for all rows of it.
 - `BayesianLinearHead` measures the precision of its prior relative to the noise, one for each target, and does not
   shrink the intercept. Features in different units get a prior in units of their spread.
 - `JointRegressor`, its marginal engines and the copulas fit residual networks and predict with an average of the last
   weights. On eight data sets their log scores and energy scores are as good as before or better, most of all with many
   targets and little noise.
+- `JointRegressor` clamps a feature one standard deviation beyond the range of the training rows, not at the range
+  itself. Its predictions and regions are on the device of the rows, on the CPU for an array or a data frame: they were
+  on the GPU wherever the networks had been trained there.
 - `create_flow_model` starts with a learned location and scale of each target, given the context and the targets before
   it, and a transform that makes heavy tails light. Standardized targets of any range fit, and `bound=` is only for the
   flow without them.
@@ -492,6 +507,9 @@ The names stay, but the numbers differ from 0.5.0.
 - A conformal fit with `weights=` needs the weight of each new row, or one bound for all of them, as `test_weights=`. It
   took the mean weight of the calibration rows, with which 80% intervals covered 73% in our test.
   `experimental.drift.DriftRobustConformal` takes their largest weight instead of the mean.
+- `plot_joint_diagnostics` fits on a page. It draws four of the six summaries of `multivariate_ranks`, since
+  `average_rank` and `band_depth` show the faults of `location` and `energy` again, and up to 8 targets; curves of the
+  joint coverage outside their band are orange like the other departures.
 
 ### Fixed
 
@@ -555,10 +573,17 @@ Repeat the run if you used one of these in 0.5.0.
 - `EstimatingEquationPPI` with a covariate of 1e8 or more, such as a mass, gave an intercept of 0 with a standard error
   of 0 and `converged=True`.
 - A `JointRegressor` that was fitted on a GPU could not predict on a machine without one. It now follows the
-  `map_location` of `torch.load`.
+  `map_location` of `torch.load`. A `DistributionPPI` and the posterior of a `MarginalRatioEstimator` could not be saved
+  at all.
 - `JointRegressor` needed targets near 1. For fluxes of 1e-17 its predictions were off by a factor of 1e9, and dates
   lost their digits in single precision. The fit is now the same in any units, and the predictions have the precision
   of `Y`.
+- Importing torchregress switched off PyTorch's own checks of distributions, through zuko, so that `Normal(0.0, -1.0)`
+  passed in silence. They now stay as you have them. As in PyTorch, a distribution that you make with NaN for the rows
+  without a value needs `validate_args=False`.
+- A data frame with a column of booleans beside its numbers, a nullable one or a big-endian array (as FITS files hold)
+  raised an unclear error, and the masked values of a NumPy or Astropy array were read as numbers. A missing value is
+  now `NaN` in every table, and text raises an error that says so.
 - The networks of `ConditionalGaussianCopula`, `MixtureDependence` and `FlowDependence` extrapolated for covariates far
   outside those of the fit. A few such rows took the mean log density of one benchmark fit from 17 to -1e12. Covariates
   are now clamped to the fitted range, as `JointRegressor` does.

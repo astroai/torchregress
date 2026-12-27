@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, Union, cast
+from typing import Any, cast
 
 import torch
 from torch import Tensor
@@ -159,7 +159,7 @@ def _increasing(transform: Transform) -> bool:
         return False
 
 
-def propagate(fn: Union[Transform, Callable[[Tensor], Tensor]], dist: Distribution) -> Distribution:
+def propagate(fn: Transform | Callable[[Tensor], Tensor], dist: Distribution) -> Distribution:
     r"""Distribution of ``fn(Y)`` for ``Y ~ dist``.
 
     **A torch** :class:`~torch.distributions.transforms.Transform` acts on the values of ``Y``

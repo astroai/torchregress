@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from functools import partial
+from typing import Any
 
 import pytest
 import statsmodels.api as sm
@@ -197,6 +198,22 @@ def test_any_state_and_an_iteration_limit() -> None:
         lambda s: y - X @ s["beta"], refit, {"beta": torch.zeros(2, dtype=DTYPE)}, max_iter=2
     )
     assert (fit["converged"], fit["iterations"], len(states)) == (False, 2, 2)
+
+
+@pytest.mark.parametrize("weight", ["huber", "cauchy"])
+def test_in_single_precision_the_fit_stops_at_the_rounding(weight: Any) -> None:
+    """Residuals of targets near 1,000 with a noise of 1 are good to 1e-4: too few digits for
+    weights that settle to 1e-6."""
+    X, y = line(2000)
+    X, y = X.float(), (y + 1000.0).float()
+    fits = [
+        iteratively_reweighted_fit(
+            *least_squares(A, b), torch.zeros(2, dtype=A.dtype), weight=weight
+        )
+        for A, b in ((X, y), (X.double(), y.double()))
+    ]
+    assert fits[0]["converged"] and fits[0]["iterations"] <= fits[1]["iterations"] + 10
+    torch.testing.assert_close(fits[0]["state"].double(), fits[1]["state"], rtol=1e-6, atol=1e-3)
 
 
 def test_errors_say_what_to_do() -> None:

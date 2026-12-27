@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from typing import Any, Literal, Optional, Union
+from typing import Any, Literal
 
 import torch
 import torch.nn.functional as F
@@ -118,7 +118,7 @@ class _Spline:
         return out, log_slope
 
 
-def score_map(scores: Tensor, n_knots: Union[int, None, Literal["all"]] = None) -> _Spline:
+def score_map(scores: Tensor, n_knots: int | None | Literal["all"] = None) -> _Spline:
     r"""The map :math:`\tilde G` fitted on the normal scores ``w`` of ``m`` held-out targets.
 
     A :class:`_Spline` through :math:`(w_{(k)}, \Phi^{-1}(k / (m + 1)))` at ``n_knots`` ranks
@@ -161,9 +161,7 @@ def _apart(low: Tensor, high: Tensor) -> Tensor:
     return (high - low) > tol * (1.0 + torch.minimum(low.abs(), high.abs()).clamp(max=1e3))
 
 
-def range_map(
-    low: Tensor, high: Tensor, n_knots: Union[int, None, Literal["all"]] = None
-) -> _Spline:
+def range_map(low: Tensor, high: Tensor, n_knots: int | None | Literal["all"] = None) -> _Spline:
     r""":func:`score_map` for targets of which only a range ``low < w <= high`` of scores is known,
     as for counts and at the limit of a censored prediction; ``low = high`` elsewhere.
 
@@ -235,8 +233,8 @@ class Recalibrated(Integrated):
         self,
         base: Distribution,
         maps: Sequence[_Spline],
-        cell: Optional[Tensor] = None,
-        validate_args: Optional[bool] = None,
+        cell: Tensor | None = None,
+        validate_args: bool | None = None,
     ) -> None:
         if base.event_shape:
             raise ValueError("Recalibrated needs a scalar-event base distribution")
@@ -394,7 +392,7 @@ class Reweighted(Recalibrated):
         old: Tensor,
         new: Tensor,
         log_factor: Tensor,
-        validate_args: Optional[bool] = None,
+        validate_args: bool | None = None,
     ) -> None:
         super().__init__(base, ())
         self.old, self.new, self.log_factor = old, new, log_factor
@@ -446,7 +444,7 @@ class Rescored(Recalibrated):
     ``scores``: it is ``base`` if :math:`Z` is standard normal."""
 
     def __init__(
-        self, base: Distribution, scores: Distribution, validate_args: Optional[bool] = None
+        self, base: Distribution, scores: Distribution, validate_args: bool | None = None
     ) -> None:
         super().__init__(base, ())
         self.scores = scores
@@ -480,7 +478,7 @@ class RecalibratedJoint(Integrated):
     has_rsample = False
 
     def __init__(
-        self, base: Distribution, marginals: Recalibrated, validate_args: Optional[bool] = None
+        self, base: Distribution, marginals: Recalibrated, validate_args: bool | None = None
     ) -> None:
         self.base, self.marginals = base, marginals
         super().__init__(base.batch_shape, base.event_shape, validate_args=False)
@@ -505,7 +503,7 @@ class RecalibratedJoint(Integrated):
         marginals = self.marginals.expand(batch_shape + self.event_shape)
         return RecalibratedJoint(_expanded(self.base, batch_shape), marginals)
 
-    def _density(self, value: Tensor, mask: Optional[Tensor] = None) -> Density:
+    def _density(self, value: Tensor, mask: Tensor | None = None) -> Density:
         dtype = self.marginals._dtype
         v, (change, inside) = self.marginals.pull(value)
         v, change = v.to(dtype), change.to(dtype)
@@ -516,7 +514,7 @@ class RecalibratedJoint(Integrated):
         inside = None if inside is None else (inside | ~seen).all(-1)
         return lp + torch.where(seen, change, 0.0).sum(-1), inside
 
-    def log_prob(self, value: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def log_prob(self, value: Tensor, mask: Tensor | None = None) -> Tensor:
         return within(*self._density(value, mask))
 
     def sample(self, sample_shape: _size = torch.Size()) -> Tensor:
