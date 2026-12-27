@@ -16,6 +16,7 @@ from torch.distributions import Normal
 from tests.accelerator import DEVICE
 from torchregress.utils.numerics import (
     MAD_TO_SIGMA,
+    clip,
     full_precision,
     interp,
     inverse_softplus,
@@ -184,6 +185,21 @@ def test_interp_matches_numpy() -> None:
     x = torch.tensor([-1.0, 0.5, 1.5, 4.0], requires_grad=True)
     interp(x, torch.tensor([0.0, 1.0, 3.0]), torch.tensor([0.0, 2.0, 1.0])).sum().backward()
     torch.testing.assert_close(x.grad, torch.tensor([0.0, 2.0, -0.5, 0.0]))
+
+
+def test_a_limit_keeps_the_slope_of_a_value_that_meets_it() -> None:
+    x = torch.tensor([-1.0, 0.0, 0.5, 1.0, 2.0], requires_grad=True)
+    low, high = (torch.tensor(v, requires_grad=True) for v in (0.0, 1.0))
+    for limits in ((0.0, 1.0), (low, high)):
+        out = clip(x, *limits)
+        assert out.tolist() == [0.0, 0.0, 0.5, 1.0, 1.0]
+        (slope,) = torch.autograd.grad(out.sum(), x, retain_graph=True)
+        assert slope.tolist() == [0.0, 1.0, 1.0, 1.0, 0.0]
+    assert [float(g) for g in torch.autograd.grad(out.sum(), (low, high))] == [1.0, 1.0]
+    knots, y = torch.tensor([0.0, 1.0, 3.0]), torch.tensor([0.0, 2.0, 1.0])
+    at = knots.clone().requires_grad_()
+    interp(at, knots, y).sum().backward()  # the piece before a knot, and none before the first
+    assert at.grad is not None and at.grad.tolist() == [0.0, 2.0, -0.5]
 
 
 @pytest.mark.parametrize("n", [1, 2, 5, 6])

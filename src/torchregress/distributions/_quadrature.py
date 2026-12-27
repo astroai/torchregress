@@ -104,15 +104,18 @@ def _ends(dist: Any, at: Tensor) -> tuple[Tensor, Tensor, Tensor]:
     with it. For light tails :math:`a` is large and nothing is left; the mean is infinite for
     :math:`a \le 1` and the variance for :math:`a \le 2`."""
     z = at.new_tensor([[-8.0, 8.0], [-7.0, 7.0]]).reshape((4,) + (1,) * at.dim())
-    x = _from_normal_scores(dist, z.expand(4, *at.shape)).detach() - at
-    (far, near), log_p = x.unflatten(0, (2, 2)), normal_log_cdf(-z.abs()).unflatten(0, (2, 2))
+    far, near = (_from_normal_scores(dist, z.expand(4, *at.shape)) - at).unflatten(0, (2, 2))
+    log_p = normal_log_cdf(-z.abs()).unflatten(0, (2, 2))
+    endless = far.isinf()
+    ends = ~endless & ((far == near) | (near == 0.0))
+    far, near = (torch.where(ends | endless, v, x) for v, x in ((2.0, far), (1.0, near)))
     index = (log_p[1] - log_p[0]) / (far / near).log() - 1e-6
-    index = torch.where((far == near) | (near == 0.0), math.inf, index).masked_fill(
-        far.isinf(), 0.0
-    )
-    area = torch.where(far == 0.0, 0.0, log_p[0].exp() * far / (index - 1.0))
-    beyond = torch.where(index == math.inf, 1.0, (index - 1.0) / (index - 2.0))
-    return index, area, at + far * beyond
+    place = far.detach()  # which stays as the law moves, like the nodes
+    area = (log_p[0] + index * (far / place).log()).exp() * place / (index - 1.0)
+    beyond = at + place * (index - 1.0) / (index - 2.0)
+    area, beyond = (torch.where(ends, v, x) for v, x in ((0.0, area), (at, beyond)))
+    index = torch.where(ends, math.inf, torch.where(endless, 0.0, index))
+    return index, area, beyond
 
 
 class _Panels(NamedTuple):

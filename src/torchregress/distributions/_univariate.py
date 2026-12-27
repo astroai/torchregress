@@ -265,7 +265,7 @@ def _solved_quantile(d: Any, q: Tensor, upper: Tensor | None, wide: Tensor | Non
         level = _below_one(q, upper)
     solved = _solve_mixture(d, q if wide is None else wide, upper)
     if solved is not None:
-        return _implicit_gradient(d, solved, level, partial(_cdf, d))
+        return _implicit_gradient(d, solved, q, upper)
     if gives(d, "icdf"):
         with contextlib.suppress(NotImplementedError), unchecked():
             return d.icdf(level)
@@ -306,13 +306,18 @@ def _solve(
         x = _search(d, torch.where(upper, -q.log(), q.log()), log_mass, upper)
     if atoms(d) > 1:  # single values, onto which a map brings what is close to them
         return nearest(d, x)
-    return _implicit_gradient(d, x, level, cdf)
+    return _implicit_gradient(d, x, q, upper, log_tail)
 
 
 def _implicit_gradient(
-    d: Distribution, x: Tensor, q: Tensor, cdf: Callable[[Tensor], Tensor]
+    d: Distribution,
+    x: Tensor,
+    q: Tensor,
+    upper: Tensor | None,
+    log_tail: Callable[[Tensor, bool], Tensor] | None = None,
 ) -> Tensor:
-    r"""``x``, the root of ``cdf(x) = q``, with the gradient of the implicit function theorem.
+    r"""``x``, where ``F(x) = q`` or, if ``upper``, ``1 - F(x) = q``, with the gradient of the
+    implicit function theorem.
 
     The value stays ``x``; the gradient is that of one Newton step from the root,
     :math:`\partial x / \partial \theta = -(\partial F / \partial \theta) / f(x)` and
@@ -322,15 +327,22 @@ def _implicit_gradient(
     """
     if not torch.is_grad_enabled() or is_discrete(d):
         return x
-    level, at = cdf(x), nearest(d, x, masses=2) if jumps(d) else x
+    at = nearest(d, x, masses=2) if jumps(d) else x
+    level = _cdf(d, x) if log_tail is None else log_tail(x, False).exp()
     if not (level.requires_grad or q.requires_grad or at.requires_grad):
         return x
+    missing = (q if upper is None else _below_one(q, upper)) - level
+    if upper is not None:  # this close to 1, F has too few digits left for a slope
+        far = upper & (q < 128.0 * torch.finfo(q.dtype).eps)
+        if traced() or bool(far.any()):
+            above = (log_tail or partial(_log_tail, d))(x, True).exp()
+            missing = torch.where(far, above - q, missing)
     with torch.no_grad():
         density = density_of_parts(d, x)
         some = density > torch.finfo(density.dtype).tiny
         if jumps(d):
             some &= ~((at == x) | massive(d, x))
-    step = torch.where(some, (q - level) / torch.where(some, density, 1.0), 0.0)
+    step = torch.where(some, missing / torch.where(some, density, 1.0), 0.0)
     if jumps(d):
         step = step + torch.where(at == x, at, 0.0)
     return x + (step - step.detach())
@@ -475,9 +487,7 @@ def _standard_quantile(
         law = family(*own, validate_args=False)
         z = _solved_quantile(law, cast(Tensor, level), side, fine)[back].reshape(batch)
     if any(t.requires_grad for t in (q, *shapes)):
-        law = family(*shapes, validate_args=False)
-        level = q if upper is None else _below_one(q, upper)
-        return _implicit_gradient(law, z, level, partial(_cdf, law))
+        return _implicit_gradient(family(*shapes, validate_args=False), z, q, upper)
     return z
 
 
@@ -708,8 +718,9 @@ def _level(log_q: Tensor) -> Tensor:
 
 def _nearer_tail(below: Tensor, above: Tensor) -> Tensor:
     """The normal score with the log probabilities ``below`` and ``above`` it."""
-    z = _ndtri_exp(torch.minimum(below, above))
-    return torch.where(above < below, -z, z)
+    upper = above < below  # not torch.minimum: at the median its slope is the mean of the two, 0
+    z = _ndtri_exp(torch.where(upper, above, below))
+    return torch.where(upper, -z, z)
 
 
 def _score(d: Any, y: Tensor, before: bool = False) -> Tensor:

@@ -294,7 +294,8 @@ at the corner of \(|x - x'|\). A mixture of such sums, or of these and Gaussians
 pairs across the components, each with its own \(\sigma\). In our tests the relative error is
 below \(5 \cdot 10^{-4}\). Rows for which it may be larger go to the integral of the CDF: much
 probability beyond the last node, a density that is infinite at a bound, or counts with
-\(\sigma < 0.5\).
+\(\sigma < 0.5\). The map of a calibrated prediction keeps 32 knots here: with a hundred, from
+40,000 targets, a row may then be 0.5% off, and the mean of many rows 0.03%.
 
 ## References
 

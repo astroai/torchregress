@@ -13,17 +13,20 @@ from scipy.integrate import quad
 
 from torchregress.distributions import (
     FlowDistribution,
+    Histogram,
     QuantileDistribution,
     ZeroInflatedPoisson,
     censor,
     convolve,
     marginal,
     mixture,
+    operators,
     propagate,
     tree_map,
     truncate,
 )
 from torchregress.distributions._quadrature import crps_by_quadrature
+from torchregress.distributions._recalibrated import Reweighted
 from torchregress.distributions._univariate import _cdf, _quantile
 from torchregress.distributions.crps import exact_crps
 from torchregress.distributions.pytree import _reference_tensor
@@ -407,6 +410,8 @@ def _noisy_laws(n: int, dtype: torch.dtype = F64) -> dict[str, D.Distribution]:
     loc, scale = 4.0 * torch.randn(n, 3, generator=g, dtype=dtype), 0.2 + 2.0 * s[:, None]
     levels = torch.linspace(0.05, 0.95, 19, dtype=dtype)
     weights = D.Categorical(logits=torch.randn(n, 3, generator=g, dtype=dtype))
+    edges, ratio = torch.linspace(-2.0, 3.0, 13, dtype=dtype), torch.tensor([1.0, 0.0, -2.0])
+    bins = Histogram(edges, torch.randn(n, 12, generator=g, dtype=dtype).mul(1.5).softmax(-1))
     return {
         "student": D.StudentT(3.0 * torch.ones_like(a), a, s),
         "cauchy": D.StudentT(torch.ones_like(a), a, s),
@@ -420,6 +425,9 @@ def _noisy_laws(n: int, dtype: torch.dtype = F64) -> dict[str, D.Distribution]:
         "cut peaks": truncate(D.MixtureSameFamily(weights, D.Normal(loc, scale)), low=-1.0),
         "two families": mixture([D.Normal(a, s), D.StudentT(4.0 * torch.ones_like(a), a + 3, s)]),
         "wrapped peaks": convolve(D.Uniform(a, a + 1), D.Laplace(a, s)),
+        "bins": bins,
+        "cut bins": truncate(bins, low=-1.7, high=2.4),
+        "reweighted bins": Reweighted.by_bin(bins, edges[[2, 9]], ratio),
     }
 
 
@@ -437,6 +445,14 @@ def test_crps_with_normal_noise(name: str, sigma: float) -> None:
     single = tree_map(lambda t: t.float() if t.is_floating_point() else t, law)
     found = exact_crps(single, y.float()).to(F64)
     torch.testing.assert_close(found, score, rtol=1e-4, atol=0)
+
+
+@pytest.mark.parametrize("name", ["bins", "cut bins", "reweighted bins"])
+def test_crps_of_bins_with_noise_needs_no_integral(name: str, monkeypatch) -> None:
+    """The density of a histogram is finite at its ends, whatever the masses of the bins there."""
+    monkeypatch.setattr(operators, "crps_by_quadrature", None)
+    law = convolve(_noisy_laws(20)[name], D.Normal(torch.zeros(20, dtype=F64), 0.6))
+    assert crps(law, law.sample(), reduction="none").isfinite().all()
 
 
 @pytest.mark.parametrize("name", ["student", "gamma", "uniform", "quantiles", "students"])

@@ -394,6 +394,16 @@ def pinball(y_pred: Tensor, target: Tensor, level: float | Tensor) -> Tensor:
     return torch.maximum(tau * residual, (tau - 1.0) * residual)
 
 
+def clip(
+    x: Tensor, low: float | Tensor | None = None, high: float | Tensor | None = None
+) -> Tensor:
+    """``x`` between ``low`` and ``high``. At a limit the slope is that of ``x`` alone; that of
+    ``x.clamp`` is 1, 1/2 or 0 there, depending on the version of PyTorch."""
+    if low is not None:
+        x = torch.where(x < low, low, x)
+    return x if high is None else torch.where(x > high, high, x)
+
+
 def interp(x: Tensor, xp: Tensor, fp: Tensor) -> Tensor:
     """``numpy.interp``: the piecewise linear function through the points ``(xp, fp)`` at ``x``,
     constant beyond both ends. ``xp`` is sorted (values may repeat) and either ``[K]``, for ``x``
@@ -406,7 +416,7 @@ def interp(x: Tensor, xp: Tensor, fp: Tensor) -> Tensor:
 
     x0, x1, y0, y1 = (take(v, i) for v in (xp, fp) for i in (right - 1, right))
     share = (x - x0) / (x1 - x0).clamp_min(torch.finfo(xp.dtype).tiny)
-    return y0 + share.clamp(0.0, 1.0) * (y1 - y0)
+    return y0 + clip(torch.where(x <= x0, 0.0, share), high=1.0) * (y1 - y0)
 
 
 def median(

@@ -58,6 +58,7 @@ from torch.types import _size
 
 from ..utils.numerics import (
     as_like,
+    clip,
     full_precision,
     row_blocks,
     seeded,
@@ -736,20 +737,27 @@ def _marks(d: Any) -> _Marks:
         q = _quantile(d, levels.expand((-1, *d.batch_shape)))
         middle, ends = q[len(_LEVELS) // 2], q[[0, -1]]
         marks = [q, *(middle + k * (ends - middle) for k in (1.7, 3.5))]
-        if (corner := _carried(d, _corner_of)) is not None:
-            marks.append(corner)
-    knots = _carried(d, _jumps_of)
-    if jumps := knots is not None:  # with no other mark between them, or next to one
+        if (kinks := _carried(d, _kinks_of)) is not None:
+            if hasattr(d, "_kinks") and len(kinks) >= len(q):  # knots, which lie at all levels
+                marks[0] = ends
+            marks.append(kinks)
+    knots, flat = _carried(d, _jumps_of), _is_flat(d)
+    if jumps := knots is not None:  # with no other mark next to one, or where all is flat
         first, last = knots[0], knots[-1]
         slack = 1e-6 * (last - first).detach()
-        inside = [(m > first - slack) & (m < last + slack) for m in marks]
-        marks = [torch.where(i, first, m) for i, m in zip(inside, marks, strict=True)] + [knots]
+        if flat:
+            near = [(m > first - slack) & (m < last + slack) for m in marks]
+        else:
+            near = [((m.unsqueeze(1) - knots).abs() <= slack).any(1) for m in marks]
+        marks = [torch.where(n, first, m) for n, m in zip(near, marks, strict=True)] + [knots]
     out, bounds = torch.cat(marks), []
     low, high = limits(d, out)
     for bound, inside, near in ((low, torch.gt, q[1:3]), (high, torch.lt, q[[-2, -3]])):
         if bound is not None:
             jumps = True
             out = torch.where(inside(out, bound), out, bound)
+            if flat:
+                continue
             with torch.no_grad():  # from the points with probabilities 0.01 and 0.05 beyond them
                 gap = (near - bound).abs().clamp_min(torch.finfo(out.dtype).tiny)
                 k = math.log(5.0) / (gap[1] / gap[0]).log()
@@ -760,25 +768,65 @@ def _marks(d: Any) -> _Marks:
 
 
 def _carried(d: Any, places: Callable[[Any], Tensor | None]) -> Tensor | None:
-    """``places [J, *batch]`` of the density of ``d`` in ascending order, also between limits and
-    for the image of a law that has some."""
-    if (at := places(d)) is not None:
-        return at.movedim(-1, 0)
+    """``places [J, *batch]`` of the density of ``d`` in ascending order, also between limits, after
+    a recalibration, and for the image of a law that has some."""
+    own, inner = places(d), None
     if isinstance(d, Truncated):
-        at = _carried(d.base, places)
-        return None if at is None else d._clamp(at)
-    at = _carried(d.base_dist, places) if _is_transformed(d) else None
-    return None if at is None else _push(d, at).sort(0).values
+        inner = _carried(d.base, places)
+        inner = None if inner is None else d._clamp(inner)
+    elif hasattr(d, "_kinks"):
+        inner = _carried(d.base, places)
+    elif _is_transformed(d):
+        inner = _carried(d.base_dist, places)
+        inner = None if inner is None else _push(d, inner)
+    at = [t for t in (None if own is None else own.movedim(-1, 0), inner) if t is not None]
+    return torch.cat(at).sort(0).values if at else None
 
 
 def _jumps_of(d: Any) -> Tensor | None:
-    """The ends of the bins of a histogram, or of a law given by its quantiles."""
-    return d._x.expand(*d.batch_shape, d._x.shape[-1]) if isinstance(d, _LinearCDF) else None
+    """The ends of the bins of a histogram, of a law given by its quantiles, or of a law with a
+    factor for each bin."""
+    if isinstance(d, _LinearCDF):
+        return d._x.expand(*d.batch_shape, d._x.shape[-1])
+    return d._edges() if hasattr(d, "_edges") else None
 
 
-def _corner_of(d: Any) -> Tensor | None:
-    """The peak of a Laplace, or of an asymmetric one, which may lie away from the median."""
-    return d.loc.unsqueeze(-1) if type(d) in (Laplace, AsymmetricLaplace) else None
+def _is_flat(d: Any) -> bool:
+    """Whether the density of ``d`` is constant between its jumps, as that of a histogram."""
+    from ._affine import AffineTransformed
+
+    if isinstance(d, Truncated) or hasattr(d, "_edges"):
+        return _is_flat(d.base)
+    return _is_flat(d.base_dist) if isinstance(d, AffineTransformed) else isinstance(d, _LinearCDF)
+
+
+def _kinks_of(d: Any) -> Tensor | None:
+    """The peak of a Laplace, or of an asymmetric one, which may lie away from the median, and the
+    knots of a recalibrated law."""
+    if type(d) in (Laplace, AsymmetricLaplace):
+        return d.loc.unsqueeze(-1)
+    return d._kinks() if hasattr(d, "_kinks") else None
+
+
+def _with_few_knots(d: Any, most: int) -> Any:
+    """``d`` with ``most`` knots at most in the map of a recalibrated law, also between limits and
+    in the image of one: a map through all ranks has thousands."""
+    from ._affine import AffineTransformed
+
+    if hasattr(d, "through"):
+        return d.through(most)
+    cut = isinstance(d, Truncated)
+    if not (cut or _is_transformed(d)):
+        return d
+    base = d.base if cut else d.base_dist
+    few = _with_few_knots(base, most)
+    if few is base:
+        return d
+    if cut:
+        return Truncated(few, d.low, d.high)
+    if isinstance(d, AffineTransformed):
+        return AffineTransformed(few, d._affine, validate_args=False)
+    return Transformed(few, d.transforms, validate_args=False)
 
 
 def _is_image(d: Any) -> bool:
@@ -1123,15 +1171,16 @@ class Convolved(Distribution):
     def variance(self) -> Tensor:
         return with_moments(self.base).variance + with_moments(self.noise).variance
 
-    def _parts(self) -> _Parts:
+    def _parts(self, knots: int = 128) -> _Parts:
         """The base and the noise, and what was taken off both: a law with a location is moved to
         0, where the values near it keep all their digits. If one of them is an image under a map,
-        it is the base."""
+        it is the base. A recalibrated law keeps ``knots`` of its knots."""
         from ._affine import _LOC_SCALE
 
         parts: list[Any] = [self.base, self.noise]
         if self.event_shape:
             parts = [marginal(d, 0) for d in parts]
+        parts = [_with_few_knots(d, knots) for d in parts]
         if _is_image(parts[1]) and not (_is_image(parts[0]) or type(parts[0]) in _COUNTS):
             parts.reverse()
         moved = []
@@ -1385,7 +1434,7 @@ def _noisy_nodes(d: Any, y: Tensor) -> tuple[Tensor, ...]:
         x, ends = zero.unsqueeze(0), zero.expand(2, *zero.shape)
         first = _mean_distance(y - d.loc, d.scale)
         return first, x, torch.ones_like(x), d.loc, d.scale, zero, ends, zero, zero
-    (base, noise), moved = d._parts()
+    (base, noise), moved = d._parts(knots=32)  # the score hardly needs the others
     if type(noise) is not Normal:
         base, noise = noise, base
     sigma, marks, counted = noise.scale, [_marks_before(base), _marks(noise)], type(base) in _COUNTS
@@ -1560,13 +1609,8 @@ class _Bounded(Distribution):
         return as_like(value, ref)
 
     def _clamp(self, x: Tensor) -> Tensor:
-        """``x`` between the limits. At a limit the gradient is that of ``x`` alone, unlike that of
-        ``torch.maximum``."""
-        if self.low is not None:
-            x = torch.where((x >= self.low) | x.isnan(), x, self.low)
-        if self.high is not None:
-            x = torch.where((x <= self.high) | x.isnan(), x, self.high)
-        return x
+        """``x`` between the limits."""
+        return clip(x, self.low, self.high)
 
     @property
     def _atoms(self) -> int:
@@ -2057,15 +2101,6 @@ def _ndtr_k(t: Tensor) -> Tensor:
     return torch.where(torch.isinf(t), torch.zeros_like(k), k)
 
 
-def _standardized(d: _Bounded, y: Tensor) -> tuple[Tensor, Tensor, Tensor, Tensor]:
-    """Standardized target, bounds and the target clamped into them."""
-    loc, scale = d.base.loc, d.base.scale
-    z = (y - loc) / scale
-    a = torch.full_like(z, -math.inf) if d.low is None else ((d.low - loc) / scale).expand_as(z)
-    b = torch.full_like(z, math.inf) if d.high is None else ((d.high - loc) / scale).expand_as(z)
-    return z, a, b, torch.maximum(torch.minimum(z, b), a)
-
-
 @closed_form(Mixture)
 def _crps_mixture(d: Any, y: Tensor) -> Tensor:
     score = _crps_with_noise(d, y)
@@ -2107,9 +2142,15 @@ def _crps_censored(d: Any, y: Tensor) -> Tensor | None:
         return _crps_left(*found, y)
     if type(d.base) is not Normal:
         return None
-    z, a, b, zc = _standardized(d, y)
-    std = _ndtr_k(zc) - _ndtr_k(a) + _ndtr_k(-zc) - _ndtr_k(-b) + (z - zc).abs()
-    return d.base.scale * std
+    loc, scale = d.base.loc, d.base.scale
+    z = (y - loc) / scale
+    a = torch.full_like(z, -math.inf) if d.low is None else ((d.low - loc) / scale).expand_as(z)
+    b = torch.full_like(z, math.inf) if d.high is None else ((d.high - loc) / scale).expand_as(z)
+    # At a bound, a point mass, the slope is the mean of both sides, as these give it.
+    after, before = torch.maximum(z, a), torch.minimum(z, b)
+    zc = torch.minimum(after, b)
+    std = _ndtr_k(zc) - _ndtr_k(a) + _ndtr_k(-zc) - _ndtr_k(-b) + (after - before)
+    return scale * std
 
 
 @closed_form(Truncated)
@@ -2122,18 +2163,18 @@ def _crps_truncated(d: Any, y: Tensor) -> Tensor | None:
         return None
     sign, mode, start, end = d._core()
     t = sign * (y - d.base.loc) / d.base.scale - mode
-    at = torch.minimum(torch.maximum(t, start), end)
+    at = clip(t, start, end)
     nodes, weights, cumulative = (as_like(v, t) for v in _RULE)
 
-    def part(outer: Tensor) -> tuple[Tensor, Tensor]:
+    def part(outer: Tensor, side: float) -> tuple[Tensor, Tensor]:
         """The mass between ``outer`` and ``at``, and the integral of the squared mass so far."""
         t = outer.unsqueeze(-1) + (at - outer).unsqueeze(-1) * nodes
         density = (-t * (mode.unsqueeze(-1) + 0.5 * t)).exp()
-        width = (at - outer).abs()
+        width = side * (at - outer)  # not its size, which has no slope at 0
         squares = (density @ cumulative.T).square() @ weights
         return width * (density @ weights), width**3 * squares
 
-    (mass_below, below), (mass_above, above) = part(start), part(end)
+    (mass_below, below), (mass_above, above) = part(start, 1.0), part(end, -1.0)
     inner = (below + above) / (mass_below + mass_above).square()
     return d.base.scale * ((t - at).abs() + inner)
 

@@ -1,4 +1,5 @@
-"""Gradients of the CRPS, the mean and the spread of distributions without a closed form.
+"""Gradients of the CRPS, the mean, the spread and the CDF of distributions, also where a target
+meets a limit, a knot or the centre of one.
 
 Where ``loc`` and ``scale`` move all of a distribution, ``Y = loc + scale Z`` with its limits, point
 masses and draws, its CDF, its score and its moments give their own slopes exactly.
@@ -20,15 +21,22 @@ from torch.distributions import (
     Distribution,
     Gamma,
     Gumbel,
+    Laplace,
     MixtureSameFamily,
     Normal,
+    Pareto,
     Poisson,
+    StudentT,
     Uniform,
 )
 
 from torchregress.distributions import (
+    AsymmetricLaplace,
     Empirical,
+    Histogram,
+    QuantileDistribution,
     SkewNormal,
+    cdf,
     censor,
     convolve,
     interval,
@@ -39,7 +47,7 @@ from torchregress.distributions import (
 )
 from torchregress.distributions._quadrature import crps_by_quadrature
 from torchregress.distributions._support import with_moments
-from torchregress.distributions._univariate import _cdf_ends
+from torchregress.distributions._univariate import _cdf_ends, _log_tail, _normal_scores
 from torchregress.distributions.crps import exact_crps
 from torchregress.metrics import crps
 
@@ -66,6 +74,20 @@ def _draws(loc: Tensor, scale: Tensor, draws: Tensor = DRAWS) -> Distribution:
     return Empirical(loc + scale * draws.to(loc.dtype))
 
 
+def _at(z: list[float], loc: Tensor, scale: Tensor) -> Tensor:
+    """The values ``[rows, K]`` at ``z`` in standard units."""
+    return loc[:, None] + scale[:, None] * torch.tensor(z, dtype=loc.dtype)
+
+
+def _histogram(loc: Tensor, scale: Tensor) -> Distribution:
+    probs = torch.tensor([0.2, 0.5, 0.3], dtype=loc.dtype).expand(len(loc), -1)
+    return Histogram(_at([0.0, 0.53, 1.0, 2.0], loc, scale), probs)
+
+
+def _quantiles(loc: Tensor, scale: Tensor) -> Distribution:
+    return QuantileDistribution([0.1, 0.4, 0.7, 0.9], _at([0.0, 0.53, 1.0, 2.0], loc, scale))
+
+
 def _nine_to_one(first: Distribution, second: Distribution) -> Distribution:
     return mixture([first, second], torch.tensor([0.9, 0.1]).log())
 
@@ -89,6 +111,15 @@ LAWS: dict[str, Law] = {
     "draws": _draws,
     "draws and a normal": lambda m, s: mixture([_draws(m, s), Normal(m, s)]),
     "a thousand draws and a normal": lambda m, s: _nine_to_one(_draws(m, s, MANY), Normal(m, s)),
+    # With a closed form, and targets at both ends
+    "uniform": lambda m, s: _uniform(m, 2 * s),
+    "histogram": _histogram,
+    "quantiles": _quantiles,
+    "normal between limits": lambda m, s: truncate(Normal(m, s), low=m, high=m + 2 * s),
+    "laplace between limits": lambda m, s: truncate(Laplace(m, s), low=m, high=m + 2 * s),
+    "histogram between limits": lambda m, s: truncate(_histogram(m, s), low=m, high=m + 0.53 * s),
+    "censored normal": lambda m, s: censor(Normal(m, s), low=m, high=m + 2 * s),
+    "censored laplace": lambda m, s: censor(Laplace(m, s), low=m, high=m + 2 * s),
 }
 LAWS |= {
     f"{name}, {how}": partial(lambda law, cut, m, s: cut(law(m, s), high=m + 2.6 * s), law, cut)
@@ -126,6 +157,57 @@ def test_slopes_of_a_law_that_moves(name: str, dtype: torch.dtype) -> None:
         torch.testing.assert_close(a, b.detach(), rtol=0, atol=1e-2)
 
 
+CENTRED: dict[str, Law] = {
+    "normal": Normal,
+    "laplace": Laplace,
+    "asymmetric laplace": lambda m, s: AsymmetricLaplace(m, s, torch.full_like(m, 0.3)),
+    "laplaces": lambda m, s: mixture([Laplace(m, s), Laplace(m, 3 * s)]),
+    "histogram": lambda m, s: Histogram(
+        _at([-2.0, -1.0, 0.0, 1.0, 2.0], m, s), torch.tensor([0.1, 0.4, 0.4, 0.1]).to(m)
+    ),
+    "quantiles": lambda m, s: QuantileDistribution(
+        [0.1, 0.3, 0.5, 0.7, 0.9], _at([-2.0, -1.0, 0.0, 1.0, 2.0], m, s)
+    ),
+}
+
+
+@pytest.mark.parametrize("name", CENTRED)
+def test_slopes_at_the_centre(name: str) -> None:
+    """Where a network that starts at 0 meets a target, a limit or a level: at the peak of a
+    Laplace, at a knot and at the median."""
+    loc, scale = (t.requires_grad_() for t in torch.tensor([[0.0, 1.5], [1.0, 0.5]], dtype=F64))
+    law, y = CENTRED[name](loc, scale), loc.detach()
+    slope = partial(torch.autograd.grad, inputs=(loc, scale), retain_graph=True)
+    p, below = law.log_prob(y).exp(), cdf(law, y)
+    score = _normal_scores(law, y)
+    pdf = torch.exp(-0.5 * score.square()) / (2.0 * torch.pi) ** 0.5
+    near = y + 0.5 * scale.detach()
+    by_log_density = slope(law.log_prob(near).sum())[0]
+    cases = {
+        "cdf": (below, -p),
+        "log cdf": (_log_tail(law, y, upper=False), -p / below),
+        "log sf": (_log_tail(law, y, upper=True), p / (1.0 - below)),
+        "normal score": (score, -p / pdf),
+        "quantile": (quantile(law, below[0].item()), torch.ones_like(y)),
+        "censored below": (censor(law, low=y).log_prob(y), -p / below),
+        "censored above": (censor(law, high=y).log_prob(y), p / (1.0 - below)),
+        "truncated": (truncate(law, low=y).log_prob(near), by_log_density - p / (1.0 - below)),
+        "crps": (crps(law, y, reduction="none"), 1.0 - 2.0 * below),
+    }
+    for what, (value, want) in cases.items():
+        got, tol = slope(value.sum())[0], 1e-2 if what == "crps" else 1e-6
+        torch.testing.assert_close(got, want.detach(), rtol=tol, atol=tol, msg=what)
+
+
+def test_slopes_of_a_histogram_with_empty_bins() -> None:
+    """``F = sum_{j <= k} p_j / sum_j p_j``, and an empty bin beyond the others counts too."""
+    p = torch.tensor([0.5, 0.5, 0.0, 0.0], dtype=F64, requires_grad=True)
+    law = Histogram(torch.arange(5.0, dtype=F64), p)
+    for at, want in ((1.0, [0.5, -0.5, -0.5, -0.5]), (2.0, [0.0, 0.0, -1.0, -1.0])):
+        (got,) = torch.autograd.grad(cdf(law, torch.tensor(at)), p, retain_graph=True)
+        torch.testing.assert_close(got, torch.tensor(want, dtype=F64))
+
+
 SMOOTH: dict[str, Law] = {
     "normal": Normal,
     "skew normal": lambda m, s: SkewNormal(m, s, 3.0),
@@ -158,6 +240,35 @@ def test_slopes_of_quantiles_on_a_point_mass(name: str) -> None:
         by_loc, by_scale = torch.autograd.grad(q.sum(), (loc, scale))
         torch.testing.assert_close(by_loc, torch.ones_like(loc))
         torch.testing.assert_close(by_scale, ((q - loc) / scale).detach())
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, F64])
+def test_slopes_of_quantiles_near_level_one(dtype: torch.dtype) -> None:
+    """They are those of the mirror image near level 0, where the CDF keeps its digits."""
+    level = 2.0 * torch.finfo(dtype).eps
+    others: tuple[Callable[[Tensor, Tensor], Distribution], ...]
+    others = (Normal, Laplace, partial(StudentT, torch.tensor(5.0, dtype=dtype)))
+    for other in others:
+        ends = []
+        for sign in (1.0, -1.0):
+            start = torch.tensor([[0.3, -1.7], [0.0, 0.2], [0.0, 0.0]], dtype=dtype)
+            loc, log_scale, logits = (t.requires_grad_() for t in start)
+            m, s = sign * loc, log_scale.exp()
+            law = mixture([Normal(m[0], s[0]), other(m[1], s[1])], logits)
+            end = interval(law, alpha=2.0 * level)[int(sign > 0)]
+            ends.append(torch.autograd.grad(sign * end, (loc, log_scale, logits)))
+        for got, want in zip(*ends, strict=True):
+            torch.testing.assert_close(got, want, rtol=1e-3, atol=1e-3)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, F64])
+def test_slopes_of_a_spread_that_is_almost_infinite(dtype: torch.dtype) -> None:
+    """A Pareto above a limit is a Pareto from there. With an index of 2.1, half of the slope of its
+    spread lies where the probability is below 1e-15."""
+    index, low = (torch.tensor(v, dtype=dtype, requires_grad=True) for v in (2.1, 2.0))
+    cut = with_moments(truncate(Pareto(torch.ones_like(low), index), low=low)).stddev
+    want = torch.autograd.grad(Pareto(low, index).stddev, (index, low))
+    torch.testing.assert_close(torch.autograd.grad(cut, (index, low)), want, rtol=5e-3, atol=0)
 
 
 def test_slopes_of_weights_and_of_narrow_and_distant_parts() -> None:

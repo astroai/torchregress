@@ -16,7 +16,7 @@ from torch import Tensor
 from torch.distributions import Distribution, constraints
 from torch.types import _size
 
-from ..utils.numerics import as_like, draws_first, normal_icdf, not_half, to_tensor, traced
+from ..utils.numerics import as_like, clip, draws_first, normal_icdf, not_half, to_tensor, traced
 from ._support import shown
 
 __all__ = ["Empirical", "Histogram", "QuantileDistribution"]
@@ -302,12 +302,12 @@ class _LinearCDF(Distribution):
         a, b = d._take(d._q, seg), d._take(d._q, seg + 1)
         fa, fb = d._take(d._f, seg), d._take(d._f, seg + 1)
         width = (b - a).masked_fill(a == b, 1.0)  # equal only where a tail follows
-        inside = fa + (fb - fa) * ((y - a) / width).clamp(0.0, 1.0)
+        inside = fa + (fb - fa) * clip((y - a) / width, 0.0, 1.0)
         if d._tails is None:
             return inside.movedim(-1, 0).reshape(shape)
         x0, m0, b0, x1, m1, b1 = d._tail_terms(d._q)
-        left = m0 * torch.exp(((y - x0) / b0).clamp(max=0.0))
-        right = 1.0 - m1 * torch.exp(((x1 - y) / b1).clamp(max=0.0))
+        left = m0 * torch.exp(clip((y - x0) / b0, high=0.0))
+        right = 1.0 - m1 * torch.exp(clip((x1 - y) / b1, high=0.0))
         return self._join(k, inside, left, right, shape)
 
     def icdf(self, value: Tensor) -> Tensor:
@@ -316,13 +316,13 @@ class _LinearCDF(Distribution):
         seg = (k - 1).clamp(0, d._mass.shape[-1] - 1)
         a, b = d._take(d._q, seg), d._take(d._q, seg + 1)
         fa, fb = d._take(d._f, seg), d._take(d._f, seg + 1)
-        gap = (fb - fa).clamp_min(torch.finfo(u.dtype).tiny)
-        inside = torch.lerp(a, b, ((u - fa) / gap).clamp(0.0, 1.0))
+        gap = (fb - fa).masked_fill(fa == fb, 1.0)
+        inside = torch.lerp(a, b, clip((u - fa) / gap, 0.0, 1.0))
         if d._tails is None:
             return inside.movedim(-1, 0).reshape(shape)
         x0, m0, b0, x1, m1, b1 = d._tail_terms(d._q)
-        left = x0 + b0 * torch.log((u / m0).clamp(max=1.0))
-        right = x1 - b1 * torch.log(((1.0 - u) / m1).clamp(max=1.0))
+        left = x0 + b0 * torch.log(clip(u / m0, high=1.0))
+        right = x1 - b1 * torch.log(clip((1.0 - u) / m1, high=1.0))
         return self._join(k, inside, left, right, shape)
 
     def _log_tail(self, x: Tensor, upper: bool, before: bool = False) -> Tensor:
@@ -363,8 +363,8 @@ class _LinearCDF(Distribution):
             outside = torch.where(y.isnan(), y, -math.inf)
             return self._join(k, inside, outside, outside, shape)
         x0, m0, b0, x1, m1, b1 = d._tail_terms(d._x)
-        left = (m0 / b0).log() + ((y - x0) / b0).clamp(max=0.0)
-        right = (m1 / b1).log() + ((x1 - y) / b1).clamp(max=0.0)
+        left = (m0 / b0).log() + clip((y - x0) / b0, high=0.0)
+        right = (m1 / b1).log() + clip((x1 - y) / b1, high=0.0)
         return self._join(k, inside, left, right, shape)
 
     def rsample(self, sample_shape: _size = torch.Size()) -> Tensor:
@@ -639,7 +639,8 @@ class Histogram(_LinearCDF):
         self.edges = edges
         self.probs = probs / total
         zero = self.probs.new_zeros(self.probs.shape[:-1] + (1,))
-        self.cdf_knots = torch.cat([zero, self.probs.cumsum(-1)], dim=-1).clamp(max=1.0)
+        knots = torch.cat([zero, self.probs.cumsum(-1)], dim=-1)
+        self.cdf_knots = knots - (knots - 1.0).clamp_min(0.0).detach()  # rounding: the slope stays
         self._x, self._f, self._mass = edges, self.cdf_knots, self.probs
 
     def expand(self, batch_shape: _size, _instance: Distribution | None = None) -> Histogram:

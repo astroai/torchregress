@@ -29,7 +29,7 @@ from torch.distributions import Distribution, Poisson, constraints
 from torch.distributions.utils import broadcast_all
 from torch.types import _size
 
-from ..utils.numerics import as_like, normal_cdf, normal_icdf, normal_log_cdf, work_dtype
+from ..utils.numerics import as_like, clip, normal_cdf, normal_icdf, normal_log_cdf, work_dtype
 from ._elementary import log_density
 from ._special import (
     _both_tails,
@@ -736,8 +736,8 @@ class AsymmetricLaplace(_Family):
         # P(Y < loc) = 1 / (1 + kappa^2); rates sqrt2 kappa / sigma below the location
         # and sqrt2 / (sigma kappa) above it.
         u, rate, k2 = value - self.loc, _SQRT2 / self.scale, self.kappa.square()
-        below = rate * self.kappa * u.clamp(max=0.0) - torch.log1p(k2)
-        above = -rate / self.kappa * u.clamp(min=0.0) - torch.log1p(1.0 / k2)
+        below = rate * self.kappa * clip(u, high=0.0) - torch.log1p(k2)
+        above = -rate / self.kappa * clip(u, low=0.0) - torch.log1p(1.0 / k2)
         if upper:
             return torch.where(u < 0.0, _log1mexp(below), above)
         return torch.where(u < 0.0, below, _log1mexp(above))

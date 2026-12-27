@@ -256,13 +256,16 @@ def _crps_linear_cdf(d: Any, y: Tensor) -> Tensor:
     y = as_like(y, x)
     y = y.expand(torch.broadcast_shapes(y.shape, d.batch_shape)).unsqueeze(-1)
     a, b, fa, fb = x[..., :-1], x[..., 1:], f[..., :-1], f[..., 1:]
-    c = torch.minimum(torch.maximum(y, a), b)
+    # A target at a knot counts for the slope in one place only: the piece before it, or the way
+    # to the first knot.
+    c = torch.where(y <= a, a, torch.where(y > b, b, y))
     fc = fa + (fb - fa) * (c - a) / (b - a).masked_fill(a == b, 1.0)  # equal quantiles
     below = (c - a) * (fa * fa + fa * fc + fc * fc) / 3.0
     gc, gb = 1.0 - fc, 1.0 - fb
     above = (b - c) * (gc * gc + gc * gb + gb * gb) / 3.0
     out = (below + above).sum(-1)
-    left, right = (x[..., :1] - y).clamp(min=0.0), (y - x[..., -1:]).clamp(min=0.0)
+    first, last = x[..., :1], x[..., -1:]
+    left, right = torch.where(y <= first, first - y, 0.0), torch.where(y > last, y - last, 0.0)
     if d._tails is not None:
         _, m0, b0, _, m1, b1 = d._tail_terms(x)
         left = left - 2.0 * b0 * m0 * -torch.expm1(-left / b0) + 0.5 * b0 * m0.square()

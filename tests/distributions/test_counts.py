@@ -153,6 +153,13 @@ def test_a_probability_of_zero_or_one_has_no_undefined_slope() -> None:
             assert grad.isfinite().all()
 
 
+def test_the_probability_of_zero_falls_as_the_rate_leaves_zero() -> None:
+    rate, k = torch.zeros(3, dtype=F64, requires_grad=True), torch.tensor([0.0, 1.0, 4.0])
+    for of in (_cdf, partial(_log_tail, upper=False)):
+        (grad,) = torch.autograd.grad(of(Poisson(rate), k.double()).sum(), rate)
+        torch.testing.assert_close(grad, torch.tensor([-1.0, 0.0, 0.0], dtype=F64))
+
+
 def test_the_randomized_pit_is_uniform() -> None:
     torch.manual_seed(0)
     rate = 0.2 + 4 * torch.rand(20_000)

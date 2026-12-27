@@ -433,5 +433,6 @@ def _reg_inc_gamma(
 
 
 def _tail(p: Tensor, log: bool, dtype: torch.dtype) -> Tensor:
-    p = p.clamp(0.0, 1.0)  # and its logarithm has no slope where it is 0
+    p = p + (p.clamp(0.0, 1.0) - p).detach()  # rounding: the slope stays
+    # The logarithm has no slope where p is 0.
     return (p.clamp_min(2.0 * torch.finfo(p.dtype).tiny).log() if log else p).to(dtype)
