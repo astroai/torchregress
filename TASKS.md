@@ -31,9 +31,14 @@ holds it.
 ## 2026-12-26: candidates of 0.7.0
 
 The candidates are commits of the main branch of `sfabbro/torchregress`; the version
-in `pyproject.toml` says which one (now `0.7.0rc2`). Reviews and repairs go on until
+in `pyproject.toml` says which one (now `0.7.0rc3`). Reviews and repairs go on until
 the maintainer releases 0.7.0 from `astroai/torchregress`. What comes now goes under
 `## [0.7.0]` in `CHANGELOG.md`, and a change of the library gets a new candidate.
+
+In `0.7.0rc3`: `condition(p, dims, values)` gives the other targets once some are known.
+`JointRegressor()` with at most 2,000 rows trains in five folds and adds a Gaussian process; it
+takes about 2.5 times as long, and `cv=None` keeps one split. Masks and weights whose rows do
+not match the predictions raise an error, where some were broadcast in silence before.
 
 In `0.7.0rc2`, for users of `DirichletCalibrator`: its penalty is chosen from the rows by
 default, and with few rows it is temperature scaling. The fixed penalty of 1 made good
