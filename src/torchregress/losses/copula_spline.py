@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 
+import torch
 import torch.nn.functional as F
 from torch import Tensor
 from torch.distributions import MultivariateNormal, TransformedDistribution
@@ -33,7 +34,9 @@ class GaussianCopulaSplineLoss(DistributionLoss):
         n_targets: Number of targets ``D``.
         bins: Bins ``K`` of each rational-quadratic spline.
         bound: The splines act on ``[-bound, bound]`` and are the identity beyond:
-            standardize the targets.
+            standardize the targets. A spread of :math:`u_j` above ``bound`` grows like a
+            logarithm, or an unusual row could get an absurd one: the regressions in
+            :math:`\Sigma` multiply.
         min_scale: Smallest spread of a regression in :math:`\Sigma`.
         reduction: ``"mean"``, ``"sum"`` or ``"none"``.
 
@@ -94,10 +97,12 @@ class GaussianCopulaSplineLoss(DistributionLoss):
         mean, factor, splines = y_pred.split(self._sizes, -1)
         splines = splines.unflatten(-1, (self.n_targets, 3 * self.bins - 1))
         widths, heights, slopes = splines.split((self.bins, self.bins, self.bins - 1), -1)
+        factor = regression_factor(factor, self.n_targets, self.min_scale, F.softplus)
+        largest = factor.detach().abs().amax(-1, keepdim=True)  # whose square may overflow
+        size = largest * torch.linalg.vector_norm(factor / largest, dim=-1, keepdim=True)
+        over = (size / self.bound).clamp_min(1.0)
         base = MultivariateNormal(
-            mean,
-            scale_tril=regression_factor(factor, self.n_targets, self.min_scale, F.softplus),
-            validate_args=False,
+            mean, scale_tril=factor / over * (1.0 + over.log()), validate_args=False
         )
         spline = MonotonicRQSTransform(widths, heights, slopes, bound=self.bound)
         return TransformedDistribution(base, [spline], validate_args=False)
