@@ -7,10 +7,13 @@ import math
 import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypeVar
 
 import torch
 from torch import Tensor, nn
+from torch.overrides import TorchFunctionMode
+
+T = TypeVar("T")
 
 
 def target_index(dims: int | Sequence[int], event_dim: int) -> list[int]:
@@ -31,6 +34,28 @@ def sample_shape_of(sample_shape: Any) -> torch.Size:
     if isinstance(sample_shape, int):
         raise TypeError(f"sample_shape must be a tuple such as ({sample_shape},)")
     return torch.Size(sample_shape)
+
+
+class _CopiesGoTo(TorchFunctionMode):
+    """While it is active, ``copy.deepcopy`` puts the tensors that it copies on ``device``."""
+
+    def __init__(self, device: torch.device) -> None:
+        super().__init__()
+        self.device = device
+
+    def __torch_function__(
+        self, func: Any, types: Any, args: tuple[Any, ...] = (), kwargs: Any = None
+    ) -> Any:
+        copying = func is Tensor.__deepcopy__
+        out = args[0].detach() if copying else func(*args, **(kwargs or {}))
+        return out.to(self.device) if isinstance(out, Tensor) else out
+
+
+def copied_to(held: T, device: torch.device) -> T:
+    """A copy of any object with its tensors on ``device``, also those in the networks of a flow,
+    which are no leaves of its pytree."""
+    with _CopiesGoTo(device):
+        return copy.deepcopy(held)
 
 
 def flat_draws(y: Tensor) -> Tensor:

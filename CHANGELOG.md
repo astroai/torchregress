@@ -453,7 +453,8 @@ The names stay, but the numbers differ from 0.5.0.
   by the number of targets, and low-rank loadings by the square root: with many targets networks learn better that way.
   Partly observed rows are scored by the exact marginal of what was observed. In a `GaussianCopulaSplineLoss` spreads
   beyond `bound` grow like a logarithm: on unusual rows they could reach thousands.
-- `iteratively_reweighted_fit` takes the MAD about zero, as statsmodels does.
+- `iteratively_reweighted_fit` takes the MAD about zero, as statsmodels does. In single precision it stops once only
+  rounding moves the weights: for targets such as 1000 ± 1 it made all 50 refits and said that it had not converged.
 - `simex` extrapolates in the reliability of the inputs instead of fitting a parabola to the added noise.
 - A missing target (`NaN`) without a `mask` gives `NaN` in every metric. The coverage of an interval counted it as a
   miss.
@@ -470,7 +471,8 @@ The names stay, but the numbers differ from 0.5.0.
   weights. On eight data sets their log scores and energy scores are as good as before or better, most of all with many
   targets and little noise.
 - `JointRegressor` clamps a feature one standard deviation beyond the range of the training rows, not at the range
-  itself.
+  itself. Its predictions and regions are on the device of the rows, on the CPU for an array or a data frame: they were
+  on the GPU wherever the networks had been trained there.
 - `create_flow_model` starts with a learned location and scale of each target, given the context and the targets before
   it, and a transform that makes heavy tails light. Standardized targets of any range fit, and `bound=` is only for the
   flow without them.

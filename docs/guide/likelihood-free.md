@@ -44,7 +44,7 @@ posterior = model.predict(summary(new_data))  # one posterior per data set
 It is an ordinary distribution: `posterior.sample((1000,))`, `posterior.log_prob(theta)`,
 `posterior.marginal([0])`. Fresh simulations check it, since their true parameters are known. The
 share of them inside the smallest region of mass 50% or 90% should be 50% and 90%, and the rank of
-each parameter among the draws should be uniform:
+each parameter among draws of its posterior should be uniform:
 
 ```python
 half, most = hpd_coverage(posterior, new_theta, credibility=(0.5, 0.9))
@@ -52,18 +52,17 @@ print(f"50% regions hold {half:.0%}, 90% regions {most:.0%}")
 
 p_values = rank_pvalues(sbc_ranks(posterior, new_theta), 256, n_bins=16)
 for name, p in zip(["offset", "slope", "log noise"], p_values):
-    print(f"are the ranks of the {name} uniform? p-value {p:.2f}")
+    print(f"are the ranks of the {name} uniform? {'yes' if p > 0.01 else 'no'}")
 ```
 
 ```text
 50% regions hold 49%, 90% regions 91%
-are the ranks of the offset uniform? p-value 0.04
-are the ranks of the slope uniform? p-value 0.28
-are the ranks of the log noise uniform? p-value 0.86
+are the ranks of the offset uniform? yes
+are the ranks of the slope uniform? yes
+are the ranks of the log noise uniform? yes
 ```
 
-One small p-value among several can be chance: look again with other simulations. Here six more
-rounds gave the offset 0.38 or more.
+A single "no" among several can be chance: look again with other simulations.
 
 ```python
 from torchregress.viz import plot_corner

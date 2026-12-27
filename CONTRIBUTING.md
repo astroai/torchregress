@@ -64,6 +64,7 @@ Losses and fitted steps run under `torch.compile(..., fullgraph=True)`: check th
 - **Outputs and figures** come from these runs. An empty `text` block below a Python block receives what it prints,
   an image below it the figure in `fig`: `pixi run python tools/render_figures.py guide/plots` writes both. Let the
   code say what a number is, as in `print(f"90% intervals hold {share:.0%}")`, and do not repeat it in the text.
+  Print numbers that every computer finds alike, no p-values and no counts of iterations: the tool warns of others.
 - **Pictures** without their code on the page (home, concepts, math) come from `tools/draw_pictures.py`.
 - **Math pages** are complete: the formula with its number, the property that justifies it, its conditions and its
   reference. Inline math is `\(x\)`; display math is `$$` on lines of its own.

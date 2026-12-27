@@ -210,25 +210,23 @@ methods = {
     "MC dropout": dropout_pred,
     "snapshots": snapshot_pred,
 }
-x_out = 1 + torch.rand(1000, 1)  # beyond the training inputs
-y_out = torch.sin(2 * x_out) + 0.2 * torch.randn_like(x_out)
 for name, predict in methods.items():
     with torch.no_grad():
-        inside, outside = nll(predict(x_new), y_new), nll(predict(x_out), y_out)
+        inside = nll(predict(x_new), y_new)
         at_2, at_3 = predict(x_far).stddev[2:, 0]
-    print(f"{name:13}  nll inside {inside:.3f}, outside {outside:5.2f}, "
-          f"spread at 2 and 3: {at_2:.2f}, {at_3:.2f}")
+    print(f"{name:13}  nll {inside:.3f}, "
+          f"spread at x = 2: {at_2:.2f}, at x = 3: {at_3:.2f}")
 ```
 
 ```text
-one network    nll inside -0.165, outside  8.91, spread at 2 and 3: 0.12, 0.09
-deep ensemble  nll inside -0.178, outside  4.66, spread at 2 and 3: 0.34, 0.62
-BatchEnsemble  nll inside -0.169, outside  4.72, spread at 2 and 3: 0.31, 0.67
-Laplace        nll inside -0.167, outside  1.84, spread at 2 and 3: 0.60, 1.62
-SWAG           nll inside -0.182, outside  8.27, spread at 2 and 3: 0.12, 0.09
-IVON           nll inside -0.148, outside  4.48, spread at 2 and 3: 0.33, 0.43
-MC dropout     nll inside -0.100, outside 25.04, spread at 2 and 3: 0.27, 0.49
-snapshots      nll inside -0.184, outside  4.13, spread at 2 and 3: 0.22, 0.22
+one network    nll -0.165, spread at x = 2: 0.12, at x = 3: 0.09
+deep ensemble  nll -0.178, spread at x = 2: 0.34, at x = 3: 0.62
+BatchEnsemble  nll -0.169, spread at x = 2: 0.31, at x = 3: 0.67
+Laplace        nll -0.167, spread at x = 2: 0.65, at x = 3: 1.62
+SWAG           nll -0.182, spread at x = 2: 0.12, at x = 3: 0.10
+IVON           nll -0.159, spread at x = 2: 0.30, at x = 3: 0.42
+MC dropout     nll -0.099, spread at x = 2: 0.23, at x = 3: 0.50
+snapshots      nll -0.184, spread at x = 2: 0.22, at x = 3: 0.22
 ```
 
 The order changes with the problem, but one thing is general: a single network is the most confident
@@ -275,10 +273,10 @@ print(f"the pool: nll {nll(pool, y_new[test]):.3f}, "
 ```
 
 ```text
-one network  weight 0.65, nll -0.180
-IVON         weight 0.25, nll -0.160
-MC dropout   weight 0.09, nll -0.109
-the pool: nll -0.184, with equal weights -0.169
+one network  weight 0.62, nll -0.180
+IVON         weight 0.31, nll -0.157
+MC dropout   weight 0.07, nll -0.107
+the pool: nll -0.183, with equal weights -0.166
 ```
 
 [Pool models of different kinds](../examples/pool-models.md) does so with a line, trees and neighbours.

@@ -37,8 +37,10 @@ the maintainer releases 0.7.0 from `astroai/torchregress`. What comes now goes u
 
 In `0.7.0rc3`: `condition(p, dims, values)` gives the other targets once some are known.
 `JointRegressor()` with at most 2,000 rows trains in five folds and adds a Gaussian process; it
-takes about 2.5 times as long, and `cv=None` keeps one split. Masks and weights whose rows do
-not match the predictions raise an error, where some were broadcast in silence before.
+takes about 2.5 times as long, and `cv=None` keeps one split. Its predictions are on the device
+of the rows that you give it: for many rows on a GPU, `model.predict(x.cuda())`. Masks and
+weights whose rows do not match the predictions raise an error, where some were broadcast in
+silence before.
 
 In `0.7.0rc2`, for users of `DirichletCalibrator`: its penalty is chosen from the rows by
 default, and with few rows it is temperature scaling. The fixed penalty of 1 made good

@@ -30,7 +30,7 @@ from ..ensemble.stacking import _em_mixture_weights
 from ..metrics.distribution import energy_score
 from ..utils.numerics import seeded, to_tensor, units_of
 from ..utils.validation import alpha_levels
-from ._common import target_index, train
+from ._common import copied_to, target_index, train
 from ._heads import (
     VALIDATION_DRAWS,
     EnergyHead,
@@ -586,6 +586,12 @@ def _n_parameters(part: object) -> int:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
+def _on(device: torch.device, pred: JointPredictive) -> JointPredictive:
+    """``pred`` on ``device``, or where it is if that is an Apple GPU: it may be in double
+    precision, which those lack."""
+    return pred if device == pred.device or device.type == "mps" else copied_to(pred, device)
+
+
 def _average(predictives: Sequence[JointPredictive]) -> JointPredictive:
     """Equal-weight average, as one flat mixture."""
     if len(predictives) == 1:
@@ -709,7 +715,8 @@ class JointRegressor(Parameters):
         n_members: Independently trained copies of the Gaussian, mixture and flow heads, averaged
             with equal weights: a deep ensemble (Lakshminarayanan et al. 2017).  ``None``
             (default): 3 for ``method="auto"`` with one split, 1 otherwise.
-        device: Training device (default: CUDA when available, else CPU).
+        device: Training device (default: CUDA when available, else CPU). Predictions are on the
+            device of the rows that you ask for.
         seed: Seed for splits, initialisation and shuffling.
 
     **Heads.**
@@ -1059,10 +1066,14 @@ class JointRegressor(Parameters):
     def predict(self, X: ArrayLike) -> JointPredictive:
         """Joint predictive distributions for the rows of ``X`` (data units, recalibrated).
 
+        They are on the device of ``X``, on the CPU for an array or a data frame, wherever the
+        networks were trained.
+
         ``X [n, p]`` must be finite, as at :meth:`fit`: a row with a ``NaN`` feature
         has no prediction, and an error says so rather than a ``NaN`` density later.
         """
-        return self._predict(self._features(X))
+        x, device = self._features(X)
+        return _on(device, self._predict(x))
 
     def _predict(self, x: Tensor) -> JointPredictive:
         parts = [stack.predictive(x, self.weights_) for stack in self._stacks]
@@ -1070,8 +1081,8 @@ class JointRegressor(Parameters):
             parts = [self._recalibrator(part) for part in parts]
         return _average(parts)
 
-    def _features(self, X: ArrayLike) -> Tensor:
-        """Features of new rows as a finite ``[n, p]`` tensor on the CPU."""
+    def _features(self, X: ArrayLike) -> tuple[Tensor, torch.device]:
+        """Features of new rows as a finite ``[n, p]`` tensor on the CPU, and where they were."""
         if self.n_features_in_ is None:
             raise RuntimeError("Call fit() first.")
         x, p = _float_tensor(X, "X"), self.n_features_in_
@@ -1081,7 +1092,7 @@ class JointRegressor(Parameters):
         bad = int((~torch.isfinite(x).all(1)).sum())
         if bad:
             raise ValueError(f"X must be finite: {bad} of {len(x)} rows hold NaN or inf")
-        return x
+        return x, X.device if isinstance(X, Tensor) else x.device
 
     # -------------------------------------------------------------- region
     def calibrate(self, X: ArrayLike, Y: ArrayLike) -> JointRegressor:
@@ -1187,7 +1198,7 @@ class JointRegressor(Parameters):
                 (fewer than :math:`1/\alpha - 1`): the region would be the whole target
                 space.
         """
-        x = self._features(X)
+        x, device = self._features(X)
         assert self._conformal is not None
         dims = None if interest is None else target_index(interest, self._conformal.y.shape[1])
         rows = self._conformal.targets(dims)
@@ -1205,12 +1216,13 @@ class JointRegressor(Parameters):
         if n_complete == len(rows.x) or not masked.supports_mask:
             masked = None
         return (self._cross_region if self._cross else self._split_region)(
-            x, rows, alpha, dims, masked
+            x, device, rows, alpha, dims, masked
         )
 
     def _split_region(
         self,
         x: Tensor,
+        device: torch.device,
         rows: _Table,
         alpha: float | Sequence[float],
         dims: list[int] | None,
@@ -1231,7 +1243,7 @@ class JointRegressor(Parameters):
                 conformal = JointConformal(alpha, masked)
                 fitted.append(conformal._calibrate(predict(rows.x), rows.y, mask=rows.observed))
             self._calibrated[key] = fitted
-        test = predict(x)
+        test = _on(device, predict(x))
         region, *mask_region = [fit.region(test) for fit in self._calibrated[key]]
         if mask_region:
             region.mask_region = mask_region[0]
@@ -1240,6 +1252,7 @@ class JointRegressor(Parameters):
     def _cross_region(
         self,
         x: Tensor,
+        device: torch.device,
         rows: _Table,
         alpha: float | Sequence[float],
         dims: list[int] | None,
@@ -1278,7 +1291,7 @@ class JointRegressor(Parameters):
                 scores = [masked] * len(self._stacks)
                 fitted.append((scores, out_of_fold(scores, rows.observed.any(1), True), True))
             self._calibrated[key] = fitted
-        tests = [predict(k, x) for k in range(len(self._stacks))]
+        tests = [_on(device, predict(k, x)) for k in range(len(self._stacks))]
         proposal = _average(tests)
         region, *mask_region = [
             CrossConformalRegion(proposal, scores, alpha, tests, values, masked=mask)

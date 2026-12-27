@@ -94,11 +94,12 @@ start = refit(None, torch.ones(len(x)))
 result = iteratively_reweighted_fit(residuals, refit, start, weight="huber")
 result = iteratively_reweighted_fit(residuals, refit, result["state"], weight="tukey")
 error = rmse(y[:, 0] - residuals(result["state"]), clean[:, 0])
-print(f"{error:.3f} from the clean curve, after {result['iterations']} more refits")
+unused = (result["weights"] == 0).float().mean()
+print(f"{error:.3f} from the clean curve, with {unused:.0%} of the labels left out")
 ```
 
 ```text
-0.006 from the clean curve, after 6 more refits
+0.006 from the clean curve, with 11% of the labels left out
 ```
 
 For many small fits at once, such as one spectrum per row with its own noise,

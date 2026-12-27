@@ -16,6 +16,7 @@ from scipy.stats import kstest
 from torch import Tensor
 from torch.distributions import MultivariateNormal
 
+from tests.accelerator import DEVICE
 from torchregress.distributions import Empirical
 from torchregress.distributions._draws import MOMENTS
 from torchregress.joint import (
@@ -822,21 +823,22 @@ def test_data_are_checked() -> None:
         model.region(x[:3], alpha=0.01)
 
 
-@pytest.mark.skipif(
-    not (torch.cuda.is_available() or torch.backends.mps.is_available()),
-    reason="needs an accelerator",
-)
-@pytest.mark.parametrize("cv", [None, 2])
-def test_an_accelerator_takes_and_returns_cpu_rows(cv: int | None) -> None:
-    device = "cuda" if torch.cuda.is_available() else "mps"
+@pytest.mark.parametrize(("method", "cv"), [("auto", None), ("gp", 2), ("energy", 2)])
+def test_predictions_are_on_the_device_of_the_rows(method: Any, cv: int | None) -> None:
     x, y = _data(200, 41)
-    settings = {**TINY, "device": device, "cv": cv}
-    model = JointRegressor(n_members=1, **settings).fit(x.to(device), y.to(device))
-    for rows in (x[:5].numpy(), x[:5].to(device)):
-        pred = model.predict(rows)
-        assert bool(torch.isfinite(pred.log_prob(y[:5])).all())
-        assert pred.sample((6,)).shape == (6, 5, 3)
-        assert model.region(rows, alpha=0.2).contains(y[:5]).shape == (5,)
+    settings = {**TINY, "device": DEVICE, "cv": cv}
+    model = JointRegressor(method, n_members=1, **settings).fit(x.to(DEVICE), y.to(DEVICE))
+    densities = []
+    for rows in (x[:5].to(DEVICE), x[:5], x[:5].numpy()):
+        pred, region = model.predict(rows), model.region(rows, alpha=0.2)
+        out = [pred.mean, pred.sample((6,)), region.contains(y[:5])]
+        if pred.has_density:
+            out.append(pred.log_prob(y[:5]))
+            densities.append(out[-1].cpu())
+        assert {t.device for t in out} == {torch.as_tensor(rows).device}
+        assert [tuple(t.shape) for t in out[:3]] == [(5, 3), (6, 5, 3), (5,)]
+    for other in densities[1:]:
+        torch.testing.assert_close(other, densities[0], rtol=1e-3, atol=1e-3)
 
 
 def test_many_targets_from_the_energy_head() -> None:

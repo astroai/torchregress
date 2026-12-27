@@ -31,8 +31,8 @@ from torchregress.metrics import coverage, interval_width, report
 
 torch.manual_seed(0)
 x = torch.randn(4000, 3)
-curve = 500 + 80 * (x[:, :1] + 0.5 * x[:, 1:2] ** 2)
-y = curve + 20 * x[:, 2:].exp() * torch.randn(4000, 1)
+curve = 50 + 0.8 * (x[:, :1] + 0.5 * x[:, 1:2] ** 2)
+y = curve + 0.2 * x[:, 2:].exp() * torch.randn(4000, 1)
 y[::10] = float("nan")  # 10% of the targets are missing
 seen = y.isfinite()
 fit, cal, test = slice(0, 2500), slice(2500, 3250), slice(3250, None)
@@ -43,8 +43,8 @@ loss_fn = GaussianNLLLoss()
 net = torch.nn.Sequential(
     torch.nn.Linear(3, 64), torch.nn.SiLU(), torch.nn.Linear(64, 2)
 )
-opt = torch.optim.AdamW(net.parameters(), lr=1e-2, weight_decay=1e-3)
-for _ in range(300):
+opt = torch.optim.AdamW(net.parameters(), lr=3e-3, weight_decay=1e-3)
+for _ in range(500):
     opt.zero_grad()
     loss_fn(net(x[fit]), units.inv(y[fit]), mask=seen[fit]).backward()
     opt.step()
@@ -63,24 +63,24 @@ rows = seen[cal][:, 0]
 out = SplitConformal(alpha=0.1).fit(predict(x[cal][rows]), y[cal][rows])(pred)
 inside = coverage(out, y[test], mask=seen[test])
 width = interval_width(out, mask=seen[test])
-print(f"calibrated 90% intervals hold {inside:.1%}, mean width {width:.0f}")
+print(f"calibrated 90% intervals hold {inside:.0%}, mean width {width:.2f}")
 ```
 
 ```text
-nll                4.413
-crps               17.964
-calibration_error  0.007
-pit_ks             0.021
-rmse               47.053
-r2                 0.804
-bias               -0.983
-mae                25.622
-nmad               18.409
+nll                -0.196
+crps               0.179
+calibration_error  0.006
+pit_ks             0.020
+rmse               0.468
+r2                 0.806
+bias               -0.002
+mae                0.256
+nmad               0.183
 alpha              0.100
-coverage           0.902
-interval_width     110.287
-interval_score     132.684
-calibrated 90% intervals hold 89.0%, mean width 105
+coverage           0.899
+interval_width     1.112
+interval_score     1.332
+calibrated 90% intervals hold 89%, mean width 1.06
 ```
 
 Compare models by the scores of their own predictions, and use the conformal step for the intervals.
@@ -128,6 +128,8 @@ step(x[:256], y[:256], seen[:256]).backward()
   function: a fit runs once.
 - On a GPU, move the loss too: `loss_fn.to(device)`. Levels, bin edges and weights per target are
   tensors of the loss, and the GPU waits for a copy of them at every step otherwise.
+- [`JointRegressor`][torchregress.joint.JointRegressor] trains on the GPU if there is one, and
+  predicts on the device of the rows that you give it: `model.predict(x.cuda())` for many rows.
 - Under `torch.compile` and `torch.func.vmap`, and while a CUDA graph is captured, checks on tensor
   values are skipped. Run one batch without them first.
 - Not compiled: [`NormalizingFlowLoss`][torchregress.losses.NormalizingFlowLoss].

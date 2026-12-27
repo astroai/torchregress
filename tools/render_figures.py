@@ -9,6 +9,10 @@ block right after a ``python`` block holds what that block prints::
 
 The figures, the outputs and the gallery index (``docs/examples/index.md``) are committed: rerun
 after changing a plot or the code of a page. ``tests/test_docs_code.py`` runs the same blocks.
+
+Computers round differently, and training can make much of little. So the tool runs each page a
+second time, with networks that start a thousandth away, and names the outputs that change: print
+something steadier there, or train with a smaller learning rate.
 """
 
 from __future__ import annotations
@@ -25,9 +29,11 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
+from unittest import mock
 
 import matplotlib
 import numpy as np
+import torch
 from PIL import Image
 
 matplotlib.use("Agg")
@@ -173,6 +179,7 @@ def blocks(page: Path) -> list[Block]:
 
 def run(page: Path) -> Iterator[tuple[Block, plt.Figure | None, str]]:
     """Run a page's blocks; yield each with the figure that it draws and what it prints."""
+    torch.manual_seed(0)  # the same draws whatever ran before
     namespace: dict[str, object] = {"__name__": "__docs__"}
     with plt.rc_context(STYLE):
         for i, block in enumerate(blocks(page)):
@@ -189,13 +196,30 @@ def run(page: Path) -> Iterator[tuple[Block, plt.Figure | None, str]]:
             yield block, fig, printed.getvalue()
 
 
-def agree(output: str, printed: str) -> bool:
-    """Whether two outputs say the same, up to the small differences between computers."""
+def agree(output: str, printed: str, share: float = 1.0) -> bool:
+    """Whether two outputs say the same, up to the small differences between computers, or up to a
+    share of what is allowed."""
     a, b = (_NUMBER.findall(text) for text in (output, printed))
     words = [" ".join(_NUMBER.sub("#", text).split()) for text in (output, printed)]
     return words[0] == words[1] and all(
-        math.isclose(float(x), float(y), rel_tol=0.1, abs_tol=0.05) for x, y in zip(a, b)
+        math.isclose(float(x), float(y), rel_tol=0.1 * share, abs_tol=0.05 * share)
+        for x, y in zip(a, b)
     )
+
+
+@contextlib.contextmanager
+def another_computer() -> Iterator[None]:
+    """Networks that start a thousandth away from where they would."""
+    start, noise = torch.nn.Linear.reset_parameters, torch.Generator().manual_seed(0)
+
+    def nearby(layer: torch.nn.Linear) -> None:
+        start(layer)
+        change = torch.randn(layer.weight.shape, generator=noise).to(layer.weight)
+        with torch.no_grad():
+            layer.weight.mul_(1 + 1e-3 * change)
+
+    with mock.patch.object(torch.nn.Linear, "reset_parameters", nearby):
+        yield
 
 
 def save(fig: plt.Figure, path: Path) -> int:
@@ -250,6 +274,10 @@ def main(pages: list[str]) -> None:
         for (a, b), new in reversed(edits):  # from the end, so that the spans stay right
             text = text[:a] + new + text[b:]
         page.write_text(text)
+        with another_computer():
+            for block, _, printed in run(page):
+                if block.output is not None and not agree(block.output, printed, share=0.5):
+                    print(f"  another computer may print\n{textwrap.indent(printed, '    ')}")
         plt.close("all")
         print(f"{name}: {time.perf_counter() - start:.1f} s")
     (DOCS / "examples/index.md").write_text(index())

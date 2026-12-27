@@ -78,7 +78,9 @@ def iteratively_reweighted_fit(
         precision: ``[N]``, ``[N, D]`` or ``[N, D, D]``, or a function of the state.
         mask: ``True`` for observed residuals, ``[N]`` or ``[N, D]``.
         max_iter: Largest number of refits.
-        tol: Stop once the weights change by less than this, relative to their norm.
+        tol: Stop once the weights change by less than this, relative to their norm. If the
+            numbers do not hold enough digits for that, the fit stops when only rounding moves
+            the weights.
 
     Returns:
         A dict: the fitted ``"state"``, the ``"weights"`` ``[N]`` and ``"scale"`` of the last
@@ -109,7 +111,7 @@ def iteratively_reweighted_fit(
         raise ValueError(f"max_iter must be at least 1, got {max_iter}")
     mask = None if mask is None else to_tensor(mask)
     weights: Tensor | None = None
-    n_refits, converged = 0, False
+    n_refits, converged, change = 0, False, math.inf
     while True:
         r = as_float(residuals(state)).detach()
         if r.dim() not in (1, 2):
@@ -132,8 +134,11 @@ def iteratively_reweighted_fit(
         if not torch.isfinite(new).all():
             raise ValueError("the residuals of an observed row are not finite")
         if weights is not None:
-            change = torch.linalg.vector_norm(new - weights)
-            converged = bool(change <= tol * torch.linalg.vector_norm(weights))
+            last, norm = change, torch.linalg.vector_norm
+            change = float(norm(new - weights) / norm(weights))
+            # A change this small shrinks by a constant factor in each step, until it is rounding.
+            rounding = last <= change <= torch.finfo(r.dtype).eps ** 0.5
+            converged = change <= tol or rounding
         if converged or n_refits == max_iter:
             break
         if not (new > 0).any():

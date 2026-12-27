@@ -81,13 +81,13 @@ from torchregress.metrics import interval_width
 cp = tr.SplitConformal(alpha=0.1).fit(predict(cal), y[cal])
 safe = cp(pred)                # the same prediction, with intervals that hold
 low, high = tr.interval(safe)  # each [102, 1]
-wider = interval_width(safe) / interval_width(pred, alpha=0.1) - 1
+wider = interval_width(safe) / interval_width(pred, alpha=0.1)
 print(f"90% intervals now hold {tr.coverage(safe, y[test]):.0%}, "
-      f"and are {wider:.0%} wider")
+      f"and are {wider:.2f} times as wide")
 ```
 
 ```text
-90% intervals now hold 92%, and are 22% wider
+90% intervals now hold 92%, and are 1.22 times as wide
 ```
 
 ```python
