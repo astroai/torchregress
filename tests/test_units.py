@@ -144,6 +144,10 @@ LAWS: dict[str, Callable[[Any, Tensor, Tensor, Tensor, Tensor], Distribution]] =
         AffineTransform(2 * c, 4 * c), Laplace(m / 4 - 0.5, s / 4)
     ),
     "draws": lambda c, m, s, z, q: Empirical(c * (m + s * q.logit()[:, None])),
+    "weighted draws": lambda c, m, s, z, q: truncate(
+        mixture([Empirical(c * (m + k * s * q.logit()[:, None])) for k in (0.7, 1.5)], z[:, :2]),
+        low=-2 * c,
+    ),
     "quantiles": lambda c, m, s, z, q: QuantileDistribution(
         q, c * (m[:, None] + s[:, None] * q.logit())
     ),
@@ -193,7 +197,11 @@ STEPS: dict[str, Callable[[], Any]] = {  # fitted on half of the rows
 NO_VARIANCE = {"SkewT", "mixture of heavy tails", "known noise, heavy tails", "limited"}
 MASSES = {"counts", "limited", "often zero"}
 REFUSED = (
-    {("nll", "draws"), ("CTI", "draws"), ("DistributionalConformal", "draws")}
+    {
+        (name, f"{law}draws")
+        for name in ("nll", "CTI", "DistributionalConformal")
+        for law in ("", "weighted ")
+    }
     | {("IsotonicMeanCalibrator", law) for law in NO_VARIANCE - {"SkewT"} | MASSES}
     | {(name, law) for name in ("SplitConformal", "stddev") for law in NO_VARIANCE}
     | {("VarianceTemperatureScaler", law) for law in NO_VARIANCE | MASSES}
@@ -244,8 +252,12 @@ def test_predictions_their_scores_and_post_hoc_steps(name: str, law: str) -> Non
 # Zero and unit of the targets: a wavelength, whose neighbours in single precision are 5e-4 apart,
 # and seconds around a Julian date, which single precision does not tell from each other.
 FAR = {torch.float32: (4096.0, 1.0), torch.float64: (2.0**21, 2.0**-16)}
-# The density of quantiles has steps, and two of these means become equal.
-ROUNDED = {("CTI", "quantiles"), ("IsotonicMeanCalibrator", "mixture of one family")}
+# The density of quantiles has steps, two of these means become equal, and two targets meet a draw.
+ROUNDED = {
+    ("CTI", "quantiles"),
+    ("IsotonicMeanCalibrator", "mixture of one family"),
+    ("pit", "weighted draws"),
+}
 
 
 @pytest.mark.parametrize("law", LAWS)
@@ -268,9 +280,11 @@ def test_predictions_far_from_zero(name: str, law: str) -> None:
         return (torch.stack(ends) - zero) / unit
 
     # A miss of the interval counts tenfold, and a factor and a floor trade against each other.
-    # What is within ten steps of a zero counts as zero.
+    # What is within ten steps of a zero counts as zero. A level may lie between two draws, or
+    # beyond them all.
     loose = name in ("interval_score", "VarianceTemperatureScaler") or law == "often zero"
-    loose = loose or (name, law) == ("LabelShift", "draws")  # a level between two draws
+    loose = loose or (name, law) == ("LabelShift", "draws")
+    loose = loose or (name, law) == ("BinnedPITCalibrator", "weighted draws")
     tol = 1e-2 if loose else 5e-3
     for dtype, units in FAR.items():
         near, far = (run(*torch.tensor(at, dtype=dtype)) for at in ((0.0, 1.0), units))

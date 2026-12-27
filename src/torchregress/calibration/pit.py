@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -18,9 +19,16 @@ from ..distributions._draws import MARGINALS, kept_draws
 from ..distributions._recalibrated import Recalibrated, RecalibratedJoint, _Spline, range_map
 from ..distributions._support import density, is_a
 from ..distributions._univariate import _score_ends
-from ..distributions.empirical import Empirical, QuantileDistribution, _least_gap
+from ..distributions.empirical import (
+    Empirical,
+    QuantileDistribution,
+    _least_gap,
+    at_levels,
+    together,
+    weighted_draws,
+)
 from ..distributions.masking import fill_masked
-from ..distributions.operators import _per_target
+from ..distributions.operators import _has_density, _per_target
 from ..distributions.pytree import _reference_tensor
 from ..utils.numerics import full_precision, row_blocks, to_f64, traced, work_dtype
 from ..utils.validation import as_dist, refuse_missing
@@ -30,47 +38,63 @@ __all__ = ["BinnedPITCalibrator", "PITCalibrator"]
 _Knots = int | Literal["all"] | None
 
 
-def _univariate(dist: Distribution, n_samples: int, who: str) -> tuple[Distribution, Tensor | None]:
-    """The marginals of ``dist`` as one univariate distribution, and draws
-    ``[S, *batch, *event]`` of it where those have no density in closed form."""
+def _univariate(
+    dist: Distribution, n_samples: int, who: str
+) -> tuple[Distribution, Tensor | None, Tensor | None]:
+    """The marginals of ``dist`` as one univariate distribution. Where those have no density in
+    closed form, also draws ``[S, rows, *event]`` of it, and their probabilities ``[S, rows]`` if
+    they are not all equal."""
     if len(as_dist(dist, who).event_shape) > 1:
         raise TypeError(
             f"{who} recalibrates one target or a vector of targets, not an event of shape "
             f"{tuple(dist.event_shape)}. Elements on batch axes share one map: pass "
             "dist.base_dist of an Independent distribution"
         )
+    p = None
     with MARGINALS.of(n_samples):
         base = _per_target(dist)
-        if _drawn(base) and not isinstance(base, Empirical):  # a mixture with draws in it
-            base = Empirical(kept_draws(dist), validate_args=False)
-    return base, base.samples if isinstance(base, Empirical) else None
-
-
-def _drawn(dist: Any) -> bool:
-    """Whether draws are a part of ``dist``, which has no density then."""
-    if hasattr(dist, "components"):
-        return any(_drawn(c) for c in dist.components)
-    inner = getattr(dist, "base", getattr(dist, "base_dist", None))
-    return isinstance(dist, Empirical) if inner is None else _drawn(inner)
+        if isinstance(base, Empirical):
+            draws = base.samples
+        elif _has_density(base):
+            return base, None, None
+        elif found := weighted_draws(base):
+            draws, p = together(found)
+        else:  # a mixture with draws in it
+            draws = kept_draws(dist)
+    event = tuple(dist.event_shape)
+    draws = draws.reshape((len(draws), -1, *event))
+    return base, draws, None if p is None else p.reshape(draws.shape)
 
 
 class _Smoothed(QuantileDistribution):
     """The law whose quantiles at the levels ``k / (S + 1)`` are the sorted ``draws [S, ...]``: a
     target that is one more draw falls between any two neighbours equally often. The scale of a
-    tail is the mean excess of the :math:`\\sqrt S` outer draws."""
+    tail is the mean excess of the :math:`\\sqrt S` outer draws. Draws with the probabilities
+    ``p [S, ...]`` have the levels of :func:`at_levels`."""
 
-    def __init__(self, draws: Tensor) -> None:
-        values = draws.to(work_dtype(draws.device)).movedim(0, -1)
-        s = values.shape[-1]
-        levels = torch.arange(1, s + 1, dtype=values.dtype, device=values.device) / (s + 1)
-        super().__init__(levels, values)
+    def __init__(self, draws: Tensor, p: Tensor | None = None) -> None:
+        draws = draws.to(work_dtype(draws.device))
+        if p is None:
+            s = len(draws)
+            levels = torch.arange(1, s + 1, dtype=draws.dtype, device=draws.device) / (s + 1)
+            values, self._p = draws.movedim(0, -1), None
+        else:
+            values, levels, self._p = at_levels(draws, p.to(draws))
+        super().__init__(levels, values, validate_args=False)
 
     def _tail_scales(self) -> tuple[Tensor, Tensor]:
-        x = self._x
-        k = round(math.sqrt(x.shape[-1]))
-        return (x[..., k:][..., :1] - x[..., :k]).mean(-1), (
-            x[..., -k:] - x[..., -k - 1 : -k]
-        ).mean(-1)
+        def excess(x: Tensor, p: Tensor | None) -> Tensor:
+            """The mean distance of the first draws from the next one."""
+            if p is None:
+                n = round(math.sqrt(x.shape[-1]))
+                return (x[..., n:][..., :1] - x[..., :n]).abs().mean(-1)
+            outer = p.cumsum(-1) <= p.square().sum(-1, keepdim=True).sqrt()
+            after = outer.sum(-1, keepdim=True).clamp(max=x.shape[-1] - 1)
+            p = p * outer
+            return (p * (x.gather(-1, after) - x).abs()).sum(-1) / p.sum(-1)
+
+        x, p = self._x, self._p
+        return excess(x, p), excess(x.flip(-1), p if p is None else p.flip(-1))
 
     def settled(self, x: Tensor) -> Tensor:
         """``x [S, ...]`` on the value of several draws where rounding keeps it off."""
@@ -87,6 +111,16 @@ def _whole(draws: Tensor) -> Tensor:
     return (draws == draws.round()).all(0)
 
 
+def _smooth_rows(
+    draws: Tensor, p: Tensor | None, n: int = 1
+) -> Iterator[tuple[slice, _Smoothed, Tensor]]:
+    """By blocks of the rows of ``draws [S, rows, *event]``, for work on ``n`` values of each: the
+    smooth law through the draws of a row, and whether they are counts."""
+    for b in row_blocks(draws.shape[1], max(n, len(draws)) * draws[:1, :1].numel()):
+        law = _Smoothed(draws[:, b], None if p is None else p[:, b])
+        yield b, law, _whole(law.values.movedim(-1, 0))
+
+
 @torch.no_grad()
 def _fit_maps(
     dist: Distribution,
@@ -99,7 +133,7 @@ def _fit_maps(
 ) -> tuple[_Spline, ...]:
     """One recalibration map per cell; ``cell`` says which one each element of ``y`` is in,
     and is negative for a missing element."""
-    base, draws = _univariate(dist, n_samples, who)
+    base, draws, p = _univariate(dist, n_samples, who)
     y = target_like(y, base.batch_shape, _reference_tensor(base).device, who)
     refuse_missing(who, "y", y, cell >= 0)
     y = fill_masked(base, y, cell >= 0)
@@ -109,16 +143,14 @@ def _fit_maps(
         possible = torch.isfinite(lp) & (torch.isfinite(high) | (low < high))
         possible = possible if inside is None else possible & inside
     else:
-        event = tuple(dist.event_shape)
-        draws, rows = draws.reshape((draws.shape[0], -1) + event), y.reshape((-1,) + event)
-        parts = []
-        for b in row_blocks(len(rows), draws[:, :1].numel()):
-            law = _Smoothed(draws[:, b])
-            low, high = _score_ends(law, rows[b])
-            before = torch.minimum(low, _score_ends(law, rows[b] - 1.0)[1])
-            parts.append((torch.where(_whole(draws[:, b]), before, low), high))
+        rows, parts = y.reshape(draws.shape[1:]), []
+        for b, law, whole in _smooth_rows(draws, p):
+            low, high = _score_ends(law, rows[b], wide=True)
+            before = torch.minimum(low, _score_ends(law, rows[b] - 1.0, wide=True)[1])
+            parts.append((torch.where(whole, before, low), high))
         low, high = (torch.cat(ends).reshape(y.shape) for ends in zip(*parts, strict=True))
         possible = torch.isfinite(high) | (low < high)
+    refuse_missing(who, "pred", high, cell >= 0)
     maps = []
     for c in range(n_cells):
         mine = cell == c
@@ -135,7 +167,7 @@ def _apply_maps(
     dist: Distribution, maps: tuple[_Spline, ...], cell: Tensor, n_samples: int, who: str
 ) -> Distribution:
     """``dist`` recalibrated, each element by the map of its cell."""
-    base, draws = _univariate(dist, n_samples, who)
+    base, draws, p = _univariate(dist, n_samples, who)
     if draws is None:
         new = Recalibrated(base, maps, cell)
         if not dist.event_shape:
@@ -143,17 +175,19 @@ def _apply_maps(
         if is_a(dist, Independent):
             return Independent(new, 1, validate_args=False)
         return RecalibratedJoint(dist, new)
-    # Each draw moves to the new quantile at its level, so the ranks of the draws stay.
-    event = tuple(dist.event_shape)
-    old = draws.reshape((draws.shape[0], -1) + event)
-    cell, out = cell.expand(base.batch_shape).reshape(old.shape[1:]), torch.empty_like(old)
-    for b in row_blocks(len(cell), old[:, :1].numel()):
-        law = _Smoothed(old[:, b])
-        levels = law.levels.reshape((-1,) + (1,) * (old.dim() - 1)).expand(old[:, b].shape)
+    n = len(draws) if p is None else n_samples
+    cell = cell.expand(base.batch_shape).reshape(draws.shape[1:])
+    out = draws.new_empty((n, *cell.shape))
+    for b, law, whole in _smooth_rows(draws, p, n):
+        k = torch.arange(1, n + 1, device=draws.device).reshape((-1,) + (1,) * cell.dim())
+        levels = k.to(law.values).expand((n, *cell[b].shape)) / (n + 1)
         moved = law.settled(Recalibrated(law, maps, cell[b]).icdf(levels))
-        moved = torch.where(_whole(old[:, b]), moved.round(), moved)
-        out[:, b] = out[:, b].scatter(0, old[:, b].argsort(dim=0), moved.to(old))
-    return Empirical(out.reshape(draws.shape), 0, len(event), validate_args=False)
+        moved = torch.where(whole, moved.round(), moved).to(out)
+        if p is None:  # each draw goes to the new quantile at its level: the ranks stay
+            moved = moved.scatter(0, draws[:, b].argsort(dim=0), moved)
+        out[:, b] = moved
+    shape = (n, *base.batch_shape)
+    return Empirical(out.reshape(shape), 0, len(dist.event_shape), validate_args=False)
 
 
 def _check_knots(n_knots: Any) -> None:
@@ -186,7 +220,8 @@ class PITCalibrator(_Saved):
     A prediction whose marginals have no density in closed form (a normalizing flow, draws) is
     recalibrated through ``n_samples`` draws per row, or its own, and the result holds the
     moved draws: the ``k``-th smallest of ``S`` goes to the new quantile at the level
-    :math:`k / (S + 1)`.
+    :math:`k / (S + 1)`. Draws with weights, as in a mixture of
+    :class:`~torchregress.distributions.Empirical` predictions, give ``n_samples`` of equal weight.
 
     **Counts, limits, exact zeros.** Where :math:`F` jumps at a target, its PIT is known only to
     lie between :math:`P(Y < y)` and :math:`P(Y \le y)`. :math:`G` then follows the
@@ -217,7 +252,8 @@ class PITCalibrator(_Saved):
     Args:
         n_knots: Number of knots :math:`K`. Default: about :math:`\sqrt m / 2`, between 10 and
             100. ``"all"`` puts one at every rank.
-        n_samples: Draws per row of a prediction whose marginals have no closed form.
+        n_samples: Draws per row of a prediction whose marginals have no closed form, or whose
+            draws have weights.
 
     Attributes:
         maps_: One fitted map per target.

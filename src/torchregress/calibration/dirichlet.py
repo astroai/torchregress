@@ -17,6 +17,7 @@ from .._state import _Saved
 from ..distributions import Histogram
 from ..distributions.empirical import _one_row
 from ..utils.numerics import full_precision, lbfgs, to_f64, to_tensor, traced
+from ..utils.validation import refuse_missing
 
 __all__ = ["DirichletCalibrator"]
 
@@ -118,7 +119,9 @@ class DirichletCalibrator(_Saved):
         if len(target) < 2 or not bool(target.isfinite().all()):
             raise ValueError(f"{who} needs at least two targets, all finite; mask missing ones")
         k = torch.searchsorted(to_f64(edges)[1:-1], target, right=True)
-        data = [to_f64(_logs(pred.probs.detach().expand(*shape, -1)[seen])), k]
+        probs = pred.probs.detach().expand(*shape, -1)
+        refuse_missing(who, "pred", probs.sum(-1), seen)
+        data = [to_f64(_logs(probs[seen])), k]
         if inlier_prob is not None:
             trust = to_tensor(inlier_prob, device=device)
             trust = (

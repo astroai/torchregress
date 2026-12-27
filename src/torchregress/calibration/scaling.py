@@ -23,6 +23,7 @@ from ..distributions.operators import _per_target
 from ..distributions.pytree import _map_params
 from ..metrics.distribution import crps
 from ..utils.numerics import full_precision, lbfgs, median, to_f64, to_tensor
+from ..utils.validation import refuse_missing
 
 __all__ = ["VarianceTemperatureScaler"]
 
@@ -165,6 +166,7 @@ class VarianceTemperatureScaler(_Saved):
         seen = torch.ones(shape, dtype=torch.bool, device=device)
         if mask is not None:
             seen = target_like(mask, shape, device, who).to(torch.bool)
+        refuse_missing(who, "pred", mean, seen)
         residual = to_f64((y - mean).detach()[seen])
         v = to_f64(var.detach().expand(shape)[seen])
         if len(residual) < 2 or not bool(torch.isfinite(residual).all()):

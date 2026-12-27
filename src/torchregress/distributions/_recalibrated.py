@@ -44,6 +44,7 @@ from ._support import (
     within,
 )
 from ._univariate import (
+    _cdf,
     _distinct,
     _from_normal_scores,
     _nearer_tail,
@@ -52,6 +53,7 @@ from ._univariate import (
     _score_ends,
     _standardized,
 )
+from .empirical import draws_quantile, some_draws, weighted_draws
 from .masking import _observed, exact_marginals
 from .operators import _log_interval_mass, _register_marginal, _with_few_knots, marginal
 from .pytree import _expanded, _lean, _map_params, _reference_tensor, _register
@@ -264,9 +266,7 @@ class Recalibrated(Integrated):
         return limits(self.base, like)
 
     def expand(self, batch_shape: _size, _instance: Any = None) -> Recalibrated:
-        batch_shape = torch.Size(batch_shape)
-        base = _expanded(self.base, batch_shape)
-        return Recalibrated(base, self.maps, self.cell.expand(batch_shape))
+        return self.on(_expanded(self.base, torch.Size(batch_shape)))
 
     def _work(self, value: Any) -> Tensor:
         return torch.as_tensor(value, dtype=work_dtype(self._device), device=self._device)
@@ -290,7 +290,7 @@ class Recalibrated(Integrated):
         return cell.argsort(stable=True).split(torch.bincount(cell, minlength=n).tolist())
 
     def on(self, base: Distribution) -> Recalibrated:
-        """The same map on another ``base``."""
+        """The same map on another ``base``, which may have more rows."""
         return Recalibrated(base, self.maps, self.cell)
 
     def through(self, most: int) -> Recalibrated:
@@ -379,6 +379,8 @@ class Recalibrated(Integrated):
     def sample(self, sample_shape: _size = torch.Size()) -> Tensor:
         shape = torch.Size(sample_shape) + self.batch_shape
         with torch.no_grad():
+            if (found := weighted_draws(self)) is not None:
+                return some_draws(found, shape)
             return _from_normal_scores(self, torch.randn(shape, device=self._device))
 
     def _moments(self) -> tuple[Tensor, Tensor]:
@@ -432,7 +434,7 @@ class Reweighted(Recalibrated):
     @classmethod
     def by_bin(cls, base: Distribution, edges: Tensor, log_ratio: Tensor) -> Reweighted:
         """``base`` times ``exp(log_ratio [K])`` between the inner ``edges [K - 1]``, normalized."""
-        old = _normal_scores(base, _values(edges, base)).movedim(0, -1)
+        old = _score_ends(base, _values(edges, base))[1].movedim(0, -1)  # with a draw at an edge
         log_mass = log_bin_masses(base, edges)
         log_ratio = log_ratio.to(log_mass)
         total = (log_mass + log_ratio).logsumexp(-1, keepdim=True)
@@ -448,13 +450,19 @@ class Reweighted(Recalibrated):
             at = _from_normal_scores(self.base, self.old.movedim(-1, 0))
             return at.movedim(0, -1).to(self._dtype)
 
-    def expand(self, batch_shape: _size, _instance: Any = None) -> Reweighted:
-        batch_shape = torch.Size(batch_shape)
-        rows = (t.expand(batch_shape + t.shape[-1:]) for t in (self.old, self.new, self.log_factor))
-        return Reweighted(_expanded(self.base, batch_shape), *rows)
-
     def on(self, base: Distribution) -> Reweighted:
-        return Reweighted(base, self.old, self.new, self.log_factor)
+        batch, rows = base.batch_shape, (self.old, self.new, self.log_factor)
+        return Reweighted(base, *(t.expand(batch + t.shape[-1:]) for t in rows))
+
+    def _from_normal(self, z: Tensor) -> Tensor:
+        if (draws := weighted_draws(self)) is not None:
+            return draws_quantile(draws, normal_cdf(z))
+        return super()._from_normal(z)
+
+    def _on_draws(self, x: Tensor, p: Tensor) -> tuple[Tensor, Tensor]:
+        middle = (_cdf(self.base, x) - 0.5 * p).movedim(0, -1).contiguous()  # of the step at each
+        k = torch.searchsorted(normal_cdf(self.old).to(middle).contiguous(), middle)
+        return x, p * self.log_factor.gather(-1, k).movedim(-1, 0).exp()
 
     def _density(self, value: Tensor) -> Density:
         """That of the base times the factor of the bin."""
@@ -505,12 +513,8 @@ class Rescored(Recalibrated):
         super().__init__(base, ())
         self.scores = scores
 
-    def expand(self, batch_shape: _size, _instance: Any = None) -> Rescored:
-        batch_shape = torch.Size(batch_shape)
-        return Rescored(_expanded(self.base, batch_shape), _expanded(self.scores, batch_shape))
-
     def on(self, base: Distribution) -> Rescored:
-        return Rescored(base, self.scores)
+        return Rescored(base, _expanded(self.scores, base.batch_shape))
 
     def _map(self, w: Tensor, inverse: bool = False) -> tuple[Tensor, Tensor]:
         out = (_from_normal_scores if inverse else _normal_scores)(self.scores, w)

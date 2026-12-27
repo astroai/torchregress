@@ -75,6 +75,7 @@ from ._support import (
     plain,
     unchecked,
 )
+from .empirical import draws_quantile, weighted_draws
 from .families import SkewNormal, SkewT
 from .pytree import _kind
 from .student_t_mixture import _mixture_tail_quantile
@@ -285,7 +286,10 @@ def _solve(
 ) -> Tensor:
     """:func:`_quantile` by :func:`_search`. With ``upper`` on the logarithm of the mass in that
     tail, since a level near 1 has too few digits left. ``log_tail(x, upper)`` stands for
-    :func:`_log_tail` where ``d`` has a faster way to call it many times."""
+    :func:`_log_tail` where ``d`` has a faster way to call it many times. Mixtures of draws need no
+    search."""
+    if (draws := weighted_draws(d)) is not None:
+        return draws_quantile(draws, q if upper is None else torch.where(upper, 1.0 - q, q))
     tail = log_tail or partial(_log_tail, d)
 
     def cdf(x: Tensor, *before: bool) -> Tensor:
@@ -755,8 +759,14 @@ def _score_ends(d: Distribution, y: Tensor, wide: bool = False) -> tuple[Tensor,
     if atoms(d):
         return _score(d, y, before=True), _normal_scores(d, y)
     ends, upto = _cdf_ends(d, y, wide), _score(d, y)
-    below, up = (torch.where(ends[0] < ends[1], normal_icdf(p), upto) for p in ends)
-    return below, up
+    jump = ends[0] < ends[1]
+
+    def score(p: Tensor) -> Tensor:  # infinite at the levels 0 and 1, without a slope
+        inner = jump & (p > 0.0) & (p < 1.0)
+        z = normal_icdf(torch.where(inner, p, 0.5))
+        return torch.where(inner, z, torch.where(jump, (p.detach() - 0.5) * math.inf, upto))
+
+    return score(ends[0]), score(ends[1])
 
 
 def _from_normal_scores(d: Any, z: Tensor, eps: float = 0.0) -> Tensor:

@@ -8,16 +8,27 @@ an ensemble, CRPS of a piecewise-linear quantile function) use it.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from typing import Any, Self, cast
 
 import torch
 from numpy.typing import ArrayLike
 from torch import Tensor
-from torch.distributions import Distribution, constraints
+from torch.distributions import Distribution, MixtureSameFamily, constraints
 from torch.types import _size
 
-from ..utils.numerics import as_like, clip, draws_first, normal_icdf, not_half, to_tensor, traced
-from ._support import shown
+from ..utils.numerics import (
+    as_like,
+    between,
+    clip,
+    draws_first,
+    interp,
+    normal_icdf,
+    not_half,
+    to_tensor,
+    traced,
+)
+from ._support import _is_transformed, _push, is_a, shown
 
 __all__ = ["Empirical", "Histogram", "QuantileDistribution"]
 
@@ -67,6 +78,11 @@ class Empirical(Distribution):
     (definition 6 of Hyndman & Fan 1996; ``torch.quantile`` makes 90% intervals of 100 draws that
     cover 88%). Beyond the levels :math:`1 / (S + 1)` and :math:`S / (S + 1)` it stays at the
     outer draws.
+
+    A mixture of such predictions, a truncation and a label shift give the draws weights
+    :math:`w_s`, which add up to 1. They count as :math:`S' = 1 / \sum_s w_s^2` of equal weight:
+    the level of a draw at which the CDF goes from :math:`a` to :math:`b` is
+    :math:`(S' \tfrac{a + b}{2} + \tfrac12) / (S' + 1)`.
 
     Example:
         >>> import torch
@@ -227,10 +243,112 @@ class Empirical(Distribution):
         ordered, last = self._ordered(), self.n_samples - 1
         rank = rank.expand(torch.broadcast_shapes(rank.shape, self.batch_shape)).clamp(0, last)
         ordered, low = ordered.expand(rank.shape + (self.n_samples,)), rank.floor()
-        k, more = low.long(), rank - low
+        k = low.long()
         below = ordered.gather(-1, k.unsqueeze(-1)).squeeze(-1)
         above = ordered.gather(-1, (k + 1).clamp(max=last).unsqueeze(-1)).squeeze(-1)
-        return torch.where(more > 0.0, below + more * (above - below), below)
+        return between(below, above, rank - low)
+
+
+Draws = Sequence[tuple[Tensor, Tensor]]
+
+
+def weighted_draws(d: Any) -> Draws | None:
+    """The draws ``[S, *batch]`` of an :class:`Empirical`, or of each component of a mixture of
+    such, also behind limits, new weights or a map of the values, and the probability of each draw.
+    ``None`` for any other distribution."""
+    if d.event_shape:
+        return None
+    if type(d) is Empirical:
+        p = torch.full_like(d.samples, 1.0 / d.n_samples)
+        return [(d.samples, p.masked_fill(d.samples.isnan().any(0), math.nan))]
+    if is_a(d, MixtureSameFamily):
+        found, w = weighted_draws(d.component_distribution), cast(Any, d).mixture_distribution.probs
+        parts = range(w.shape[-1])
+        return found and [(x[..., k], p[..., k] * w[..., k]) for x, p in found for k in parts]
+    if hasattr(d, "components"):
+        out: list[tuple[Tensor, Tensor]] = []
+        for k, c in enumerate(d.components):
+            if (found := weighted_draws(c)) is None:
+                return None
+            out += [(x, p * d.probs[..., k]) for x, p in found]
+        return out
+    image = _is_transformed(d)
+    if not (image or hasattr(d, "_on_draws")):
+        return None
+    if (found := weighted_draws(d.base_dist if image else d.base)) is None:
+        return None
+    if image:
+        return [(_push(d, x), p) for x, p in found]
+    found = [d._on_draws(x, p) for x, p in found]
+    total = torch.stack([p.sum(0) for _, p in found]).sum(0)
+    return [(x, p / total) for x, p in found]
+
+
+def together(draws: Draws) -> tuple[Tensor, Tensor]:
+    """The :func:`weighted_draws` of all components, and the probability of each."""
+    x, p = (torch.cat(t) for t in zip(*draws, strict=True))
+    return x, p
+
+
+def at_levels(x: Tensor, p: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+    r"""Draws ``x [S, *batch]`` with the probabilities ``p`` in order, ``[*batch, S]``, their levels
+    and probabilities.
+
+    The rule is that of :class:`Empirical`: :math:`k / (S + 1)` for equal weights. A draw without
+    weight, as one beyond a limit, goes to the place of the one before it, or of the first."""
+    x, order = x.movedim(0, -1).sort(-1)
+    p = p.movedim(0, -1).gather(-1, order)
+    size = 1.0 / p.square().sum(-1, keepdim=True)
+    level = ((p.cumsum(-1) - 0.5 * p) * size + 0.5) / (size + 1.0)
+    k = torch.where(p > 0.0, torch.arange(p.shape[-1], device=p.device), -1).cummax(-1).values
+    k = torch.where(k < 0, (p > 0.0).long().argmax(-1, keepdim=True), k)
+    return x.gather(-1, k) + 0.0 * size, level.gather(-1, k), p
+
+
+def draws_quantile(draws: Draws, q: Tensor) -> Tensor:
+    """The quantiles ``q [*S, *batch]`` of the :func:`weighted_draws`: linear between the draws,
+    each at its level, and the outer draws beyond theirs."""
+    x, level, _ = at_levels(*together(draws))
+    batch = x.shape[:-1]
+    shape = torch.broadcast_shapes(q.shape, batch)
+    q = draws_first(q.to(x).expand(shape), batch).movedim(0, -1)
+    return interp(q, level, x).movedim(-1, 0).reshape(shape)
+
+
+def some_draws(draws: Draws, shape: torch.Size) -> Tensor:
+    """Random ones ``[*S, *batch]`` of the :func:`weighted_draws`."""
+    x, p = together(draws)
+    batch = torch.Size(x.shape[1:])
+    x, upto = x.movedim(0, -1), p.cumsum(0).movedim(0, -1)
+    u = draws_first(torch.rand(shape, dtype=x.dtype, device=x.device), batch)
+    k = torch.searchsorted(
+        (upto / upto[..., -1:]).contiguous(), u.movedim(0, -1).contiguous(), right=True
+    )
+    out = x.gather(-1, k.clamp(max=x.shape[-1] - 1)).masked_fill(upto[..., -1:].isnan(), math.nan)
+    return out.movedim(-1, 0).reshape(shape)
+
+
+def _half_apart(x: Tensor, p: Tensor, squares: bool) -> Tensor:
+    """``sum_ij p_i p_j |x_i - x_j| / 2``, or that of the ``squares`` of the differences."""
+    total = p.sum(0)
+    x = x - (p * x).sum(0) / (total + (total == 0.0))
+    if squares:
+        return total * (p * x.square()).sum(0)
+    x, order = x.sort(0)
+    p = p.gather(0, order)
+    return (p * (2.0 * p.cumsum(0) - p - total) * x).sum(0)
+
+
+def half_apart(draws: Draws, squares: bool = False) -> tuple[Tensor, Tensor]:
+    """Half the mean distance, or squared distance, of two independent ones of the
+    :func:`weighted_draws`, without a bias, and its value with the pairs of a draw with itself."""
+    each = [_half_apart(x, p, squares) for x, p in draws]
+    plain = each[0] if len(each) == 1 else _half_apart(*together(draws), squares)
+    fair = plain
+    for (_, p), part in zip(draws, each, strict=True):  # these stand for two of one component
+        others = 2.0 * (p * (p.cumsum(0) - p)).sum(0)  # sum_ij p_i p_j without them
+        fair = fair + part * p.square().sum(0) / (others + (others == 0.0))
+    return fair, plain
 
 
 class _LinearCDF(Distribution):

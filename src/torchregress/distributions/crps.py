@@ -47,7 +47,7 @@ from ._support import (
     undo,
 )
 from ._univariate import _cdf
-from .empirical import Empirical, _LinearCDF
+from .empirical import Empirical, _LinearCDF, half_apart, together, weighted_draws
 
 _INV_SQRT_PI = 1.0 / math.sqrt(math.pi)
 _INV_SQRT_2PI = 1.0 / math.sqrt(2.0 * math.pi)
@@ -75,6 +75,9 @@ def exact_crps(dist: Distribution, y: Tensor) -> Tensor | None:
     try:
         dist = plain(dist)
         law = law_of(type(dist))
+        if law is not Empirical and (found := weighted_draws(dist)) is not None:
+            x, p = together(found)
+            score = mean_distance(x, at, p=p) - half_apart(found)[0]
         for cls in law.__mro__ if ours(law) else ():
             if cls in _REGISTRY and score is None:
                 score = _REGISTRY[cls](dist, at)
@@ -96,12 +99,20 @@ def beside(draws: Tensor, y: Tensor) -> Tensor:
     return draws.reshape(draws.shape[:1] + (1,) * more + draws.shape[1:])
 
 
-def mean_distance(draws: Tensor, y: Tensor, size: Callable[[Tensor], Tensor] = torch.abs) -> Tensor:
-    """``E|X - y|`` over ``draws [S, *shape]``, in blocks of them: one prediction for many targets
-    has more pairs than draws. ``size`` is that of a difference."""
+def mean_distance(
+    draws: Tensor,
+    y: Tensor,
+    size: Callable[[Tensor], Tensor] = torch.abs,
+    p: Tensor | None = None,
+) -> Tensor:
+    """``E|X - y|`` over ``draws [S, *shape]``, with the probabilities ``p``, in blocks of them: one
+    prediction for many targets has more pairs than draws. ``size`` is that of a difference."""
     x = beside(draws, y)
     blocks = row_blocks(len(x), max(x[:1].numel(), y.numel()))
-    return cast(Tensor, sum(size(x[b] - y).sum(0) for b in blocks)) / len(x)
+    if p is None:
+        return cast(Tensor, sum(size(x[b] - y).sum(0) for b in blocks)) / len(x)
+    p = beside(p, y)
+    return cast(Tensor, sum((p[b] * size(x[b] - y)).sum(0) for b in blocks))
 
 
 def half_difference(d: Empirical) -> Tensor:
@@ -212,10 +223,8 @@ def _crps_mixture(d: Any, y: Tensor) -> Tensor | None:
         probs = (w.unsqueeze(-1) * comp.probs).sum(-2)
         return _crps_categorical(Categorical(probs=probs, validate_args=False), y)
     if type(comp) is not Normal:
-        from .operators import _components, _crps_with_draws, _crps_with_noise
+        from .operators import _crps_with_noise
 
-        if type(comp) is Empirical:
-            return _crps_with_draws(*cast(Any, _components(d)), y)
         return _crps_with_noise(d, y)
     if w.shape[-1] > 50:  # more pairs than nodes
         return None

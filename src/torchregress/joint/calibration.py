@@ -133,6 +133,12 @@ class ScaleRecalibrator(_Saved):
             var = joint.variance if self.objective == "variance" else None
             centre = joint.center.detach()
             expected = 1.0 if var is None else var + (joint.mean - centre).square()
+        refuse_missing("ScaleRecalibrator.fit", "dist", centre, seen)
+        if var is not None and not bool((var.isfinite() | ~seen).all()):
+            raise ValueError(
+                "ScaleRecalibrator.fit: some predictions have no finite variance; use "
+                "objective='nll'"
+            )
         resid = torch.where(seen, y - centre, 0.0)
         ratio = (resid.square() / expected).sum(0) / seen.sum(0)
         free = torch.isfinite(ratio) & (ratio > 0)
@@ -335,7 +341,9 @@ class LatentRecalibrator(_Saved):
         y = _targets(joint, y)
         refuse_missing("LatentRecalibrator.fit", "y", y)
         with torch.no_grad():
-            found = score_map(_log_norm(joint.to_latent(y)), self.n_knots)
+            norm = _log_norm(joint.to_latent(y))
+        refuse_missing("LatentRecalibrator.fit", "dist", norm)
+        found = score_map(norm, self.n_knots)
         half = gammaincinv(0.5 * joint.event_dim, normal_cdf(found.y).numpy())
         self.spline_ = _Spline(0.5 * (2.0 * torch.as_tensor(half)).log(), found.x, found.args[2])
         self._rows = row_keys(dist, y, rows)

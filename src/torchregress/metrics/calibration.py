@@ -41,12 +41,11 @@ from torch.distributions import (
 from torchregress.distributions import Empirical, Histogram, QuantileDistribution
 from torchregress.distributions._support import is_a, log_density, with_moments
 from torchregress.distributions._univariate import _cdf_ends
-from torchregress.distributions.empirical import _one_row
+from torchregress.distributions.empirical import _one_row, together, weighted_draws
 from torchregress.distributions.masking import match_target
 from torchregress.distributions.operators import (
     _covariance,
     _diag_normal,
-    _draws_left,
     _per_target,
 )
 from torchregress.distributions.pytree import _draw
@@ -122,8 +121,8 @@ def pit(pred: Distribution, y_true: ArrayLike, /, *, seed: int = 0) -> Tensor:
         lo, hi = y < dist.values[..., 0], y > dist.values[..., -1]
         below = torch.where(lo, 0.0, torch.where(hi, dist.levels[..., -1], below))
         upto = torch.where(hi, 1.0, torch.where(lo, dist.levels[..., 0], upto))
-    elif (found := _draws_left(dist)) is not None:
-        s = found[1].sum(0)
+    elif (found := weighted_draws(dist)) is not None:
+        s = 1.0 / together(found)[1].square().sum(0)  # as many of equal weight
         below, upto = below * s / (s + 1), (upto * s + 1) / (s + 1)
     if below is not upto:
         u = _uniform(upto.shape, _generator(seed)).to(upto)

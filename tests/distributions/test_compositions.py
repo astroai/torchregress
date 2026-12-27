@@ -267,6 +267,24 @@ def test_sums_of_draws() -> None:
     torch.testing.assert_close(convolve(Empirical(e), Empirical(x)).samples, many.samples)
 
 
+@pytest.mark.parametrize("low", [None, 0.5])
+@pytest.mark.parametrize("n", [20, 45])
+def test_sums_of_draws_with_weights(n: int, low: float | None) -> None:
+    """All pairs, each with the product of the two weights. The other term has 20 draws, as the
+    first part of the mixture; the second part has ``n``."""
+    x, e = torch.cat([_draws(20, 4), 1.0 + _draws(n, 4, seed=1)]), 0.5 * _draws(20, 4, seed=2)
+    p = torch.tensor([0.3 / 20] * 20 + [0.7 / n] * n, dtype=F64).unsqueeze(-1).expand_as(x)
+    logits = torch.tensor([0.3, 0.7], dtype=F64).log()
+    law: D.Distribution = mixture([Empirical(x[:20]), Empirical(x[20:])], logits)
+    if low is not None:
+        law, p = truncate(law, low=low), p * (x >= low)
+    y = torch.linspace(-2.0, 3.0, 9, dtype=F64).unsqueeze(-1).expand(-1, 4)
+    below = (x + e.unsqueeze(1) <= y.reshape(9, 1, 1, 4)).double().mean(1)
+    want = (p / p.sum(0) * below).sum(1)
+    for terms in ((law, Empirical(e)), (Empirical(e), law)):
+        _near(cdf(convolve(*terms), y), want, 1e-12)
+
+
 def test_draws_of_one_target_in_a_column() -> None:
     x, noise, y = _draws(30, 4), D.Normal(ZERO, 0.7), _draws(4, seed=2)
     want = convolve(Empirical(x), noise).log_prob(y)
@@ -312,6 +330,16 @@ def test_the_crps_of_draws_with_limits(units: Any) -> None:
             _near(kept[i : i + 1], _score(left, y[i]), 1e-9)
 
 
+def test_a_map_goes_into_the_parts_of_a_mixture_with_draws() -> None:
+    """Also those that are left within a limit: the CRPS stays without the bias of few draws."""
+    x, y = _draws(30, 4), torch.tensor([0.2, 0.7, 1.5, 4.0], dtype=F64)
+    for part in (Empirical(x), truncate(Empirical(x), low=-0.5)):
+        parts = [part, D.Normal(ZERO, 1.0)]
+        got = crps(propagate(ExpTransform(), mixture(parts)), y, reduction="none")
+        each = mixture([propagate(ExpTransform(), p) for p in parts])
+        _near(got, crps(each, y, reduction="none"), 1e-12)
+
+
 def test_the_crps_of_draws_in_a_mixture() -> None:
     """``E|Y - y| - E|Y - Y'| / 2`` with the pairs of different draws, and its slopes."""
 
@@ -329,9 +357,31 @@ def test_the_crps_of_draws_in_a_mixture() -> None:
         pairs + 2.0 * a * b * mean_abs(x - loc, 1.5).mean(0) + b**2 * mean_abs(ZERO, 1.5 * 2**0.5)
     )
     want = a * (x - y).abs().mean(0) + b * mean_abs(loc - y, 1.5) - 0.5 * pairs
-    _near(got, want, 3e-3)
-    for g, w in zip(_slopes(got, x, loc), _slopes(want, x, loc), strict=True):
-        _near(g, w, 3e-3)
+    _near(got, want, 1e-4)
+    (by_x, by_loc), (exact, by_loc_too) = (_slopes(v, x, loc) for v in (got, want))
+    _near(by_x, exact, 1e-12)
+    _near(by_loc, by_loc_too, 1e-4)
+
+
+@pytest.mark.parametrize("name", ["as it is", "truncated", "censored"])
+def test_draws_in_a_mixture_of_their_own_beside_another_law(name: str) -> None:
+    """The CRPS and its slopes, by the inner weights too, as in one mixture of three parts."""
+    limit = {"truncated": truncate, "censored": censor}.get(name, lambda d, low: d)
+    x, z = _draws(12, 4).requires_grad_(), (1.0 + _draws(9, 4, seed=1)).requires_grad_()
+    inner, outer = (_draws(4, 2, seed=k).requires_grad_() for k in (2, 3))
+    normal, y = D.Normal(ZERO, 0.7), torch.tensor([-0.5, 0.0, 0.4, 2.0], dtype=F64)
+    nested = mixture([limit(mixture([Empirical(x), Empirical(z)], inner), low=-0.2), normal], outer)
+    left = [(v >= -0.2).double().mean(0) if name == "truncated" else ONE for v in (x, z)]
+    own = (inner + torch.stack(left, -1).log()).log_softmax(-1)
+    a, b = outer.log_softmax(-1).split(1, -1)
+    parts = [*(limit(Empirical(v), low=-0.2) for v in (x, z)), normal]
+    got, want = (
+        crps(d, y, reduction="none") for d in (nested, mixture(parts, torch.cat([own + a, b], -1)))
+    )
+    _near(got, want, 1e-3)
+    at = (x, z, inner, outer)
+    for g, w in zip(_slopes(got, *at), _slopes(want, *at), strict=True):
+        _near(g, w, 1e-3)
 
 
 # ------------------------------------------------------------------- limits in one part

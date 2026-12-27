@@ -484,7 +484,7 @@ def _latent_maps(dist: Distribution) -> _Maps | None:
         forward, inverse = (lambda y: marginals.pull(y)[0].to(dtype)), marginals.push
     elif is_a(dist, Independent) and dist.reinterpreted_batch_ndims == 1:
         each = dist.base_dist
-        if isinstance(each, Empirical) or atoms(each):
+        if not _has_density(each) or atoms(each):
             return None
         return (lambda y: _normal_scores(each, y)), (lambda z: _from_normal_scores(each, z))
     else:

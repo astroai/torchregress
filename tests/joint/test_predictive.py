@@ -40,6 +40,7 @@ from torchregress.distributions import (
     mixture,
     to_table,
     tree_map,
+    truncate,
 )
 from torchregress.distributions._draws import MOMENTS
 from torchregress.joint import (
@@ -622,6 +623,15 @@ def test_every_function_takes_a_mixture_with_a_flow_in_it() -> None:
     assert abs(float(coverage(PITCalibrator().fit(pred, y)(pred), y, alpha=0.1)) - 0.9) < 0.02
     lower, upper = interval(SplitConformal().fit(pred, y)(pred))  # a box for all targets
     assert abs(float(((y >= lower) & (y <= upper)).all(-1).double().mean()) - 0.9) < 0.03
+
+
+def test_independent_draws_have_no_latent_map() -> None:
+    """Their CDFs have steps, whether the draws have equal weights or not."""
+    draws = Empirical(torch.randn(20, 5, 2))
+    halves = mixture([Empirical(draws.samples[:9]), Empirical(draws.samples[9:])])
+    for each in (draws, truncate(draws, low=-1.0), halves, mixture([draws, Normal(0.0, 1.0)])):
+        joint = as_joint(Independent(each, 1))
+        assert not (joint.has_density or joint.has_latent)
 
 
 def test_errors_name_the_layout() -> None:

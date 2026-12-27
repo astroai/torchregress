@@ -132,6 +132,10 @@ def test_the_slope_of_the_normal_tail(dtype: torch.dtype) -> None:
     (slope,) = torch.autograd.grad(normal_log_cdf(z.requires_grad_()).sum(), z)
     want = math.sqrt(2 / math.pi) / special.erfcx(-z.detach().double().numpy() / math.sqrt(2))
     np.testing.assert_allclose(slope, want, rtol=8 * torch.finfo(dtype).eps, atol=1e-30)
+    z = torch.tensor([-math.inf, math.inf], dtype=dtype, requires_grad=True)  # no slope there
+    out = normal_log_cdf(z)
+    assert out.tolist() == [-math.inf, 0.0]
+    assert torch.autograd.grad(out.sum(), z)[0].tolist() == [0.0, 0.0]
 
 
 def test_mills_ratio_neither_underflows_nor_cancels() -> None:
@@ -185,6 +189,10 @@ def test_interp_matches_numpy() -> None:
     x = torch.tensor([-1.0, 0.5, 1.5, 4.0], requires_grad=True)
     interp(x, torch.tensor([0.0, 1.0, 3.0]), torch.tensor([0.0, 2.0, 1.0])).sum().backward()
     torch.testing.assert_close(x.grad, torch.tensor([0.0, 2.0, -0.5, 0.0]))
+    fp = torch.tensor([-math.inf, -math.inf, 1.0, math.inf])  # infinite up to a knot that is not
+    x = torch.tensor([-1.0, 0.5, 1.5, 2.0, 2.5, 4.0])
+    want = [-math.inf, -math.inf, -math.inf, 1.0, math.inf, math.inf]
+    assert interp(x, torch.arange(4.0), fp).tolist() == want
 
 
 def test_a_limit_keeps_the_slope_of_a_value_that_meets_it() -> None:

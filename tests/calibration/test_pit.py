@@ -21,12 +21,15 @@ from torchregress.distributions import (
     Histogram,
     StudentTMixture,
     cdf,
+    censor,
     interval,
     marginal,
     mixture,
     tree_map,
     truncate,
 )
+from torchregress.distributions._recalibrated import Reweighted
+from torchregress.metrics import coverage, crps
 from torchregress.models import create_flow_model
 
 F64 = torch.float64
@@ -282,6 +285,74 @@ def test_moved_draws_keep_their_ranks() -> None:
     out = cal(pred)
     assert isinstance(out, Empirical)
     torch.testing.assert_close(out.samples.argsort(0), draws.argsort(0))
+
+
+def test_draws_with_weights_count_as_those_they_stand_for() -> None:
+    """Two halves in a mixture are the draws themselves, and those beyond a limit do not count."""
+    g = torch.Generator().manual_seed(0)
+    x, y = (k * torch.randn(n, 300, generator=g, dtype=F64) for k, n in ((1.0, 40), (1.5, 1)))
+    want = PITCalibrator().fit(Empirical(x), y[0])(Empirical(x)).samples.sort(0).values
+    halves = mixture([Empirical(x[:20]), Empirical(x[20:])], torch.zeros(2))
+    for pred in (halves, truncate(Empirical(torch.cat([x[:7] - 100.0, x])), low=-50.0)):
+        out = PITCalibrator(n_samples=40).fit(pred, y[0])(pred)
+        assert isinstance(out, Empirical) and out.n_samples == 40
+        torch.testing.assert_close(out.samples, want, rtol=1e-5, atol=1e-5)
+
+
+@pytest.mark.parametrize("kind", ["mixture", "shifted", "truncated"])
+def test_draws_with_weights_are_calibrated_on_new_rows(kind: str) -> None:
+    g = torch.Generator().manual_seed(1)
+
+    def rows() -> tuple[Distribution, torch.Tensor]:
+        mean, y = torch.randn(2, 6000, generator=g, dtype=F64)
+        x = mean + 0.5 * torch.randn(40, 6000, generator=g, dtype=F64)
+        if kind == "mixture":
+            parts = [Empirical(x[:25]), Empirical(mean + 1.3 * (x[25:] - mean))]
+            return mixture(parts, x.new_tensor([0.3, 0.7]).log()), mean + y
+        if kind == "truncated":  # the targets know no such limit
+            return truncate(Empirical(x), low=mean - 0.8), mean + y
+        edges, ratio = x.new_tensor([-1.0, 0.0, 1.0]), x.new_tensor([0.5, 0.0, -0.5, 1.0])
+        return Reweighted.by_bin(Empirical(x), edges, ratio), mean + y
+
+    cal = PITCalibrator().fit(*rows())
+    new, y = rows()
+    out = cal(new)
+    assert isinstance(out, Empirical)
+    for alpha in (0.1, 0.2, 0.5):
+        assert float(coverage(out, y, alpha=alpha)) == pytest.approx(1.0 - alpha, abs=0.02)
+    assert float(crps(out, y)) < float(crps(new, y))
+    assert float(out.samples.abs().max()) < 30.0
+
+
+def test_whole_numbers_zeros_and_a_row_without_draws() -> None:
+    g = torch.Generator().manual_seed(2)
+    few, many = (torch.poisson(torch.full((25, 2000), m), g) for m in (2.0, 4.0))
+    counts = mixture([Empirical(few), Empirical(many)], torch.zeros(2))
+    y = torch.poisson(torch.full((2000,), 3.5), g)
+    out = PITCalibrator().fit(counts, y)(counts).samples
+    assert torch.equal(out, out.round()) and float(out.mean()) == pytest.approx(3.5, abs=0.1)
+    x = torch.randn(50, 2000, generator=g)
+    x[:, 7] = 5.0  # beyond the limit
+    pred = censor(truncate(Empirical(x), high=3.0), low=0.8)
+    y = torch.randn(2000, generator=g).clamp_min(0.8)
+    with pytest.raises(ValueError, match="NaN in pred; leave out rows with missing values, or"):
+        PITCalibrator().fit(pred, y)
+    out = PITCalibrator().fit(pred, y, mask=torch.arange(2000) != 7)(pred).samples
+    assert out[:, 7].isnan().all() and not out[:, 8:].isnan().any()
+    assert float((out[:, 8:] == 0.8).float().mean()) == pytest.approx(0.788, abs=0.03)
+
+
+def test_targets_just_below_draws_that_end_in_zeros() -> None:
+    """How far below is not known in units of a tail without a width: draws went to -900."""
+    g = torch.Generator().manual_seed(1)
+    middle = torch.randn(4000, generator=g)
+    x = (middle + 0.7 * torch.randn(10, 4000, generator=g)).clamp_min(0.0)
+    y = (middle + torch.randn(4000, generator=g)).clamp_min(0.0)
+    y += 0.001 * torch.randn(4000, generator=g)
+    old, new = Empirical(x[:, :2000]), Empirical(x[:, 2000:])
+    out = PITCalibrator().fit(old, y[:2000])(new)
+    assert float(out.samples.min()) > -3.0
+    assert float(crps(out, y[2000:])) < 0.96 * float(crps(new, y[2000:]))
 
 
 def test_errors() -> None:

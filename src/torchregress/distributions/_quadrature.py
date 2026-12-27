@@ -37,7 +37,7 @@ from ._univariate import (
     density_of_parts,
     landmarks,
 )
-from .empirical import Histogram
+from .empirical import Histogram, half_apart, together, weighted_draws
 from .pytree import _draw, _map_params, _reference_tensor
 
 #: The Gauss-Legendre rule of three nodes between 0 and 1: the nodes and their weights.
@@ -77,9 +77,13 @@ def _limited(d: Any) -> bool:
 
 def moments(dist: Any) -> tuple[Tensor, Tensor]:
     r"""The mean and the variance of a ``dist`` of one target, computed in double precision from
-    :math:`E[h(Y)] = h(m) + \int_m^\infty h' (1 - F) - \int_{-\infty}^m h' F` with its median."""
+    :math:`E[h(Y)] = h(m) + \int_m^\infty h' (1 - F) - \int_{-\infty}^m h' F` with its median. For
+    draws with weights they are sums, the variance without a bias."""
     if _limited(dist):
         raise NotImplementedError(UNKNOWN_BEYOND)
+    if (found := weighted_draws(dist)) is not None:
+        x, p = together(found)
+        return (p * x).sum(0), half_apart(found, squares=True)[0]
     ref = _reference_tensor(dist)
     double = work_dtype(ref.device)
     dist = _map_params(

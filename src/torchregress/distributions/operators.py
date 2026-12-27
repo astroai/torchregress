@@ -123,8 +123,18 @@ from ._univariate import (
     landmarks,
     some_of,
 )
-from .crps import beside, closed_form, half_difference
-from .empirical import Empirical, Histogram, _LinearCDF
+from .crps import beside, closed_form
+from .empirical import (
+    Draws,
+    Empirical,
+    Histogram,
+    _LinearCDF,
+    draws_quantile,
+    half_apart,
+    some_draws,
+    together,
+    weighted_draws,
+)
 from .families import AsymmetricLaplace, SkewNormal, SkewT, ZeroInflatedPoisson
 from .pytree import (
     _apart,
@@ -435,7 +445,7 @@ class Mixture(Distribution):
         return self.logits.exp()
 
     def _stack(self, values: Sequence[Tensor]) -> Tensor:
-        return torch.stack(list(values), dim=_event_axis(self))
+        return torch.stack(torch.broadcast_tensors(*values), dim=_event_axis(self))
 
     def _weighted(self, values: Tensor) -> Tensor:
         w = self.probs.reshape(self.probs.shape + (1,) * len(self.event_shape))
@@ -558,11 +568,15 @@ def _closed_convolution(d: Distribution, e: Distribution) -> Distribution | None
     from ._affine import shift
 
     for draws, noise in ((d, e), (e, d)):
-        if isinstance(draws, Truncated) and (found := _draws_left(draws)) is not None:
-            x, left = found
-            noise = noise.expand(x.shape) if isinstance(noise, Empirical) else noise
-            log_w = torch.where(left, 0.0, -math.inf).movedim(0, -1)
-            return mixture(shift(noise, x), log_w, dim=0)
+        mixed = is_a(draws, MixtureSameFamily) or isinstance(draws, Mixture)
+        if mixed and not (_has_density(d) or _has_density(e)):  # draws in both: by component
+            return None
+        if mixed or isinstance(draws, Empirical) or (found := weighted_draws(draws)) is None:
+            continue
+        x, p = together(found)
+        left_out = p == 0.0  # beyond a limit: a weight of 0 has no slope
+        logits = p.masked_fill(left_out, 1.0).log().masked_fill(left_out, -math.inf)
+        return mixture(shift(noise, x), logits.movedim(0, -1), dim=0)
     if isinstance(e, Empirical):
         d, e = e, d
     if isinstance(d, Empirical):
@@ -1981,6 +1995,9 @@ class Censored(_Bounded):
     def _beyond(self, x: Tensor) -> Tensor:
         return (self._clamp(x) != x) & ~x.isnan()
 
+    def _on_draws(self, x: Tensor, p: Tensor) -> tuple[Tensor, Tensor]:
+        return self._clamp(x), p
+
     @property
     def has_rsample(self) -> bool:  # type: ignore[override]
         return _lean(self.base).has_rsample
@@ -2077,19 +2094,6 @@ def truncate(dist: Distribution, low: _Bound = None, high: _Bound = None) -> Dis
     return _bounded(Truncated, dist, low, high)
 
 
-def _draws_left(d: Any) -> tuple[Tensor, Tensor] | None:
-    """The draws ``[S, *batch]`` of an :class:`Empirical` between limits, from the smallest to the
-    largest, and which of them a truncation leaves; ``None`` for any other distribution."""
-    if type(d) is Empirical:
-        x = d._ordered().movedim(-1, 0)
-        return x, torch.ones_like(x, dtype=torch.bool)
-    if not isinstance(d, _Bounded) or (found := _draws_left(d.base)) is None:
-        return None
-    x, left = found
-    inside = d._clamp(x)
-    return (inside, left) if isinstance(d, Censored) else (x, left & (x == inside))
-
-
 def _log_tails(d: Distribution, x: Tensor, before: bool) -> tuple[Tensor, Tensor]:
     """``log F(x)`` and ``log(1 - F(x))`` (see :func:`_log_tail`), which a sum finds together."""
     if type(d) is Convolved:
@@ -2176,6 +2180,11 @@ class Truncated(Integrated, _Bounded):
         low, high = limits(self.base, like)
         return [_tighter(self.low, low, torch.maximum), _tighter(self.high, high, torch.minimum)]
 
+    def _on_draws(self, x: Tensor, p: Tensor) -> tuple[Tensor, Tensor]:
+        """Those beyond the limits have no weight, and take the value of the limit."""
+        inside = self._clamp(x).detach()
+        return torch.where(x == inside, x, inside), p * (x == inside)
+
     @property
     def log_mass(self) -> Tensor:
         """``log P(low <= Y <= high)`` under the base."""
@@ -2207,8 +2216,8 @@ class Truncated(Integrated, _Bounded):
     def _tail_quantile(self, q: Tensor, upper: Tensor) -> Tensor:
         """The value with mass ``q`` below it, or above it where ``upper``. Solved in the tail of
         the base on that side, or in the other one where that has less mass beyond the value."""
-        if type(self.base) is Empirical:
-            return self._ranked(lambda n: torch.where(upper, 1.0 - q, q) * (n + 1.0) - 1.0)
+        if (draws := weighted_draws(self)) is not None:
+            return draws_quantile(draws, torch.where(upper, 1.0 - q, q))
         below_low, _, _, above_high = _tails(self.base, self.low, self.high)
         mass = self.log_mass
         level = torch.logaddexp(torch.where(upper, above_high, below_low), q.log() + mass)
@@ -2216,24 +2225,17 @@ class Truncated(Integrated, _Bounded):
         far = other < level
         return self._clamp(_quantile_exp(self.base, torch.where(far, other, level), upper ^ far))
 
-    def _ranked(self, rank: Callable[[Tensor], Tensor]) -> Tensor:
-        """Of the ``n`` draws left, that with ``rank(n)`` below it; for a fraction, between two."""
-        x, left = cast(tuple[Tensor, Tensor], _draws_left(self))
-        n = left.sum(0)
-        k = left.int().argmax(0) + rank(n).clamp_min(0.0).minimum(n - 1.0)
-        return cast(Empirical, self.base)._at(k).masked_fill(n == 0, math.nan)
-
     def icdf(self, value: Tensor) -> Tensor:
         q = self._value(value)
         return self._tail_quantile(q, torch.zeros_like(q, dtype=torch.bool))
 
     def rsample(self, sample_shape: _size = torch.Size()) -> Tensor:
         shape = self._extended_shape(torch.Size(sample_shape))
+        if (found := weighted_draws(self)) is not None:
+            return some_draws(found, shape)
         ref = self.low if self.low is not None else self.high
         assert ref is not None
         u = torch.rand(shape, dtype=ref.dtype, device=ref.device)
-        if type(self.base) is Empirical:
-            return self._ranked(lambda n: (u * n).floor())
         return off_the_ends(self.base, self.icdf(u.clamp_min(torch.finfo(ref.dtype).tiny)))
 
     def sample(self, sample_shape: _size = torch.Size()) -> Tensor:
@@ -2284,14 +2286,8 @@ class Truncated(Integrated, _Bounded):
 
     def _moments(self) -> tuple[Tensor, Tensor]:
         """Mean and variance by quadrature: the closed form of a Normal cancels in the tails."""
-        if self._by_quadrature:
+        if type(self.base) is not Normal:
             return super()._moments()
-        if type(self.base) is Empirical:
-            x, left = cast(tuple[Tensor, Tensor], _draws_left(self))
-            n = left.sum(0)
-            mean = torch.where(left, x, 0.0).sum(0) / n
-            squares = torch.where(left, (x - mean).square(), 0.0 * mean).sum(0)
-            return mean, squares / (n - 1).clamp_min(1)
         sign, mode, start, end = self._core()
         mass = first = second = torch.zeros_like(mode)
         for node, weight in zip(*_RULE[:2]):
@@ -2332,35 +2328,37 @@ def _crps_with_draws(parts: Sequence[Distribution], logits: Tensor, y: Tensor) -
     """Of a mixture by quadrature, for draws among its ``parts`` without their bias, as for draws
     alone: the square of a CDF from ``S`` of them is too large by ``F (1 - F) / S`` on average. Each
     draw has its exact slope, where the quadrature may see several as one."""
-    fixed = [
-        Empirical(c.samples.detach(), validate_args=False) if isinstance(c, Empirical) else c
-        for c in parts
-    ]
-    d = Mixture(fixed, logits)
-    score, w = crps_by_quadrature(d, y), d.probs
-    for k, c in enumerate(parts):
-        if isinstance(c, Empirical):
-            score = score - w[..., k].square() * half_difference(c) / c.n_samples
-            if c.samples.requires_grad:
-                x = beside(c.samples, y).detach()
-                slope = (2.0 * (x > y) - sum(_cdf_ends(d, x))) * w[..., k] / c.n_samples
-                score = score + ((beside(c.samples, y) - x) * slope).sum(0)
+
+    def fixed(c: Distribution, found: Draws) -> Distribution:
+        x, p = together(found)
+        if not p.requires_grad:
+            return _map_params(torch.detach, c)
+        each = Empirical(x.detach().movedim(0, -1).unsqueeze(0), validate_args=False)  # a part each
+        w = Categorical(probs=p.movedim(0, -1), validate_args=False)
+        return MixtureSameFamily(w, each, validate_args=False)
+
+    drawn = [weighted_draws(c) for c in parts]
+    d = Mixture(
+        [c if found is None else fixed(c, found) for c, found in zip(parts, drawn, strict=True)],
+        logits,
+    )
+    score = crps_by_quadrature(d, y)
+    for w, found in zip(d.probs.unbind(-1), drawn, strict=True):
+        if found is not None:
+            fair, plain = half_apart(found)
+            score = score - w.square() * (fair - plain)
+            x, p = together(found)
+            if x.requires_grad:
+                at = beside(x, y).detach()
+                slope = (2.0 * (at > y) - sum(_cdf_ends(d, at))) * w * beside(p, y)
+                score = score + ((beside(x, y) - at) * slope).sum(0)
     return score
-
-
-def _crps_left(x: Tensor, left: Tensor, y: Tensor) -> Tensor:
-    """The fair CRPS (:func:`ensemble_crps`) of those of the sorted draws ``x`` that are left."""
-    n, rank = left.sum(0), left.cumsum(0) - 1
-    pairs = torch.where(left, (2 * rank - n + 1) * x, 0.0).sum(0) / (n * (n - 1)).clamp_min(1)
-    return torch.where(beside(left, y), (beside(x, y) - y).abs(), 0.0).sum(0) / n - pairs
 
 
 @closed_form(Censored)
 def _crps_censored(d: Any, y: Tensor) -> Tensor | None:
     r"""Between the bounds the CDF is that of the base; for a Normal
     :math:`\int_a^b (\Phi(t) - 1\{t \ge z\})^2 dt + |z - z_c|`."""
-    if (found := _draws_left(d)) is not None:
-        return _crps_left(*found, y)
     if type(d.base) is not Normal:
         return None
     loc, scale = d.base.loc, d.base.scale
@@ -2378,8 +2376,6 @@ def _crps_censored(d: Any, y: Tensor) -> Tensor | None:
 def _crps_truncated(d: Any, y: Tensor) -> Tensor | None:
     r"""Truncated Normal: :math:`\int_{-\infty}^y F^2 + \int_y^\infty (1 - F)^2`, by quadrature
     over the parts where the integrands are neither 0 nor 1."""
-    if (found := _draws_left(d)) is not None:
-        return _crps_left(*found, y)
     if type(d.base) is not Normal:
         return None
     sign, mode, start, end = d._core()
@@ -2630,14 +2626,18 @@ def _times(a: Tensor, x: Tensor) -> Tensor:
 
 
 def _has_density(dist: Any) -> bool:
-    """``False`` for draws, also transformed or as the components of a mixture."""
+    """``False`` for draws, also behind limits, weights or a map, or in a part of a mixture."""
+    if hasattr(dist, "has_density"):
+        return bool(dist.has_density)
     if is_a(dist, MixtureSameFamily):
         return _has_density(dist.component_distribution)
     if is_a(dist, TransformedDistribution, Independent):
         return _has_density(dist.base_dist)
-    if isinstance(dist, Mixture) and not hasattr(dist, "has_density"):
+    if isinstance(dist, Mixture):
         return all(_has_density(c) for c in dist.components)
-    return not isinstance(dist, Empirical) and getattr(dist, "has_density", True)
+    if hasattr(dist, "base") and not isinstance(dist, Convolved):
+        return _has_density(dist.base)
+    return not isinstance(dist, Empirical)
 
 
 def _closed_condition(

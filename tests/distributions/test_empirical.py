@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from typing import Any
 
 import numpy as np
 import pytest
 import torch
 from scipy.stats import norm, rv_histogram
 from torch import Tensor
-from torch.distributions import Distribution, Normal
+from torch.distributions import AffineTransform, Distribution, ExpTransform, Normal
 
 from torchregress.distributions import (
     Empirical,
@@ -18,11 +19,15 @@ from torchregress.distributions import (
     QuantileDistribution,
     cdf,
     censor,
+    convolve,
     interval,
+    mixture,
+    propagate,
     quantile,
     tree_map,
     truncate,
 )
+from torchregress.distributions._recalibrated import Reweighted
 from torchregress.distributions._univariate import _cdf_ends, _normal_scores
 from torchregress.metrics import crps, pit, pit_ks
 
@@ -304,6 +309,191 @@ def test_a_truncation_that_leaves_no_draw() -> None:
     assert quantile(d, 0.5).isnan().tolist() == [False, True]
     slope = torch.autograd.grad(truncate(Empirical(x.requires_grad_()), high=1.0).mean[0], x)[0]
     torch.testing.assert_close(slope[:, 0], torch.tensor([0.5, 0.5, 0.0], dtype=F64))
+
+
+EDGES = torch.tensor([-1.0, -0.5, 0.0, 0.5, 1.5], dtype=F64)
+LOG_RATIO = torch.tensor([1.5, -0.5, 1.0, -2.0, 0.3, 2.0], dtype=F64)
+DOWN = AffineTransform(0.5, -2.0)
+
+
+def _shifted(d: Distribution) -> Distribution:
+    """``d`` after a label shift: a factor for each bin, which holds its upper edge."""
+    return Reweighted.by_bin(d, EDGES.to(torch.get_default_dtype()), LOG_RATIO)
+
+
+def _ratio(x: Tensor) -> Tensor:
+    return LOG_RATIO.exp()[torch.searchsorted(EDGES, x)]
+
+
+def _mixed(d: Any) -> Distribution:
+    """A mixture of 25 of the draws and of the 15 others, one higher."""
+    parts = [Empirical(d.samples[:25]), Empirical(d.samples[25:] + 1.0)]
+    return mixture(parts, d.samples.new_tensor([0.3, 0.7]).log())
+
+
+def _of_two(x: Tensor) -> tuple[Tensor, Tensor]:
+    share = torch.tensor([0.3 / 25] * 25 + [0.7 / 15] * 15, dtype=F64)
+    return torch.cat([x[:25], x[25:] + 1.0]), share[:, None].expand_as(x)
+
+
+# The law of the draws, and what it is made of: values and their weights.
+WEIGHTED: dict[str, tuple[Callable[[Any], Any], Callable[[Tensor], tuple[Tensor, Tensor]]]] = {
+    "shifted": (_shifted, lambda x: (x, _ratio(x))),
+    "truncated, shifted": (
+        lambda d: _shifted(truncate(d, low=-0.7, high=1.5)),
+        lambda x: (x, _ratio(x) * (x >= -0.7) * (x <= 1.5)),
+    ),
+    "shifted, truncated": (
+        lambda d: truncate(_shifted(d), low=-0.5),
+        lambda x: (x, _ratio(x) * (x >= -0.5)),
+    ),
+    "censored, shifted": (
+        lambda d: _shifted(censor(d, high=0.5)),
+        lambda x: (x.clamp(max=0.5), _ratio(x.clamp(max=0.5))),
+    ),
+    "shifted, censored": (
+        lambda d: censor(_shifted(d), low=-0.5, high=0.5),
+        lambda x: (x.clamp(-0.5, 0.5), _ratio(x)),
+    ),
+    "shifted twice": (lambda d: _shifted(_shifted(d)), lambda x: (x, _ratio(x) ** 2)),
+    "a map of truncated ones": (
+        lambda d: propagate(ExpTransform().inv, truncate(d, low=0.2, high=1.2)),
+        lambda x: (x.clamp_min(1e-9).log(), (x >= 0.2).double() * (x <= 1.2)),
+    ),
+    "turned round, shifted": (
+        lambda d: _shifted(propagate(DOWN, truncate(d, high=1.0))),
+        lambda x: (0.5 - 2.0 * x, _ratio(0.5 - 2.0 * x) * (x <= 1.0)),
+    ),
+    "shifted, turned round": (
+        lambda d: propagate(DOWN, _shifted(d)),
+        lambda x: (0.5 - 2.0 * x, _ratio(x)),
+    ),
+    "mixture": (_mixed, _of_two),
+    "mixture, shifted": (
+        lambda d: _shifted(_mixed(d)),
+        lambda x: (_of_two(x)[0], _of_two(x)[1] * _ratio(_of_two(x)[0])),
+    ),
+    "mixture, truncated": (
+        lambda d: truncate(_mixed(d), low=0.0),
+        lambda x: (_of_two(x)[0], _of_two(x)[1] * (_of_two(x)[0] >= 0.0)),
+    ),
+    "mixture, censored, turned round": (
+        lambda d: propagate(DOWN, censor(_mixed(d), low=0.0)),
+        lambda x: (0.5 - 2.0 * _of_two(x)[0].clamp(min=0.0), _of_two(x)[1]),
+    ),
+}
+
+
+def _apart(v: Tensor, w: Tensor, name: str, power: int = 1) -> Tensor:
+    """Half the mean distance, or squared distance, of two independent draws. A pair of a draw with
+    itself stands for two draws of the same component."""
+    pairs = 0.5 * w.unsqueeze(1) * w * (v.unsqueeze(1) - v).abs() ** power
+    out = pairs.sum((0, 1))
+    for own in (slice(25), slice(25, 40)) if "mixture" in name else (slice(40),):
+        same = w[own].square().sum(0)
+        out = out + pairs[own, own].sum((0, 1)) * same / (w[own].sum(0).square() - same)
+    return out
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, F64])
+@pytest.mark.parametrize("name", WEIGHTED)
+def test_draws_with_weights(name: str, dtype: torch.dtype) -> None:
+    """Sums over the draws, which each have a weight: the scores and the variance over the pairs of
+    different ones, as for draws of equal weight. Random values are among them as often."""
+    gen, tol = torch.Generator().manual_seed(5), 1e-11 if dtype is F64 else 3e-5
+    x = torch.randn(40, 6, generator=gen, dtype=F64)
+    x[:, ::2] = 0.5 * (2.0 * x[:, ::2]).round() + 0.0  # many are equal, or at an edge or a limit
+    make, parts = WEIGHTED[name]
+    d, (v, w) = make(Empirical(x.to(dtype))), parts(x)
+    w = w / w.sum(0)
+    y = v[w.argmax(0), torch.arange(6)] + torch.tensor([0.0, 0.1, 0.0, -0.3, 1.0, 0.0])
+
+    def close(got: Tensor, want: Tensor) -> None:
+        torch.testing.assert_close(got.to(F64), want, rtol=tol, atol=tol)
+
+    upto = (w * (v <= y)).sum(0)
+    close(cdf(d, y.to(dtype)), upto)
+    score = (w * (v - y).abs()).sum(0) - _apart(v, w, name)
+    close(crps(d, y.to(dtype), reduction="none"), score)
+    if "censored" not in name:  # which has no mean
+        close(d.mean, (w * v).sum(0))
+        if name != "mixture":  # which adds the variance of the means
+            close(d.variance, _apart(v, w, name, 2))
+    noisy = (w * (Normal(v, 0.3).log_prob(y)).exp()).sum(0)
+    close(convolve(d, Normal(torch.zeros(6, dtype=dtype), 0.3)).log_prob(y.to(dtype)).exp(), noisy)
+    with torch.random.fork_rng():
+        torch.manual_seed(0)
+        drawn = d.sample((4000,)).to(F64)
+    assert ((drawn[:200].unsqueeze(1) - v).abs().amin(1) < 1e-6).all()
+    assert ((drawn <= y + 1e-6).double().mean(0) - upto).abs().max() < 0.04
+
+
+@pytest.mark.parametrize("name", WEIGHTED)
+def test_slopes_of_draws_with_weights(name: str) -> None:
+    make, parts = WEIGHTED[name]
+    x = torch.randn(40, 6, generator=torch.Generator().manual_seed(6), dtype=F64)
+    y = torch.tensor([-0.4, -0.1, 0.0, 0.2, 0.4, 3.0], dtype=F64)
+
+    def score(x: Tensor) -> Tensor:
+        v, w = parts(x)
+        w = w / w.sum(0)
+        return (w * (v - y).abs()).sum(0) - _apart(v, w, name)
+
+    a, b = x.clone().requires_grad_(), x.clone().requires_grad_()
+    crps(make(Empirical(a)), y, reduction="sum").backward()
+    score(b).sum().backward()
+    torch.testing.assert_close(a.grad, b.grad, rtol=0.0, atol=1e-12)
+
+
+def test_a_mixture_of_draws_has_their_quantiles() -> None:
+    """Those of all of them together if they count the same, so that its intervals cover one more
+    draw from few of them, and so they do with other weights."""
+    z = torch.randn(11, 40_000, generator=torch.Generator().manual_seed(0), dtype=F64)
+    q = torch.linspace(0.02, 0.98, 25, dtype=F64)
+    for k in (5, 3):  # as many draws in both parts, or not
+        parts = [Empirical(z[:k]), Empirical(z[k:10])]
+        d = mixture(parts, z.new_tensor([k, 10.0 - k]).log())
+        torch.testing.assert_close(quantile(d, q), quantile(Empirical(z[:10]), q))
+        for share in (0.5, 0.3):
+            d = mixture(parts, z.new_tensor([share, 1.0 - share]).log())
+            lower, upper = interval(d, alpha=0.2)
+            cover = ((z[10] >= lower) & (z[10] <= upper)).double().mean()
+            assert float(cover) == pytest.approx(0.8, abs=0.02)
+
+
+@pytest.mark.parametrize("name", ["mixture", "mixture, truncated", "mixture, shifted"])
+def test_slopes_of_the_quantiles_of_weighted_draws(name: str) -> None:
+    gen = torch.Generator().manual_seed(2)
+    x = torch.randn(40, 3, generator=gen, dtype=F64).requires_grad_()
+    logits = torch.randn(3, 2, generator=gen, dtype=F64).requires_grad_()
+
+    def ends(x: Tensor, logits: Tensor) -> Tensor:
+        d = mixture([Empirical(x[:25]), Empirical(x[25:] + 1.0)], logits)
+        d = truncate(d, low=0.0) if "truncated" in name else d
+        return quantile(_shifted(d) if "shifted" in name else d, [0.03, 0.4, 0.98])
+
+    assert torch.autograd.gradcheck(ends, (x, logits), eps=1e-7, atol=1e-5)
+
+
+def test_quantiles_among_infinite_draws() -> None:
+    """The logarithm of zeros: infinite up to the first draw that is not, and never NaN."""
+    x = torch.tensor([-math.inf, -math.inf, -math.inf, 1.0, 2.0], dtype=F64)
+    q = torch.tensor([0.1, 0.4, 0.6, 0.7, 0.75, 0.9], dtype=F64)
+    want = torch.tensor([-math.inf] * 3 + [1.2, 1.5, 2.0], dtype=F64)
+    halves = mixture([Empirical(x[:3]), Empirical(x[3:])], x.new_tensor([3.0, 2.0]).log())
+    for d in (Empirical(x), truncate(Empirical(x), high=3.0), halves):
+        torch.testing.assert_close(quantile(d, q), want)
+        torch.testing.assert_close(-quantile(propagate(DOWN, d), 1.0 - q), -DOWN(want))
+
+
+def test_the_pit_among_draws_with_weights() -> None:
+    """Draws of equal weight count as in an ``Empirical`` of those that are left, and a truncation
+    is a weight of 0."""
+    gen = torch.Generator().manual_seed(1)
+    x, y = torch.randn(20, 500, generator=gen), 0.2 + torch.rand(500, generator=gen)
+    ratio = torch.tensor([-math.inf, 0.0])
+    weighted = Reweighted.by_bin(Empirical(x), torch.tensor([0.2]), ratio)
+    torch.testing.assert_close(pit(weighted, y), pit(truncate(Empirical(x), low=0.2), y))
 
 
 def test_outer_quantiles_that_coincide_do_not_end_the_density() -> None:

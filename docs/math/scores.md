@@ -173,7 +173,12 @@ $$
 \tag{S10}
 $$
 
-computed in \(O(S \log S)\) after sorting.
+computed in \(O(S \log S)\) after sorting. Draws that a
+[label shift](calibration.md#eq-label-shift) or a truncation gives the weights \(w_s\), with
+\(\sum_s w_s = 1\), have these in place of \(1/S\), and each pair counts
+\(w_s w_t / (1 - \sum_r w_r^2)\). Their variance has the same denominator. In a mixture of several
+sets of draws, two draws of different sets count \(w_s w_t\), and two of one set with the total
+weight \(\pi\) count \(w_s w_t\, \pi^2 / (\pi^2 - \sum_r w_r^2)\), the sum over that set.
 
 ## Energy score
 

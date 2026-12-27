@@ -236,7 +236,7 @@ def row_blocks(n: int, size: int) -> list[slice]:
     return [slice(i, min(i + step, n)) for i in range(0, max(n, 1), step)]
 
 
-def draws_first(t: Tensor, batch: torch.Size) -> Tensor:
+def draws_first(t: Tensor, batch: tuple[int, ...]) -> Tensor:
     """``t [*S, *batch]`` with one axis of draws, ``[M, *batch]``. ``reshape`` cannot tell ``M`` for
     a batch without rows."""
     return t.reshape(t.shape[: t.dim() - len(batch)].numel(), *batch)
@@ -330,12 +330,13 @@ def normal_log_cdf(z: Tensor) -> Tensor:
 
     That of ``torch.special.log_ndtr`` cancels there: in single precision it is wrong by 4 % at
     ``z = -1000``, by a factor of 6 at ``-10_000``, and 0 beyond. Here both formulas see their
-    own values only.
+    own values only, and an infinite score has no slope.
     """
-    below = z < 0
-    low, high = torch.where(below, z, -1.0), torch.where(below, 1.0, z)
+    below, none = z < 0, z == -math.inf
+    low, high = torch.where(below & ~none, z, -1.0), torch.where(below, 1.0, z)
     left = torch.log(0.5 * torch.special.erfcx(-low * _INV_SQRT2)) - 0.5 * low.square()
-    return torch.where(below, left, torch.log1p(-0.5 * torch.erfc(high * _INV_SQRT2)))
+    right = torch.log1p(-0.5 * torch.erfc(high * _INV_SQRT2))
+    return torch.where(none, -math.inf, torch.where(below, left, right))
 
 
 def mills_ratio(z: Tensor) -> Tensor:
@@ -404,6 +405,13 @@ def clip(
     return x if high is None else torch.where(x > high, high, x)
 
 
+def between(a: Tensor, b: Tensor, share: Tensor) -> Tensor:
+    """``a + share * (b - a)``; from an infinite ``a`` on the values are infinite up to ``b``."""
+    far = a.isinf()
+    step = torch.where(far | (share == 0.0), 0.0, b - a)
+    return torch.where(far & (share == 1.0), b, a + share * step)
+
+
 def interp(x: Tensor, xp: Tensor, fp: Tensor) -> Tensor:
     """``numpy.interp``: the piecewise linear function through the points ``(xp, fp)`` at ``x``,
     constant beyond both ends. ``xp`` is sorted (values may repeat) and either ``[K]``, for ``x``
@@ -416,7 +424,7 @@ def interp(x: Tensor, xp: Tensor, fp: Tensor) -> Tensor:
 
     x0, x1, y0, y1 = (take(v, i) for v in (xp, fp) for i in (right - 1, right))
     share = (x - x0) / (x1 - x0).clamp_min(torch.finfo(xp.dtype).tiny)
-    return y0 + clip(torch.where(x <= x0, 0.0, share), high=1.0) * (y1 - y0)
+    return between(y0, y1, clip(torch.where(x <= x0, 0.0, share), high=1.0))
 
 
 def median(

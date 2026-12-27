@@ -25,7 +25,7 @@ from .._rows import (
 )
 from ..distributions._support import log_density
 from ..distributions._univariate import _from_normal_scores, _score_ends
-from ..distributions.empirical import Empirical
+from ..distributions.empirical import weighted_draws
 from ..distributions.intervals import _central
 from ..distributions.operators import _per_target, mixture
 from ..distributions.pytree import _reference_tensor, tree_map
@@ -682,7 +682,7 @@ class DistributionalConformal(_IntervalPredictor):
     def _univariate(self, pred: Prediction) -> Distribution:
         """One univariate distribution per target."""
         base = _per_target(as_dist(pred, self._who))
-        if isinstance(base, Empirical):
+        if weighted_draws(base) is not None:
             raise TypeError(f"{self._who} needs the tails of a CDF, and draws have none; use CQR")
         return base
 

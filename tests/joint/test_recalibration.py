@@ -77,6 +77,15 @@ def test_nll_scales_maximize_the_likelihood():
     assert _nll(recal(cal), y) <= _nll(by_variance(cal), y) + 1e-9
 
 
+def test_a_prediction_without_a_finite_variance():
+    """Its scales come from the likelihood; those from the variance would all be 0."""
+    _, y = _data(2000, 1)
+    heavy = Independent(StudentT(torch.full((2000, D), 1.5, dtype=F64), 0.0, 0.5), 1)
+    with pytest.raises(ValueError, match="no finite variance; use objective='nll'"):
+        ScaleRecalibrator().fit(heavy, y)
+    assert float(ScaleRecalibrator("nll").fit(heavy, y).scale_.amin()) > 1.0
+
+
 @pytest.mark.parametrize("objective", ["variance", "nll"])
 def test_a_calibrated_prediction_keeps_its_scale(objective):
     recal = ScaleRecalibrator(objective).fit(*_data(4000, 3))
