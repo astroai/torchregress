@@ -4,68 +4,81 @@ icon: lucide/move-right
 
 # Intervals for patients of another kind
 
-When the new patients differ from those used for calibration, conformal intervals lose their coverage; weights restore most of it.
+When the new patients differ from those used for calibration, conformal intervals lose their coverage. Weights restore it.
 
-**Data.** The [diabetes data](https://scikit-learn.org/stable/datasets/toy_dataset.html#diabetes-dataset) of scikit-learn: 442 patients, 10 inputs, disease progression one year later. The patients who came first, to train and calibrate the model, are more often at low risk, by body-mass index and blood serum.
+**Data.** The [diabetes data](https://scikit-learn.org/stable/datasets/toy_dataset.html#diabetes-dataset) of scikit-learn: 442 patients, 10 inputs, disease progression one year later. Those who came first train and calibrate the model; patients at high risk, by body-mass index and blood fat, came later more often.
 
 ```python
+import warnings
+
 import matplotlib.pyplot as plt
 import torch
 from sklearn.datasets import load_diabetes
-from torch.distributions import AffineTransform
+from sklearn.linear_model import Ridge
 
 from torchregress.conformal import SplitConformal
-from torchregress.losses import WeightedMSELoss
 from torchregress.metrics import coverage
 from torchregress.test_time import DensityRatio
 
-X, y = (torch.tensor(a, dtype=torch.float32) for a in load_diabetes(return_X_y=True))
-X, y = X * len(X) ** 0.5, y[:, None]  # inputs of unit spread, one column for the target
-risk = X[:, [2, 8]].sum(1)
+warnings.filterwarnings("ignore", "SplitConformal")  # infinite intervals, see the end
+X, y = (torch.tensor(a) for a in load_diabetes(return_X_y=True))
+X = X * len(X) ** 0.5  # inputs of unit spread
+bmi, fat = X[:, 2], X[:, 8]
 
 
-def fit(x, y, loss_fn, n_outputs, seed=0, steps=100):
-    """Train a small network; return the function from inputs to point predictions."""
+def experiment(seed):
+    """Draw who came first; return the rows, the predictions and the weights."""
     torch.manual_seed(seed)
-    units = AffineTransform(y.mean(), y.std())  # train on targets of unit spread
-    net = torch.nn.Sequential(
-        torch.nn.Linear(x.shape[1], 64), torch.nn.SiLU(), torch.nn.Linear(64, n_outputs)
-    )
-    opt = torch.optim.AdamW(net.parameters(), lr=3e-3, weight_decay=1e-2)
-    for _ in range(steps):  # few: with so few rows it soon overfits
-        opt.zero_grad()
-        loss_fn(net(x), units.inv(y)).backward()
-        opt.step()
-    return lambda x_new: units(net(x_new).detach())
+    first = torch.rand(442) < torch.sigmoid(-0.6 * (bmi + fat))
+    train, cal = first.nonzero()[:, 0].chunk(2)
+    new = (~first).nonzero()[:, 0]
+    pred = torch.tensor(Ridge(10.0).fit(X[train], y[train]).predict(X))
+    weight = DensityRatio().fit(X[first], X[new])(X)  # how much more common now
+    return cal, new, pred, weight
 
 
+def covered(cal, new, pred, weight, alpha):
+    """The share of new patients inside their intervals, without and with weights."""
+    plain = SplitConformal(alpha).fit(pred[cal], y[cal])
+    fair = SplitConformal(alpha).fit(pred[cal], y[cal], weights=weight[cal])
+    shares = plain(pred[new]), fair(pred[new], test_weights=weight[new])
+    return [coverage(cp, y[new]) for cp in shares]
+
+
+runs = [experiment(seed) for seed in range(50)]
 levels = torch.linspace(0.5, 0.95, 10)
-plain, weighted = torch.zeros(10), torch.zeros(10)
-for draw in range(10):  # ten random draws of who came first
-    torch.manual_seed(draw)
-    first = torch.rand(442) < torch.sigmoid(-0.6 * risk)
-    old, new = first.nonzero()[:, 0], (~first).nonzero()[:, 0]
-    train, cal = old[: len(old) // 2], old[len(old) // 2 :]
-    predict = fit(X[train], y[train], WeightedMSELoss(), 1)
-    ratio = DensityRatio().fit(X[old], X[new])  # how much more common each patient is now
-    w_cal, w_new = ratio(X[cal]), ratio(X[new])
-    for i, level in enumerate(levels.tolist()):
-        cp = SplitConformal(alpha=1 - level).fit(predict(X[cal]), y[cal])
-        plain[i] += coverage(cp(predict(X[new])), y[new]) / 10
-        cp = SplitConformal(alpha=1 - level).fit(predict(X[cal]), y[cal], weights=w_cal)
-        weighted[i] += coverage(cp(predict(X[new]), test_weights=w_new), y[new]) / 10
-
-fig, ax = plt.subplots(figsize=(5, 4))
-ax.plot([0.5, 0.95], [0.5, 0.95], "k:", lw=1, label="as claimed")
-ax.plot(levels, plain, "o-", c="C2", label="split conformal")
-ax.plot(levels, weighted, "s-", c="C0", label="with weights")
-ax.set(xlabel="claimed coverage", ylabel="coverage of the new patients")
-ax.legend()
+shares = torch.tensor([[covered(*run, 1 - a) for run in runs] for a in levels.tolist()])
+for i in (0, 4, 8):
+    plain, fair = shares[i].mean(0)
+    print(f"{levels[i]:.0%} intervals hold {plain:.0%} of the new patients, "
+          f"with weights {fair:.0%}")
 ```
 
-![Coverage of the new patients against the claimed level, with and without weights](../assets/gallery/covariate-shift.png)
+```text
+50% intervals hold 41% of the new patients, with weights 52%
+70% intervals hold 63% of the new patients, with weights 72%
+90% intervals hold 88% of the new patients, with weights 91%
+```
 
-- Without weights the intervals miss the new patients more often than claimed at every level: 83% instead of 90%. The weights close about two thirds of the gap.
-- At the highest levels, some patients are so unlike the first ones that no finite interval can be promised. Theirs is infinite, with a warning, and counts as covered.
+```python
+cal, new, _, weight = runs[0]
+fig, (left, right) = plt.subplots(1, 2, figsize=(10, 4.2), layout="constrained")
+left.scatter(bmi[new], fat[new], s=14, fc="none", ec="C2", label="came later")
+left.scatter(bmi[cal], fat[cal], s=20 * weight[cal], c="C0", alpha=0.7, lw=0,
+             label="calibration, by weight")
+left.set(xlabel="body-mass index (standardized)", ylabel="blood fat (standardized)")
+left.legend(loc="lower right")
+right.plot([0.5, 0.95], [0.5, 0.95], "k:", lw=1, label="as claimed")
+right.plot(levels, shares[..., 0].mean(1), "o-", c="C2", label="split conformal")
+right.plot(levels, shares[..., 1].mean(1), "s-", c="C0", label="with weights")
+right.set(xlabel="claimed coverage", ylabel="coverage of the new patients")
+right.legend()
+```
+
+![The calibration patients with their weights among those who came later, and the coverage against the claimed level](../assets/gallery/covariate-shift.png){ width="1011" }
+
+- `DensityRatio` sees only the inputs. It gives a large weight to the few early patients who look like the new ones, and the threshold follows them.
+- The curves are means of 50 random draws of who came first.
+- At the highest levels, some patients are so unlike the first ones that no finite interval can be promised. Theirs is infinite and counts as covered; the first lines silence the warning about it.
 
 **Used here:** [`DensityRatio`][torchregress.test_time.DensityRatio], [`SplitConformal`][torchregress.conformal.SplitConformal], [data that change](../guide/shift.md).

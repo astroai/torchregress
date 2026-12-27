@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Optional, cast
+from typing import cast
 
 import torch
 from torch import Tensor
@@ -108,8 +108,8 @@ class OrthogonalDistanceRegressionLoss(BaseLoss):
         self,
         y_pred: Distribution,
         target: Distribution,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         base = y_pred.base_dist if is_a(y_pred, Independent) else y_pred
         if not is_a(base, Normal, *_DENSE) or not is_a(target, Normal):

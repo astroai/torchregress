@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from typing import Any, Optional, Union, cast
+from typing import Any, cast
 
 import numpy as np
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 
 from .._predictions import target_like
 from .._rows import mark, not_fitted, records_fit, row_keys
 from .._state import _Saved
 from ..distributions import Histogram
-from ..utils.numerics import lbfgs, to_f64, to_tensor, traced
+from ..distributions.empirical import _one_row
+from ..utils.numerics import full_precision, lbfgs, to_f64, to_tensor, traced
+from ..utils.validation import refuse_missing
 
 __all__ = ["DirichletCalibrator"]
 
@@ -75,24 +78,24 @@ class DirichletCalibrator(_Saved):
     """
 
     def __init__(
-        self, penalty: Union[float, Sequence[float]] = (1e4, 1e3, 100.0, 10.0, 1.0, 0.1)
+        self, penalty: float | Sequence[float] = (1e4, 1e3, 100.0, 10.0, 1.0, 0.1)
     ) -> None:
         self.penalty = penalty
-        self.weight_: Optional[Tensor] = None
-        self.bias_: Optional[Tensor] = None
-        self.edges_: Optional[Tensor] = None
-        self.penalty_: Optional[float] = None
-        self._rows: tuple[Optional[Tensor], Optional[Tensor]] = (None, None)
+        self.weight_: Tensor | None = None
+        self.bias_: Tensor | None = None
+        self.edges_: Tensor | None = None
+        self.penalty_: float | None = None
+        self._rows: tuple[Tensor | None, Tensor | None] = (None, None)
 
     @records_fit
     def fit(
         self,
         pred: Histogram,
-        y: Tensor,
-        mask: Optional[Tensor] = None,
+        y: ArrayLike,
+        mask: ArrayLike | None = None,
         *,
-        inlier_prob: Union[float, Tensor, None] = None,
-        rows: Optional[Tensor] = None,
+        inlier_prob: ArrayLike | None = None,
+        rows: ArrayLike | None = None,
     ) -> DirichletCalibrator:
         """Fit on the predictions and targets of held-out rows.
 
@@ -116,7 +119,9 @@ class DirichletCalibrator(_Saved):
         if len(target) < 2 or not bool(target.isfinite().all()):
             raise ValueError(f"{who} needs at least two targets, all finite; mask missing ones")
         k = torch.searchsorted(to_f64(edges)[1:-1], target, right=True)
-        data = [to_f64(_logs(pred.probs.detach().expand(*shape, -1)[seen])), k]
+        probs = pred.probs.detach().expand(*shape, -1)
+        refuse_missing(who, "pred", probs.sum(-1), seen)
+        data = [to_f64(_logs(probs[seen])), k]
         if inlier_prob is not None:
             trust = to_tensor(inlier_prob, device=device)
             trust = (
@@ -146,6 +151,7 @@ class DirichletCalibrator(_Saved):
         self._rows = row_keys(pred, y, rows)
         return self
 
+    @full_precision
     def __call__(self, pred: Histogram) -> Histogram:
         """The histogram with its new masses."""
         if self.weight_ is None or self.bias_ is None or self.edges_ is None:
@@ -165,9 +171,10 @@ def _edges(pred: Any, who: str) -> Tensor:
     """``[K + 1]``: the edges that all rows of a histogram share."""
     if not isinstance(pred, Histogram):
         raise TypeError(f"{who} needs a Histogram, got {type(pred).__name__}")
-    if pred.edges.dim() > 1:
-        raise ValueError(f"{who} needs histograms that share their edges, shape [K + 1]")
-    return pred.edges
+    edges = _one_row(pred.edges)
+    if edges is None:
+        raise ValueError(f"{who} needs histograms that share their edges, and at least one row")
+    return edges
 
 
 def _logs(probs: Tensor) -> Tensor:
@@ -180,7 +187,7 @@ def _new(theta: Tensor, logs: Tensor) -> Tensor:
 
 
 def _nll(
-    theta: Tensor, logs: Tensor, k: Tensor, right: Optional[Tensor] = None, wrong: Any = None
+    theta: Tensor, logs: Tensor, k: Tensor, right: Tensor | None = None, wrong: Any = None
 ) -> Tensor:
     out = _new(theta, logs).gather(-1, k[:, None])[:, 0]
     return -(out if right is None else torch.logaddexp(right + out, wrong))

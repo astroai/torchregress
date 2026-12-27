@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Generator
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 import torch
 from torch import Tensor
@@ -59,14 +59,14 @@ def kept_draws(dist: Distribution) -> Tensor:
 
 def drawn_moments(
     dist: Distribution, covariance: bool = False
-) -> tuple[Tensor, Tensor, Optional[Tensor]]:
+) -> tuple[Tensor, Tensor, Tensor | None]:
     """Mean and variance ``[*batch, D]`` and, if asked, covariance ``[*batch, D, D]`` of draws of a
     distribution over ``D`` targets, which come in blocks. It keeps moments without gradients."""
     n_samples, seed = MOMENTS.get()
     kept: dict[Any, Any] = vars(dist).setdefault("_drawn", {})
     key = (n_samples, seed, torch.is_grad_enabled())
     if key in kept and not (covariance and kept[key][2] is None):
-        return cast(tuple[Tensor, Tensor, Optional[Tensor]], kept[key])
+        return cast(tuple[Tensor, Tensor, Tensor | None], kept[key])
     lean = _lean(dist)
     draw = lean.rsample if lean.has_rsample and torch.is_grad_enabled() else lean.sample
     near = total = squares = products = torch.zeros(())

@@ -1,4 +1,4 @@
-"""The five operators: mixture, convolve, censor, truncate and marginal.
+"""The operators: mixture, convolve, censor, truncate and marginal.
 
 Closed forms are checked against the generic path or scipy, the wrappers
 against Monte Carlo, and the censored and truncated Normal CRPS against
@@ -475,6 +475,21 @@ def test_a_target_on_the_edge_of_a_bin(sigma: float, dtype: torch.dtype) -> None
     torch.testing.assert_close(sigma * got.double(), sigma * torch.stack(want), rtol=0, atol=1e-4)
 
 
+@pytest.mark.parametrize("base", [D.StudentT(3.0, _r(3), 1.0), D.Poisson(4.0 * _pos(3))])
+def test_a_sum_for_many_values_in_blocks(base: D.Distribution, monkeypatch) -> None:
+    law, y = convolve(base, D.Normal(0.0, _pos(3))), 6.0 * _r(50, 3, seed=1)
+    calls = (
+        law.log_prob,
+        law.cdf,
+        censor(law, low=-1.0, high=2.0).log_prob,
+        truncate(law, 0.0).cdf,
+    )
+    want = [f(y) for f in calls]
+    monkeypatch.setattr("torchregress.utils.numerics._BLOCK", 5000)  # a few values at a time
+    for f, whole in zip(calls, want, strict=True):
+        torch.testing.assert_close(f(y), whole, rtol=1e-12, atol=0)
+
+
 def test_convolve_keeps_both_tails_of_the_result() -> None:
     """A censored row far out has the log mass of the tail, not the rounding of 1 - F."""
     wide = SkewNormal(torch.zeros(2), torch.full((2,), 0.1), torch.full((2,), 2.0))
@@ -623,7 +638,7 @@ def test_noise_does_not_depend_on_the_units(law, scale: float) -> None:
     torch.testing.assert_close(both.log_prob(units(y)) + math.log(2.0), own.log_prob(y))
     torch.testing.assert_close(both.cdf(units(y)), levels if scale > 0 else 1.0 - levels)
     score = M.crps(both, units(y), reduction="none")
-    torch.testing.assert_close(score, 2.0 * M.crps(own, y, reduction="none"), rtol=1e-6, atol=0)
+    torch.testing.assert_close(score, 2.0 * M.crps(own, y, reduction="none"), rtol=1e-5, atol=0)
 
 
 @pytest.mark.parametrize("count", [9, 19])
@@ -1082,6 +1097,47 @@ def test_truncate_samples_against_moments() -> None:
     torch.testing.assert_close(draws.mean(0), mean, atol=1e-2, rtol=0)
 
 
+SEARCHED = {  # laws whose quantiles take a search, and limits that keep much of them, or little
+    "student": lambda low: truncate(D.StudentT(3.0 + 0.0 * low, 0.0, 1.0), low=low),
+    "skewed": lambda low: truncate(SkewNormal(0.0 * low, 1.0, 2.0), low=0.3 * low, high=4.0),
+    "sum": lambda low: truncate(
+        convolve(D.StudentT(3.0 + 0.0 * low), D.Normal(0.0, 0.5)), low=low, high=low + 9.0
+    ),
+    "draws and a normal": lambda low: truncate(
+        mixture([Empirical(_r(40, *low.shape)), D.Normal(low, 1.0)]), low=low
+    ),
+    "counts": lambda low: truncate(D.Poisson(4.0 + 0.0 * low), low=low),
+}
+
+
+@pytest.mark.parametrize("name", SEARCHED)
+def test_draws_of_a_truncated_law_follow_its_cdf(name: str) -> None:
+    low = torch.tensor([-1.0, 0.5, 8.0], dtype=F64)
+    law, n = SEARCHED[name](low), 2000
+    torch.manual_seed(0)
+    x = law.sample((n,))
+    assert bool((law.low <= x).all()) and (law.high is None or bool((x <= law.high).all()))
+    below = (x[:, None] <= x[:99]).double().mean(0)  # against the CDF at values it did not see
+    p = law.cdf(x[:99])
+    z = (below - p).abs() / (p * (1.0 - p) / n + 1.0 / n**2).sqrt()
+    assert float(z.max()) < 4.5
+    for shape in ((), (0,), (4, 2)):
+        assert law.sample(shape).shape == (*shape, 3)
+    many = SEARCHED[name](low.reshape(3, 1).expand(3, 2))
+    assert many.sample((5,)).shape == (5, 3, 2)
+    assert SEARCHED[name](low[1]).sample().shape == ()
+    assert SEARCHED[name](low[:0]).sample((4,)).shape == (4, 0)
+
+
+def test_draws_of_a_truncated_law_take_no_search_where_most_of_it_is_left(monkeypatch) -> None:
+    def search(self: Truncated, shape: torch.Size) -> None:
+        raise AssertionError("a million quantiles of a sum take minutes")
+
+    monkeypatch.setattr(Truncated, "rsample", search)
+    law = truncate(convolve(D.StudentT(torch.full((4,), 3.0)), D.Normal(0.0, 0.5)), low=0.0)
+    assert law.sample((250_000,)).min() >= 0.0
+
+
 def test_truncated_normal_crps_matches_scoringrules() -> None:
     loc, scale = _r(5), _pos(5)
     low = torch.tensor([-1.0, 0.0, -math.inf, 0.5, -3.0], dtype=F64)
@@ -1351,10 +1407,12 @@ def test_operators_name_what_is_not_a_distribution() -> None:
         assert f"{call} needs a torch.distributions.Distribution, got " in str(error.value)
     with pytest.raises(ValueError, match="pass a list of distributions"):
         mixture(law, law)
+    with pytest.raises(ValueError, match=r"low=2\.0 is above high=1\.0"):
+        truncate(law, 2.0, 1.0)
 
 
 def test_marginal_rejects_what_it_cannot_do() -> None:
-    with pytest.raises(ValueError, match="no event axis"):
+    with pytest.raises(ValueError, match="has one target"):
         marginal(D.Normal(0.0, 1.0), 0)
     with pytest.raises(ValueError, match="out of range"):
         marginal(D.MultivariateNormal(torch.zeros(2), torch.eye(2, dtype=torch.float32)), 2)

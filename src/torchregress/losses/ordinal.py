@@ -14,7 +14,7 @@ __all__ = ["CumulativeLinkLoss"]
 
 
 class CumulativeLinkLoss(BaseLoss):
-    r"""Ordinal regression through the exceedance probabilities :math:`P(y > k)`.
+    r"""Loss for ordered classes, through the probabilities :math:`P(y > k)` of lying above each.
 
     For classes :math:`y \in \{0, \dots, K-1\}` the network outputs :math:`K - 1` logits
     :math:`z_k`, and :math:`\sigma(z_k)` is the probability that the class exceeds :math:`k`:
@@ -27,6 +27,9 @@ class CumulativeLinkLoss(BaseLoss):
     Errors by several classes cost more than errors by one, which cross-entropy on class
     logits ignores. A head with one shared slope (``CORALHead``) keeps the exceedance
     probabilities in order; with free logits, :meth:`distribution` puts them in order.
+
+    Args:
+        reduction: ``"mean"``, ``"sum"`` or ``"none"``.
 
     Shapes:
         ``y_pred`` is ``[..., K - 1]`` and ``target`` ``[...]``, holding class indices.

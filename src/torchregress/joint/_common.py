@@ -7,13 +7,16 @@ import math
 import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Optional, Union
+from typing import Any, TypeVar
 
 import torch
 from torch import Tensor, nn
+from torch.overrides import TorchFunctionMode
+
+T = TypeVar("T")
 
 
-def target_index(dims: Union[int, Sequence[int]], event_dim: int) -> list[int]:
+def target_index(dims: int | Sequence[int], event_dim: int) -> list[int]:
     """Validate a target index (an int or distinct ints in ``[0, event_dim)``)."""
     out = [int(dims)] if isinstance(dims, int) else [int(i) for i in dims]
     if not out:
@@ -31,6 +34,28 @@ def sample_shape_of(sample_shape: Any) -> torch.Size:
     if isinstance(sample_shape, int):
         raise TypeError(f"sample_shape must be a tuple such as ({sample_shape},)")
     return torch.Size(sample_shape)
+
+
+class _CopiesGoTo(TorchFunctionMode):
+    """While it is active, ``copy.deepcopy`` puts the tensors that it copies on ``device``."""
+
+    def __init__(self, device: torch.device) -> None:
+        super().__init__()
+        self.device = device
+
+    def __torch_function__(
+        self, func: Any, types: Any, args: tuple[Any, ...] = (), kwargs: Any = None
+    ) -> Any:
+        copying = func is Tensor.__deepcopy__
+        out = args[0].detach() if copying else func(*args, **(kwargs or {}))
+        return out.to(self.device) if isinstance(out, Tensor) else out
+
+
+def copied_to(held: T, device: torch.device) -> T:
+    """A copy of any object with its tensors on ``device``, also those in the networks of a flow,
+    which are no leaves of its pytree."""
+    with _CopiesGoTo(device):
+        return copy.deepcopy(held)
 
 
 def flat_draws(y: Tensor) -> Tensor:
@@ -61,7 +86,7 @@ _GRAPH_MIN_BATCHES = 8  # full batches per epoch below which the step is not cap
 _RECENT = 8
 
 
-def _capture_step(step: Callable[[Tensor], None], idx: Tensor) -> Optional[Any]:
+def _capture_step(step: Callable[[Tensor], None], idx: Tensor) -> Any | None:
     """Capture ``step`` on a static copy of ``idx``; ``None`` when the step cannot be captured.
 
     The capture runs nothing, so the caller replays the graph once for this batch.
@@ -89,7 +114,7 @@ def train(
     lr: float,
     generator: torch.Generator,
     weight_decay: float = 0.0,
-    clip_norm: Optional[float] = None,
+    clip_norm: float | None = None,
     skip_nonfinite: bool = False,
     include_initial: bool = False,
     name: str = "model",
@@ -153,8 +178,8 @@ def train(
             nn.utils.clip_grad_norm_(params, clip_norm)
         opt.step()
 
-    graph: Optional[Any] = None
-    static_idx: Optional[Tensor] = None
+    graph: Any | None = None
+    static_idx: Tensor | None = None
     n_warm, stream = 0, None
 
     def step(idx: Tensor) -> None:

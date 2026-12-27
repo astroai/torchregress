@@ -17,10 +17,11 @@ import math
 import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from typing import Any, Optional, Union, cast
+from typing import Any, cast
 
 import numpy as np
 import torch
+from numpy.typing import ArrayLike
 from scipy.special import chdtri, gammaincinv, gammaln
 from torch import Tensor
 from torch.distributions import Distribution, MixtureSameFamily
@@ -33,8 +34,15 @@ from ..conformal._thresholds import Calibration, rank
 from ..distributions._special import _observed_terms
 from ..distributions._support import is_a
 from ..distributions.pytree import _draw, tree_map
-from ..utils.numerics import as_like, safe_cholesky, seeded, solve_root, to_tensor
-from ..utils.validation import alpha_levels
+from ..utils.numerics import (
+    as_like,
+    full_precision,
+    safe_cholesky,
+    seeded,
+    solve_root,
+    to_tensor,
+)
+from ..utils.validation import alpha_levels, refuse_missing
 from ._common import sample_shape_of
 from .predictive import (
     AffineJoint,
@@ -191,7 +199,7 @@ class ConformalScore(Shown, ABC):
         if not self.supports_mask:
             raise ValueError(f"{type(self).__name__} does not support missing-target masks")
 
-    def score(self, predictive: Distribution, y: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def score(self, predictive: Distribution, y: Tensor, mask: Tensor | None = None) -> Tensor:
         """Scores: ``y [n, d] -> [n]``, ``y [*S, n, d] -> [*S, n]``.
 
         Monte Carlo scores draw a fresh reference set on every call.
@@ -209,37 +217,35 @@ class ConformalScore(Shown, ABC):
 
     @abstractmethod
     def _evaluate(
-        self, predictive: JointPredictive, y: Tensor, mask: Optional[Tensor], state: _State
+        self, predictive: JointPredictive, y: Tensor, mask: Tensor | None, state: _State
     ) -> Tensor:
         """Scores of ``y`` given the prepared ``state``."""
 
-    def _closed_log_volume(
-        self, state: _State, threshold: Tensor, masked: bool
-    ) -> Optional[Tensor]:
+    def _closed_log_volume(self, state: _State, threshold: Tensor, masked: bool) -> Tensor | None:
         """Closed-form log-volume ``[n, L]`` of the region, if any."""
         return None
 
     def _closed_box(
         self, state: _State, threshold: Tensor, masked: bool
-    ) -> Optional[tuple[Tensor, Tensor]]:
+    ) -> tuple[Tensor, Tensor] | None:
         """Exact bounding box ``([n, L, d], [n, L, d])``, if any."""
         return None
 
 
 class DensityScore(ConformalScore):
-    r"""Negative log density, :math:`s(x, y) = -\log \hat p(y \mid x)` (DR-CP).
+    r"""Regions above one density level, the same for every row (DR-CP).
 
-    The region is a density level set
-    :math:`\{y : \hat p(y \mid x) \ge e^{-\hat t}\}`, the smallest-volume region
-    when the predictive is correct (Lei et al. 2018; Dheur et al. 2025).  With a
+    The score is the negative log density, :math:`s(x, y) = -\log \hat p(y \mid x)`, so the
+    region is :math:`\{y : \hat p(y \mid x) \ge e^{-\hat t}\}`: the smallest volume, on average
+    over the rows, if the prediction is correct (Lei et al. 2018; Dheur et al. 2025).  With a
     mask the score is the negative log density of the observed sub-vector, which
     needs a predictive with ``exact_marginals``.  That value depends on how many
     targets are observed (each one adds about 1.4 nats for a standard normal), so a
     region calibrated with a mask answers ``contains(y, mask=...)`` only: for a
     complete row without a mask, and for volumes, draws and boxes, calibrate on
-    complete rows.  The threshold is shared across
-    rows, so rows with a broad predictive get a low density level; for an
-    adaptive level use :class:`HPDScore`, which also says what the density of draws is.
+    complete rows.  A row with a broad prediction has less of its mass above the common
+    level, and so a lower coverage: :class:`HPDScore` gives every row the same mass, and
+    says what the density of draws is.
 
     Example:
         >>> import torch
@@ -263,13 +269,13 @@ class DensityScore(ConformalScore):
             )
 
     def _evaluate(
-        self, predictive: JointPredictive, y: Tensor, mask: Optional[Tensor], state: _State
+        self, predictive: JointPredictive, y: Tensor, mask: Tensor | None, state: _State
     ) -> Tensor:
         return -predictive.log_prob(y, mask)
 
 
 class HPDScore(ConformalScore):
-    r"""Highest-predictive-density level (HPD-split, C-HDR).
+    r"""Regions of highest density with the same mass in every row (HPD-split).
 
     .. math::
         s(x, y) = h(x, y) = P_{Y' \sim \hat p(\cdot \mid x)}
@@ -318,7 +324,7 @@ class HPDScore(ConformalScore):
         return {"ref": ref.T.sort(dim=1).values.contiguous()}  # [n, M]
 
     def _evaluate(
-        self, predictive: JointPredictive, y: Tensor, mask: Optional[Tensor], state: _State
+        self, predictive: JointPredictive, y: Tensor, mask: Tensor | None, state: _State
     ) -> Tensor:
         ref = state["ref"]
         lp = predictive.log_prob(y).reshape(-1, len(ref)).T.to(ref).contiguous()  # [n, S]
@@ -358,7 +364,7 @@ class LatentScore(ConformalScore):
             )
 
     def _evaluate(
-        self, predictive: JointPredictive, y: Tensor, mask: Optional[Tensor], state: _State
+        self, predictive: JointPredictive, y: Tensor, mask: Tensor | None, state: _State
     ) -> Tensor:
         return torch.linalg.vector_norm(predictive.to_latent(y), dim=-1)
 
@@ -412,7 +418,7 @@ class MahalanobisScore(ConformalScore):
         return {"mean": predictive.mean, "chol": safe_cholesky(cov)}
 
     def _evaluate(
-        self, predictive: JointPredictive, y: Tensor, mask: Optional[Tensor], state: _State
+        self, predictive: JointPredictive, y: Tensor, mask: Tensor | None, state: _State
     ) -> Tensor:
         resid, chol = y - state["mean"].to(y), state["chol"].to(y)
         if mask is None:
@@ -430,9 +436,7 @@ class MahalanobisScore(ConformalScore):
         r2 = as_like(_chi2_isf_from_neg_log(t, d), threshold)
         return r2.sqrt()
 
-    def _closed_log_volume(
-        self, state: _State, threshold: Tensor, masked: bool
-    ) -> Optional[Tensor]:
+    def _closed_log_volume(self, state: _State, threshold: Tensor, masked: bool) -> Tensor | None:
         d = int(state["mean"].shape[-1])
         r = self._radius(threshold, masked, d)
         log_ball = 0.5 * d * math.log(math.pi) - math.lgamma(0.5 * d + 1.0)
@@ -441,7 +445,7 @@ class MahalanobisScore(ConformalScore):
 
     def _closed_box(
         self, state: _State, threshold: Tensor, masked: bool
-    ) -> Optional[tuple[Tensor, Tensor]]:
+    ) -> tuple[Tensor, Tensor] | None:
         d = int(state["mean"].shape[-1])
         r = self._radius(threshold, masked, d).unsqueeze(-1)  # [n, L, 1]
         mean = state["mean"].to(r).unsqueeze(1)
@@ -497,7 +501,7 @@ class MaxResidualScore(ConformalScore):
         return {"mean": mean, "std": std}
 
     def _evaluate(
-        self, predictive: JointPredictive, y: Tensor, mask: Optional[Tensor], state: _State
+        self, predictive: JointPredictive, y: Tensor, mask: Tensor | None, state: _State
     ) -> Tensor:
         mean, std = state["mean"].to(y), state["std"].to(y)
         resid = (y - mean).abs()
@@ -508,16 +512,14 @@ class MaxResidualScore(ConformalScore):
             r = torch.where(mask, r, torch.zeros_like(r))
         return r.amax(dim=-1)
 
-    def _closed_log_volume(
-        self, state: _State, threshold: Tensor, masked: bool
-    ) -> Optional[Tensor]:
+    def _closed_log_volume(self, state: _State, threshold: Tensor, masked: bool) -> Tensor | None:
         log_std = state["std"].to(threshold).log().sum(-1, keepdim=True)  # [n, 1]
         d = int(state["std"].shape[-1])
         return d * (2.0 * threshold).log() + log_std
 
     def _closed_box(
         self, state: _State, threshold: Tensor, masked: bool
-    ) -> Optional[tuple[Tensor, Tensor]]:
+    ) -> tuple[Tensor, Tensor] | None:
         t = threshold.unsqueeze(-1)  # [n, L, 1]
         mean = state["mean"].to(t).unsqueeze(1)
         half = t * state["std"].to(t).unsqueeze(1)
@@ -598,21 +600,26 @@ class JointConformal(Shown):
 
     def __init__(
         self,
-        alpha: Union[float, Sequence[float]] = 0.1,
-        score: Optional[ConformalScore] = None,
+        alpha: float | Sequence[float] = 0.1,
+        score: ConformalScore | None = None,
     ) -> None:
         if not (score is None or isinstance(score, ConformalScore)):
             raise TypeError(f"score must be a ConformalScore, got {score!r}")
         self.alpha = alpha
         self.score = score
         self._alphas, self._scalar = alpha_levels(alpha)
-        self.threshold_: Optional[Tensor] = None
-        self.groups_: Optional[Tensor] = None
-        self._calibration: Optional[Calibration] = None
-        self._rows: tuple[Optional[Tensor], Optional[Tensor]] = (None, None)
+        self.threshold_: Tensor | None = None
+        self.groups_: Tensor | None = None
+        self._calibration: Calibration | None = None
+        self._rows: tuple[Tensor | None, Tensor | None] = (None, None)
 
     def _calibrate(
-        self, pred: JointPredictive, y: Tensor, *, mask: Optional[Tensor] = None, **kwargs: Any
+        self,
+        pred: JointPredictive,
+        y: ArrayLike,
+        *,
+        mask: ArrayLike | None = None,
+        **kwargs: Any,
     ) -> JointConformal:
         """The thresholds of :meth:`fit`, without its checks of the calibration rows."""
         score = self.score_ = self.score or default_score(pred, mask is not None)
@@ -623,6 +630,8 @@ class JointConformal(Shown):
         if mask is not None:
             score._require_mask(pred)
             mask = pred._check_mask(y, mask, density=False)
+        seen = torch.ones_like(y, dtype=torch.bool) if mask is None else mask
+        refuse_missing(f"{type(self).__name__}.fit", "y", y, seen)
         with torch.no_grad():
             scores = score._evaluate(pred, y, mask, score._prepare(pred))
         scores = _nan_as_inf(scores)  # a failed score counts as atypical (see JointRegion)
@@ -646,14 +655,14 @@ class JointConformal(Shown):
     def fit(
         self,
         pred: Distribution,
-        y: Tensor,
+        y: ArrayLike,
         *,
-        mask: Optional[Tensor] = None,
-        groups: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
-        x: Optional[Tensor] = None,
-        bandwidth: Optional[float] = None,
-        rows: Optional[Tensor] = None,
+        mask: ArrayLike | None = None,
+        groups: ArrayLike | None = None,
+        weights: ArrayLike | None = None,
+        x: ArrayLike | None = None,
+        bandwidth: float | None = None,
+        rows: ArrayLike | None = None,
     ) -> JointConformal:
         """Calibrate on held-out rows.
 
@@ -692,13 +701,14 @@ class JointConformal(Shown):
         self._rows = (keys, ids)
         return self
 
+    @full_precision
     def __call__(
         self,
         pred: Distribution,
         *,
-        groups: Optional[Tensor] = None,
-        test_weights: Union[Tensor, float, None] = None,
-        x: Optional[Tensor] = None,
+        groups: ArrayLike | None = None,
+        test_weights: ArrayLike | None = None,
+        x: ArrayLike | None = None,
     ) -> Distribution:
         """The predictions of new rows, carrying their calibrated regions.
 
@@ -732,13 +742,14 @@ class JointConformal(Shown):
         )
         return region
 
+    @full_precision
     def region(
         self,
         pred: Distribution,
         *,
-        groups: Optional[Tensor] = None,
-        test_weights: Union[Tensor, float, None] = None,
-        x: Optional[Tensor] = None,
+        groups: ArrayLike | None = None,
+        test_weights: ArrayLike | None = None,
+        x: ArrayLike | None = None,
     ) -> JointRegion:
         """The regions themselves, for volumes, draws and bounding boxes. Takes the arguments of
         the call; a row left with too little calibration weight gets an infinite threshold."""
@@ -786,7 +797,7 @@ class _SpreadLatent(JointPredictive):
         pick = torch.randint(len(widths), (*shape[:-1], 1), device=z.device)
         return self.base.from_latent(widths[pick] * z)
 
-    def log_prob(self, value: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def log_prob(self, value: Tensor, mask: Tensor | None = None) -> Tensor:
         r2 = self.base.to_latent(value).square().sum(-1, keepdim=True)
         widths = r2.new_tensor(_WIDTHS)
         log_ratio = 0.5 * r2 * (1 - widths**-2) - self.event_dim * widths.log()
@@ -867,7 +878,7 @@ class JointRegion:
         self,
         predictive: JointPredictive,
         score: ConformalScore,
-        alpha: Union[float, Sequence[float]],
+        alpha: float | Sequence[float],
         threshold: Tensor,
         state: _State,
         masked: bool,
@@ -880,7 +891,7 @@ class JointRegion:
         self._state = state
         self._masked = masked
         self._scalar = scalar
-        self.mask_region: Optional[JointRegion] = None
+        self.mask_region: JointRegion | None = None
 
     @property
     def n_levels(self) -> int:
@@ -894,7 +905,7 @@ class JointRegion:
     def _squeeze(self, out: Tensor, axis: int) -> Tensor:
         return out.select(axis, 0) if self._scalar else out
 
-    def _level(self, level: Optional[int]) -> int:
+    def _level(self, level: int | None) -> int:
         if level is None:
             if self.n_levels != 1:
                 raise ValueError("several levels: pass level= (an index into alpha)")
@@ -903,7 +914,7 @@ class JointRegion:
             raise ValueError(f"level must be in [0, {self.n_levels}), got {level}")
         return level
 
-    def _scores(self, y: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def _scores(self, y: Tensor, mask: Tensor | None = None) -> Tensor:
         if self._masked and mask is None:
             mask = torch.ones(
                 self.predictive.batch_size,
@@ -942,7 +953,7 @@ class JointRegion:
         s = self._scores(y)
         return s.unsqueeze(-1) <= self.threshold.to(s)
 
-    def contains(self, y: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def contains(self, y: ArrayLike, mask: ArrayLike | None = None) -> Tensor:
         """Membership: ``y [n, d] -> [n, L]``, ``[*S, n, d] -> [*S, n, L]``.
 
         The level axis ``L`` is dropped for a scalar ``alpha``.
@@ -991,6 +1002,9 @@ class JointRegion:
 
         ``+inf`` for an infinite threshold; ``-inf`` (standard error ``nan``) when no draw
         falls inside.
+
+        Args:
+            n_samples: Number of draws :math:`K` per row, where there is no closed form.
         """
         self._require_complete_rows("log_volume()")
         t = self.threshold
@@ -1025,7 +1039,7 @@ class JointRegion:
         self,
         sample_shape: _size = torch.Size(),
         *,
-        level: Optional[int] = None,
+        level: int | None = None,
         max_rounds: int = 50,
     ) -> Tensor:
         """Draws ``[*sample_shape, n, d]`` from the predictive restricted to the region.
@@ -1047,8 +1061,8 @@ class JointRegion:
         n_samples = shape.numel()
         lvl = self._level(level)
         n, d = self.predictive.batch_size, self.predictive.event_dim
-        out: Optional[Tensor] = None
-        count: Optional[Tensor] = None
+        out: Tensor | None = None
+        count: Tensor | None = None
         for _ in range(max_rounds):
             draws, inside = self._propose(2 * n_samples, lvl)  # [B, n, d], [B, n]
             if out is None or count is None:
@@ -1123,6 +1137,9 @@ class JointRegion:
         these.  The box is never too large.  It is 0.3% too small for an ellipsoid in five
         dimensions, and 1.3% in 16.  The search has a random stream of its own, so a region
         always gets the same box.  ``-inf``/``+inf`` for an infinite threshold.
+
+        Args:
+            n_samples: Draws per row from which the search starts.
         """
         self._require_complete_rows("bounding_box()")
         closed = self.score._closed_box(self._state, self.threshold, self._masked)
@@ -1180,9 +1197,9 @@ class _CrossScore(ConformalScore):
         self._sorted = [s.sort().values.contiguous() for s in fold_scores]
 
     def _evaluate(
-        self, predictive: JointPredictive, y: Tensor, mask: Optional[Tensor], state: _State
+        self, predictive: JointPredictive, y: Tensor, mask: Tensor | None, state: _State
     ) -> Tensor:
-        rank: Optional[Tensor] = None
+        rank: Tensor | None = None
         for base, pred, fold_state, ref in zip(
             self.bases, self.fold_predictives, self._fold_states, self._sorted
         ):
@@ -1266,8 +1283,8 @@ class CrossConformalRegion(JointRegion):
     def __init__(
         self,
         predictive: Distribution,
-        score: Union[ConformalScore, Sequence[ConformalScore]],
-        alpha: Union[float, Sequence[float]],
+        score: ConformalScore | Sequence[ConformalScore],
+        alpha: float | Sequence[float],
         fold_predictives: Sequence[Distribution],
         fold_scores: Sequence[Tensor],
         *,

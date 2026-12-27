@@ -21,14 +21,16 @@ from __future__ import annotations
 
 import copy
 import math
-from typing import Any, Optional, Union
+from typing import Any
 
 import numpy as np
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import MultivariateNormal, Normal, StudentT
 
 from ..conformal._crossfit import fold_ids
+from ..distributions._support import student_t
 from ..utils.numerics import as_float, to_f64, to_tensor
 
 
@@ -53,7 +55,7 @@ def _splines(z: Tensor) -> Tensor:
 
 
 def _rows(
-    y: Tensor, t: Tensor, z: Tensor, *, several: bool = False
+    y: ArrayLike, t: ArrayLike, z: ArrayLike, *, several: bool = False
 ) -> tuple[Tensor, Tensor, np.ndarray]:
     """Outcome ``[n]`` in float64, input of interest ``[n]``, and the confounders as an array. With
     ``several`` the first two may be ``[n, R]`` and ``[n, T]``."""
@@ -79,7 +81,7 @@ def _out_of_fold(
     target: Tensor,
     folds: np.ndarray,
     *,
-    train: Optional[np.ndarray] = None,
+    train: np.ndarray | None = None,
     method: str = "predict",
 ) -> Tensor:
     """``model.<method>(z)`` ``[n, C]``, each fold by a copy fitted on the other folds (on the
@@ -99,14 +101,14 @@ def _out_of_fold(
 
 
 def partially_linear_effect(
-    y: Tensor,
-    t: Tensor,
-    z: Tensor,
+    y: ArrayLike,
+    t: ArrayLike,
+    z: ArrayLike,
     *,
     model: Any = None,
-    folds: Union[int, Tensor, None] = None,
-    blocks: Optional[Tensor] = None,
-) -> Union[Normal, StudentT, MultivariateNormal]:
+    folds: int | ArrayLike | None = None,
+    blocks: ArrayLike | None = None,
+) -> Normal | StudentT | MultivariateNormal:
     r"""Effect :math:`\theta` of ``t`` in :math:`y = \theta\, t + g(z) + \varepsilon`.
 
     With the residuals :math:`u = y - \hat{\mathbb E}[y \mid z]` and :math:`v = t -
@@ -226,7 +228,9 @@ def partially_linear_effect(
     if not total > 1e-8 * spread:
         raise ValueError("t is a function of z, so its effect cannot be told apart")
     theta, scale = theta.to(like), scale.to(like).clamp_min(tiny)
-    return StudentT(free.to(like), theta, scale) if model is None else Normal(theta, scale)
+    if model is not None:
+        return Normal(theta, scale, validate_args=False)
+    return student_t(free.to(like), theta, scale)
 
 
 def _column(w: Tensor) -> Tensor:
@@ -239,9 +243,9 @@ def _effects(
     t: Tensor,
     confounders: np.ndarray,
     model: Any,
-    folds: Union[int, Tensor, None],
-    blocks: Optional[Tensor],
-) -> Union[Normal, MultivariateNormal]:
+    folds: int | ArrayLike | None,
+    blocks: ArrayLike | None,
+) -> Normal | MultivariateNormal:
     """:func:`partially_linear_effect` of several inputs, or with blocks of dependent rows."""
     who = "partially_linear_effect"
     many, one = len(y), t.dim() == 1
@@ -283,21 +287,21 @@ def _effects(
     if y.dim() == 1:
         theta, half = theta.squeeze(0), half.squeeze(0)
     if one:
-        scale = half.square().sum((-2, -1)).sqrt().to(like)
-        return Normal(theta.squeeze(-1).to(like), scale.clamp_min(torch.finfo(like.dtype).tiny))
+        scale = half.square().sum((-2, -1)).sqrt().to(like).clamp_min(torch.finfo(like.dtype).tiny)
+        return Normal(theta.squeeze(-1).to(like), scale, validate_args=False)
     lower = torch.linalg.qr(half.mT, mode="r").R.mT
     sign = lower.diagonal(dim1=-2, dim2=-1).sign()
     lower = lower * sign.where(sign != 0, 1.0).unsqueeze(-2)
-    return MultivariateNormal(theta.to(like), scale_tril=lower.to(like))
+    return MultivariateNormal(theta.to(like), scale_tril=lower.to(like), validate_args=False)
 
 
 def null_outcomes(
-    y: Tensor,
-    z: Tensor,
+    y: ArrayLike,
+    z: ArrayLike,
     *,
     model: Any,
-    folds: Union[int, Tensor] = 5,
-    blocks: Optional[Tensor] = None,
+    folds: int | ArrayLike = 5,
+    blocks: ArrayLike | None = None,
     draws: int = 199,
     seed: int = 0,
 ) -> Tensor:
@@ -386,7 +390,7 @@ def null_outcomes(
     return (known + weight.to(y)[block.to(y.device)] * (y.unsqueeze(-1) - known)).to(like)
 
 
-def _whole_blocks(folds: Union[int, Tensor], block: Tensor, told: bool, who: str) -> Tensor:
+def _whole_blocks(folds: int | ArrayLike, block: Tensor, told: bool, who: str) -> Tensor:
     """One fold per row, the same for all rows of a block."""
     if isinstance(folds, int):  # whole blocks are dealt to the folds
         return fold_ids(folds, int(block.max()) + 1, who)[block]
@@ -406,13 +410,13 @@ def _residual(model: Any, z: np.ndarray, target: Tensor, folds: np.ndarray) -> T
 
 
 def doubly_robust_scores(
-    y: Tensor,
-    t: Tensor,
-    z: Tensor,
+    y: ArrayLike,
+    t: ArrayLike,
+    z: ArrayLike,
     *,
     outcome_model: Any,
     propensity_model: Any,
-    folds: Union[int, Tensor] = 5,
+    folds: int | ArrayLike = 5,
     min_propensity: float = 0.01,
 ) -> dict[str, Tensor]:
     r"""One value per row and treatment whose mean is the outcome under that treatment.

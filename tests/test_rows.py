@@ -1,12 +1,13 @@
 """Rows stand for themselves. Their order does not matter, a masked one counts as if it were not
-there, one of weight 2 as two rows, and a missing target gives NaN, as no rows do. One
-prediction, such as the training targets as draws, scores the targets of any number of rows."""
+there, one of weight 2 as two rows, and a missing target gives NaN, as no rows do; a fit refuses
+both. One prediction, such as the training targets as draws, scores the targets of any number of
+rows."""
 
 from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from typing import Any, Union
+from typing import Any
 
 import pytest
 import torch
@@ -15,9 +16,12 @@ from torch.distributions import Distribution, MultivariateNormal
 from torch.utils._pytree import tree_leaves
 
 import torchregress.metrics as metrics
-from tests.cases import STEPS, rows
+from tests.cases import CALIBRATION, STEPS, rows
+from tests.test_save import FITTED
+from tests.test_save import Y as PAIRS
 from tests.test_units import LAWS, LEVELS, LOC, SCALE, TARGETS, N, Y, Z
 from torchregress.distributions import Empirical, mixture, tree_map
+from torchregress.distributions._support import unchecked
 
 SCORES: dict[str, Callable[..., Tensor]] = {
     "nll": metrics.nll,
@@ -32,13 +36,13 @@ SCORES: dict[str, Callable[..., Tensor]] = {
 BY_ROW = set(SCORES) - {"calibration_error", "hpd_coverage"}
 HEAVY = ("SkewT", "mixture of heavy tails", "known noise, heavy tails", "limited")
 # Draws have no density, and Dawid and Sebastiani's score needs a finite variance.
-NOT_DEFINED = {("nll", "draws"), ("hpd_coverage", "draws")} | {
-    ("dawid_sebastiani", law) for law in HEAVY
-}
+NOT_DEFINED = {
+    (name, law) for name in ("nll", "hpd_coverage") for law in ("draws", "weighted draws")
+} | {("dawid_sebastiani", law) for law in HEAVY}
 MASSES = ("counts", "limited", "often zero")
-# Random numbers by row: the PIT of a value with a probability, and draws where the level of a
-# density has no closed form.
-RANDOM = {("calibration_error", law) for law in MASSES} | {
+# Random numbers by row: the PIT of a value with a probability, or among draws, and draws where the
+# level of a density has no closed form.
+RANDOM = {("calibration_error", law) for law in (*MASSES, "weighted draws")} | {
     ("hpd_coverage", law) for law in LAWS if law not in ("Normal", "histogram")
 }
 
@@ -48,7 +52,7 @@ def _law(name: str) -> tuple[Distribution, Tensor]:
     return LAWS[name](one, LOC, SCALE, Z, LEVELS), TARGETS.get(name, torch.clone)(Y)
 
 
-def _rows(law: Distribution, index: Union[Tensor, int]) -> Distribution:
+def _rows(law: Distribution, index: Tensor | int) -> Distribution:
     if isinstance(law, Empirical):
         return Empirical(law.samples[:, index])
     return tree_map(lambda t: t[index] if t.dim() and len(t) == N else t, law)
@@ -88,6 +92,32 @@ def test_no_rows_are_no_score(law: str) -> None:
 def test_a_fit_needs_rows(name: str) -> None:
     with pytest.raises(ValueError, match="rows|at least one"):
         STEPS[name].fit(*rows(0, 0))
+
+
+# The two learn from the other targets; a flow and the steps for new inputs see none.
+GAPS = {"DensityWeights", "JointRegressor"}
+NO_TARGETS = {"FlowDistribution", *(name for name in STEPS if name.startswith("LabelShift"))}
+
+
+@pytest.mark.parametrize("name", sorted({*STEPS, *FITTED} - GAPS - NO_TARGETS))
+def test_a_fit_refuses_a_missing_target(name: str) -> None:
+    with pytest.raises(ValueError, match="(?i)nan|finite|missing"):
+        if name in STEPS:
+            x, y = CALIBRATION
+            STEPS[name].fit(x, torch.where(torch.arange(len(y)) == 3, math.nan, y))
+        else:
+            (fit, ask), holes = FITTED[name], PAIRS.clone()
+            holes[3, 0] = math.nan
+            ask(fit(holes))
+
+
+@pytest.mark.parametrize("name", sorted(set(STEPS) - {"JointConformal"}))
+def test_a_fit_refuses_a_prediction_that_is_nan(name: str) -> None:
+    """As one of a network that diverged on some input. (Such a row is the most unusual one for the
+    regions of several targets.)"""
+    x, y = CALIBRATION
+    with unchecked(), pytest.raises(ValueError, match="NaN|finite"):
+        STEPS[name].fit(torch.where(torch.arange(len(y)) == 3, math.nan, x), y)
 
 
 @pytest.mark.parametrize("name", sorted(set(STEPS) - {"ScaleRecalibrator"}))

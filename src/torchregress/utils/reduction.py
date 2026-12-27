@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 import torch
 from torch import Tensor
 
 from .numerics import as_like, to_tensor
+
+
+def _check_rows(t: Tensor, values: Tensor, name: str) -> None:
+    """Refuse ``t`` if its leading axes are not those of ``values``. An axis of size one stands
+    for all rows only where ``t`` has no more axes than ``values``: ``[1, N]`` is no ``[N]``."""
+    one = 1 if t.dim() <= values.dim() else None
+    if any(m not in (n, one) for m, n in zip(t.shape, values.shape)):
+        raise ValueError(
+            f"{name} shape {tuple(t.shape)} does not fit values of shape {tuple(values.shape)}"
+        )
 
 
 def align(t: Any, values: Tensor, name: str) -> Tensor:
@@ -17,16 +27,11 @@ def align(t: Any, values: Tensor, name: str) -> Tensor:
     have are collapsed: a mask holds where all its entries do, weights are averaged.
     """
     t = to_tensor(t, device=values.device)
+    _check_rows(t, values, name)
     if t.dim() > values.dim():
         t = t.flatten(values.dim())
         t = t.all(-1) if t.dtype == torch.bool else t.mean(-1)
-    t = t.reshape(t.shape + (1,) * (values.dim() - t.dim()))
-    try:
-        return t.expand(values.shape)
-    except RuntimeError:
-        raise ValueError(
-            f"{name} shape {tuple(t.shape)} does not fit values of shape {tuple(values.shape)}"
-        ) from None
+    return t.reshape(t.shape + (1,) * (values.dim() - t.dim())).expand(values.shape)
 
 
 def effective_weights(values: Tensor, mask: Any = None, weights: Any = None) -> Tensor:
@@ -39,16 +44,20 @@ def effective_weights(values: Tensor, mask: Any = None, weights: Any = None) -> 
     return eff
 
 
-def by_row(rows: Tensor, mask: Any, weights: Any) -> tuple[Optional[Tensor], Optional[Tensor]]:
+def by_row(rows: Tensor, mask: Any, weights: Any) -> tuple[Tensor | None, Tensor | None]:
     """``mask`` and ``weights`` for ``rows``, one value per row of targets: a row counts if one of
     its targets is observed, and its weight is the mean of those of its observed targets."""
     axes = rows.dim()
     mask = None if mask is None else to_tensor(mask, torch.bool, rows.device)
     weights = None if weights is None else as_like(weights, rows)
     if weights is not None and weights.dim() > axes:
+        _check_rows(weights, rows, "weights")
+        if mask is not None and mask.dim() == weights.dim() and weights.shape[axes:].numel() == 1:
+            weights = weights.expand(weights.shape[:axes] + mask.shape[axes:])  # one per row
         total, count = (effective_weights(weights, mask, w) for w in (weights, None))
         weights = total.flatten(axes).sum(-1) / count.flatten(axes).sum(-1).clamp_min(1.0)
     if mask is not None and mask.dim() > axes:
+        _check_rows(mask, rows, "mask")
         mask = mask.flatten(axes).any(-1)
     return mask, weights
 

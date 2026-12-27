@@ -12,27 +12,28 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from typing import Optional, Union
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import Distribution, Independent, Normal
 
 from torchregress.distributions._support import is_a, log_density
 from torchregress.distributions.operators import _alike, _per_row
 from torchregress.distributions.pytree import _expanded, _lean, _map_params, _reference_tensor
-from torchregress.utils.numerics import as_like, row_blocks, to_f64
+from torchregress.utils.numerics import as_like, full_precision, row_blocks, to_f64
 from torchregress.utils.quadratic import simplex_program
 
 __all__ = ["stacking_weights"]
 
 
+@full_precision
 def stacking_weights(
-    components: Union[Distribution, Sequence[Distribution]],
-    y: Tensor,
+    components: Distribution | Sequence[Distribution],
+    y: ArrayLike,
     *,
     score: str = "log",
-    dim: Optional[int] = None,
+    dim: int | None = None,
     n_samples: int = 1000,
     max_iter: int = 1000,
     tol: float = 1e-10,
@@ -127,7 +128,7 @@ def stacking_weights(
 
 
 def _members(
-    components: Union[Distribution, Sequence[Distribution]], dim: Optional[int]
+    components: Distribution | Sequence[Distribution], dim: int | None
 ) -> list[Distribution]:
     if not isinstance(components, Distribution):
         if dim is not None:

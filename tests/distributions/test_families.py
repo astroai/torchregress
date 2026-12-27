@@ -137,6 +137,28 @@ def test_both_tails_of_the_skewed_families_are_accurate(alpha, df) -> None:
             assert got == pytest.approx(want, rel=2e-6, abs=2e-5)
 
 
+def test_derivatives_of_the_skewed_tails() -> None:
+    """Also the second ones, and those of ``torch.func``."""
+    z = torch.tensor([-6.0, -1.3, -0.4, 0.3, 2.1, 5.0], dtype=F64)
+    alpha = torch.tensor([3.0, -2.0, 0.0, 0.7, -5.0, 1.0], dtype=F64)
+    df = torch.tensor([1.3, 2.0, 30.0, 4.0, 2.7, 9.0], dtype=F64)
+    zero, one = torch.zeros(6, dtype=F64), torch.ones(6, dtype=F64)
+    for args in ((z, alpha), (z, alpha, df)):
+        for upper in (False, True):
+
+            def tail(z: torch.Tensor, alpha: torch.Tensor, *df: torch.Tensor) -> torch.Tensor:
+                law = SkewT if df else SkewNormal
+                return law(zero, one, alpha, *df, validate_args=False)._log_tail(z, upper)
+
+            leaves = [t.clone().requires_grad_() for t in args]
+            assert torch.autograd.gradcheck(tail, leaves)
+            assert torch.autograd.gradgradcheck(tail, leaves, atol=1e-4)
+            slopes = torch.autograd.grad(tail(*leaves).sum(), leaves)
+            plain = torch.func.grad(lambda *a: tail(*a).sum(), argnums=tuple(range(len(args))))
+            for got, want in zip(slopes, plain(*args), strict=True):
+                torch.testing.assert_close(got, want, rtol=1e-9, atol=1e-12)
+
+
 def test_moments_of_a_skew_t_without_finite_ones() -> None:
     df = torch.tensor([0.8, 1.0, 1.5, 2.0, 2.5, 5.0], dtype=torch.float64)
     for alpha in (0.0, 1.0, -3.0):

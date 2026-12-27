@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from typing import Any, Optional, Union
+from typing import Any
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 
 from ..utils.numerics import row_blocks, to_tensor, traced, work_dtype
@@ -37,11 +38,11 @@ def rows_needed(alpha: float) -> int:
 
 
 def finite_sample_quantile(
-    scores: Tensor,
+    scores: ArrayLike,
     alpha: float,
     *,
-    weights: Optional[Tensor] = None,
-    test_weights: Union[Tensor, float, None] = None,
+    weights: ArrayLike | None = None,
+    test_weights: ArrayLike | None = None,
 ) -> Tensor:
     r"""The threshold of split conformal prediction, for a score of your own.
 
@@ -155,7 +156,7 @@ class _LocalWeights:
     """
 
     def __init__(
-        self, x: Tensor, bandwidth: Optional[float], n: int, who: str, *, size: int, alpha: float
+        self, x: Tensor, bandwidth: float | None, n: int, who: str, *, size: int, alpha: float
     ) -> None:
         x = self._features(x, n, who)
         if bandwidth is None:
@@ -207,7 +208,7 @@ class Calibration:
         groups: Any = None,
         weights: Any = None,
         x: Any = None,
-        bandwidth: Optional[float] = None,
+        bandwidth: float | None = None,
     ) -> None:
         n = scores.shape[0]
         if not n:
@@ -216,8 +217,8 @@ class Calibration:
         self.alphas = tuple(alphas)
         self.who = who
         self.weights = None if weights is None else self._weights(weights, n, "weights")
-        self.group_ids: Optional[Tensor] = None
-        self.group: Optional[Tensor] = None
+        self.group_ids: Tensor | None = None
+        self.group: Tensor | None = None
         if groups is not None:
             self.group_ids, self.group = torch.unique(self._groups(groups, n), return_inverse=True)
         if bandwidth is not None and x is None:

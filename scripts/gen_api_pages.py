@@ -119,6 +119,12 @@ def _index() -> str:
         "# API reference\n",
         "One entry per public name: its signature, what it computes, its arguments and an example "
         "that the tests run. The definitions are collected in [Math](../math/index.md).\n",
+        "Two names in the signatures say what you can pass:\n",
+        "- `ArrayLike`: a tensor, a NumPy array, a list, a number, or a pandas or polars column or "
+        "frame. Results are tensors on the device of the prediction.",
+        "- `Distribution`: any "
+        "[`torch.distributions`](https://pytorch.org/docs/stable/distributions.html) object, such "
+        "as what `loss.distribution(...)` or an operator returns.\n",
         "| Package | What it holds | Names |",
         "|:--|:--|--:|",
     ]

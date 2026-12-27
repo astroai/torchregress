@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
 import torch
 from torch import Tensor
 
@@ -21,7 +19,7 @@ def box_program(
     upper: Tensor,
     x0: Tensor,
     *,
-    total: Optional[Tensor] = None,
+    total: Tensor | None = None,
     tol: float = 1e-12,
 ) -> Tensor:
     r"""``min x' H x / 2 + c' x`` with ``lower <= x <= upper`` and, if ``total`` is given,

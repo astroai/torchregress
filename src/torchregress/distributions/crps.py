@@ -13,7 +13,8 @@ estimator).
 from __future__ import annotations
 
 import math
-from typing import Any, Callable, Optional, cast
+from collections.abc import Callable
+from typing import Any, cast
 
 import torch
 from torch import Tensor
@@ -42,15 +43,16 @@ from ._support import (
     log_density,
     ours,
     plain,
+    student_t,
     undo,
 )
 from ._univariate import _cdf
-from .empirical import Empirical, _LinearCDF
+from .empirical import Empirical, _LinearCDF, half_apart, together, weighted_draws
 
 _INV_SQRT_PI = 1.0 / math.sqrt(math.pi)
 _INV_SQRT_2PI = 1.0 / math.sqrt(2.0 * math.pi)
 
-_CRPSFn = Callable[[Any, Tensor], Optional[Tensor]]
+_CRPSFn = Callable[[Any, Tensor], Tensor | None]
 _REGISTRY: dict[type, _CRPSFn] = {}
 
 
@@ -65,7 +67,7 @@ def closed_form(cls: type) -> Callable[[_CRPSFn], _CRPSFn]:
     return decorator
 
 
-def exact_crps(dist: Distribution, y: Tensor) -> Optional[Tensor]:
+def exact_crps(dist: Distribution, y: Tensor) -> Tensor | None:
     """CRPS of ``dist`` at ``y`` by a closed form or a quadrature of the CDF, or ``None`` without a
     CDF. It is infinite where ``y`` is."""
     score, finite = None, y.isfinite()
@@ -73,6 +75,9 @@ def exact_crps(dist: Distribution, y: Tensor) -> Optional[Tensor]:
     try:
         dist = plain(dist)
         law = law_of(type(dist))
+        if law is not Empirical and (found := weighted_draws(dist)) is not None:
+            x, p = together(found)
+            score = mean_distance(x, at, p=p) - half_apart(found)[0]
         for cls in law.__mro__ if ours(law) else ():
             if cls in _REGISTRY and score is None:
                 score = _REGISTRY[cls](dist, at)
@@ -94,12 +99,20 @@ def beside(draws: Tensor, y: Tensor) -> Tensor:
     return draws.reshape(draws.shape[:1] + (1,) * more + draws.shape[1:])
 
 
-def mean_distance(draws: Tensor, y: Tensor, size: Callable[[Tensor], Tensor] = torch.abs) -> Tensor:
-    """``E|X - y|`` over ``draws [S, *shape]``, in blocks of them: one prediction for many targets
-    has more pairs than draws. ``size`` is that of a difference."""
+def mean_distance(
+    draws: Tensor,
+    y: Tensor,
+    size: Callable[[Tensor], Tensor] = torch.abs,
+    p: Tensor | None = None,
+) -> Tensor:
+    """``E|X - y|`` over ``draws [S, *shape]``, with the probabilities ``p``, in blocks of them: one
+    prediction for many targets has more pairs than draws. ``size`` is that of a difference."""
     x = beside(draws, y)
     blocks = row_blocks(len(x), max(x[:1].numel(), y.numel()))
-    return cast(Tensor, sum(size(x[b] - y).sum(0) for b in blocks)) / len(x)
+    if p is None:
+        return cast(Tensor, sum(size(x[b] - y).sum(0) for b in blocks)) / len(x)
+    p = beside(p, y)
+    return cast(Tensor, sum((p[b] * size(x[b] - y)).sum(0) for b in blocks))
 
 
 def half_difference(d: Empirical) -> Tensor:
@@ -190,8 +203,8 @@ def _crps_student_t(d: Any, y: Tensor) -> Tensor:
 
 
 @closed_form(Cauchy)
-def _crps_cauchy(d: Any, y: Tensor) -> Optional[Tensor]:
-    return _crps_student_t(StudentT(1.0, d.loc, d.scale, validate_args=False), y)
+def _crps_cauchy(d: Any, y: Tensor) -> Tensor | None:
+    return _crps_student_t(student_t(1.0, d.loc, d.scale), y)
 
 
 def _a_term(m: Tensor, s: Tensor) -> Tensor:
@@ -203,35 +216,36 @@ def _a_term(m: Tensor, s: Tensor) -> Tensor:
 
 
 @closed_form(MixtureSameFamily)
-def _crps_mixture(d: Any, y: Tensor) -> Optional[Tensor]:
+def _crps_mixture(d: Any, y: Tensor) -> Tensor | None:
     comp = d.component_distribution
     w = d.mixture_distribution.probs  # [..., K]
     if isinstance(comp, Categorical):
-        return _crps_categorical(Categorical(probs=(w.unsqueeze(-1) * comp.probs).sum(-2)), y)
+        probs = (w.unsqueeze(-1) * comp.probs).sum(-2)
+        return _crps_categorical(Categorical(probs=probs, validate_args=False), y)
     if type(comp) is not Normal:
-        from .operators import _components, _crps_with_draws, _crps_with_noise
+        from .operators import _crps_with_noise
 
-        if type(comp) is Empirical:
-            parts, _ = cast(Any, _components(d))
-            return _crps_with_draws(d, parts, w, y)
         return _crps_with_noise(d, y)
-    if w.shape[-1] > 50:  # more pairs than nodes
+    k = w.shape[-1]
+    if k > 128:  # more pairs than components at the nodes of an integral
         return None
     mu, sd = comp.loc, comp.scale
-    t1 = (w * _a_term(y.unsqueeze(-1) - mu, sd)).sum(-1)
-    dm = mu.unsqueeze(-1) - mu.unsqueeze(-2)
-    ds = torch.sqrt(sd.unsqueeze(-1).square() + sd.unsqueeze(-2).square())
-    t2 = (w.unsqueeze(-1) * w.unsqueeze(-2) * _a_term(dm, ds)).sum((-1, -2))
-    return t1 - 0.5 * t2
+    score = (w * (_a_term(y.unsqueeze(-1) - mu, sd) - w * sd * _INV_SQRT_PI)).sum(-1)
+    first, other = torch.triu_indices(k, k, 1, device=w.device)
+    for b in row_blocks(len(first), w[..., 0].numel()):
+        i, j = first[b], other[b]
+        apart = _a_term(mu[..., i] - mu[..., j], (sd[..., i].square() + sd[..., j].square()).sqrt())
+        score = score - (w[..., i] * w[..., j] * apart).sum(-1)
+    return score
 
 
 @closed_form(Independent)
-def _crps_independent(d: Any, y: Tensor) -> Optional[Tensor]:
+def _crps_independent(d: Any, y: Tensor) -> Tensor | None:
     return exact_crps(d.base_dist, y)
 
 
 @closed_form(TransformedDistribution)
-def _crps_affine(d: Any, y: Tensor) -> Optional[Tensor]:
+def _crps_affine(d: Any, y: Tensor) -> Tensor | None:
     """An affine map of the outcome scales the score."""
     *rest, last = d.transforms
     if type(last) is not AffineTransform or not _is_transformed(d):
@@ -254,13 +268,16 @@ def _crps_linear_cdf(d: Any, y: Tensor) -> Tensor:
     y = as_like(y, x)
     y = y.expand(torch.broadcast_shapes(y.shape, d.batch_shape)).unsqueeze(-1)
     a, b, fa, fb = x[..., :-1], x[..., 1:], f[..., :-1], f[..., 1:]
-    c = torch.minimum(torch.maximum(y, a), b)
+    # A target at a knot counts for the slope in one place only: the piece before it, or the way
+    # to the first knot.
+    c = torch.where(y <= a, a, torch.where(y > b, b, y))
     fc = fa + (fb - fa) * (c - a) / (b - a).masked_fill(a == b, 1.0)  # equal quantiles
     below = (c - a) * (fa * fa + fa * fc + fc * fc) / 3.0
     gc, gb = 1.0 - fc, 1.0 - fb
     above = (b - c) * (gc * gc + gc * gb + gb * gb) / 3.0
     out = (below + above).sum(-1)
-    left, right = (x[..., :1] - y).clamp(min=0.0), (y - x[..., -1:]).clamp(min=0.0)
+    first, last = x[..., :1], x[..., -1:]
+    left, right = torch.where(y <= first, first - y, 0.0), torch.where(y > last, y - last, 0.0)
     if d._tails is not None:
         _, m0, b0, _, m1, b1 = d._tail_terms(x)
         left = left - 2.0 * b0 * m0 * -torch.expm1(-left / b0) + 0.5 * b0 * m0.square()

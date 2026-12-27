@@ -7,17 +7,26 @@ A :class:`MarginalEngine` predicts each target on its own;
 from __future__ import annotations
 
 import math
-from typing import Optional
+from typing import Self
 
 import torch
 from torch import Tensor, nn
 from torch.distributions import Distribution
 
 from .._parameters import Shown
+from .._rows import not_fitted
 from ..distributions import QuantileDistribution, marginal
 from ..losses.mdn import MixtureDensityLoss
 from ..models._residual import ResidualNetwork
-from ..utils.numerics import inverse_softplus, normal_icdf, pinball, seeded
+from ..utils.numerics import (
+    full_precision,
+    inverse_softplus,
+    learns,
+    normal_icdf,
+    pinball,
+    seeded,
+)
+from ..utils.validation import refuse_missing
 from ._common import train
 from ._heads import bounded_means
 
@@ -25,7 +34,7 @@ __all__ = ["MarginalEngine", "MixtureNetworkEngine", "QuantileNetworkEngine"]
 
 
 class MarginalEngine(Shown):
-    """Anything that predicts per-target distributions.
+    """Interface for a model that predicts each target alone.
 
     Wrap a tabular foundation model, boosted quantiles or any other per-target
     predictor by implementing two methods; :class:`JointRegressor` supplies the
@@ -55,7 +64,7 @@ class MarginalEngine(Shown):
         'LinearGaussian'
     """
 
-    def fit(self, x: Tensor, y: Tensor, mask: Optional[Tensor] = None) -> MarginalEngine:
+    def fit(self, x: Tensor, y: Tensor, mask: Tensor | None = None) -> MarginalEngine:
         """Fit on features ``[N, p]`` and targets ``[N, d]``, which :class:`JointRegressor` gives
         in standard units (``mask``: observed entries)."""
         raise NotImplementedError
@@ -95,7 +104,7 @@ class _NetworkEngine(MarginalEngine):
         self.max_epochs, self.patience, self.batch_size = max_epochs, patience, batch_size
         self.lr, self.weight_decay = lr, weight_decay
         self.val_fraction, self.seed = val_fraction, seed
-        self._net: Optional[ResidualNetwork] = None
+        self._net: ResidualNetwork | None = None
 
     def _initial_bias(self) -> Tensor:
         """Output-layer bias of one target ``[_width]`` (float64)."""
@@ -113,9 +122,11 @@ class _NetworkEngine(MarginalEngine):
         assert self._net is not None
         return self._net(x).unflatten(-1, (-1, self._width))  # type: ignore[no-any-return]
 
-    def fit(self, x: Tensor, y: Tensor, mask: Optional[Tensor] = None) -> _NetworkEngine:
+    @learns
+    def fit(self, x: Tensor, y: Tensor, mask: Tensor | None = None) -> Self:
         """Fit on ``x [N, p]`` and ``y [N, d]``; the caller's torch RNG state is left as it was."""
         observed = torch.ones_like(y, dtype=torch.bool) if mask is None else mask
+        refuse_missing(f"{type(self).__name__}.fit", "y", y, observed)
         with seeded(self.seed):
             self._fit(x, torch.where(observed, y, 0.0), observed)
         return self
@@ -153,9 +164,10 @@ class _NetworkEngine(MarginalEngine):
             name=f"the {self._name}",
         )
 
+    @full_precision
     def predict(self, x: Tensor) -> Distribution:
         if self._net is None:
-            raise RuntimeError("Call fit() first.")
+            raise not_fitted(self, "fit(x, y)")
         with torch.no_grad():
             return self._distribution(self._params(x))
 
@@ -305,7 +317,7 @@ class MixtureNetworkEngine(_NetworkEngine):
         self.n_components, self.min_std = int(n_components), float(min_std)
         self._mdn = MixtureDensityLoss(self.n_components, min_std=self.min_std)
         self._width = self._mdn.n_outputs
-        self._range: Optional[tuple[Tensor, Tensor]] = None  # of the means, [d, 1] each
+        self._range: tuple[Tensor, Tensor] | None = None  # of the means, [d, 1] each
         super().__init__(
             hidden_dim,
             n_blocks,

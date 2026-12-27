@@ -79,9 +79,18 @@ def __getattr__(name: str) -> Any:
     elif name in _TOP_LEVEL:
         value = getattr(import_module(f".{_TOP_LEVEL[name]}", __name__), name)
     else:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}{_home(name)}")
     globals()[name] = value
     return value
+
+
+def _home(name: str) -> str:
+    """Where a public name is, for the error of who looks for it here."""
+    if not name.startswith("_"):
+        for package in _SUBPACKAGES:
+            if name in import_module(f".{package}", __name__).__all__:
+                return f"; it is in {__name__}.{package}"
+    return ""
 
 
 def __dir__() -> list[str]:

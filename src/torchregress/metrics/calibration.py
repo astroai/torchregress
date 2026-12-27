@@ -26,9 +26,9 @@ References:
 from __future__ import annotations
 
 import math
-from typing import Any, Optional, Sequence, Union
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import (
     Distribution,
@@ -41,17 +41,18 @@ from torch.distributions import (
 from torchregress.distributions import Empirical, Histogram, QuantileDistribution
 from torchregress.distributions._support import is_a, log_density, with_moments
 from torchregress.distributions._univariate import _cdf_ends
+from torchregress.distributions.empirical import _one_row, together, weighted_draws
 from torchregress.distributions.masking import match_target
 from torchregress.distributions.operators import (
     _covariance,
     _diag_normal,
-    _draws_left,
     _per_target,
 )
 from torchregress.distributions.pytree import _draw
 from torchregress.utils.numerics import (
     as_float,
     as_like,
+    full_precision,
     row_blocks,
     traced,
     units_of,
@@ -74,15 +75,13 @@ __all__ = [
     "tarp_level",
 ]
 
-Levels = Union[Sequence[float], Tensor]
-
 
 # ---------------------------------------------------------------------------
 # Levels
 # ---------------------------------------------------------------------------
 
 
-def pit(pred: Distribution, y_true: Any, /, *, seed: int = 0) -> Tensor:
+def pit(pred: Distribution, y_true: ArrayLike, /, *, seed: int = 0) -> Tensor:
     r"""Probability integral transform :math:`F(y)`, one value per target.
 
     For a calibrated prediction the values are uniform on ``[0, 1]``. A vector event gives
@@ -103,6 +102,11 @@ def pit(pred: Distribution, y_true: Any, /, *, seed: int = 0) -> Tensor:
     it and :math:`e` equal to it, the PIT is uniform between :math:`b / (S + 1)` and
     :math:`(b + e + 1) / (S + 1)`, which is exactly uniform for a target that is one more draw.
 
+    Args:
+        pred: Predictive distribution.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        seed: Seed of the random parts: tails, ties and point masses.
+
     Example:
         >>> import torch
         >>> from torch.distributions import Normal
@@ -117,8 +121,8 @@ def pit(pred: Distribution, y_true: Any, /, *, seed: int = 0) -> Tensor:
         lo, hi = y < dist.values[..., 0], y > dist.values[..., -1]
         below = torch.where(lo, 0.0, torch.where(hi, dist.levels[..., -1], below))
         upto = torch.where(hi, 1.0, torch.where(lo, dist.levels[..., 0], upto))
-    elif (found := _draws_left(dist)) is not None:
-        s = found[1].sum(0)
+    elif (found := weighted_draws(dist)) is not None:
+        s = 1.0 / together(found)[1].square().sum(0)  # as many of equal weight
         below, upto = below * s / (s + 1), (upto * s + 1) / (s + 1)
     if below is not upto:
         u = _uniform(upto.shape, _generator(seed)).to(upto)
@@ -137,7 +141,7 @@ def _uniform(shape: torch.Size, generator: torch.Generator) -> Tensor:
     return torch.rand(shape, generator=generator, dtype=torch.float64)
 
 
-def _rank_level(value: Tensor, draws: Tensor, slack: Union[Tensor, float] = 0.0) -> Tensor:
+def _rank_level(value: Tensor, draws: Tensor, slack: Tensor | float = 0.0) -> Tensor:
     """Fraction of draws (axis 0) above ``value``; ties count half, and NaN gives NaN."""
     draws = beside(draws, value)
     above = (draws > value + slack).to(draws.dtype).mean(dim=0)
@@ -150,7 +154,7 @@ def _rounding(log_p: Tensor) -> Tensor:
     return 4.0 * torch.finfo(log_p.dtype).eps * (1.0 + log_p.abs().clamp(max=1e3))
 
 
-def _exact_hpd_level(dist: Distribution, y: Tensor) -> Optional[Tensor]:
+def _exact_hpd_level(dist: Distribution, y: Tensor) -> Tensor | None:
     if isinstance(dist, Histogram):
         log_p = dist.log_prob(y).unsqueeze(-1)
         bins, slack = dist.density.log(), 16.0 * _rounding(log_p)  # a width is a difference
@@ -166,7 +170,7 @@ def _exact_hpd_level(dist: Distribution, y: Tensor) -> Optional[Tensor]:
     return torch.special.gammainc(torch.full_like(half_m2, 0.5 * dist.event_shape[-1]), half_m2)
 
 
-def hpd_level(pred: Distribution, y_true: Any, /, *, n_samples: int = 256) -> Tensor:
+def hpd_level(pred: Distribution, y_true: ArrayLike, /, *, n_samples: int = 256) -> Tensor:
     r"""Mass of the smallest highest-density region that contains ``y``.
 
     .. math::
@@ -181,6 +185,11 @@ def hpd_level(pred: Distribution, y_true: Any, /, *, n_samples: int = 256) -> Te
     which needs ``log_prob``.
 
     Returns the unreduced levels, shape ``batch_shape``.
+
+    Args:
+        pred: Predictive distribution.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        n_samples: Number of draws, for a distribution without an exact form.
 
     Example:
         >>> import torch
@@ -206,7 +215,9 @@ def hpd_level(pred: Distribution, y_true: Any, /, *, n_samples: int = 256) -> Te
         return _rank_level(log_p, draws, _rounding(log_p))
 
 
-def tarp_level(pred: Distribution, y_true: Any, reference: Any, *, n_samples: int = 256) -> Tensor:
+def tarp_level(
+    pred: Distribution, y_true: ArrayLike, reference: ArrayLike, *, n_samples: int = 256
+) -> Tensor:
     r"""Mass of the ball around ``reference`` whose surface passes through ``y`` (TARP).
 
     .. math::
@@ -259,17 +270,18 @@ def tarp_level(pred: Distribution, y_true: Any, reference: Any, *, n_samples: in
 # ---------------------------------------------------------------------------
 
 
-def _sorted_levels(levels: Any) -> Tensor:
+def _sorted_levels(levels: ArrayLike) -> Tensor:
     u = as_float(levels).reshape(-1)
     if not traced() and not bool(((u >= 0) & (u <= 1)).all()):
         raise ValueError("levels must be values in [0, 1]")
     return torch.sort(u).values
 
 
-def pit_ks(levels: Any, /) -> Tensor:
+def pit_ks(levels: ArrayLike, /) -> Tensor:
     r"""Kolmogorov-Smirnov distance of levels from uniform, :math:`\max_u |\hat F(u) - u|`.
 
-    ``levels`` come from :func:`pit`, :func:`hpd_level` or :func:`tarp_level`.
+    Args:
+        levels: Values in ``[0, 1]`` from :func:`pit`, :func:`hpd_level` or :func:`tarp_level`.
 
     Example:
         >>> import torch
@@ -292,20 +304,27 @@ def pit_ks(levels: Any, /) -> Tensor:
 
 def calibration_error(
     pred: Distribution,
-    y_true: Any,
+    y_true: ArrayLike,
     /,
     *,
-    levels: Optional[Levels] = None,
-    mask: Any = None,
-    weights: Any = None,
+    levels: ArrayLike | None = None,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
 ) -> Tensor:
     r"""Mean gap between nominal levels and the share of targets below those quantiles.
 
     .. math:: \frac1K \sum_{k=1}^{K} \Bigl| \tfrac1N \#\{i : F_i(y_i) \le \tau_k\} - \tau_k \Bigr|
 
-    ``levels`` default to those of a
-    :class:`~torchregress.distributions.QuantileDistribution`, else to 0.05, 0.1, ...,
-    0.95. A vector event gives the average of the errors of the targets that have a row.
+    A vector event gives the average of the errors of the targets that have a row.
+
+    Args:
+        pred: Predictive distribution.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        levels: The nominal levels. Default: those of a
+            :class:`~torchregress.distributions.QuantileDistribution`, else 0.05, 0.10, ..., 0.95.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+        weights: Weight of each row or of each target, zero or more.
 
     Example:
         >>> import torch
@@ -321,8 +340,9 @@ def calibration_error(
     value = pit(pred, y_true)
     if levels is None:
         base = pred.base_dist if is_a(pred, Independent) else pred
-        shared = isinstance(base, QuantileDistribution) and base.levels.dim() == 1
-        levels = base.levels if shared else torch.linspace(0.05, 0.95, 19, dtype=torch.float64)
+        levels = _one_row(base.levels) if isinstance(base, QuantileDistribution) else None
+        if levels is None:
+            levels = torch.linspace(0.05, 0.95, 19, dtype=torch.float64)
     tau = _levels(levels, value)
     if not pred.event_shape:
         return (_share_below(value, tau, mask, weights) - tau).abs().mean()
@@ -336,13 +356,13 @@ def calibration_error(
 
 def hpd_coverage(
     pred: Distribution,
-    y_true: Any,
+    y_true: ArrayLike,
     /,
     *,
-    credibility: Union[float, Levels] = (0.5, 0.68, 0.9, 0.95),
+    credibility: ArrayLike = (0.5, 0.68, 0.9, 0.95),
     n_samples: int = 256,
-    mask: Any = None,
-    weights: Any = None,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
 ) -> Tensor:
     r"""Share of the targets inside the highest-density region of mass :math:`c`.
 
@@ -351,8 +371,18 @@ def hpd_coverage(
 
     with :math:`h_i` the :func:`hpd_level` of row :math:`i`.
 
-    ``credibility`` is the nominal mass (``0.9`` is a 90% region), not a
-    miscoverage rate. Returns one coverage per level, shape ``[L]``.
+    Args:
+        pred: Predictive distribution.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        credibility: Mass of the region: 0.9 is a 90% region, not a miscoverage rate. One or
+            several.
+        n_samples: Number of draws, for a distribution without an exact :func:`hpd_level`.
+        mask: True where a target counts, ``[N]`` or ``[N, D]``; the others may be NaN. A row of
+            several targets needs all of them.
+        weights: Weight of each row, zero or more.
+
+    Returns:
+        One share per value of ``credibility``.
 
     Example:
         >>> import torch
@@ -367,14 +397,16 @@ def hpd_coverage(
     return _share_below(level, _levels(credibility, level), mask, weights)
 
 
-def _levels(levels: Any, like: Tensor) -> Tensor:
+def _levels(levels: ArrayLike, like: Tensor) -> Tensor:
     tau = as_like(levels, like).reshape(-1)
     if bool(((tau < 0) | (tau > 1)).any()):
         raise ValueError("levels must lie in [0, 1]")
     return tau
 
 
-def _share_below(value: Tensor, tau: Tensor, mask: Any, weights: Any) -> Tensor:
+def _share_below(
+    value: Tensor, tau: Tensor, mask: ArrayLike | None, weights: ArrayLike | None
+) -> Tensor:
     """Weighted share of ``value`` at or below each ``tau``, shape ``[len(tau)]``. It is NaN if a
     value that counts is."""
 
@@ -402,7 +434,9 @@ def _rank(value: Tensor, draws: Tensor, generator: torch.Generator) -> Tensor:
     return below + shift.to(below.device)
 
 
-def sbc_ranks(pred: Distribution, y_true: Any, /, *, n_samples: int = 256, seed: int = 0) -> Tensor:
+def sbc_ranks(
+    pred: Distribution, y_true: ArrayLike, /, *, n_samples: int = 256, seed: int = 0
+) -> Tensor:
     r"""Rank :math:`\#\{s : \theta_s < \theta^\star\}` of each target among its draws.
 
     Simulation-based calibration: draw true parameters from the prior and simulate one data
@@ -448,7 +482,7 @@ def _mean_distance(pool: Tensor) -> Tensor:
 
 
 def multivariate_ranks(
-    pred: Distribution, y_true: Any, /, *, n_samples: int = 256, seed: int = 0
+    pred: Distribution, y_true: ArrayLike, /, *, n_samples: int = 256, seed: int = 0
 ) -> dict[str, Tensor]:
     r"""Ranks of each observation among its draws by six summaries of all the targets.
 
@@ -524,7 +558,7 @@ def multivariate_ranks(
     return {k: _rank(v[0], v[1:], generator).reshape(batch) for k, v in preranks.items()}
 
 
-def rank_pvalues(ranks: Any, n_samples: int, *, n_bins: Optional[int] = None) -> Tensor:
+def rank_pvalues(ranks: ArrayLike, n_samples: int, *, n_bins: int | None = None) -> Tensor:
     r"""P-value of a chi-square test that ranks are uniform on :math:`\{0, \dots, S\}`.
 
     The :math:`S + 1` possible ranks are grouped in ``n_bins`` bins of nearly equal width
@@ -574,8 +608,9 @@ def rank_pvalues(ranks: Any, n_samples: int, *, n_bins: Optional[int] = None) ->
     return torch.special.gammaincc(dof, chi2 / 2.0).to(r)
 
 
+@full_precision
 def dependence_error(
-    pred: Distribution, y_true: Any, /, *, n_samples: int = 256
+    pred: Distribution, y_true: ArrayLike, /, *, n_samples: int = 256
 ) -> dict[str, Tensor]:
     r"""Predicted correlations of the targets against those of the residuals.
 

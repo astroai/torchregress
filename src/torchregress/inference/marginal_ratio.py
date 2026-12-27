@@ -5,9 +5,11 @@ from __future__ import annotations
 import math
 import warnings
 from collections.abc import Callable, Sequence
-from typing import Optional, Union, cast
+from functools import partial
+from typing import cast
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor, nn
 from torch.types import _size
 
@@ -16,17 +18,18 @@ from ..joint.predictive import JointPredictive
 from ..losses.nre import NeuralRatioLoss
 from ..models._residual import ResidualNetwork
 from ..models.ratio import RatioClassifier
-from ..utils.numerics import as_float, row_blocks, seeded, to_tensor, units_of
+from ..utils.numerics import as_float, learns, row_blocks, seeded, to_tensor, units_of
+from ..utils.validation import refuse_missing
 
 __all__ = ["MarginalRatioEstimator", "RatioPosterior"]
 
 #: ``log_ratio(theta [n, S, d], x [n, ...]) -> [n, S]``.
 LogRatioFn = Callable[[Tensor, Tensor], Tensor]
 #: Prior draws ``[M, d]`` or a sampler ``n -> [n, d]``.
-PriorSource = Union[Tensor, Callable[[int], Tensor]]
+PriorSource = Tensor | Callable[[int], Tensor]
 
 
-def _marginal_key(marginal: Union[int, Sequence[int]], n_params: int) -> tuple[int, ...]:
+def _marginal_key(marginal: int | Sequence[int], n_params: int) -> tuple[int, ...]:
     key = (int(marginal),) if isinstance(marginal, int) else tuple(int(i) for i in marginal)
     if not key:
         raise ValueError("a marginal must name at least one parameter")
@@ -99,22 +102,22 @@ class MarginalRatioEstimator(nn.Module):
 
     theta_loc: Tensor
     theta_scale: Tensor
-    x_loc: Optional[Tensor]
-    x_scale: Optional[Tensor]
+    x_loc: Tensor | None
+    x_scale: Tensor | None
 
     def __init__(
         self,
         n_params: int,
-        marginals: Sequence[Union[int, Sequence[int]]],
-        observation_dim: Optional[int] = None,
+        marginals: Sequence[int | Sequence[int]],
+        observation_dim: int | None = None,
         *,
-        embedding: Optional[nn.Module] = None,
+        embedding: nn.Module | None = None,
         embedding_dim: int = 32,
         hidden_dim: int = 64,
         n_blocks: int = 2,
         criterion: str = "cnre",
         gamma: float = 1.0,
-        n_negatives: Optional[int] = None,
+        n_negatives: int | None = None,
     ) -> None:
         super().__init__()
         n_params = int(n_params)
@@ -157,9 +160,9 @@ class MarginalRatioEstimator(nn.Module):
         )
         self.register_buffer("theta_loc", torch.zeros(n_params))
         self.register_buffer("theta_scale", torch.ones(n_params))
-        self.training_result_: Optional[TrainResult] = None
+        self.training_result_: TrainResult | None = None
 
-    def _index(self, marginal: Union[int, Sequence[int], None]) -> int:
+    def _index(self, marginal: int | Sequence[int] | None) -> int:
         if marginal is None:
             if len(self.marginals) == 1:
                 return 0
@@ -172,7 +175,7 @@ class MarginalRatioEstimator(nn.Module):
                 f"marginal {key} was not trained; trained marginals: {self.marginals}"
             ) from None
 
-    def head(self, marginal: Union[int, Sequence[int]]) -> RatioClassifier:
+    def head(self, marginal: int | Sequence[int]) -> RatioClassifier:
         """The ratio head of a marginal: a classifier on ``(theta_M, e(x))``."""
         return self._head(self._index(marginal))
 
@@ -180,7 +183,7 @@ class MarginalRatioEstimator(nn.Module):
         return cast(RatioClassifier, cast(NeuralRatioLoss, self.ratio_losses[i]).score)
 
     # ------------------------------------------------------------- features
-    def embed(self, x: Tensor) -> Tensor:
+    def embed(self, x: ArrayLike) -> Tensor:
         """Embedding ``e(x)`` of observations ``[N, ...]``, ``[N, embedding_dim]``."""
         x = to_tensor(x, device=self.theta_loc.device)
         if x.dim() == 1:
@@ -199,7 +202,7 @@ class MarginalRatioEstimator(nn.Module):
         return ((theta.to(loc.device) - loc) / scale).to(loc)
 
     def log_ratio(
-        self, theta: Tensor, x: Tensor, marginal: Union[int, Sequence[int], None] = None
+        self, theta: ArrayLike, x: ArrayLike, marginal: int | Sequence[int] | None = None
     ) -> Tensor:
         r"""Estimated :math:`\log r_M(\theta_M, x)`, ``[n]`` or ``[n, S]``.
 
@@ -231,7 +234,7 @@ class MarginalRatioEstimator(nn.Module):
         return out if theta.dim() == 3 else out.squeeze(1)
 
     # -------------------------------------------------------------- training
-    def loss(self, theta: Tensor, x: Tensor) -> Tensor:
+    def loss(self, theta: ArrayLike, x: ArrayLike) -> Tensor:
         """Sum over marginals of the ratio losses on a batch (scalar).
 
         The negatives of a row are the parameters of ``K`` other rows, chosen at random for
@@ -255,10 +258,11 @@ class MarginalRatioEstimator(nn.Module):
             total = total + loss_fn(th, emb, negatives=negatives)
         return total
 
+    @learns
     def fit(
         self,
-        theta: Tensor,
-        x: Tensor,
+        theta: ArrayLike,
+        x: ArrayLike,
         *,
         max_epochs: int = 200,
         patience: int = 20,
@@ -268,7 +272,7 @@ class MarginalRatioEstimator(nn.Module):
         val_fraction: float = 0.1,
         standardize: bool = True,
         seed: int = 0,
-    ) -> "MarginalRatioEstimator":
+    ) -> MarginalRatioEstimator:
         """Train every head and the embedding on simulations ``(theta, x)``.
 
         Mini-batch AdamW with early stopping on the loss of held-out rows (the
@@ -296,6 +300,9 @@ class MarginalRatioEstimator(nn.Module):
         n = int(theta.shape[0])
         if x.shape[0] != n:
             raise ValueError(f"theta and x must have the same rows, got {n} and {x.shape[0]}")
+        refuse_missing("MarginalRatioEstimator.fit", "theta", theta)
+        if self.x_loc is not None:  # an embedding of the user's may know what to do with gaps
+            refuse_missing("MarginalRatioEstimator.fit", "x", x)
         if not 0.0 < val_fraction < 1.0:
             raise ValueError(f"val_fraction must lie in (0, 1), got {val_fraction}")
         n_val = max(2, int(round(val_fraction * n)))
@@ -352,14 +359,14 @@ class MarginalRatioEstimator(nn.Module):
     # ------------------------------------------------------------- inference
     def posterior(
         self,
-        x: Tensor,
+        x: ArrayLike,
         prior_samples: PriorSource,
-        marginal: Union[int, Sequence[int], None] = None,
-        prior_log_prob: Optional[Callable[[Tensor], Tensor]] = None,
+        marginal: int | Sequence[int] | None = None,
+        prior_log_prob: Callable[[Tensor], Tensor] | None = None,
         *,
         n_proposals: int = 4096,
         min_ess: float = 100.0,
-    ) -> "RatioPosterior":
+    ) -> RatioPosterior:
         r"""Posterior of one marginal for observations ``x``, a :class:`RatioPosterior`.
 
         Args:
@@ -389,7 +396,7 @@ class MarginalRatioEstimator(nn.Module):
             prior = prior_samples
 
         return RatioPosterior(
-            lambda theta, obs: self.log_ratio(theta, obs, key),
+            partial(self.log_ratio, marginal=key),
             x,
             prior,
             prior_log_prob=prior_log_prob,
@@ -448,10 +455,10 @@ class RatioPosterior(JointPredictive):
     def __init__(
         self,
         log_ratio: LogRatioFn,
-        x: Tensor,
+        x: ArrayLike,
         prior_samples: PriorSource,
         *,
-        prior_log_prob: Optional[Callable[[Tensor], Tensor]] = None,
+        prior_log_prob: Callable[[Tensor], Tensor] | None = None,
         n_proposals: int = 4096,
         min_ess: float = 100.0,
     ) -> None:
@@ -477,7 +484,7 @@ class RatioPosterior(JointPredictive):
         self.prior_log_prob = prior_log_prob
         self.min_ess = float(min_ess)
         self.has_density = prior_log_prob is not None
-        self._kept: Optional[Tensor] = None
+        self._kept: Tensor | None = None
         super().__init__(x.shape[:1], bank.shape[1:], validate_args=False)
 
     # ------------------------------------------------------------- weights
@@ -536,7 +543,7 @@ class RatioPosterior(JointPredictive):
         index = torch.multinomial(weights, max(n_draws, 1), replacement=True)[:, :n_draws]
         return self.prior_samples[index.mT.to(self.device)].reshape(shape)
 
-    def log_prob(self, value: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def log_prob(self, value: Tensor, mask: Tensor | None = None) -> Tensor:
         if self.prior_log_prob is None:
             raise NotImplementedError(
                 "RatioPosterior has a density only when prior_log_prob is given"

@@ -21,7 +21,7 @@ it comes from. Every class and function has its own formula in the
 | [Uncertainty](uncertainty.md) | Aleatoric and epistemic parts, ensembles, posteriors over the weights, stacking |
 | [Conformal prediction](conformal.md) | The split conformal quantile and its guarantee, CQR, level sets, groups, weights, CV+ |
 | [Recalibration and shift](calibration.md) | Variance scaling, PIT maps, isotonic regression, density ratios, label shift |
-| [Joint prediction](joint.md) | Conditionals, copulas, conformal regions, latent calibration |
+| [Joint prediction](joint.md) | Conditionals, copulas, a Gaussian process for few rows, conformal regions, latent calibration |
 | [Inference](inference.md) | Prediction-powered estimates, effects, likelihood ratios, Neyman sets, simulators |
 
 ## Notation

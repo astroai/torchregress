@@ -13,12 +13,14 @@ from scipy.sparse import csr_array
 from sklearn.base import clone, is_regressor
 from sklearn.compose import make_column_transformer
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
+from sklearn.exceptions import NotFittedError
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LinearRegression, Ridge
 from sklearn.metrics import r2_score
 from sklearn.model_selection import GridSearchCV, cross_val_score
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder
+from sklearn.utils.validation import check_is_fitted
 from torch.distributions import Distribution, Normal
 
 from torchregress import ConformalRegressor, crps
@@ -270,6 +272,10 @@ def test_errors(split):
         ConformalRegressor(model, cv=5).fit(X, y, groups=np.zeros(len(y)))
     with pytest.raises(ValueError, match="cv must lie between 2 and 400"):
         ConformalRegressor(model, cv=1).fit(X, y)
+    with pytest.raises(ValueError, match="X and y must have the same rows, got 400 and 300"):
+        ConformalRegressor(model).fit(X, y[:300])
+    with pytest.raises(ValueError, match="groups and y must have the same rows, got 401 and 400"):
+        ConformalRegressor(model).fit(X, y, groups=[0] * 401)
 
 
 @pytest.mark.parametrize("name", TOOLS)
@@ -299,6 +305,9 @@ def test_tools_of_scikit_learn(name):
     step = {"joint": "jointregressor__n_blocks", "conformal": "conformalregressor__model__alpha"}
     search = GridSearchCV(pipeline, {step[name]: [1, 2]}, scoring=score, cv=2).fit(table, y)
     assert set(search.best_params_) == {step[name]}
+    check_is_fitted(search.best_estimator_[-1])
+    with pytest.raises(NotFittedError):
+        check_is_fitted(TOOLS[name]())
 
 
 def test_the_score_is_the_r2_of_scikit_learn():

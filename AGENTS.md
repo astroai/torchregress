@@ -33,7 +33,7 @@ into this MIT library.
 
 | Package | Holds |
 |:--|:--|
-| `distributions/` | families, the six operators, `quantile`, `interval`, `to_table`; `pytree.py` registers every distribution |
+| `distributions/` | families, the seven operators, `quantile`, `interval`, `to_table`; `pytree.py` registers every distribution |
 | `losses/`, `metrics/`, `models/` | what trains, what scores, and the networks that some losses need |
 | `conformal/`, `calibration/`, `ensemble/`, `test_time/` | steps after training; `estimators.py` is the scikit-learn interface |
 | `joint/` | several targets: `JointPredictive`, copulas, regions, recalibration, `JointRegressor` |
@@ -50,7 +50,10 @@ its parameters.
   gets a line in the changelog that says what replaces it.
 - Imports are direct. No `try: import x` with a flag: a missing package fails at the import.
 - Whatever a user hands in goes through `to_tensor` of `utils/numerics.py` once: it reads tensors, arrays, lists,
-  frames and series, read-only ones too (`as_float` and `as_like` build on it).
+  frames and series, read-only ones too (`as_float` and `as_like` build on it). Its type is `ArrayLike`; `Tensor` in
+  a signature means a tensor, as for what a network returns.
+- A docstring opens with a plain sentence that says what the thing is, then has the formula, and names every argument
+  under `Args:`. The reference is made of them, and the tests check that no argument is left out.
 - An estimate from a formula with a rounding risk (weighted quantiles, cumulative sums) is computed in float64.
 - `utils/numerics.py` has the helpers that every module shares: `to_f64` and `work_dtype` (Apple GPUs have no double
   precision), `full_precision` (a function that must not run in half precision) and `seeded` (a block with its own
@@ -60,7 +63,8 @@ its parameters.
 - **Check every arXiv id and DOI** against its title and authors. An audit in December 2026 found about 30 that
   pointed at other papers, or at none.
 - `docs/api/` is generated: `python scripts/gen_api_pages.py`. `docs/benchmarks/` is generated in the harness.
-- `docs/assets/` holds figures that `tools/render_figures.py` writes; run it for the pages you changed.
+- `docs/assets/` holds figures that `tools/render_figures.py` writes, with the printed outputs of the pages, and
+  pictures of `tools/draw_pictures.py`; run the first for the pages you changed.
 
 ## Before you push
 

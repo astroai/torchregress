@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "torchregress"
-version = "0.7.0rc2"
+version = "0.7.0rc4"
 description = "Probabilistic and robust regression for PyTorch: losses, metrics, conformal prediction and calibration."
 readme = {file = "README.md", content-type = "text/markdown"}
 authors = [
@@ -84,14 +84,16 @@ line-length = 100
 extend-exclude = ["*.md"] # the code of the docs keeps its aligned comments
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "TID251"]
+select = ["E", "F", "W", "I", "TID251", "UP006", "UP007", "UP035", "UP037", "UP045"]
 
 [tool.ruff.lint.per-file-ignores]
 "{src/torchregress/utils/numerics.py,tests/**}" = ["TID251"]
 
-[tool.ruff.lint.flake8-tidy-imports.banned-api] # torch lacks them on Apple GPUs
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# torch lacks the first two on Apple GPUs; zuko switches torch's checks off.
 "torch.special.log_ndtr".msg = "Use normal_log_cdf of torchregress.utils.numerics."
 "torch.special.ndtri".msg = "Use normal_icdf of torchregress.utils.numerics."
+"zuko".msg = "Import it from torchregress._zuko."
 
 [tool.ty.environment]
 python = ".pixi/envs/default"

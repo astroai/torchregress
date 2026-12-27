@@ -166,7 +166,7 @@ def test_members_as_arrays() -> None:
 
 def test_validation_errors() -> None:
     wifi = WifiRatioEnsemble()
-    with pytest.raises(RuntimeError, match="not fitted"):
+    with pytest.raises(RuntimeError, match="must be fitted"):
         wifi.log_ratio(torch.zeros(3, 2))
     with pytest.raises(ValueError, match="member columns"):
         wifi.fit(torch.randn(5, 2), torch.randn(5, 3))

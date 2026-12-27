@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from typing import Any, Optional, Union
+from typing import Any
 
 import torch
 import torch.nn.functional as F
@@ -78,7 +78,7 @@ class _Component(nn.Module):
     """
 
     def __init__(
-        self, n_targets: int, context_dim: int, rank: Optional[int], hidden: int, n_transforms: int
+        self, n_targets: int, context_dim: int, rank: int | None, hidden: int, n_transforms: int
     ) -> None:
         super().__init__()
         self.n_targets, self.rank = n_targets, rank
@@ -192,7 +192,7 @@ class SLSLoss(BaseLoss):
         *,
         alpha: float = 0.1,
         n_components: int = 1,
-        rank: Optional[int] = None,
+        rank: int | None = None,
         hidden_dim: int = 64,
         n_transforms: int = 4,
         warmup_steps: int = 500,
@@ -277,8 +277,8 @@ class SLSLoss(BaseLoss):
         self,
         y_pred: Tensor,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         if self.training:
             self.step_counter += 1
@@ -334,7 +334,7 @@ class _FrontierScore(ConformalScore):
         self.loss = loss
 
     def _evaluate(
-        self, predictive: JointPredictive, y: Tensor, mask: Optional[Tensor], state: _State
+        self, predictive: JointPredictive, y: Tensor, mask: Tensor | None, state: _State
     ) -> Tensor:
         assert isinstance(predictive, _Contexts)
         return self.loss.frontier(predictive.context, y) / self.loss.level(predictive.context)
@@ -489,9 +489,7 @@ class SLSConformal(JointConformal):
 
     _fit_call = "fit(x, y)"
 
-    def __init__(
-        self, loss: SLSLoss, alpha: Optional[Union[float, Sequence[float]]] = None
-    ) -> None:
+    def __init__(self, loss: SLSLoss, alpha: float | Sequence[float] | None = None) -> None:
         super().__init__(loss.alpha if alpha is None else alpha, _FrontierScore(loss))
         self.loss = loss
 
@@ -511,8 +509,8 @@ class SLSConformal(JointConformal):
         self,
         x: Any,
         *,
-        groups: Optional[Tensor] = None,
-        test_weights: Union[Tensor, float, None] = None,
+        groups: Tensor | None = None,
+        test_weights: Tensor | float | None = None,
     ) -> JointRegion:
         """The calibrated regions of rows with contexts ``x [m, C]``.
 

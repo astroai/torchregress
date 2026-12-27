@@ -12,9 +12,22 @@ import pytest
 import torch
 import torch.distributions as D
 
-from torchregress.distributions import StudentTMixture, interval, propagate, tree_map
+from torchregress.distributions import (
+    Empirical,
+    StudentTMixture,
+    cdf,
+    convolve,
+    interval,
+    mixture,
+    propagate,
+    quantile,
+    tree_map,
+    truncate,
+)
 from torchregress.distributions._affine import AffineTransformed, scale_about, shift
+from torchregress.distributions._recalibrated import Reweighted
 from torchregress.distributions.operators import Censored, Mixture, Truncated, _cdf
+from torchregress.metrics import crps
 
 from ._cases import CASES, N, P, _pos, _r, _tril
 
@@ -200,6 +213,42 @@ def test_negative_factors_mirror_the_law(name: str) -> None:
     if name in SYMMETRIC - {"Cauchy"} | set(JOINT):
         torch.testing.assert_close(out.mean, units(d.mean), **tol)
         torch.testing.assert_close(out.variance, units.scale.square() * d.variance, **tol)
+
+
+EDGES = torch.tensor([-1.0, 0.5], dtype=F64), torch.tensor([0.3, -0.5, 1.0], dtype=F64)
+COMPOSED = {
+    "truncated draws": lambda: truncate(Empirical(_r(50, N)), low=-1.0),
+    "shifted draws": lambda: Reweighted.by_bin(Empirical(_r(50, N)), *EDGES),
+    "mixture of draws": lambda: mixture([Empirical(_r(50, N)), Empirical(_pos(50, N))], _r(N, 2)),
+    "unequal draws": lambda: mixture([Empirical(_r(50, N)), Empirical(_pos(20, N))], _r(N, 2)),
+    "label shift": lambda: Reweighted.by_bin(D.Normal(_r(N), 1.0), *EDGES),
+    "sum": lambda: convolve(D.Laplace(_r(N), 1.0), D.Normal(torch.zeros(N, dtype=F64), 0.5)),
+    "exp": lambda: propagate(D.ExpTransform(), D.Laplace(_r(N), 0.3)),
+}
+
+
+NO_CDF = {"FisherSnedecor", "VonMises"}
+
+
+@pytest.mark.parametrize("name", [*sorted({*CONTINUOUS} - NO_CDF), *COMPOSED])
+def test_a_map_with_more_batch_axes_than_the_law(name: str) -> None:
+    """One shift and one scale for each of three rows, against one after the other."""
+    d = {**ALL, **COMPOSED}[name]()
+    if d.event_shape:
+        pytest.skip("one row of targets has one map")
+    move, k = _r(3, N), (0.3 * _r(3, N)).exp()
+    maps = {
+        "shift": lambda t: shift(d, move[t]),
+        "scale": lambda t: scale_about(d, 0.3, k[t]),
+        "mirror": lambda t: propagate(D.AffineTransform(move[t], -k[t]), d),
+    }
+    for how, make in maps.items():
+        wide, each = make(slice(None)), [make(t) for t in range(3)]
+        assert wide.batch_shape == (3, N), how
+        y = torch.stack([quantile(e, 0.6) for e in each]) + 0.1 * move
+        for f in (cdf, lambda e, v: quantile(e, 0.3), lambda e, v: crps(e, v, reduction="none")):
+            alone = torch.stack([f(e, v) for e, v in zip(each, y, strict=True)])
+            torch.testing.assert_close(f(wide, y), alone, rtol=1e-4, atol=1e-4)
 
 
 def test_a_factor_of_zero_is_refused() -> None:

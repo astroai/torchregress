@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import math
 from contextlib import nullcontext
-from typing import Optional
 
 import torch
 from torch import Tensor, nn
 from torch.distributions import Transform, constraints
-from zuko.distributions import DiagNormal, NormalizingFlow  # type: ignore[import-untyped]
 
+from .._zuko import DiagNormal, NormalizingFlow
 from ..distributions.flow import FlowDistribution
 from ..utils.numerics import seeded
 from ..utils.validation import match_shape
@@ -191,8 +190,8 @@ class FlowMatchingLoss(DistributionLoss):
         self,
         y_pred: Tensor,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         context = self._outputs(y_pred)
         rows = context.shape[:-1]

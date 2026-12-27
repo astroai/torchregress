@@ -29,15 +29,17 @@ from __future__ import annotations
 
 import functools
 import inspect
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping, Optional, TypeVar, Union, cast
+from typing import Any, TypeVar, cast
 
 import torch
 import torch.utils._pytree as _pytree
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import Distribution
 
-from .utils.numerics import read, seeded, to_tensor
+from .utils.numerics import full_precision, read, seeded, to_tensor
 
 __all__ = [
     "FitRecord",
@@ -53,7 +55,7 @@ __all__ = [
     "row_keys",
 ]
 
-Prediction = Union[Distribution, Tensor]
+Prediction = Distribution | Tensor
 _Out = TypeVar("_Out", Distribution, Tensor)
 _F = TypeVar("_F", bound=Callable[..., Any])
 
@@ -87,8 +89,8 @@ class FitRecord(_Shared):
     pred: Any  # the prediction passed to fit; it carries its own provenance
     y: Any  # the targets passed to fit
     args: Mapping[str, Any]  # the other arguments of fit, by name
-    keys: Optional[Tensor]  # keys of the rows it was fitted on
-    ids: Optional[Tensor]  # their explicit ids, if any
+    keys: Tensor | None  # keys of the rows it was fitted on
+    ids: Tensor | None  # their explicit ids, if any
 
     def __reduce__(self) -> tuple[Callable[[], None], tuple[()]]:
         return (_no_record, ())
@@ -99,7 +101,7 @@ class Step(_Shared):
     """A fitted post-hoc object applied to a prediction."""
 
     obj: Any
-    fit: Optional[FitRecord]  # the object's fit when it made the prediction
+    fit: FitRecord | None  # the object's fit when it made the prediction
     call: Mapping[str, Any]  # the other arguments of the call (per-row ones included)
 
 
@@ -108,7 +110,7 @@ class Provenance(_Shared):
     """What a returned prediction carries: its base prediction and the upstream fits."""
 
     base: Prediction  # rows correspond one to one with the carrying prediction's rows
-    fitted: tuple[tuple[Optional[Tensor], Optional[Tensor]], ...] = ()  # keys and ids per fit
+    fitted: tuple[tuple[Tensor | None, Tensor | None], ...] = ()  # keys and ids per fit
     steps: tuple[Step, ...] = ()  # the objects that made the prediction from base
 
 
@@ -165,7 +167,7 @@ def _row_values(t: Tensor, batch: torch.Size, n: int) -> Tensor:
     return t.expand(batch + t.shape[len(batch) :]).reshape(n, -1).to(torch.float32)
 
 
-def _base_columns(pred: Prediction, n: int) -> Optional[Tensor]:
+def _base_columns(pred: Prediction, n: int) -> Tensor | None:
     """The values that identify each row of a prediction, as ``[n, k]``."""
     if isinstance(pred, Tensor):
         return _row_values(pred, pred.shape[:1], n)
@@ -202,8 +204,8 @@ def provenance(pred: Prediction) -> Provenance:
 
 @torch.no_grad()
 def row_keys(
-    pred: Prediction, y: Tensor, rows: Optional[Tensor] = None
-) -> tuple[Optional[Tensor], Optional[Tensor]]:
+    pred: Prediction, y: Tensor, rows: ArrayLike | None = None
+) -> tuple[Tensor | None, Tensor | None]:
     """Keys of the calibration rows ``(pred, y)`` and their explicit ids, if any.
 
     ``y`` holds one target (or target vector) per row of ``pred``. The keys are ``None``
@@ -226,8 +228,8 @@ def row_keys(
 
 def check_fresh(
     pred: Prediction,
-    keys: Optional[Tensor],
-    ids: Optional[Tensor],
+    keys: Tensor | None,
+    ids: Tensor | None,
     what: str,
     cross_fits: bool = True,
 ) -> None:
@@ -291,7 +293,7 @@ def _keep_dtype(out: Any, ref: Any) -> Any:
     return out
 
 
-def carry_provenance(fn: Callable[..., Any], src: Prediction) -> Optional[Provenance]:
+def carry_provenance(fn: Callable[..., Any], src: Prediction) -> Provenance | None:
     """The provenance of ``src`` for ``tree_map(fn, src)``: ``fn`` maps the base
     prediction and the per-row arguments of each call (those whose leading axis has
     one entry per row) as it maps ``src``. ``None`` when ``src`` carries none, or when
@@ -336,7 +338,7 @@ def records_fit(fit: _F) -> _F:
 
     The record is taken after a successful fit (whose rows are then in ``obj._rows``).
     """
-    signature = inspect.signature(fit)
+    signature, precise = inspect.signature(fit), full_precision(fit)
     names = list(signature.parameters)
     var_kw = [p.name for p in signature.parameters.values() if p.kind is p.VAR_KEYWORD]
 
@@ -344,7 +346,8 @@ def records_fit(fit: _F) -> _F:
     def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
         args = tuple(read(value) for value in args)
         kwargs = {name: read(value) for name, value in kwargs.items()}
-        out = fit(self, *args, **kwargs)
+        with torch.inference_mode(False):  # some compute gradients
+            out = precise(self, *args, **kwargs)
         if not torch.compiler.is_compiling():
             named = dict(signature.bind(self, *args, **kwargs).arguments)
             named.pop(names[0])

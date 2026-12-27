@@ -116,6 +116,8 @@ def _result(name: str, d: Distribution, y: Tensor) -> Tensor | None:
 def test_two_ways_to_write_one_law(name: str, law: str) -> None:
     if law == "limited" and "noise" in name:
         pytest.skip("a limited prediction takes no noise")
+    if law == "weighted draws" and name == "a mixture with one part":
+        pytest.skip("the quantiles lie between two draws only if every part is made of draws")
     base = _first(LAWS[law](torch.ones((), dtype=torch.float64), LOC, SCALE, Z, LEVELS), 8)
     one, two, at = PAIRS[name]
     y = at(TARGETS.get(law, torch.clone)(Y[:8]))

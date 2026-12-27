@@ -7,22 +7,18 @@ icon: lucide/lightbulb
 ## Predictions are distributions
 
 For an input \(x\), the library predicts the distribution \(p(y \given x)\), as a
-[`torch.distributions`](https://pytorch.org/docs/stable/distributions.html) object. A point
-prediction, the probability of a value below a limit, a quantile and an interval are read off it,
-with `pred.mean`, [`cdf`][torchregress.distributions.cdf]`(pred, limit)`,
-[`quantile`][torchregress.distributions.quantile]`(pred, tau)` and
-[`interval`][torchregress.distributions.interval]`(pred, alpha=0.1)`:
+[`torch.distributions`](https://pytorch.org/docs/stable/distributions.html) object. Every answer is
+read off it, with [`cdf`][torchregress.distributions.cdf],
+[`quantile`][torchregress.distributions.quantile] and
+[`interval`][torchregress.distributions.interval] for any of them:
 
-$$
-\E[y \given x], \qquad F(\text{limit} \given x), \qquad F^{-1}(\tau \given x), \qquad
-\bigl[F^{-1}(\alpha/2 \given x),\ F^{-1}(1 - \alpha/2 \given x)\bigr].
-$$
+![One predicted density with its mean, the area below a limit, a quantile, a 90% interval and draws](../assets/concepts/reading.png){ width="861" }
 
 One type in, one type out: a loss turns the output of the network into a distribution, a post-hoc
 step takes a distribution and returns one, and every metric scores one.
 
 ```text
-x ── network ── loss_fn.distribution ──▶ prediction ──▶ interval, crps, nll, report, to_table
+x ── network ── loss_fn.distribution ──▶ prediction ──▶ interval, crps, nll
                                           ▲      │
                                           └──────┘
                           ensemble, change of units, recalibration, conformal
@@ -30,35 +26,37 @@ x ── network ── loss_fn.distribution ──▶ prediction ──▶ inte
 
 ## Two kinds of uncertainty
 
-- **Noise** (aleatoric): the target varies at the same \(x\). More rows do not remove it. A loss with
-  a spread learns it.
-- **Ignorance** (epistemic): several models fit the training rows equally well and disagree
-  elsewhere. More rows remove it. One network does not see it; an [ensemble](../guide/ensembles.md)
-  does.
+![Twelve curves that fit the same points: close together where the points are, far apart in the gap](../assets/concepts/kinds.png){ width="861" }
+
+- **Noise** (aleatoric): more rows do not remove it. A loss with a spread learns it.
+- **Ignorance** (epistemic): more rows remove it. One network does not see it; an
+  [ensemble](../guide/ensembles.md) does.
 
 Both add up in the variance of the ensemble ([U2](../math/uncertainty.md#eq-ensemble-decomposition)).
 An error that all members share shows in neither: only held-out rows reveal it.
 
-## Proper scores
-
-A score is proper when no prediction does better on average than the true distribution. The
-likelihood (NLL), the CRPS, the pinball loss and the interval score are
-[proper](../math/scores.md); coverage alone and the width alone are not. Train with a proper loss
-(`loss.proper` says whether it is) and compare models with a proper score.
-
 ## Calibration, sharpness, coverage
 
 A prediction is **calibrated** when its probabilities match frequencies, and **sharp** when it is
-narrow. Among calibrated predictions, the sharpest is best; a proper score rewards both.
+narrow. It should be both:
+
+![90% intervals of three models for the same rows, with the targets inside and outside](../assets/concepts/sharpness.png){ width="861" }
 
 **Coverage** is the share of targets inside their intervals. [Conformal
 prediction](../guide/intervals.md) guarantees it for any model, as long as the calibration rows and
 the new rows are exchangeable: drawn alike, in any order. It holds on average over new rows. It is
 not a promise for each \(x\), and when the data change it needs [weights](../guide/shift.md).
 
+## Proper scores
+
+One number rewards both: a score is proper when no prediction does better on average than the true
+distribution. The likelihood (NLL), the CRPS, the pinball loss and the interval score are
+[proper](../math/scores.md); coverage alone and the width alone are not. Train with a proper loss
+(`loss.proper` says whether it is) and compare models with a proper score.
+
 ## Conventions
 
-| | |
+| About | Rule |
 |:--|:--|
 | Order of arguments | prediction first, observed values second, as in PyTorch: `loss_fn(out, y)`, `crps(pred, y)`, `cp.fit(pred, y)` |
 | Shapes | `[n]` or `[n, 1]` for one target, `[n, d]` for several; the parameters of a prediction are on the last axis of the output |

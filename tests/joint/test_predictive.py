@@ -33,12 +33,14 @@ from torchregress.conformal import SplitConformal
 from torchregress.distributions import (
     Empirical,
     QuantileDistribution,
+    condition,
     from_table,
     interval,
     marginal,
     mixture,
     to_table,
     tree_map,
+    truncate,
 )
 from torchregress.distributions._draws import MOMENTS
 from torchregress.joint import (
@@ -114,8 +116,10 @@ def _mixture_density(df: float) -> Distribution:
 def _binned() -> Distribution:
     """A histogram over the cells of a grid."""
     low = torch.cartesian_prod(*[torch.linspace(-3, 1.5, 4, dtype=F64)] * D).expand(N, -1, -1)
-    cells = Independent(Uniform(low, low + 1.5), 1)
-    return MixtureSameFamily(Categorical(logits=_randn(N, low.shape[1])), cells)
+    # Without the checks of torch, which want a value to lie in every cell.
+    cells = Independent(Uniform(low, low + 1.5, validate_args=False), 1)
+    weights = Categorical(logits=_randn(N, low.shape[1]))
+    return MixtureSameFamily(weights, cells, validate_args=False)
 
 
 def _copula() -> Distribution:
@@ -275,7 +279,7 @@ def test_density_masks_and_marginals(case: Case) -> None:
             joint.log_prob(y, seen)
         return
     masked = joint.log_prob(torch.where(seen, y, math.nan), seen)
-    assert bool((masked[:, 0] == 0).all())  # nothing observed
+    assert float(masked[:, 0].abs().max()) < 1e-12  # nothing observed
     torch.testing.assert_close(masked[:, 1], full[:, 1])
     sub = joint.marginal([0, 2])
     assert sub.has_density and sub.batch_shape == (N,) and sub.event_shape == (2,)
@@ -394,13 +398,10 @@ def test_gaussians_have_every_operation_in_closed_form() -> None:
     cov = dist.covariance_matrix[:, [2, 0]][:, :, [2, 0]]
     torch.testing.assert_close(sub.covariance_matrix, cov)
     # p(y) = p(y_1) p(y_0, y_2 | y_1)
-    given = joint.condition([1], y[0][:, [1]])
+    given = condition(joint, [1], y[0][:, [1]])
+    assert isinstance(given, GaussianJoint)
     total = joint.marginal([1]).log_prob(y[0][:, [1]]) + given.log_prob(y[0][:, [0, 2]])
     torch.testing.assert_close(total, joint.log_prob(y[0]))
-    with pytest.raises(ValueError, match="nothing to predict"):
-        joint.condition([0, 1, 2], y[0])
-    with pytest.raises(ValueError, match=r"values must be \[n, 1\]"):
-        joint.condition([1], y[0])
 
 
 def test_mask_gradients_are_those_of_the_observed_targets() -> None:
@@ -486,7 +487,8 @@ def test_components_without_closed_forms_get_their_share_of_the_draws() -> None:
     assert not joint.has_density and not joint.exact_marginals
     with MOMENTS.of(1000):
         cov, mean = joint.covariance_matrix, joint.mean
-    assert first.sizes == [600] and last.sizes == [32]  # once for both moments, at least 32
+    # Once for both moments, a share rounded up, and at least 32.
+    assert first.sizes in ([600], [601]) and last.sizes == [32]
     assert mean.shape == (N, D) and float(torch.linalg.eigvalsh(cov).min()) > 0
 
 
@@ -622,6 +624,15 @@ def test_every_function_takes_a_mixture_with_a_flow_in_it() -> None:
     assert abs(float(coverage(PITCalibrator().fit(pred, y)(pred), y, alpha=0.1)) - 0.9) < 0.02
     lower, upper = interval(SplitConformal().fit(pred, y)(pred))  # a box for all targets
     assert abs(float(((y >= lower) & (y <= upper)).all(-1).double().mean()) - 0.9) < 0.03
+
+
+def test_independent_draws_have_no_latent_map() -> None:
+    """Their CDFs have steps, whether the draws have equal weights or not."""
+    draws = Empirical(torch.randn(20, 5, 2))
+    halves = mixture([Empirical(draws.samples[:9]), Empirical(draws.samples[9:])])
+    for each in (draws, truncate(draws, low=-1.0), halves, mixture([draws, Normal(0.0, 1.0)])):
+        joint = as_joint(Independent(each, 1))
+        assert not (joint.has_density or joint.has_latent)
 
 
 def test_errors_name_the_layout() -> None:

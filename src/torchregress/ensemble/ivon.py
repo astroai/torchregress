@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterable
-from typing import Any, Optional
+from typing import Any
 
 import torch
 from torch import Tensor
@@ -184,7 +184,7 @@ class IVON(torch.optim.Optimizer):
         return total
 
     @torch.no_grad()
-    def posterior(self, params: Optional[Iterable[Tensor]] = None) -> Independent:
+    def posterior(self, params: Iterable[Tensor] | None = None) -> Independent:
         r"""The posterior :math:`\mathcal N(m, \sigma^2)` over the parameter vector.
 
         Args:
@@ -205,4 +205,5 @@ class IVON(torch.optim.Optimizer):
             scale.append(std.reshape(-1))
         if not loc:
             raise ValueError("no parameters")
-        return Independent(Normal(torch.cat(loc), torch.cat(scale)), 1)
+        weights = Normal(torch.cat(loc), torch.cat(scale), validate_args=False)
+        return Independent(weights, 1, validate_args=False)

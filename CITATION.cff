@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: If you use torchregress, please cite it with the version that you used.
+title: "torchregress: probabilistic and robust regression for PyTorch"
+type: software
+authors:
+  - family-names: Fabbro
+    given-names: Sébastien
+license: MIT
+repository-code: https://github.com/astroai/torchregress
+url: https://astroai.github.io/torchregress/

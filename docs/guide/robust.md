@@ -6,6 +6,8 @@ icon: lucide/shield
 
 Squared error lets one bad label pull the whole fit. A robust loss bounds that pull.
 
+[![Lines fitted by three losses to labels of which a fifth are wrong, and their errors on the correct values](../assets/gallery/robust-losses.png){ width="861" }](../examples/robust-losses.md)
+
 ```python
 import torch
 from torchregress import losses
@@ -21,7 +23,9 @@ y = torch.where(bad, y + 5.0, y)  # 10% of the labels are off by 5
 
 def fit(loss_fn, steps=400):
     torch.manual_seed(0)
-    net = torch.nn.Sequential(torch.nn.Linear(1, 64), torch.nn.SiLU(), torch.nn.Linear(64, 1))
+    net = torch.nn.Sequential(
+        torch.nn.Linear(1, 64), torch.nn.SiLU(), torch.nn.Linear(64, 1)
+    )
     opt = torch.optim.Adam([*net.parameters(), *loss_fn.parameters()], lr=1e-2)
     for _ in range(steps):
         opt.zero_grad()
@@ -30,19 +34,23 @@ def fit(loss_fn, steps=400):
     return net
 
 
-for loss_fn in (
-    losses.WeightedMSELoss(),
-    losses.WeightedHuberLoss(delta=0.2),
-    losses.RobustLoss(alpha=0.0, scale=0.2),  # Cauchy
-):
-    print(type(loss_fn).__name__, rmse(fit(loss_fn)(x).detach(), clean))
+loss_fns = {
+    "squared error": losses.WeightedMSELoss(),
+    "Huber": losses.WeightedHuberLoss(delta=0.2),
+    "Cauchy": losses.RobustLoss(alpha=0.0, scale=0.2),
+}
+for name, loss_fn in loss_fns.items():
+    error = rmse(fit(loss_fn)(x).detach(), clean)
+    print(f"{name:14}{error:.3f} from the clean curve")
 ```
 
-| Loss | Error against the clean curve |
-|:--|--:|
-| squared error | 0.538 |
-| Huber | 0.035 |
-| Cauchy | 0.029 |
+```text
+squared error 0.537 from the clean curve
+Huber         0.035 from the clean curve
+Cauchy        0.029 from the clean curve
+```
+
+[Some labels are in the wrong unit](../examples/robust-losses.md) compares them on real data.
 
 ## Which loss
 
@@ -85,7 +93,13 @@ def residuals(model):
 start = refit(None, torch.ones(len(x)))
 result = iteratively_reweighted_fit(residuals, refit, start, weight="huber")
 result = iteratively_reweighted_fit(residuals, refit, result["state"], weight="tukey")
-print(result["iterations"], rmse(y[:, 0] - residuals(result["state"]), clean[:, 0]))
+error = rmse(y[:, 0] - residuals(result["state"]), clean[:, 0])
+unused = (result["weights"] == 0).float().mean()
+print(f"{error:.3f} from the clean curve, with {unused:.0%} of the labels left out")
+```
+
+```text
+0.006 from the clean curve, with 11% of the labels left out
 ```
 
 For many small fits at once, such as one spectrum per row with its own noise,

@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from typing import Any, Optional, Self, Union, cast
+from typing import Any, Self, cast
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import Distribution
 
 from .. import _predictions as _pred
 from .._parameters import Shown
-from .._predictions import Prediction
 from .._rows import (
+    Prediction,
     check_fresh,
     forget_fit,
     mark,
@@ -24,11 +25,11 @@ from .._rows import (
 )
 from ..distributions._support import log_density
 from ..distributions._univariate import _from_normal_scores, _score_ends
-from ..distributions.empirical import Empirical
+from ..distributions.empirical import weighted_draws
 from ..distributions.intervals import _central
 from ..distributions.operators import _per_target, mixture
 from ..distributions.pytree import _reference_tensor, tree_map
-from ..utils.numerics import read, to_f64, to_tensor, traced
+from ..utils.numerics import full_precision, read, to_f64, to_tensor, traced
 from ..utils.validation import as_dist
 from . import _crossfit
 from . import _outputs as _out
@@ -51,14 +52,14 @@ class _Predictor(Shown):
         if not 0.0 < alpha < 1.0:
             raise ValueError(f"alpha must lie in (0, 1), got {alpha}")
         self.alpha = float(alpha)
-        self.threshold_: Optional[Tensor] = None
-        self.groups_: Optional[Tensor] = None
-        self._calibration: Optional[Calibration] = None
-        self._cv: Optional[tuple[_crossfit.CrossFit, list[Tensor]]] = None
-        self._law: Optional[_out.ResidualLaw] = None
+        self.threshold_: Tensor | None = None
+        self.groups_: Tensor | None = None
+        self._calibration: Calibration | None = None
+        self._cv: tuple[_crossfit.CrossFit, list[Tensor]] | None = None
+        self._law: _out.ResidualLaw | None = None
         # after update: how far the thresholds have moved [G, K or 1], and in what steps [G, K]
-        self._moved: Optional[tuple[Tensor, Tensor]] = None
-        self._rows: tuple[Optional[Tensor], Optional[Tensor]] = (None, None)
+        self._moved: tuple[Tensor, Tensor] | None = None
+        self._rows: tuple[Tensor | None, Tensor | None] = (None, None)
 
     @property
     def _who(self) -> str:
@@ -68,14 +69,14 @@ class _Predictor(Shown):
     def fit(
         self,
         pred: Prediction,
-        y: Tensor,
+        y: ArrayLike,
         *,
-        groups: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
-        x: Optional[Tensor] = None,
-        bandwidth: Optional[float] = None,
-        folds: Union[int, Tensor, None] = None,
-        rows: Optional[Tensor] = None,
+        groups: ArrayLike | None = None,
+        weights: ArrayLike | None = None,
+        x: ArrayLike | None = None,
+        bandwidth: float | None = None,
+        folds: int | ArrayLike | None = None,
+        rows: ArrayLike | None = None,
     ) -> Self:
         """Calibrate on held-out rows.
 
@@ -139,13 +140,14 @@ class _Predictor(Shown):
         self._rows = (keys, ids)
         return self
 
+    @full_precision
     def __call__(
         self,
         pred: Prediction,
         *,
-        groups: Optional[Tensor] = None,
-        test_weights: Union[Tensor, float, None] = None,
-        x: Optional[Tensor] = None,
+        groups: ArrayLike | None = None,
+        test_weights: ArrayLike | None = None,
+        x: ArrayLike | None = None,
     ) -> Distribution:
         """The calibrated predictions of new rows.
 
@@ -182,12 +184,12 @@ class _Predictor(Shown):
     def update(
         self,
         pred: Prediction,
-        y: Tensor,
+        y: ArrayLike,
         *,
         rate: float = 0.1,
-        groups: Optional[Tensor] = None,
-        test_weights: Union[Tensor, float, None] = None,
-        x: Optional[Tensor] = None,
+        groups: ArrayLike | None = None,
+        test_weights: ArrayLike | None = None,
+        x: ArrayLike | None = None,
     ) -> Self:
         r"""Follow a stream: learn from new rows once their targets are known.
 
@@ -269,7 +271,7 @@ class _Predictor(Shown):
         forget_fit(self)  # the record of the fit no longer makes this object again
         return self
 
-    def _offset(self, groups: Optional[Tensor], like: Tensor) -> Tensor:
+    def _offset(self, groups: ArrayLike | None, like: Tensor) -> Tensor:
         """How far :meth:`update` has moved the thresholds ``like [n, K]`` of new rows."""
         assert self._calibration is not None and self._moved is not None
         moved, step = self._moved
@@ -609,7 +611,7 @@ class CQR(_IntervalPredictor):
             )
         return super()._shape(pred)
 
-    def _band(self, pred: Prediction) -> tuple[Tensor, Tensor, Union[Tensor, float]]:
+    def _band(self, pred: Prediction) -> tuple[Tensor, Tensor, Tensor | float]:
         lower, upper = _central(cast(Distribution, pred), self.alpha)
         return lower, upper, upper - lower if self.normalize else 1.0
 
@@ -680,7 +682,7 @@ class DistributionalConformal(_IntervalPredictor):
     def _univariate(self, pred: Prediction) -> Distribution:
         """One univariate distribution per target."""
         base = _per_target(as_dist(pred, self._who))
-        if isinstance(base, Empirical):
+        if weighted_draws(base) is not None:
             raise TypeError(f"{self._who} needs the tails of a CDF, and draws have none; use CQR")
         return base
 
@@ -836,7 +838,7 @@ class CVPlus(Shown):
         https://arxiv.org/abs/1910.10562
     """
 
-    def __init__(self, predictor: Optional[_IntervalPredictor] = None) -> None:
+    def __init__(self, predictor: _IntervalPredictor | None = None) -> None:
         predictor = SplitConformal() if predictor is None else predictor
         if not isinstance(predictor, _IntervalPredictor):
             raise TypeError(
@@ -845,13 +847,13 @@ class CVPlus(Shown):
             )
         self.predictor = predictor
         self.alpha = predictor.alpha
-        self._by_fold: Optional[list[Tensor]] = None
-        self._law: Optional[_out.ResidualLaw] = None
-        self._rows: tuple[Optional[Tensor], Optional[Tensor]] = (None, None)
+        self._by_fold: list[Tensor] | None = None
+        self._law: _out.ResidualLaw | None = None
+        self._rows: tuple[Tensor | None, Tensor | None] = (None, None)
 
     @records_fit
     def fit(
-        self, pred: Prediction, y: Tensor, *, folds: Tensor, rows: Optional[Tensor] = None
+        self, pred: Prediction, y: ArrayLike, *, folds: ArrayLike, rows: ArrayLike | None = None
     ) -> Self:
         """Calibrate on out-of-fold predictions.
 
@@ -879,8 +881,9 @@ class CVPlus(Shown):
         self._rows = (keys, ids)
         return self
 
+    @full_precision
     def __call__(
-        self, members: Union[Prediction, Sequence[Prediction]], *, dim: Optional[int] = None
+        self, members: Prediction | Sequence[Prediction], *, dim: int | None = None
     ) -> Distribution:
         """The calibrated predictions of new rows: the members pooled, on the CV+ intervals.
 
@@ -921,7 +924,7 @@ class CVPlus(Shown):
         return mark(out, pooled, self)
 
 
-def _member_list(members: Any, dim: Optional[int], who: str) -> list[Prediction]:
+def _member_list(members: Any, dim: int | None, who: str) -> list[Prediction]:
     """The members of an ensemble as a list: a sequence as it is, or one prediction split along
     its axis ``dim``."""
     if not isinstance(members, Distribution) and not hasattr(members, "__array__"):

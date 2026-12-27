@@ -34,7 +34,12 @@ for _ in range(400):
 with torch.no_grad():
     pred = loss_fn.distribution(net(x[test]))  # a QuantileDistribution
 low, high = interval(pred, alpha=0.1)          # the 5% and 95% quantiles
-print(coverage((low, high), y[test]), crps(pred, y[test]))
+inside = coverage((low, high), y[test])
+print(f"CRPS {crps(pred, y[test]):.3f}, between them {inside:.0%}")
+```
+
+```text
+CRPS 0.212, between them 91%
 ```
 
 [`QuantileDistribution`][torchregress.distributions.QuantileDistribution] sorts the quantiles, so
@@ -42,7 +47,10 @@ a prediction never crosses, and joins them into a density with exponential tails
 and post-hoc step takes it. For `D` targets the network returns `[n, D, Q]`.
 
 The intervals are only as good as the fit. [`CQR`][torchregress.conformal.CQR] moves them to the
-right coverage on held-out rows ([Intervals with coverage](intervals.md)).
+right coverage on held-out rows ([Intervals with coverage](intervals.md)), here for the quantiles of
+boosted trees:
+
+[![Quantile intervals of 102 test patients, before and after CQR](../assets/gallery/conformalized-quantiles.png){ width="711" }](../examples/conformalized-quantiles.md)
 
 ## Which loss
 

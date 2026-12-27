@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Callable, Literal, Mapping, Optional, TypeVar, Union
+from collections.abc import Callable, Mapping
+from typing import Any, Literal, TypeVar
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 
 from ..losses.robust import barron_rho
@@ -34,11 +36,11 @@ def iteratively_reweighted_fit(
     refit: Callable[[StateT, Tensor], StateT],
     state: StateT,
     *,
-    weight: Union[RobustWeightName, WeightFunction] = "huber",
-    weight_params: Optional[Mapping[str, float]] = None,
-    scale: Union[Literal["mad"], float, Tensor] = "mad",
-    precision: Union[Tensor, Callable[[StateT], Tensor], None] = None,
-    mask: Optional[Tensor] = None,
+    weight: RobustWeightName | WeightFunction = "huber",
+    weight_params: Mapping[str, float] | None = None,
+    scale: Literal["mad"] | float | Tensor = "mad",
+    precision: Tensor | Callable[[StateT], Tensor] | None = None,
+    mask: ArrayLike | None = None,
     max_iter: int = 50,
     tol: float = 1e-6,
 ) -> dict[str, Any]:
@@ -76,7 +78,9 @@ def iteratively_reweighted_fit(
         precision: ``[N]``, ``[N, D]`` or ``[N, D, D]``, or a function of the state.
         mask: ``True`` for observed residuals, ``[N]`` or ``[N, D]``.
         max_iter: Largest number of refits.
-        tol: Stop once the weights change by less than this, relative to their norm.
+        tol: Stop once the weights change by less than this, relative to their norm. If the
+            numbers do not hold enough digits for that, the fit stops when only rounding moves
+            the weights.
 
     Returns:
         A dict: the fitted ``"state"``, the ``"weights"`` ``[N]`` and ``"scale"`` of the last
@@ -106,8 +110,8 @@ def iteratively_reweighted_fit(
     if max_iter < 1:
         raise ValueError(f"max_iter must be at least 1, got {max_iter}")
     mask = None if mask is None else to_tensor(mask)
-    weights: Optional[Tensor] = None
-    n_refits, converged = 0, False
+    weights: Tensor | None = None
+    n_refits, converged, change = 0, False, math.inf
     while True:
         r = as_float(residuals(state)).detach()
         if r.dim() not in (1, 2):
@@ -130,8 +134,11 @@ def iteratively_reweighted_fit(
         if not torch.isfinite(new).all():
             raise ValueError("the residuals of an observed row are not finite")
         if weights is not None:
-            change = torch.linalg.vector_norm(new - weights)
-            converged = bool(change <= tol * torch.linalg.vector_norm(weights))
+            last, norm = change, torch.linalg.vector_norm
+            change = float(norm(new - weights) / norm(weights))
+            # A change this small shrinks by a constant factor in each step, until it is rounding.
+            rounding = last <= change <= torch.finfo(r.dtype).eps ** 0.5
+            converged = change <= tol or rounding
         if converged or n_refits == max_iter:
             break
         if not (new > 0).any():
@@ -151,9 +158,7 @@ def iteratively_reweighted_fit(
     }
 
 
-def _standardize(
-    r: Tensor, precision: Optional[Tensor], mask: Optional[Tensor]
-) -> tuple[Tensor, Tensor]:
+def _standardize(r: Tensor, precision: Tensor | None, mask: Tensor | None) -> tuple[Tensor, Tensor]:
     """Residuals in units of their noise, zero where masked, and which are observed."""
     seen = torch.ones_like(r, dtype=torch.bool)
     if mask is not None:
@@ -180,7 +185,7 @@ def _standardize(
     )
 
 
-def _row_precision(w: Tensor, precision: Optional[Tensor], seen: Optional[Tensor]) -> Tensor:
+def _row_precision(w: Tensor, precision: Tensor | None, seen: Tensor | None) -> Tensor:
     """Robust weights ``[N]`` times the precision, zero where masked."""
     out = w if precision is None else w.reshape(-1, *[1] * (precision.dim() - 1)) * precision
     if seen is None or seen.dim() == 1 or out.dim() == 3:
@@ -189,9 +194,9 @@ def _row_precision(w: Tensor, precision: Optional[Tensor], seen: Optional[Tensor
 
 
 def robust_weights(
-    standardized_residuals: Tensor,
-    weight: Union[RobustWeightName, WeightFunction] = "huber",
-    weight_params: Optional[Mapping[str, float]] = None,
+    standardized_residuals: ArrayLike,
+    weight: RobustWeightName | WeightFunction = "huber",
+    weight_params: Mapping[str, float] | None = None,
 ) -> Tensor:
     r"""Weights :math:`w = \psi(u) / u` of robust regression for standardised residuals ``u``.
 
@@ -208,7 +213,10 @@ def robust_weights(
     over :math:`t_\nu` noise, so the inverse of a normal matrix weighted with them is smaller
     than the covariance of the estimate, by a factor :math:`(\nu + 1) / (\nu + 3)`.
 
-    ``weight`` can also be a function of ``|u|``, called with ``weight_params`` as keywords.
+    Args:
+        standardized_residuals: Residuals divided by their scale, of any shape.
+        weight: Name of a row of the table, or a function of ``|u|``.
+        weight_params: Parameters of the weight, by name; the others keep their defaults.
 
     Example:
         >>> import torch
@@ -244,8 +252,8 @@ def robust_weights(
 
 def _robust_rho(
     u: Tensor,
-    weight: Union[RobustWeightName, WeightFunction],
-    weight_params: Optional[Mapping[str, float]],
+    weight: RobustWeightName | WeightFunction,
+    weight_params: Mapping[str, float] | None,
 ) -> Tensor:
     """The loss whose derivative is the weight times ``u``; ``w u^2 / 2`` for a function."""
     params = _parameters(weight, weight_params)
@@ -268,7 +276,7 @@ def _robust_rho(
 
 
 def _parameters(
-    weight: Union[RobustWeightName, WeightFunction], given: Optional[Mapping[str, float]]
+    weight: RobustWeightName | WeightFunction, given: Mapping[str, float] | None
 ) -> dict[str, float]:
     """The parameters of a family, checked, with its defaults for those not given."""
     given = dict(given or {})

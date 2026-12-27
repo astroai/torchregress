@@ -285,7 +285,7 @@ def test_predictions_made_in_inference_mode(inside):
         assert cal.temperature_ == expected and cal(pred).mean.shape == (200,)
 
 
-def test_mask_leaves_out_missing_targets():
+def test_mask_leaves_out_missing_targets(no_checks):
     pred, y = _rows(400)
     keep = torch.rand(400) < 0.7
     masked = VarianceTemperatureScaler().fit(pred, y.masked_fill(~keep, math.nan), keep)
@@ -293,7 +293,7 @@ def test_mask_leaves_out_missing_targets():
     assert masked.temperature_ == pytest.approx(kept.temperature_, rel=1e-12)
     # The parameters of a missing row may be anything.
     df = torch.where(keep, 5.0, math.nan).to(DT)
-    heavy = StudentT(df, pred.loc, pred.scale, validate_args=False)
+    heavy = StudentT(df, pred.loc, pred.scale)
     masked = VarianceTemperatureScaler().fit(heavy, y.masked_fill(~keep, math.nan), keep)
     kept = VarianceTemperatureScaler().fit(
         StudentT(df[keep], pred.loc[keep], pred.scale[keep]), y[keep]

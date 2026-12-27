@@ -19,7 +19,9 @@ u = F(y \given x) .
 $$
 
 If the predictions are right, \(u\) is uniform on \([0, 1]\). A U-shaped histogram means too
-narrow, a hump too wide, a slope biased.
+narrow, a hump too wide, a slope biased ([Read a PIT histogram](../examples/pit-diagnostics.md)):
+
+![PIT histograms of four predictions: too sure, as fitted, not sure enough, and too high](../assets/gallery/pit-diagnostics.png){ width="1111" }
 
 **Jumps.** Where \(F\) jumps at \(y\), \(u\) is drawn uniformly over the jump, which keeps it exactly
 uniform ([Czado, Gneiting and Held 2009](https://doi.org/10.1111/j.1541-0420.2009.01191.x)):
@@ -242,8 +244,9 @@ C = \frac{1}{|\mathcal P|} \sum_{(i, j) \in \mathcal P}
 \tag{V15}
 $$
 
-where \((i, j) \in \mathcal P\) if row \(i\) is observed and either \(j\) is observed with
-\(y_i < y_j\) or \(j\) is known only to be at least \(y_j \ge y_i\).
+where \((i, j) \in \mathcal P\) if the data fix the order of the pair: \(y_i < y_j\), with \(y_i\) the
+target or an upper limit on it, and \(y_j\) the target or a lower limit on it. If one of them is a
+limit, \(y_i = y_j\) counts too. With weights, a pair has the weight \(w_i w_j\).
 
 ## Error bars
 

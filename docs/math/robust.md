@@ -36,6 +36,8 @@ The usual tuning constants give 95% efficiency at the Gaussian:
 \(\delta = 1.345\) (Huber), \(c = 1.287\) (pseudo-Huber), \(c = 1.686\) (Cauchy) and
 \(c = 4.685\) (Tukey), all in units of the residual scale \(s\).
 
+![Cost and influence of the squared error and of the Huber, Cauchy and Tukey losses against the residual](../assets/math/robust.png){ width="861" }
+
 ## Barron's general loss
 
 One shape parameter \(\alpha\) and a scale \(c\)

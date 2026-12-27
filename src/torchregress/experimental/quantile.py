@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from typing import Union
 
 import torch
 from torch import Tensor
@@ -81,7 +80,7 @@ class AdaptiveQuantileLoss(BaseLoss):
 
     def __init__(
         self,
-        quantiles: Union[int, Levels] = 99,
+        quantiles: int | Levels = 99,
         scale_penalty: float = 0.4,
         scale_offset: float = 0.5,
         min_scale: float = 1e-5,

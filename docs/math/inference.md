@@ -39,7 +39,11 @@ $$
 \tag{I2}
 $$
 
-with \(\rho\) the correlation of \(y\) and \(f\). A useless model
+with \(\rho\) the correlation of \(y\) and \(f\):
+
+![Left: estimates of a mean from predictions alone, labels alone and both. Right: the standard error of (I2) against the correlation, for three numbers of unlabelled rows](../assets/math/few_labels.png){ width="861" }
+
+Predictions alone are precise and wrong. A useless model
 (\(\rho = 0\)) costs nothing, and a prediction on the wrong scale is repaired.
 The estimate is a Student-t whose degrees of freedom combine the two terms of (I1)
 by the Welch-Satterthwaite rule.
@@ -143,10 +147,13 @@ other ([`partially_linear_effect`][torchregress.inference.partially_linear_effec
 <a id="eq-partially-linear"></a>
 
 $$
-u = y - \hat\E[y \given z], \quad v = t - \hat\E[t \given z], \qquad
+\begin{gathered}
+u = y - \hat\E[y \given z], \qquad v = t - \hat\E[t \given z],
+\\[0.5em]
 \hat\theta = \frac{\sum_i v_i u_i}{\sum_i v_i^2}, \qquad
 \widehat{\Var}(\hat\theta) =
 \frac{\sum_i v_i^2 (u_i - \hat\theta v_i)^2 / (1 - h_i)}{\big( \sum_i v_i^2 \big)^2} .
+\end{gathered}
 \tag{I6}
 $$
 
@@ -222,11 +229,13 @@ Where (I8) has no \(\chi^2\) distribution, the critical value depends on \(\thet
 <a id="eq-neyman"></a>
 
 $$
+\begin{gathered}
 R(x) = \{ \theta : \lambda(\theta; x) \le C(\theta) \},
-\qquad
+\\[0.3em]
 \Prob\big( \lambda(\theta; X) \le C(\theta) \given \theta \big) = 1 - \alpha
 \;\Rightarrow\;
 \Prob\big( \theta \in R(X) \given \theta \big) = 1 - \alpha \ \text{ for every } \theta .
+\end{gathered}
 \tag{I9}
 $$
 

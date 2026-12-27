@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, Union, cast
+from typing import Any, cast
 
 import torch
 from torch import Tensor
@@ -31,7 +31,7 @@ from ._affine import AffineTransformed, _apply, _Map
 from ._special import _lower_factor
 from ._support import Transformed, atoms, counts, is_a, with_moments
 from .empirical import Empirical
-from .operators import Mixture, _per_row, _root
+from .operators import Mixture, _has_density, _per_row, _root
 from .pytree import (
     _SET,
     BoundsSet,
@@ -125,9 +125,8 @@ def _transformed(transform: Transform, dist: Any) -> Distribution:
             return Independent(base, dist.reinterpreted_batch_ndims, validate_args=False)
         if is_a(dist, Normal) and type(transform) is ExpTransform:
             return LogNormal(dist.loc, dist.scale, validate_args=False)
-        parts = getattr(dist, "components", [getattr(dist, "component_distribution", None)])
         # The slope counts in the parts without a point mass, and draws stay draws.
-        if (atoms(dist) and not counts(dist)) or any(type(c) is Empirical for c in parts):
+        if (atoms(dist) and not counts(dist)) or not _has_density(dist):
             if isinstance(dist, Mixture):
                 return Mixture([_through(transform, c) for c in dist.components], dist.logits)
             if is_a(dist, MixtureSameFamily):
@@ -159,7 +158,7 @@ def _increasing(transform: Transform) -> bool:
         return False
 
 
-def propagate(fn: Union[Transform, Callable[[Tensor], Tensor]], dist: Distribution) -> Distribution:
+def propagate(fn: Transform | Callable[[Tensor], Tensor], dist: Distribution) -> Distribution:
     r"""Distribution of ``fn(Y)`` for ``Y ~ dist``.
 
     **A torch** :class:`~torch.distributions.transforms.Transform` acts on the values of ``Y``

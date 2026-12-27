@@ -16,8 +16,14 @@ One page per task: the code first, then when to use it, with links to the math a
     [Quantiles](quantiles.md) ·
     [Outliers](robust.md) ·
     [Several targets](several-targets.md) ·
-    [Limits, counts, classes](special-targets.md) ·
-    [Your own loss](your-own-loss.md)
+    [Limits, counts, classes](special-targets.md)
+
+-   :lucide-blocks:{ .lg .middle } **Compose**
+
+    ---
+
+    [Compose predictions](compose.md): instruments, limits, constraints, ensembles and post-hoc
+    steps in one model · [Your own loss](your-own-loss.md)
 
 -   :lucide-brackets:{ .lg .middle } **Trust**
 
@@ -42,13 +48,6 @@ One page per task: the code first, then when to use it, with links to the math a
 
     [Averages and effects](inference.md) ·
     [Parameters of a simulator](likelihood-free.md)
-
--   :lucide-blocks:{ .lg .middle } **Combine**
-
-    ---
-
-    [Compose predictions](compose.md): label errors, limits, constraints, ensembles, post-hoc steps
-    and tables in one model
 
 -   :lucide-wrench:{ .lg .middle } **Work**
 

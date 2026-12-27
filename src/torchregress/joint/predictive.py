@@ -27,12 +27,14 @@ import contextlib
 import math
 from collections.abc import Callable, Sequence
 from functools import partial
-from typing import Any, Optional, Union, cast
+from typing import Any, cast
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor, nn
 from torch.distributions import (
     AffineTransform,
+    Categorical,
     ComposeTransform,
     Distribution,
     Independent,
@@ -44,8 +46,8 @@ from torch.distributions import (
     constraints,
 )
 from torch.types import _size
-from zuko.distributions import NormalizingFlow  # type: ignore[import-untyped]
 
+from .._zuko import NormalizingFlow
 from ..distributions._affine import _apply, _Map
 from ..distributions._draws import MARGINALS, MOMENTS, kept_draws
 from ..distributions._recalibrated import RecalibratedJoint
@@ -72,14 +74,18 @@ from ..distributions.masking import (
 )
 from ..distributions.operators import (
     Mixture,
+    _closed_condition,
     _closed_marginal,
     _closed_marginals,
     _covariance,
     _diag_normal,
+    _given_mvn,
+    _has_density,
     _per_target,
     _register_marginal,
     _register_mixture,
     _root,
+    marginal,
     mixture,
     several_moments,
 )
@@ -201,7 +207,7 @@ class JointPredictive(Distribution):
             raise NotImplementedError(f"{type(self).__name__} defines neither sample nor rsample")
         raise NotImplementedError(f"{type(self).__name__} has no reparameterized draws; use sample")
 
-    def log_prob(self, value: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def log_prob(self, value: Tensor, mask: Tensor | None = None) -> Tensor:
         """Log density at ``value [n, d] -> [n]``, or at candidates ``[*S, n, d] -> [*S, n]``.
 
         Args:
@@ -220,14 +226,19 @@ class JointPredictive(Distribution):
         """Map latent points (``[n, d]`` or ``[*S, n, d]``) to targets."""
         raise NotImplementedError(f"{type(self).__name__} has no latent map")
 
-    def marginal(self, dims: Union[int, Sequence[int]]) -> JointPredictive:
+    def marginal(self, dims: int | Sequence[int]) -> JointPredictive:
         """Joint predictive of the targets ``dims``, the others integrated out.
 
         It has a density where the predictive has ``exact_marginals``, and draws otherwise.
         """
         return _MarginalJoint(self, target_index(dims, self.event_dim))
 
-    def _closed_marginals(self) -> Optional[Distribution]:
+    def _condition(self, known: list[int], rest: list[int], y: Tensor) -> Distribution | None:
+        """The law of the targets ``rest`` given ``y [n, k]`` of ``known``, if it has a closed form
+        (see :func:`~torchregress.distributions.condition`)."""
+        return None
+
+    def _closed_marginals(self) -> Distribution | None:
         """The marginals as one univariate distribution of batch shape ``[n, d]``, if they have
         closed forms."""
         return None
@@ -340,10 +351,8 @@ def as_joint(dist: Distribution) -> JointPredictive:
         >>> seen = torch.tensor([[True, True], [True, False], [False, False]])
         >>> dist.log_prob(torch.zeros(3, 2), mask=seen)  # two targets, one, none
         tensor([-1.3271, -0.9189,  0.0000])
-        >>> dist.marginal([1]).covariance_matrix[0]
+        >>> dist.marginal([1]).covariance_matrix[0].round(decimals=2)
         tensor([[1.]])
-        >>> dist.condition([0], torch.ones(3, 1)).mean[0]  # E[y2 | y1 = 1]; Gaussians only
-        tensor([0.8000])
     """
     dist = carrier(dist)
     if isinstance(dist, JointPredictive):
@@ -388,7 +397,7 @@ def _view(dist: Distribution) -> JointPredictive:
     return DistributionJoint(dist)
 
 
-def _affine_map(dist: TransformedDistribution) -> Optional[tuple[Tensor, Tensor]]:
+def _affine_map(dist: TransformedDistribution) -> tuple[Tensor, Tensor] | None:
     """``loc`` and ``scale`` (``[n, d]``) if the transforms are an increasing affine map."""
     like = _reference_tensor(dist)
     loc, scale = like.new_zeros(()), like.new_ones(())
@@ -411,7 +420,7 @@ class GaussianJoint(_Normal, JointPredictive):
 
     has_density = has_latent = exact_marginals = True
 
-    def log_prob(self, value: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def log_prob(self, value: Tensor, mask: Tensor | None = None) -> Tensor:
         y = self._check(value)
         if mask is None:
             return super().log_prob(y)
@@ -423,30 +432,14 @@ class GaussianJoint(_Normal, JointPredictive):
     def from_latent(self, z: Tensor) -> Tensor:
         return self.loc + matvec(self.scale_tril, self._check(z))
 
-    def marginal(self, dims: Union[int, Sequence[int]]) -> GaussianJoint:
+    def marginal(self, dims: int | Sequence[int]) -> GaussianJoint:
         idx = target_index(dims, self.event_dim)
         tril = _lower_factor(self.scale_tril[:, idx])
         return GaussianJoint(self.loc[:, idx], scale_tril=tril, validate_args=False)
 
-    def condition(self, dims: Union[int, Sequence[int]], values: Tensor) -> GaussianJoint:
-        r"""Predictive of the remaining targets given ``y[dims] = values [n, k]``.
-
-        :math:`\mu_{h \mid r} = \mu_h + \Sigma_{hr}\Sigma_{rr}^{-1}(y_r - \mu_r)`,
-        :math:`\Sigma_{h \mid r} = \Sigma_{hh} - \Sigma_{hr}\Sigma_{rr}^{-1}\Sigma_{rh}`.
-        """
-        r = target_index(dims, self.event_dim)
-        h = [i for i in range(self.event_dim) if i not in r]
-        if not h:
-            raise ValueError("conditioning on every target leaves nothing to predict")
-        values = self._as_input(values)
-        if values.shape != (self.batch_size, len(r)):
-            raise ValueError(f"values must be [n, {len(r)}], got {tuple(values.shape)}")
-        # The factor of the targets in the order (r, h) is [[L_rr, 0], [L_hr, L_hh]], with
-        # Sigma_hr Sigma_rr^-1 = L_hr L_rr^-1 and the conditional covariance L_hh L_hh^T.
-        tril, k = _lower_factor(self.scale_tril[:, r + h]), len(r)
-        z = solve_root(tril[:, :k, :k], values - self.loc[:, r])
-        mean = self.loc[:, h] + (tril[:, k:, :k] @ z.unsqueeze(-1)).squeeze(-1)
-        return GaussianJoint(mean, scale_tril=tril[:, k:, k:], validate_args=False)
+    def _condition(self, known: list[int], rest: list[int], y: Tensor) -> GaussianJoint:
+        given = _given_mvn(self, known, rest, y)
+        return GaussianJoint(given.loc, scale_tril=given.scale_tril, validate_args=False)
 
     def _per_target(self) -> Distribution:
         return Normal(self.loc, self.stddev, validate_args=False)
@@ -458,7 +451,7 @@ class SampleJoint(Empirical, JointPredictive):
     def __init__(self, samples: Tensor) -> None:
         super().__init__(samples, event_dims=1, validate_args=False)
 
-    def marginal(self, dims: Union[int, Sequence[int]]) -> SampleJoint:
+    def marginal(self, dims: int | Sequence[int]) -> SampleJoint:
         return SampleJoint(self.samples[..., target_index(dims, self.event_dim)])
 
     def _per_target(self) -> Distribution:
@@ -468,7 +461,7 @@ class SampleJoint(Empirical, JointPredictive):
 _Maps = tuple[Callable[[Tensor], Tensor], Callable[[Tensor], Tensor]]
 
 
-def _latent_maps(dist: Distribution) -> Optional[_Maps]:
+def _latent_maps(dist: Distribution) -> _Maps | None:
     """Maps between the outcome of ``dist`` and a standard-normal space, if it has them."""
     if isinstance(dist, JointPredictive):
         return (dist.to_latent, dist.from_latent) if dist.has_latent else None
@@ -491,7 +484,7 @@ def _latent_maps(dist: Distribution) -> Optional[_Maps]:
         forward, inverse = (lambda y: marginals.pull(y)[0].to(dtype)), marginals.push
     elif is_a(dist, Independent) and dist.reinterpreted_batch_ndims == 1:
         each = dist.base_dist
-        if isinstance(each, Empirical) or atoms(each):
+        if not _has_density(each) or atoms(each):
             return None
         return (lambda y: _normal_scores(each, y)), (lambda z: _from_normal_scores(each, z))
     else:
@@ -501,15 +494,6 @@ def _latent_maps(dist: Distribution) -> Optional[_Maps]:
         return None
     to, back = inner
     return (lambda y: to(forward(y))), (lambda z: inverse(back(z)))
-
-
-def _has_density(dist: Distribution) -> bool:
-    """``False`` for draws, also transformed or as the components of a mixture."""
-    if is_a(dist, MixtureSameFamily):
-        return _has_density(dist.component_distribution)
-    if is_a(dist, TransformedDistribution):
-        return _has_density(dist.base_dist)
-    return not isinstance(dist, Empirical) and getattr(dist, "has_density", True)
 
 
 class DistributionJoint(JointPredictive):
@@ -533,7 +517,7 @@ class DistributionJoint(JointPredictive):
             return super().rsample(sample_shape)
         return _lean(self.distribution).rsample(sample_shape_of(sample_shape))
 
-    def _density(self, value: Tensor, mask: Optional[Tensor] = None) -> Density:
+    def _density(self, value: Tensor, mask: Tensor | None = None) -> Density:
         y = self._check(value)
         if mask is None:
             return density(self.distribution, y)
@@ -541,7 +525,7 @@ class DistributionJoint(JointPredictive):
         filler = fill_masked(self.distribution, y.new_zeros(mask.shape), mask)
         return _observed(self.distribution, torch.where(mask, y, filler), mask)
 
-    def log_prob(self, value: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def log_prob(self, value: Tensor, mask: Tensor | None = None) -> Tensor:
         return within(*self._density(value, mask))
 
     def to_latent(self, y: Tensor) -> Tensor:
@@ -556,15 +540,19 @@ class DistributionJoint(JointPredictive):
             return super().from_latent(z)
         return maps[1](self._check(z))
 
-    def marginal(self, dims: Union[int, Sequence[int]]) -> JointPredictive:
+    def marginal(self, dims: int | Sequence[int]) -> JointPredictive:
         idx = target_index(dims, self.event_dim)
         exact = _closed_marginal(self.distribution, idx, False)
         return super().marginal(idx) if exact is None else as_joint(exact)
 
-    def _closed_marginals(self) -> Optional[Distribution]:
+    def _condition(self, known: list[int], rest: list[int], y: Tensor) -> Distribution | None:
+        given = _closed_condition(self.distribution, known, rest, y)
+        return None if given is None else as_joint(given)
+
+    def _closed_marginals(self) -> Distribution | None:
         return _closed_marginals(self.distribution)
 
-    def _known(self, name: str) -> Optional[Tensor]:
+    def _known(self, name: str) -> Tensor | None:
         """A moment by the formula of the distribution, if it has one."""
         if with_moments(self.distribution) is self.distribution:
             with contextlib.suppress(NotImplementedError):
@@ -608,7 +596,7 @@ class _MarginalJoint(JointPredictive):
     def rsample(self, sample_shape: _size = torch.Size()) -> Tensor:
         return self.base.rsample(sample_shape)[..., self.dims]
 
-    def log_prob(self, value: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def log_prob(self, value: Tensor, mask: Tensor | None = None) -> Tensor:
         if not self.has_density:
             return super().log_prob(value)
         y = self._check(value)
@@ -621,8 +609,16 @@ class _MarginalJoint(JointPredictive):
             full[..., self.dims], seen[:, self.dims] = torch.where(mask, y, 0.0), mask
         return self.base.log_prob(full, seen)
 
-    def marginal(self, dims: Union[int, Sequence[int]]) -> JointPredictive:
+    def marginal(self, dims: int | Sequence[int]) -> JointPredictive:
         return self.base.marginal([self.dims[i] for i in target_index(dims, self.event_dim)])
+
+    def _condition(self, known: list[int], rest: list[int], y: Tensor) -> Distribution | None:
+        seen = [self.dims[i] for i in known]
+        others = [i for i in range(self.base.event_dim) if i not in seen]
+        given = self.base._condition(seen, others, y)
+        return (
+            None if given is None else marginal(given, [others.index(self.dims[i]) for i in rest])
+        )
 
     def _per_target(self) -> Distribution:
         return _map_params(lambda t: t[:, self.dims], _per_target(self.base))
@@ -680,7 +676,7 @@ class AffineJoint(JointPredictive):
     def rsample(self, sample_shape: _size = torch.Size()) -> Tensor:
         return self._unstandardise(self.base.rsample(sample_shape))
 
-    def log_prob(self, value: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def log_prob(self, value: Tensor, mask: Tensor | None = None) -> Tensor:
         y, log_scale = self._check(value), self.scale.log()
         if mask is not None:
             mask = self._check_mask(y, mask)
@@ -693,9 +689,16 @@ class AffineJoint(JointPredictive):
     def from_latent(self, z: Tensor) -> Tensor:
         return self._unstandardise(self.base.from_latent(self._check(z)))
 
-    def marginal(self, dims: Union[int, Sequence[int]]) -> JointPredictive:
+    def marginal(self, dims: int | Sequence[int]) -> JointPredictive:
         idx = target_index(dims, self.event_dim)
         return AffineJoint(self.base.marginal(idx), self.loc[:, idx], self.scale[:, idx])
+
+    def _condition(self, known: list[int], rest: list[int], y: Tensor) -> Distribution | None:
+        u = (y - self.loc[:, known]) / self.scale[:, known]
+        given = self.base._condition(known, rest, u)
+        if given is None:
+            return None
+        return rescale(as_joint(given), self.loc[:, rest], self.scale[:, rest])
 
     def _per_target(self) -> Distribution:
         return _apply(_per_target(self.base), _Map(0.0, self.scale, self.loc))
@@ -748,9 +751,9 @@ class KernelJoint(JointPredictive):
         centres = self.centres.gather(1, pick.expand(-1, -1, d)).movedim(1, 0)
         return (centres + torch.randn_like(centres)).reshape(shape)
 
-    def log_prob(self, value: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def log_prob(self, value: Tensor, mask: Tensor | None = None) -> Tensor:
         y = self._check(value)
-        seen: Union[int, Tensor] = self.event_dim
+        seen: int | Tensor = self.event_dim
         centres = self.centres
         if mask is not None:  # a missing target adds no distance
             mask = self._check_mask(y, mask)
@@ -770,8 +773,15 @@ class KernelJoint(JointPredictive):
         constant = 0.5 * math.log(2 * math.pi) * seen + math.log(k)
         return lp.mT.reshape(y.shape[:-1]) - constant
 
-    def marginal(self, dims: Union[int, Sequence[int]]) -> KernelJoint:
+    def marginal(self, dims: int | Sequence[int]) -> KernelJoint:
         return KernelJoint(self.centres[..., target_index(dims, self.event_dim)])
+
+    def _condition(self, known: list[int], rest: list[int], y: Tensor) -> JointPredictive:
+        near = -0.5 * (y.unsqueeze(1) - self.centres[..., known]).square().sum(-1)
+        kernel = Normal(self.centres[..., rest], 1.0, validate_args=False)
+        kernels = Independent(kernel, 1, validate_args=False)
+        weights = Categorical(logits=near, validate_args=False)
+        return as_joint(MixtureSameFamily(weights, kernels, validate_args=False))
 
     @property
     def mean(self) -> Tensor:
@@ -808,7 +818,7 @@ def smoothed(law: JointPredictive, n_draws: int = 256, width: float = 1.0) -> Jo
     return rescale(KernelJoint(centres.contiguous()), loc, scale)
 
 
-def kernel_centres(law: JointPredictive) -> Optional[Tensor]:
+def kernel_centres(law: JointPredictive) -> Tensor | None:
     """The draws ``[K, n, d]`` that :func:`smoothed` puts a kernel around."""
     if isinstance(law, AffineJoint) and isinstance(law.base, KernelJoint):
         return law._unstandardise(law.base.centres.movedim(1, 0))
@@ -826,13 +836,13 @@ class MixtureJoint(Mixture, JointPredictive):
     has_rsample = False
 
     def __init__(
-        self, components: Sequence[JointPredictive], logits: Optional[Tensor] = None
+        self, components: Sequence[JointPredictive], logits: ArrayLike | None = None
     ) -> None:
         super().__init__(components, logits)
         self.has_density = all(c.has_density for c in components)
         self.exact_marginals = self.has_density and all(c.exact_marginals for c in components)
 
-    def _density(self, value: Tensor, mask: Optional[Tensor] = None) -> Density:
+    def _density(self, value: Tensor, mask: Tensor | None = None) -> Density:
         y = self._check(value)
         if mask is None:
             return super()._density(y)
@@ -840,7 +850,7 @@ class MixtureJoint(Mixture, JointPredictive):
         lp, inside = stacked([_observed(c, y, mask) for c in self.components])
         return pooled(self.logits + lp, inside, -1)
 
-    def log_prob(self, value: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def log_prob(self, value: Tensor, mask: Tensor | None = None) -> Tensor:
         return within(*self._density(value, mask))
 
     @property
@@ -892,9 +902,16 @@ class MixtureJoint(Mixture, JointPredictive):
         spread = off.unsqueeze(-1) * off.unsqueeze(-2)
         return (self.probs[..., None, None] * (covs + spread)).sum(1)
 
-    def marginal(self, dims: Union[int, Sequence[int]]) -> MixtureJoint:
+    def marginal(self, dims: int | Sequence[int]) -> MixtureJoint:
         idx = target_index(dims, self.event_dim)
         return MixtureJoint([c.marginal(idx) for c in self._joints], self.logits)
+
+    def _condition(self, known: list[int], rest: list[int], y: Tensor) -> Distribution | None:
+        given = [c._condition(known, rest, y) for c in self._joints]
+        if any(g is None for g in given):
+            return None
+        seen = torch.stack([c.marginal(known).log_prob(y) for c in self._joints], dim=-1)
+        return MixtureJoint([as_joint(cast(Distribution, g)) for g in given], self.logits + seen)
 
     def _per_target(self) -> Distribution:
         parts = []
@@ -910,7 +927,7 @@ class MixtureJoint(Mixture, JointPredictive):
 
 
 @_register_mixture(JointPredictive)
-def _mixture_joint(members: list[Distribution], logits: Optional[Tensor]) -> MixtureJoint:
+def _mixture_joint(members: list[Distribution], logits: ArrayLike | None) -> MixtureJoint:
     return MixtureJoint(cast(list[JointPredictive], members), logits)
 
 

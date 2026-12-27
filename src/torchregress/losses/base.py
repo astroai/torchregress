@@ -16,8 +16,10 @@ Every loss is a module called as ``loss(y_pred, target, mask=None, weights=None)
 
 from __future__ import annotations
 
+import math
+from collections.abc import Callable, Mapping
 from functools import partial
-from typing import Any, Callable, Optional, Union
+from typing import Any
 
 import torch
 import torch.nn as nn
@@ -31,10 +33,10 @@ from torch.distributions import (
     transform_to,
 )
 
-from ..distributions._support import is_a
-from ..distributions.families import GEV, SkewT
+from ..distributions._support import is_a, student_t, unchecked
+from ..distributions.families import GEV, JohnsonSU, SinhArcsinh, SkewT
 from ..distributions.masking import observed_log_prob
-from ..utils.numerics import full_precision, not_half
+from ..utils.numerics import as_like, full_precision, not_half
 from ..utils.reduction import by_row, effective_weights, reduce_values
 from ..utils.validation import (
     match_shape,
@@ -79,8 +81,8 @@ class BaseLoss(nn.Module):
         tensor(8.)
     """
 
-    proper: Optional[bool] = None
-    n_outputs: Optional[int] = None
+    proper: bool | None = None
+    n_outputs: int | None = None
     _parameter_axes = 0  # trailing axes of y_pred that hold parameters, not targets
 
     def __init__(self, reduction: str = "mean") -> None:
@@ -102,7 +104,7 @@ class BaseLoss(nn.Module):
             )
         return not_half(y_pred)
 
-    def _observed_target(self, y_pred: Tensor, target: Tensor, mask: Optional[Tensor]) -> Tensor:
+    def _observed_target(self, y_pred: Tensor, target: Tensor, mask: Tensor | None) -> Tensor:
         """``target`` in the shape and dtype of the prediction, 1 where it is masked."""
         shape = y_pred.shape[: y_pred.dim() - self._parameter_axes]
         target = match_shape(target, shape).to(device=y_pred.device, dtype=y_pred.dtype)
@@ -112,7 +114,7 @@ class BaseLoss(nn.Module):
         return torch.where(effective_weights(target, mask) > 0, target, 1.0)
 
     def _reduce(
-        self, loss: Tensor, mask: Optional[Tensor] = None, weights: Optional[Tensor] = None
+        self, loss: Tensor, mask: Tensor | None = None, weights: Tensor | None = None
     ) -> Tensor:
         return reduce_values(loss, mask, weights, self.reduction)
 
@@ -120,8 +122,8 @@ class BaseLoss(nn.Module):
         self,
         y_pred: Tensor,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         y_pred = self._outputs(y_pred)
         target = self._observed_target(y_pred, target, mask)
@@ -133,6 +135,9 @@ class BaseLoss(nn.Module):
 
 class WeightedMSELoss(BaseLoss):
     r"""Squared error :math:`\ell = (\hat y - y)^2`, with masks and sample weights.
+
+    Args:
+        reduction: ``"mean"``, ``"sum"`` or ``"none"``.
 
     Example:
         >>> import torch
@@ -150,6 +155,9 @@ class WeightedMSELoss(BaseLoss):
 
 class WeightedL1Loss(BaseLoss):
     r"""Absolute error :math:`\ell = |\hat y - y|`, minimised by the median.
+
+    Args:
+        reduction: ``"mean"``, ``"sum"`` or ``"none"``.
 
     Example:
         >>> import torch
@@ -207,6 +215,9 @@ class DistributionLoss(BaseLoss):
 
     Subclass it for a head that :class:`DistributionNLLLoss` cannot build.
 
+    Args:
+        reduction: ``"mean"``, ``"sum"`` or ``"none"``.
+
     Example:
         >>> import torch
         >>> from torch.distributions import Gumbel
@@ -242,8 +253,8 @@ class DistributionLoss(BaseLoss):
         self,
         dist: Distribution,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         loss = -observed_log_prob(dist, target, mask)[0]
         return self._reduce(loss, *by_row(loss, mask, weights))
@@ -252,26 +263,33 @@ class DistributionLoss(BaseLoss):
         self,
         y_pred: Any,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         return self._nll(self._resolve(y_pred), target, mask, weights)
 
 
-def _df_link(raw: Tensor, eps: float) -> Tensor:
-    """Degrees of freedom above 2, and 7 where the network starts."""
+def _df(raw: Tensor, eps: float, others: Mapping[str, Any]) -> Tensor:
     return 2.0 + F.softplus(raw + 5.0) + eps
 
 
-def _shape_link(raw: Tensor, eps: float) -> Tensor:
-    return (0.5 - eps) * torch.tanh(2.0 * raw)
+def _lean(raw: Tensor) -> Tensor:
+    return 3.0 * torch.tanh(raw / 3.0)
 
 
-# Tail parameters that a link keeps where the distribution has a mean and a variance.
-_LINKS: dict[tuple[type, str], Callable[[Tensor, float], Tensor]] = {
-    (StudentT, "df"): _df_link,
-    (SkewT, "df"): _df_link,
-    (GEV, "shape"): _shape_link,
+# Shapes with a link of their own, from the raw output, ``eps`` and the parameters that come later
+# in the family. They keep the mean and the variance where a prediction can be used: without the
+# last four, an unusual row can get an interval 1e20 wide.
+_LINKS: dict[tuple[type, str], Callable[[Tensor, float, Mapping[str, Any]], Tensor]] = {
+    (StudentT, "df"): _df,
+    (SkewT, "df"): _df,
+    (GEV, "shape"): lambda raw, eps, others: (0.5 - eps) * torch.tanh(2.0 * raw),
+    (JohnsonSU, "delta"): lambda raw, eps, others: 0.5 + F.softplus(raw),
+    (JohnsonSU, "gamma"): lambda raw, eps, others: others["delta"] * _lean(raw),
+    (SinhArcsinh, "tailweight"): lambda raw, eps, others: (
+        0.5 + 2.5 * torch.sigmoid(raw - math.log(4.0))
+    ),
+    (SinhArcsinh, "skewness"): lambda raw, eps, others: _lean(raw),
 }
 
 
@@ -297,10 +315,19 @@ class DistributionNLLLoss(DistributionLoss):
     count rate), a sigmoid for a bounded one. Without a ``family``, ``y_pred`` is the
     distribution itself.
 
-    Two links are narrower, so that every prediction has a mean and a variance: the degrees
-    of freedom of a ``StudentT`` or ``SkewT`` are :math:`2 + \mathrm{softplus}(z + 5)`, 7 for
-    an output :math:`z = 0`, and the shape of a ``GEV`` is :math:`\tanh(2z) / 2`, where its
-    likelihood is regular too (Smith 1985). ``partial`` fixes any other value.
+    The shapes have narrower links, so that every prediction has a mean and a variance, and an
+    unusual row no interval of an absurd width:
+
+    - ``df`` of ``StudentT`` and ``SkewT``: :math:`2 + \mathrm{softplus}(z + 5)`, 7 for an
+      output :math:`z = 0`;
+    - ``shape`` of ``GEV``: :math:`\tanh(2z) / 2`, where its likelihood is regular too
+      (Smith 1985);
+    - ``delta`` of ``JohnsonSU``: :math:`1/2 + \mathrm{softplus}(z)`, and ``gamma``:
+      :math:`3 \delta \tanh(z / 3)`;
+    - ``tailweight`` of ``SinhArcsinh``: a sigmoid from 1/2 to 3, 1 for :math:`z = 0`, and
+      ``skewness``: :math:`3 \tanh(z / 3)`.
+
+    ``partial`` fixes any other value.
 
     The families of :mod:`torch.distributions` and :mod:`torchregress.distributions` with
     scalar parameters all work: ``Gamma``, ``Weibull``, ``Beta``, ``Poisson``,
@@ -310,8 +337,8 @@ class DistributionNLLLoss(DistributionLoss):
     Args:
         family: Distribution class, or ``functools.partial`` of one to fix some of its
             parameters (``partial(StudentT, df=4.0)``). ``None`` scores distributions.
-        eps: Smallest value of a positive parameter, and smallest distance of a tail
-            parameter from the ends of its range.
+        eps: Smallest value of a positive parameter, and smallest distance of ``df`` from 2
+            and of the shape of a ``GEV`` from its limits.
         reduction: ``"mean"``, ``"sum"`` or ``"none"``.
 
     Example:
@@ -340,7 +367,7 @@ class DistributionNLLLoss(DistributionLoss):
 
     def __init__(
         self,
-        family: Union[type[Distribution], partial, None] = None,
+        family: type[Distribution] | partial | None = None,
         *,
         eps: float = 1e-6,
         reduction: str = "mean",
@@ -359,6 +386,10 @@ class DistributionNLLLoss(DistributionLoss):
             if cls.args:
                 raise ValueError("fix the parameters of a family by keyword")
             cls, fixed = cls.func, tuple(cls.keywords)
+        if not (isinstance(cls, type) and issubclass(cls, Distribution)):
+            raise TypeError(
+                f"family must be a distribution class, as torch.distributions.Gamma is, got {cls!r}"
+            )
         named = getattr(cls, "arg_constraints", None)
         if not isinstance(named, dict) or not named:
             raise TypeError(
@@ -382,14 +413,21 @@ class DistributionNLLLoss(DistributionLoss):
                 "pass family= to build one from network outputs"
             )
         y_pred = self._outputs(y_pred)
-        cls = self.family.func if isinstance(self.family, partial) else self.family
-        values = {}
-        for (name, constraint), raw in zip(
-            self._constraints().items(), y_pred.unbind(-1), strict=True
-        ):
-            link = _LINKS.get((cls, name))
-            values[name] = link(raw, self.eps) if link else _constrain(raw, constraint, self.eps)
-        return self.family(**values, validate_args=False)
+        fixed = isinstance(self.family, partial)
+        cls: Any = self.family.func if fixed else self.family
+        values: dict[str, Any] = dict(self.family.keywords) if fixed else {}
+        for name in values.keys() & cls.arg_constraints:
+            values[name] = as_like(values[name], y_pred)
+        columns = zip(self._constraints().items(), y_pred.unbind(-1), strict=True)
+        for (name, constraint), raw in reversed(list(columns)):
+            if (cls, name) in _LINKS:
+                values[name] = _LINKS[cls, name](raw, self.eps, values)
+            else:
+                values[name] = _constrain(raw, constraint, self.eps)
+        if cls is StudentT:
+            return student_t(values["df"], values["loc"], values["scale"])
+        with unchecked():  # torch checks what a law builds inside
+            return cls(**values | {"validate_args": False})
 
     def extra_repr(self) -> str:
         if self.family is None:

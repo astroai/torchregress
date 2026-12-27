@@ -24,7 +24,8 @@ from torchregress.calibration import (
     VarianceTemperatureScaler,
 )
 from torchregress.conformal import CQR, CTI, DistributionalConformal, SplitConformal
-from torchregress.conformal._crossfit import fold_ids
+from torchregress.conformal._crossfit import cv_plus, fold_ids
+from torchregress.conformal._thresholds import rank
 from torchregress.distributions import interval, tree_map
 from torchregress.joint import JointConformal, ScaleRecalibrator
 
@@ -55,6 +56,32 @@ def test_folds_without_a_step_to_refit_raise(cls):
     x, y = _rows(500, 0)
     with pytest.raises(ValueError, match="folds= has nothing to refit.*use CVPlus"):
         cls(alpha=ALPHA).fit(_model(x[:300]), y[:300], folds=5)
+
+
+def test_the_bounds_are_order_statistics_of_the_candidates():
+    """Where fewer bounds are needed for it, by a search in the scores of the folds."""
+    g = torch.Generator().manual_seed(0)
+
+    def some(top: int) -> int:
+        return int(torch.randint(1, top, (), generator=g))
+
+    def bounds(pred, q):
+        return pred[0] - q * pred[1], pred[0] + q * pred[1]
+
+    m = 9
+    for trial in range(100):
+        k, d = some(7) + 1, some(4)
+        by_fold = [torch.randn(some(40), d, generator=g).abs() for _ in range(k)]
+        if trial % 2:  # ties
+            by_fold = [(4 * q).round() / 4 for q in by_fold]
+        preds = [(torch.randn(m, d, generator=g), torch.rand(m, d, generator=g)) for _ in range(k)]
+        n = sum(len(q) for q in by_fold)
+        alpha = 1.5 / (n + 1) + 0.5 * float(torch.rand((), generator=g))
+        got = cv_plus(lambda j, _: preds[j], (m, d), by_fold, alpha, bounds, splittable=False)  # noqa: B023
+        every = [bounds(pred, q.unsqueeze(1)) for pred, q in zip(preds, by_fold)]
+        below, above = (torch.cat(side).sort(0).values for side in zip(*every))
+        tail = n + 1 - rank(n, alpha)
+        torch.testing.assert_close(got, (below[tail - 1], above[-tail]), rtol=0, atol=0)
 
 
 def test_matches_a_brute_force_cv_plus():

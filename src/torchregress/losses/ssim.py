@@ -31,7 +31,7 @@ References:
 
 from __future__ import annotations
 
-from typing import Literal, NamedTuple, Optional
+from typing import Literal, NamedTuple
 
 import torch
 import torch.nn.functional as F
@@ -52,7 +52,7 @@ class _SSIMRows(NamedTuple):
 
 
 def _window(
-    kernel_size: int, sigma: Optional[float], dtype: torch.dtype, device: torch.device
+    kernel_size: int, sigma: float | None, dtype: torch.dtype, device: torch.device
 ) -> Tensor:
     """Normalised window: Gaussian (same construction as torchmetrics) or uniform."""
     if sigma is None:
@@ -65,7 +65,7 @@ def _window(
 
 def _validate_options(
     kernel_size: int,
-    sigma: Optional[float],
+    sigma: float | None,
     k1: float,
     k2: float,
     padding: str,
@@ -90,14 +90,14 @@ def _ssim_rows(
     target: Tensor,
     *,
     kernel_size: int,
-    sigma: Optional[float],
+    sigma: float | None,
     data_range: float | Tensor | None,
     k1: float,
     k2: float,
     padding: str,
     min_coverage: float,
-    mask: Optional[Tensor],
-    weights: Optional[Tensor],
+    mask: Tensor | None,
+    weights: Tensor | None,
 ) -> tuple[_SSIMRows, tuple[int, ...]]:
     """Row-wise SSIM on ``[R, N]`` views; returns the rows and the leading shape."""
     _validate_options(kernel_size, sigma, k1, k2, padding, min_coverage)
@@ -125,12 +125,12 @@ def _ssim_rows(
     y = target.to(device=device, dtype=dtype).reshape(-1, n)
     rows = x.shape[0]
 
-    valid: Optional[Tensor] = None
+    valid: Tensor | None = None
     if mask is not None:
         if mask.dtype != torch.bool:
             raise TypeError("mask must have dtype torch.bool")
         valid = torch.broadcast_to(mask.to(device), shape).reshape(rows, n)
-    amp: Optional[Tensor] = None  # per-sample moment weight w * m
+    amp: Tensor | None = None  # per-sample moment weight w * m
     if weights is not None:
         w = torch.broadcast_to(weights.to(device=device, dtype=dtype), shape).reshape(rows, n)
         if valid is not None:
@@ -259,14 +259,14 @@ def structural_similarity_1d(
     target: Tensor,
     *,
     kernel_size: int = 11,
-    sigma: Optional[float] = 1.5,
+    sigma: float | None = 1.5,
     data_range: float | Tensor | None = None,
     k1: float = 0.01,
     k2: float = 0.03,
     padding: SSIMPadding = "valid",
     min_coverage: float = 0.5,
-    mask: Optional[Tensor] = None,
-    weights: Optional[Tensor] = None,
+    mask: Tensor | None = None,
+    weights: Tensor | None = None,
     reduction: str = "mean",
     return_map: bool = False,
 ) -> Tensor | tuple[Tensor, Tensor]:

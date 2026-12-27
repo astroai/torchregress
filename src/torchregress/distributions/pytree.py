@@ -40,9 +40,10 @@ import contextlib
 import copy
 import inspect
 import math
-from collections.abc import Callable, Generator, Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
+from functools import partial
 from numbers import Number
-from typing import Any, Optional, TypeVar, cast
+from typing import Any, TypeVar, cast
 
 import torch
 import torch.distributions as D
@@ -51,9 +52,9 @@ import torch.utils._pytree as _pytree
 from torch import Tensor
 from torch.distributions import Distribution
 from torch.types import _size
-from zuko.transforms import MonotonicRQSTransform  # type: ignore[import-untyped]
 
-from ..utils.numerics import matvec, row_blocks, to_tensor, traced
+from .._zuko import MonotonicRQSTransform, ZukoRQSTransform
+from ..utils.numerics import matvec, not_half, row_blocks, to_tensor, traced
 from ..utils.validation import match_rows
 from ._support import (
     PARAMETRIC,
@@ -65,6 +66,7 @@ from ._support import (
     node_of,
     off_the_ends,
     ours,
+    unchecked,
 )
 from .empirical import Empirical, Histogram, QuantileDistribution
 from .families import (
@@ -80,7 +82,7 @@ from .student_t_mixture import StudentTMixture
 
 __all__ = ["tree_map"]
 
-_T = TypeVar("_T")
+TreeT = TypeVar("TreeT")
 _LAWS = (Distribution, T.Transform)
 _Inverse = type(T.ExpTransform().inv)  # its name is private
 
@@ -89,7 +91,7 @@ _Parts = Callable[[Any], tuple[Sequence[str], list[Any], Any]]
 _Build = Callable[[list[Any], Any], Any]
 
 
-def tree_map(fn: Callable[..., Any], tree: _T, *rests: Any) -> _T:
+def tree_map(fn: Callable[..., Any], tree: TreeT, *rests: Any) -> TreeT:
     """Apply ``fn`` to every tensor of a distribution (or any pytree of them).
 
     :func:`torch.utils._pytree.tree_map`, here so that user code needs no private
@@ -105,6 +107,11 @@ def tree_map(fn: Callable[..., Any], tree: _T, *rests: Any) -> _T:
     still refuses rows used upstream). ``fn`` maps the
     rows of that record the same way, and integer and boolean tensors keep their
     dtype. torch's own pytree functions drop what a prediction carries.
+
+    Args:
+        fn: Function of one tensor, or of one tensor from each tree.
+        tree: A distribution, or any nesting of lists, tuples, dicts and distributions.
+        rests: Further trees of the same structure.
 
     Example:
         >>> import torch
@@ -129,7 +136,7 @@ def tree_map(fn: Callable[..., Any], tree: _T, *rests: Any) -> _T:
     return out
 
 
-def _map_params(fn: Callable[..., Any], tree: _T, *rests: Any) -> _T:
+def _map_params(fn: Callable[..., Any], tree: TreeT, *rests: Any) -> TreeT:
     """``tree_map`` that drops what the trees carry: for building new distributions out
     of parts (operators, tables). What an operator keeps, ``_carry_bounds`` adds."""
     if torch.compiler.is_compiling():
@@ -303,26 +310,6 @@ def _is_built(child: Any) -> bool:
     return isinstance(child, _LAWS) and _SKELETON not in child.__dict__
 
 
-@contextlib.contextmanager
-def _validation_off() -> Generator[None]:
-    previous = Distribution._validate_args  # restored as found: zuko, for one, turns it off
-    Distribution.set_default_validate_args(False)
-    try:
-        yield
-    finally:
-        Distribution.set_default_validate_args(previous)
-
-
-def _no_default_validation() -> contextlib.AbstractContextManager[None]:
-    """Under ``vmap``, rebuild without the argument checks that torch's
-    constructors run on the distributions they create inside (``StudentT``
-    builds a ``Chi2``): those checks branch on tensor values, which ``vmap``
-    forbids. ``torch.compile`` skips the checks, and cannot trace the switch."""
-    if torch.compiler.is_compiling() or not (Distribution._validate_args and traced()):
-        return contextlib.nullcontext()
-    return _validation_off()
-
-
 def _public_name(cls: type) -> str:
     """The import path users know (``torch.distributions.Normal``), which stays
     valid when a library moves a class between its private modules."""
@@ -381,7 +368,7 @@ def _register(
     def unflatten(children: Any, context: Any) -> Any:
         children = list(children)
         if all(_is_built(c) for c in children):
-            with _no_default_validation():
+            with unchecked():  # torch checks what it builds inside: a StudentT builds a Chi2
                 return build(children, context)
         skeleton = object.__new__(cls)
         skeleton.__dict__[_SKELETON] = (children, context)
@@ -462,7 +449,7 @@ def _by_arguments(cls: Any) -> None:
     family, node = law_of(cls), node_of(cls)
     seen: list[Any] = []  # the contexts of objects that came out the same
 
-    def read(obj: Any, shape: Optional[torch.Size]) -> tuple[Sequence[str], list[Any], Any]:
+    def read(obj: Any, shape: torch.Size | None) -> tuple[Sequence[str], list[Any], Any]:
         children: dict[str, Any] = {}
         rest: dict[str, Any] = {}
         for name in names:
@@ -482,7 +469,7 @@ def _by_arguments(cls: Any) -> None:
                 raise TypeError(f"its argument {name!r} is a {type(value).__name__}")
         return tuple(children), list(children.values()), (tuple(children), tuple(rest.items()))
 
-    def check(obj: Any, out: Any, shape: Optional[torch.Size]) -> None:
+    def check(obj: Any, out: Any, shape: torch.Size | None) -> None:
         again = build(*out[1:])
         shapes = [(d.batch_shape, d.event_shape) for d in (obj, again) if shape is not None]
         if traced():  # which cannot compare values
@@ -530,7 +517,7 @@ def _by_arguments(cls: Any) -> None:
         _TO_SHAPE[cls] = to_shape
 
 
-def _leading(obj: Any, name: str, value: Tensor, shape: Optional[torch.Size]) -> Tensor:
+def _leading(obj: Any, name: str, value: Tensor, shape: torch.Size | None) -> Tensor:
     """A parameter with ``shape`` in front of the axes that belong to one value."""
     try:
         own = value.dim() - obj.arg_constraints[name].event_dim
@@ -638,10 +625,8 @@ def _register_torch_families() -> None:
 
     def cb_build(children: list[Any], context: Any) -> Any:
         kind, lims = context
-        # validate_args=False would still run torch's check on probs (it tests ``is not
-        # None``), so build with the default and switch the checks off afterwards.
-        with _validation_off():
-            d = D.ContinuousBernoulli(lims=tuple(lims), **{kind: children[0]})
+        # torch checks probs whenever validate_args is given, also as False
+        d = D.ContinuousBernoulli(lims=tuple(lims), **{kind: children[0]})
         d._validate_args = False
         return d
 
@@ -831,18 +816,19 @@ def _register_transforms() -> None:
 
     knots = ("horizontal", "vertical", "derivatives")
 
-    def spline_build(children: list[Any], cache_size: Any) -> Any:
-        t = object.__new__(MonotonicRQSTransform)  # its constructor takes unconstrained values
+    def spline_build(children: list[Any], cache_size: Any, cls: type) -> Any:
+        t: Any = object.__new__(cls)  # its constructor takes unconstrained values
         T.Transform.__init__(t, cache_size=cache_size)
         for name, value in zip(knots, children, strict=True):
             setattr(t, name, value)
         return t
 
-    _register(
-        MonotonicRQSTransform,
-        lambda t: (knots, [getattr(t, name) for name in knots], t._cache_size),
-        spline_build,
-    )
+    for spline in (MonotonicRQSTransform, ZukoRQSTransform):
+        _register(
+            spline,
+            lambda t: (knots, [getattr(t, name) for name in knots], t._cache_size),
+            partial(spline_build, cls=spline),
+        )
 
 
 def _register_torchregress() -> None:
@@ -876,8 +862,8 @@ def _register_torchregress() -> None:
     _register(QuantileDistribution, quantile_parts, quantile_build)
 
     def histogram_parts(d: Any) -> tuple[Sequence[str], list[Any], Any]:
-        edges = d.edges.expand(d.batch_shape + d.edges.shape[-1:])
-        return ("edges", "probs"), [edges, d.probs], None
+        parts = [t.expand(d.batch_shape + t.shape[-1:]) for t in (d.edges, d.probs)]
+        return ("edges", "probs"), parts, None
 
     def histogram_build(children: list[Any], context: Any) -> Any:
         return Histogram(children[0], children[1], validate_args=False)
@@ -902,7 +888,7 @@ def _register_torchregress() -> None:
     _register(StudentTMixture, stm_parts, stm_build)
 
 
-def _widest(values: Iterable[Any]) -> Optional[Tensor]:
+def _widest(values: Iterable[Any]) -> Tensor | None:
     """The first floating tensor of the highest precision among ``values``, if there is one."""
     found = None
     for value in values:
@@ -1013,14 +999,14 @@ def _draw_blocks(d: Distribution, n: int) -> list[slice]:
     return row_blocks(n, 16 * math.prod((*d.batch_shape, *d.event_shape)))
 
 
-def _draw(d: Distribution, n: int, fn: Optional[Callable[[Tensor], Any]] = None) -> Any:
+def _draw(d: Distribution, n: int, fn: Callable[[Tensor], Any] | None = None) -> Any:
     """``n`` draws ``[n, *batch, *event]`` of ``d``, with gradients where it has them, or the
     tensors that ``fn`` makes of them, in blocks."""
     d = _lean(d)
     sample = d.rsample if d.has_rsample and torch.is_grad_enabled() else d.sample
     parts = []
     for b in _draw_blocks(d, n):
-        draws = sample(torch.Size((b.stop - b.start,)))
+        draws = not_half(sample(torch.Size((b.stop - b.start,))))
         parts.append(draws if fn is None else fn(draws))
     return parts[0] if len(parts) == 1 else _map_params(lambda *t: torch.cat(t), *parts)
 

@@ -27,10 +27,10 @@ to the knots.
 from __future__ import annotations
 
 import math
-from typing import Sequence
 
 import numpy as np
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 
 from .numerics import to_f64
@@ -38,7 +38,7 @@ from .numerics import to_f64
 __all__ = ["BSplineDensityBasis"]
 
 
-def _as_1d_tensor(values: Tensor | Sequence[float] | np.ndarray, *, name: str) -> Tensor:
+def _as_1d_tensor(values: ArrayLike, *, name: str) -> Tensor:
     t = to_f64(values).reshape(-1)
     if t.numel() < 2:
         raise ValueError(f"{name} must contain at least two points")
@@ -62,6 +62,8 @@ class BSplineDensityBasis:
     The number of basis functions is ``n_basis = len(breakpoints) - 1 + degree``.
 
     Example:
+        >>> import torch
+        >>> from torchregress.utils import BSplineDensityBasis
         >>> basis = BSplineDensityBasis.from_uniform(0.0, 3.0, n_intervals=6)
         >>> basis.n_basis
         9
@@ -70,7 +72,7 @@ class BSplineDensityBasis:
         torch.Size([5, 9])
     """
 
-    def __init__(self, breakpoints: Tensor | Sequence[float] | np.ndarray, degree: int = 3) -> None:
+    def __init__(self, breakpoints: ArrayLike, degree: int = 3) -> None:
         if degree < 0:
             raise ValueError("degree must be non-negative")
         self.degree = int(degree)
@@ -91,7 +93,14 @@ class BSplineDensityBasis:
     def from_uniform(
         cls, lo: float, hi: float, n_intervals: int, degree: int = 3
     ) -> BSplineDensityBasis:
-        """Equally spaced breakpoints on ``[lo, hi]``."""
+        """Equally spaced breakpoints.
+
+        Args:
+            lo: Lower end of the support.
+            hi: Upper end of the support.
+            n_intervals: Number of intervals between breakpoints.
+            degree: Degree of the splines, 3 for cubic ones.
+        """
         if n_intervals < 1:
             raise ValueError("n_intervals must be >= 1")
         return cls(
@@ -101,7 +110,7 @@ class BSplineDensityBasis:
     @classmethod
     def from_quantiles(
         cls,
-        samples: Tensor | np.ndarray | Sequence[float],
+        samples: ArrayLike,
         n_interior: int,
         lo: float,
         hi: float,
@@ -114,6 +123,14 @@ class BSplineDensityBasis:
         per knot interval, which balances gradient flow across the support.
         Interior knots that fall outside ``(lo, hi)``, or closer to a neighbour
         than ``min_spacing`` times ``hi - lo``, are dropped.
+
+        Args:
+            samples: Training targets.
+            n_interior: Number of interior breakpoints.
+            lo: Lower end of the support.
+            hi: Upper end of the support.
+            degree: Degree of the splines, 3 for cubic ones.
+            min_spacing: Smallest distance between knots, as a share of ``hi - lo``.
         """
         if n_interior < 0:
             raise ValueError("n_interior must be >= 0")
@@ -230,7 +247,7 @@ class BSplineDensityBasis:
 
     def bin_integrals(
         self,
-        edges: Tensor | Sequence[float],
+        edges: ArrayLike,
         *,
         dtype: torch.dtype | None = None,
         device: torch.device | str | None = None,

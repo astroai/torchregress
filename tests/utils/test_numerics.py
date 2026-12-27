@@ -6,6 +6,8 @@ import math
 from functools import partial
 
 import numpy as np
+import pandas as pd
+import polars as pl
 import pytest
 import torch
 from scipy import special
@@ -14,6 +16,7 @@ from torch.distributions import Normal
 from tests.accelerator import DEVICE
 from torchregress.utils.numerics import (
     MAD_TO_SIGMA,
+    clip,
     full_precision,
     interp,
     inverse_softplus,
@@ -28,10 +31,47 @@ from torchregress.utils.numerics import (
     safe_cholesky,
     seeded,
     solve_root,
+    to_tensor,
     units_of,
 )
 
 F64 = torch.float64
+
+MASK = [[False, True], [False, False]]
+TABLES = {
+    "list": [[1.0, None], [3, True]],
+    "masked": np.ma.array([[1.0, -999.0], [3.0, 1.0]], mask=MASK),
+    "masked integers": np.ma.array([[1, -999], [3, 1]], mask=MASK, dtype=">i4"),
+    "objects": np.array([[1.0, None], [3, True]], dtype=object),
+    "pandas booleans": pd.DataFrame(
+        {"a": [1.0, 3.0], "b": pd.array([None, True], dtype="boolean")}
+    ),
+    "pandas integers": pd.DataFrame({"a": [1, 3], "b": pd.array([None, 1], dtype="Int64")}),
+    "polars": pl.DataFrame({"a": [1.0, 3.0], "b": [None, True]}),
+}
+
+
+@pytest.mark.parametrize("kind", TABLES)
+def test_a_missing_value_of_a_table_is_nan(kind: str) -> None:
+    want = torch.tensor([[1.0, math.nan], [3.0, 1.0]], dtype=F64)
+    got = to_tensor(TABLES[kind])
+    torch.testing.assert_close(got, want, rtol=0.0, atol=0.0, equal_nan=True)
+
+
+def test_what_is_not_a_number_is_named() -> None:
+    days = pd.Series(pd.to_datetime(["2026-12-27"]))
+    for table, kind in ((["a", "b"], "strings"), (days, "datetime64")):
+        with pytest.raises(TypeError, match=f"expected numbers, got an array of {kind}"):
+            to_tensor(table)
+    with pytest.raises(ValueError, match="could not convert string to float: 'x'"):
+        to_tensor(pd.DataFrame({"a": [1.0], "b": ["x"]}))
+
+
+def test_a_list_of_tensors_or_arrays_is_stacked() -> None:
+    a, b = torch.arange(3.0, requires_grad=True), torch.ones(3)
+    got = to_tensor((a, b))
+    assert got.shape == (2, 3) and got.requires_grad
+    assert torch.equal(to_tensor([a.detach().numpy(), b.numpy()]), got)
 
 
 @pytest.mark.parametrize("half", [torch.float16, torch.bfloat16])
@@ -46,7 +86,8 @@ def test_full_precision(half: torch.dtype) -> None:
     with torch.autocast("cpu", dtype=torch.bfloat16):
         assert torch.equal(gram(law, x=x), want)
         assert (x.mT @ x).dtype == torch.bfloat16  # autocast is on again
-    assert gram(Normal(loc.to("meta"), 1.0), x=x.to("meta")).is_meta
+    law = Normal(loc.to("meta"), 1.0, validate_args=False)
+    assert gram(law, x=x.to("meta")).is_meta
 
 
 @pytest.mark.parametrize("device", ["cpu", DEVICE])
@@ -91,6 +132,10 @@ def test_the_slope_of_the_normal_tail(dtype: torch.dtype) -> None:
     (slope,) = torch.autograd.grad(normal_log_cdf(z.requires_grad_()).sum(), z)
     want = math.sqrt(2 / math.pi) / special.erfcx(-z.detach().double().numpy() / math.sqrt(2))
     np.testing.assert_allclose(slope, want, rtol=8 * torch.finfo(dtype).eps, atol=1e-30)
+    z = torch.tensor([-math.inf, math.inf], dtype=dtype, requires_grad=True)  # no slope there
+    out = normal_log_cdf(z)
+    assert out.tolist() == [-math.inf, 0.0]
+    assert torch.autograd.grad(out.sum(), z)[0].tolist() == [0.0, 0.0]
 
 
 def test_mills_ratio_neither_underflows_nor_cancels() -> None:
@@ -144,6 +189,25 @@ def test_interp_matches_numpy() -> None:
     x = torch.tensor([-1.0, 0.5, 1.5, 4.0], requires_grad=True)
     interp(x, torch.tensor([0.0, 1.0, 3.0]), torch.tensor([0.0, 2.0, 1.0])).sum().backward()
     torch.testing.assert_close(x.grad, torch.tensor([0.0, 2.0, -0.5, 0.0]))
+    fp = torch.tensor([-math.inf, -math.inf, 1.0, math.inf])  # infinite up to a knot that is not
+    x = torch.tensor([-1.0, 0.5, 1.5, 2.0, 2.5, 4.0])
+    want = [-math.inf, -math.inf, -math.inf, 1.0, math.inf, math.inf]
+    assert interp(x, torch.arange(4.0), fp).tolist() == want
+
+
+def test_a_limit_keeps_the_slope_of_a_value_that_meets_it() -> None:
+    x = torch.tensor([-1.0, 0.0, 0.5, 1.0, 2.0], requires_grad=True)
+    low, high = (torch.tensor(v, requires_grad=True) for v in (0.0, 1.0))
+    for limits in ((0.0, 1.0), (low, high)):
+        out = clip(x, *limits)
+        assert out.tolist() == [0.0, 0.0, 0.5, 1.0, 1.0]
+        (slope,) = torch.autograd.grad(out.sum(), x, retain_graph=True)
+        assert slope.tolist() == [0.0, 1.0, 1.0, 1.0, 0.0]
+    assert [float(g) for g in torch.autograd.grad(out.sum(), (low, high))] == [1.0, 1.0]
+    knots, y = torch.tensor([0.0, 1.0, 3.0]), torch.tensor([0.0, 2.0, 1.0])
+    at = knots.clone().requires_grad_()
+    interp(at, knots, y).sum().backward()  # the piece before a knot, and none before the first
+    assert at.grad is not None and at.grad.tolist() == [0.0, 2.0, -0.5]
 
 
 @pytest.mark.parametrize("n", [1, 2, 5, 6])

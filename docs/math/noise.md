@@ -6,6 +6,8 @@ icon: lucide/ruler
 
 Known noise in the targets, in the inputs, or shared by many of them.
 
+![Errors of the targets widen their law, errors of the inputs flatten a line, and SIMEX extrapolates the slope back to no noise](../assets/math/noise.png){ width="861" }
+
 ## Errors in the targets
 
 If each label is \(y = y^\ast + e\) with known noise \(e \sim g\), independent
@@ -40,17 +42,20 @@ $$
 
 The nodes are those of Gauss-Legendre rules of four points between marks: points
 that follow the width and the tails of \(g\), the same for \(f\), and the places
-where a density jumps. Next to a bound where a density is infinite, as that of a Gamma
-with a shape below 1, they are even in the power of the distance that the CDF follows
-there. So they resolve the narrower of the two densities, whether the noise is a
-millionth or a million times the width of \(f\), and the values far from both. In our
-tests the relative error of the density is between \(10^{-7}\) and \(10^{-5}\) for most
-families, and up to \(10^{-3}\) for a log-normal with \(\sigma = 3\) or a Gamma with shape
-0.1. The CDF sums the tail of \(g\) at the same nodes, and beyond the reach of the noise takes
-the tail of \(f\) as a whole, so that both of its tails keep their digits. Several dependent
-targets without a closed form take the average of \(f(y - e)\) over `n_samples` draws of the
-noise. Of three or more terms, those with a closed form for their sum are added first, and each of
-the others takes one more sum (E2).
+where a density jumps or bends: the edges of the bins of a histogram, and the knots of a
+[calibration map](calibration.md), of which 128 are kept if there are more. Next to a bound
+where a density is infinite, as that of a Gamma with a shape below 1, they are even in the
+power of the distance that the CDF follows there, and they move with the bound, or the gradient
+by its place would be far too large. So they resolve the narrower of the two densities, whether
+the noise is a millionth or a million times the width of \(f\), and the values far from both.
+In our tests the relative error of the density is between \(10^{-7}\) and \(10^{-5}\) for most
+families and for calibrated predictions, up to \(10^{-3}\) for a log-normal with
+\(\sigma = 3\) or a Gamma with shape 0.1, and more for a map with a knot at every one of
+thousands of ranks. The CDF sums the tail of \(g\) at the same nodes, and beyond the reach of
+the noise takes the tail of \(f\) as a whole, so that both of its tails keep their digits.
+Several dependent targets without a closed form take the average of \(f(y - e)\) over
+`n_samples` draws of the noise. Of three or more terms, those with a closed form for their sum
+are added first, and each of the others takes one more sum (E2).
 
 <a id="counts"></a>
 
@@ -102,12 +107,14 @@ records how the estimate degrades, and extrapolates back to none:
 <a id="eq-simex"></a>
 
 $$
+\begin{gathered}
 \hat\theta(\lambda) = \E_\epsilon\, \hat\theta\big( w + \sqrt\lambda\, \epsilon \big),
 \quad \epsilon \sim \N(0, \Sigma_u),
-\qquad
+\\[0.3em]
 \hat\theta(\lambda) \approx a + b\, \rho(\lambda),
 \quad \rho(\lambda) = \frac{1 - q}{1 + \lambda q},
 \qquad \hat\theta_{\text{simex}} = a + b,
+\end{gathered}
 \tag{E5}
 $$
 
@@ -171,10 +178,12 @@ A forward model \(m(\theta)\) with errors \(\Sigma\) on the measurements \(w\) a
 <a id="eq-inversion"></a>
 
 $$
+\begin{gathered}
 \hat\theta = \argmin_\theta\; \big( w - m(\theta) \big)^\top \Sigma^{-1} \big( w - m(\theta) \big)
 + (\theta - \theta_0)^\top S^{-1} (\theta - \theta_0),
-\qquad
+\\[0.3em]
 \Cov(\hat\theta) \approx \big( J^\top \Sigma^{-1} J + S^{-1} \big)^{-1} .
+\end{gathered}
 \tag{E9}
 $$
 

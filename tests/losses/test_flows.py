@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import math
 import warnings
 from typing import Any
 
@@ -14,6 +15,7 @@ from torch import Tensor, nn
 from torch.distributions import Independent, MultivariateNormal, Normal
 from torch.nn.functional import softplus
 
+from torchregress._zuko import MonotonicRQSTransform, ZukoRQSTransform
 from torchregress.distributions import interval, marginal
 from torchregress.distributions.flow import _collect_transform_cycles
 from torchregress.losses import (
@@ -310,6 +312,39 @@ def test_copula_reads_a_covariance_like_the_gaussian_loss() -> None:
     want = MultivariateGaussianLoss(4, min_std=loss.min_scale).distribution(out)
     got = loss.distribution(raw).base_dist
     torch.testing.assert_close((got.loc, got.scale_tril), (want.loc, want.scale_tril))
+
+
+def test_copula_keeps_the_spreads_of_an_unusual_row_sane() -> None:
+    loss, raw = _copula(8, 200, spline=1.0)
+    y = torch.randn(200, 8)
+    for size in (1.0, 10.0, 1e3, 1e5):
+        outputs = (size * raw.detach().float()).requires_grad_()
+        base = loss.distribution(outputs).base_dist
+        assert base.stddev.max() < loss.bound * (1 + 8 * math.log1p(size))
+        # Only what the targets before it add is cut: a target keeps the spread of its own.
+        assert base.scale_tril.diagonal(dim1=-2, dim2=-1).min() > 0.99 * loss.min_scale
+        loss(outputs, y).backward()
+        assert outputs.grad.isfinite().all()
+
+
+@pytest.mark.parametrize("size", [1.0, 30.0])
+def test_the_inverse_of_a_steep_spline_is_never_nan(size) -> None:
+    """In single precision, where zuko's own is NaN for some values near the knots."""
+    torch.manual_seed(0)
+    parts = [size * torch.randn(40_000, k) for k in (8, 8, 7)]
+    spline = MonotonicRQSTransform(*parts)
+    y = spline(2.5 * torch.randn(40_000)).requires_grad_()
+    x = spline.inv(y)
+    slope = spline.log_abs_det_jacobian(x, y)
+    slope.sum().backward()
+    assert x.isfinite().all() and slope.isfinite().all() and y.grad.isfinite().all()
+    double = [part.double() for part in parts]
+    ours, zukos = (
+        cls(*double).inv(y.double()) for cls in (MonotonicRQSTransform, ZukoRQSTransform)
+    )
+    torch.testing.assert_close(ours, zukos, rtol=0, atol=1e-6)
+    if size == 1.0:
+        torch.testing.assert_close(x.double(), ours, rtol=0, atol=1e-2)
 
 
 def test_copula_integrates_a_missing_target_out() -> None:

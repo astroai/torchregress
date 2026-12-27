@@ -42,7 +42,14 @@ def _ema_update(teacher: nn.Module, student: nn.Module, decay: float) -> None:
 
 @dataclass(frozen=True)
 class SAGERegAgreement:
-    """Distributional agreement statistics for one unlabeled batch."""
+    """How well the teacher's views agree on one batch of unlabelled rows.
+
+    Attributes:
+        loss: Pseudo-label loss of the batch.
+        disagreement: Disagreement of the views, per row.
+        weights: Trust weight of each row.
+        consensus: Mixture of the views.
+    """
 
     loss: Tensor
     disagreement: Tensor
@@ -52,7 +59,13 @@ class SAGERegAgreement:
 
 @dataclass(frozen=True)
 class SAGERegOutput:
-    """Composite supervised + self-agreement objective."""
+    """Result of :class:`SAGERegLoss`.
+
+    Attributes:
+        total_loss: ``supervised_loss`` plus the weighted pseudo-label loss.
+        supervised_loss: Loss of the labelled rows.
+        agreement: The :class:`SAGERegAgreement` of the unlabelled rows.
+    """
 
     total_loss: Tensor
     supervised_loss: Tensor
@@ -124,6 +137,12 @@ def uncertainty_to_weight(
 
     The standard deviation of each row (averaged over any trailing axes) goes
     through :func:`disagreement_to_weight`.
+
+    Args:
+        prediction: Prediction of the teacher.
+        tau: Temperature: a larger value gives flatter weights.
+        power: Exponent of the weights.
+        eps: As in :func:`disagreement_to_weight`.
     """
     std = with_moments(prediction).variance.sqrt()
     if std.ndim > 1:
@@ -277,6 +296,15 @@ def predictive_agreement_score(
     99.8% of a quantile distribution, or the support of a histogram widened by
     ``range_margin``), and normalised there; the divergences are trapezoid integrals on
     that grid.
+
+    Args:
+        predictive_views: At least two predictions for the same rows.
+        n_support: Points of the grid on which two densities are compared.
+        range_margin: Margin added on both sides of a histogram's support, as a share of its width.
+        gaussian_std_span: Half width of the grid around the mean, in standard deviations.
+        min_scale: Smallest standard deviation of a view.
+        eps: Floor of a density before its logarithm.
+        reduction: ``"none"`` for one score per row, ``"mean"`` or ``"sum"``.
     """
     views = list(predictive_views)
     if len(views) < 2:
@@ -402,8 +430,16 @@ def distributional_pseudo_loss(
     * any other student with a ``log_prob``: a trapezoid integral on a per-row grid
       that spans both distributions (see :func:`predictive_agreement_score`).
 
-    ``sample_weights`` weight the rows before the reduction (a weighted mean for
-    ``"mean"``).
+    Args:
+        student_prediction: Prediction of the network in training.
+        consensus_prediction: Prediction to follow, such as the mixture of several teacher views.
+        sample_weights: Weight of each row, ``[n]``, for a weighted mean.
+        reduction: ``"mean"``, ``"sum"`` or ``"none"``.
+        n_support: Points of the grid on which two densities are compared.
+        range_margin: Margin added on both sides of a histogram's support, as a share of its width.
+        gaussian_std_span: Half width of the grid around the mean, in standard deviations.
+        min_scale: Smallest standard deviation of a view.
+        eps: Floor of a density before its logarithm.
     """
     student, consensus = student_prediction, consensus_prediction
     n = _rows_of([student, consensus])
@@ -486,6 +522,15 @@ def doubly_robust_pseudo_loss(
     ``labeled_weights`` (e.g. gold weights ``a / pi(x)`` under label selection)
     turn both labelled means into Hajek means, so they estimate the population
     mean of the selected rows; the pooled mean stays unweighted.
+
+    Args:
+        labeled_loss: Loss of each labelled row against its label, ``[n]``.
+        labeled_pseudo_loss: Loss of the same rows against the pseudo-labels, ``[n]``.
+        unlabeled_pseudo_loss: Loss of the unlabelled rows against the pseudo-labels, ``[N]``.
+        weight: Weight of the correction, from 0 (the labelled loss alone) to 1.
+        labeled_weights: Weight of each labelled row, such as ``a / pi(x)`` under selection.
+        pool: ``"all"`` or ``"unlabeled"``: the rows of the pooled mean.
+        eps: Floor of the sum of ``labeled_weights``.
     """
     if pool not in ("all", "unlabeled"):
         raise ValueError(f"pool is 'all' or 'unlabeled', got {pool!r}")
@@ -527,9 +572,21 @@ class SAGERegLoss(nn.Module):
 
     The consensus of the unlabelled views is their equal-weight mixture, and the
     first view is pulled towards it with :func:`distributional_pseudo_loss`.
-    Per-sample trust weights are computed with :func:`disagreement_to_weight`
-    from ``tau``, ``weight_power``, ``hard_weight_threshold``,
-    ``batch_relative_mode`` and ``batch_trust_top_k``.
+    Each row counts by its trust weight, from :func:`disagreement_to_weight`.
+
+    Args:
+        agreement_weight: Weight of the pseudo-label loss next to the supervised one.
+        n_support: Points of the grid on which two densities are compared.
+        range_margin: Margin added on both sides of a histogram's support, as a share of its width.
+        gaussian_std_span: Half width of the grid around the mean, in standard deviations.
+        min_scale: Smallest standard deviation of a view.
+        eps: Floor of a density before its logarithm.
+        detach_weights: Pass no gradient through the trust weights.
+        tau: Temperature of the trust weights: a larger value gives flatter ones.
+        weight_power: Exponent of the trust weights.
+        hard_weight_threshold: Trust weights below this value become zero.
+        batch_relative_mode: Standardize the disagreement within the batch first.
+        batch_trust_top_k: Only the ``k`` rows of the batch on which the views agree best count.
     """
 
     def __init__(
@@ -645,6 +702,31 @@ class TeacherStudentTrainer:
     ``tau``, ``weight_power``, ``hard_weight_threshold``, ``batch_relative_mode``
     and ``batch_trust_top_k`` (see that function for their meaning). These
     arguments are ignored when a custom ``sample_weight_fn`` is supplied.
+
+    Args:
+        optimizer: Optimizer of the student's parameters.
+        supervised_loss_fn: ``supervised_loss_fn(model, x, y)``, the loss of labelled rows.
+        predictive_fn: ``predictive_fn(model, x)``, the prediction for the rows of ``x``.
+        augment_fn: Random change of the inputs for the teacher's views after the first.
+        unsupervised_loss_fn: ``unsupervised_loss_fn(student, consensus, weights)`` in place of
+            :func:`distributional_pseudo_loss`.
+        sample_weight_fn: ``sample_weight_fn(views, consensus)``, the trust weight of each row, in
+            place of the weights from the disagreement of the views.
+        n_views: Number of teacher views.
+        agreement_weight: Weight of the pseudo-label loss next to the supervised one.
+        ema_decay: Decay of the teacher, an average of the student's past parameters. ``None``
+            takes the student itself as the teacher.
+        n_support: Points of the grid on which two densities are compared.
+        range_margin: Margin added on both sides of a histogram's support, as a share of its width.
+        gaussian_std_span: Half width of the grid around the mean, in standard deviations.
+        min_scale: Smallest standard deviation of a view.
+        eps: Floor of a density before its logarithm.
+        detach_weights: Pass no gradient through the trust weights.
+        tau: Temperature of the trust weights: a larger value gives flatter ones.
+        weight_power: Exponent of the trust weights.
+        hard_weight_threshold: Trust weights below this value become zero.
+        batch_relative_mode: Standardize the disagreement within the batch first.
+        batch_trust_top_k: Only the ``k`` rows of the batch on which the views agree best count.
     """
 
     def __init__(

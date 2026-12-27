@@ -46,6 +46,7 @@ from torchregress.distributions import (
     Histogram,
     QuantileDistribution,
     censor,
+    condition,
     contains,
     convolve,
     interval,
@@ -154,6 +155,12 @@ LOSSES: dict[str, Case] = {
     "DistributionNLLLoss": Case(
         partial(losses.DistributionNLLLoss, Gamma), _real(N, 2), _positive(N), nll=True
     ),
+    "DistributionNLLLoss-t": Case(
+        partial(losses.DistributionNLLLoss, partial(StudentT, df=4.0)),
+        _real(N, 2),
+        _real(N),
+        nll=True,
+    ),
     "GaussianNLLLoss": Case(
         losses.GaussianNLLLoss, _real(N, 2 * D), _real(N, D), values=(N, D), nll=True
     ),
@@ -229,7 +236,7 @@ LOG1P = ComposeTransform([AffineTransform(1.0, 1.0), ExpTransform().inv])
 
 def _plane(t: Tensor) -> MultivariateNormal:
     cov = torch.eye(2, dtype=t.dtype, device=t.device) + 0.3
-    return MultivariateNormal(torch.stack([t, 0.5 * t], -1), cov)
+    return MultivariateNormal(torch.stack([t, 0.5 * t], -1), cov, validate_args=False)  # no rows
 
 
 def _two_bumps(t: Tensor) -> MixtureSameFamily:
@@ -240,6 +247,17 @@ def _two_bumps(t: Tensor) -> MixtureSameFamily:
 def _often_zero(t: Tensor) -> Distribution:
     """An amount that is zero in half of the cases."""
     return mixture([Poisson(0.0 * t), LogNormal(t, 0.5)])
+
+
+def _draws(t: Tensor) -> Empirical:
+    """The same 16 draws on every device."""
+    z = Normal(0.0, 1.0).icdf((torch.arange(16, dtype=t.dtype, device=t.device) + 0.5) / 16)
+    return Empirical(t + z[:, None])
+
+
+def _weighted_draws(t: Tensor) -> Distribution:
+    """The draws of two models, one more likely than the other, above a limit."""
+    return truncate(mixture([_draws(t), _draws(-t)], torch.stack([t, 0.0 * t], -1)), low=-1.0)
 
 
 _crps = partial(metrics.crps, reduction="none")
@@ -256,6 +274,9 @@ OPERATORS: dict[str, Callable[[Tensor, Tensor], Any]] = {
     "convolve[counts]": lambda t, y: convolve(Binomial(40, t.sigmoid()), Laplace(0.0, 0.5)).cdf(
         20.0 + 5.0 * y
     ),
+    "convolve[weighted draws]": lambda t, y: convolve(
+        _weighted_draws(t), Normal(0.0, 0.5)
+    ).log_prob(y),
     "propagate[function]": lambda t, y: propagate(torch.sin, Normal(t, 0.1)).log_prob(y),
     "propagate[units]": lambda t, y: propagate(UNITS, Laplace(t, 0.1)).log_prob(y),
     "propagate[counts]": lambda t, y: propagate(LOG1P, Poisson(t.exp())).log_prob(
@@ -270,9 +291,11 @@ OPERATORS: dict[str, Callable[[Tensor, Tensor], Any]] = {
     ),
     "truncate": lambda t, y: truncate(Normal(t, 1.0), -2.0, 3.0).log_prob(y),
     "marginal": lambda t, y: marginal(_plane(t), 0).log_prob(y),
+    "condition": lambda t, y: condition(_plane(t), 0, y).log_prob(t[:, None]),
     "interval[closed form]": lambda t, y: interval(Normal(t, 1.0), alpha=0.2),
     "interval[bisection]": lambda t, y: interval(_two_bumps(t), alpha=0.2),
     "interval[LogNormal]": lambda t, y: interval(LogNormal(t, 1.0), alpha=0.2),
+    "interval[weighted draws]": lambda t, y: interval(_weighted_draws(t), alpha=0.2),
     "contains": lambda t, y: contains(Normal(t, 1.0), y, alpha=0.2),
     "nll[missing targets]": lambda t, y: metrics.nll(_plane(t), _pair(y), mask=_pair(y) > 0.0),
     "crps": lambda t, y: _crps(Normal(t, 1.0), y),
@@ -287,12 +310,6 @@ OPERATORS: dict[str, Callable[[Tensor, Tensor], Any]] = {
 # ---------------------------------------------------------------------------- metrics
 
 LEVELS = torch.linspace(0.1, 0.9, 5, dtype=torch.float64)
-
-
-def _draws(t: Tensor) -> Empirical:
-    """The same 16 draws on every device."""
-    z = Normal(0.0, 1.0).icdf((torch.arange(16, dtype=t.dtype, device=t.device) + 0.5) / 16)
-    return Empirical(t + z[:, None])
 
 
 def _joint_draws(t: Tensor) -> Empirical:
@@ -333,6 +350,7 @@ METRICS: dict[str, Callable[[Tensor, Tensor], Any]] = {
     "nll[vector]": lambda t, y: metrics.nll(_plane(t), _pair(y)),
     "nll[masked rows]": lambda t, y: metrics.nll(_splines(t), _pair(y), mask=y > 0.0),
     "crps[draws]": lambda t, y: metrics.crps(_draws(t), y),
+    "crps[weighted draws]": lambda t, y: metrics.crps(_weighted_draws(t), y),
     "crps[quantiles]": lambda t, y: metrics.crps(_quantiles(t), y),
     "crps[histogram]": lambda t, y: metrics.crps(_histogram(t), y),
     "crps[quadrature]": lambda t, y: metrics.crps(Gumbel(t, 1.0), y),
@@ -404,7 +422,8 @@ def _bars(x: Tensor) -> Histogram:
 
 
 def _classes(x: Tensor) -> Categorical:
-    return Categorical(logits=torch.stack([2 - 4 * x, 0.0 * x, 4 * x - 2], -1))
+    logits = torch.stack([2 - 4 * x, 0.0 * x, 4 * x - 2], -1)
+    return Categorical(logits=logits, validate_args=False)  # torch checks no batch without rows
 
 
 def _counts(x: Tensor) -> Poisson:

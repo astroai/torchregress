@@ -28,12 +28,13 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Mapping, Sequence
-from typing import Any, Optional, Union, cast
+from collections.abc import Mapping
+from typing import Any, cast
 
 import numpy as np
 import torch
 import torch.utils._pytree as _pytree
+from numpy.typing import ArrayLike
 from torch import Tensor
 from torch.distributions import Categorical, Distribution, MixtureSameFamily, Normal
 
@@ -41,7 +42,7 @@ from ..utils.numerics import as_like, to_f64
 from ..utils.validation import as_dist
 from ._support import is_a, plain
 from ._univariate import _cdf, _quantile
-from .empirical import Empirical, Histogram, QuantileDistribution
+from .empirical import Empirical, Histogram, QuantileDistribution, _one_row
 from .operators import _per_target
 from .pytree import _apart, _draw, _map_params, _reference_tensor
 
@@ -55,9 +56,9 @@ def to_table(
     dist: Distribution,
     kind: str = "params",
     *,
-    levels: Optional[Union[Tensor, Sequence[float]]] = None,
-    n_samples: Optional[int] = None,
-    edges: Optional[Union[Tensor, Sequence[float]]] = None,
+    levels: ArrayLike | None = None,
+    n_samples: int | None = None,
+    edges: ArrayLike | None = None,
 ) -> tuple[dict[str, Tensor], dict[str, str]]:
     """Columns and metadata that store ``dist``, one row per batch element.
 
@@ -269,8 +270,8 @@ def _quantiles(dist: Distribution, levels: Any, info: dict[str, Any]) -> dict[st
     if levels is None:
         levels = torch.arange(1, 20, dtype=torch.float64) / 20
         if isinstance(dist, QuantileDistribution):
-            own = dist.levels.reshape(-1, dist.levels.shape[-1])
-            levels = own[0] if bool((own == own[:1]).all()) else levels
+            own = _one_row(dist.levels)
+            levels = levels if own is None else own
     ref = _reference_tensor(dist)
     lv = to_f64(levels).reshape(-1)
     if len(lv) < 2:
@@ -285,9 +286,7 @@ def _quantiles(dist: Distribution, levels: Any, info: dict[str, Any]) -> dict[st
     return {name: _quantile(dist, v.expand(dist.batch_shape)) for name, v in zip(names, q)}
 
 
-def _samples(
-    dist: Distribution, n_samples: Optional[int], info: dict[str, Any]
-) -> dict[str, Tensor]:
+def _samples(dist: Distribution, n_samples: int | None, info: dict[str, Any]) -> dict[str, Tensor]:
     info["event_shape"] = list(dist.event_shape)
     nb = len(dist.batch_shape)
     if isinstance(dist, Empirical) and n_samples is None:

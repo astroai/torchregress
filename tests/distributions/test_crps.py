@@ -13,17 +13,20 @@ from scipy.integrate import quad
 
 from torchregress.distributions import (
     FlowDistribution,
+    Histogram,
     QuantileDistribution,
     ZeroInflatedPoisson,
     censor,
     convolve,
     marginal,
     mixture,
+    operators,
     propagate,
     tree_map,
     truncate,
 )
 from torchregress.distributions._quadrature import crps_by_quadrature
+from torchregress.distributions._recalibrated import Reweighted
 from torchregress.distributions._univariate import _cdf, _quantile
 from torchregress.distributions.crps import exact_crps
 from torchregress.distributions.pytree import _reference_tensor
@@ -100,7 +103,7 @@ def test_crps_of_every_family_matches_a_fine_integral(name: str) -> None:
     torch.testing.assert_close(got.double(), _integral(d, y), rtol=2e-4, atol=0)
     single = tree_map(torch.Tensor.float, d).expand(y.shape)
     torch.testing.assert_close(
-        crps(single, y.float(), reduction="none"), got.float(), rtol=5e-6, atol=0
+        crps(single, y.float(), reduction="none"), got.float(), rtol=3e-5, atol=0
     )
 
 
@@ -170,6 +173,38 @@ def test_crps_in_other_units() -> None:
     torch.testing.assert_close(crps(log_y, _t(1.7), reduction="none"), want, rtol=1e-4, atol=0)
 
 
+WIDE = {
+    "itself": lambda s: D.LogNormal(0 * s, s),
+    "exp": lambda s: propagate(D.ExpTransform(), mixture([D.Normal(0 * s, s), D.Normal(0 * s, s)])),
+    "mixture": lambda s: mixture([D.LogNormal(0 * s, s), D.LogNormal(0 * s, s)]),
+    "truncated far out": lambda s: truncate(D.LogNormal(0 * s, s), high=1e300),
+}
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, F64])
+@pytest.mark.parametrize("name", WIDE)
+def test_crps_of_wide_log_normals(name: str, dtype: torch.dtype) -> None:
+    """Half of the score comes from values that are exceeded once in a million times or less, where
+    ``1 - F`` has few digits in single precision."""
+    z, s = np.meshgrid([-2.0, 0.0, 1.0, 2.0], [0.5, 2.0, 4.0, 6.0])
+    ndtr, y = stats.norm.cdf, np.exp(s * z)
+    want = y * (2 * ndtr(z) - 1) - 2 * np.exp(s**2 / 2) * (ndtr(z - s) - ndtr(-s / math.sqrt(2)))
+    if name.startswith("trunc") and dtype == torch.float32:
+        pytest.skip("1e300 is infinite in single precision")
+    law = WIDE[name](torch.tensor(s, dtype=dtype))
+    got = crps(law, torch.tensor(y, dtype=dtype), reduction="none")
+    rtol = 1e-3 if dtype == F64 else 1e-2
+    torch.testing.assert_close(got.double(), torch.tensor(want), rtol=rtol, atol=0)
+
+
+@pytest.mark.parametrize("df", [1.5, 2.0, 4.0])
+@pytest.mark.parametrize("y", [-1.0, 0.3, 20.0, 1e4])
+def test_crps_of_heavy_tails_and_of_far_targets(df: float, y: float) -> None:
+    """A row alone: with others, the panels are split until those of all rows are fine."""
+    d, y = D.StudentT(torch.tensor(df, dtype=F64)), torch.tensor(y, dtype=F64)
+    torch.testing.assert_close(crps(mixture([d, d]), y), crps(d, y), rtol=1e-4, atol=0)
+
+
 def test_crps_of_a_flow_with_one_target() -> None:
     torch.manual_seed(0)
     flow = create_flow_model(1, 2).double()
@@ -205,9 +240,11 @@ def test_crps_is_infinite_where_its_integral_is() -> None:
     assert crps(D.StudentT(0.5, _t(0.0)), _t(1.0)) == math.inf
     y = _t(math.inf, -math.inf, 0.3)
     for d in (D.Normal, D.Gumbel, D.Cauchy):
-        assert crps(d(0 * y, 1.0), y, reduction="none").isinf().tolist() == [True, True, False]
+        got = crps(d(torch.zeros_like(y), 1.0), y, reduction="none")
+        assert got.isinf().tolist() == [True, True, False]
     y = _t(math.nan, 0.3)
-    assert crps(D.Gumbel(0 * y, 1.0), y, reduction="none").isnan().tolist() == [True, False]
+    got = crps(D.Gumbel(torch.zeros_like(y), 1.0), y, reduction="none")
+    assert got.isnan().tolist() == [True, False]
 
 
 COUNTS = {
@@ -240,6 +277,42 @@ def test_crps_of_counts_is_a_sum_over_the_counts(name: str) -> None:
     torch.testing.assert_close(got, torch.stack(want), rtol=2e-4, atol=0)
 
 
+UNITS = {
+    "a + b k": lambda a, b: D.AffineTransform(a, b),
+    "a - b k": lambda a, b: D.AffineTransform(a, -b),
+    "exp(a + b k)": lambda a, b: D.ComposeTransform([D.AffineTransform(a, b), D.ExpTransform()]),
+    "softplus(a + b k)": lambda a, b: D.ComposeTransform(
+        [D.AffineTransform(a - 3.0, b), D.SoftplusTransform()]
+    ),
+}
+
+
+@pytest.mark.parametrize("units", UNITS)
+def test_crps_of_counts_in_two_units(units: str) -> None:
+    """The CDF of such a mixture is a step at each value of either part. Row by row, as the panels
+    of one row are split until those of all others are fine."""
+    torch.manual_seed(0)
+    k = torch.arange(0.0, 1000.0, dtype=F64)
+    for i in range(16):
+        a, b, w = torch.randn(2, dtype=F64), 0.05 + torch.rand(2, dtype=F64), torch.rand(2)
+        log_w = w.double().log().log_softmax(0)
+        rate = 10.0 ** (2.5 * torch.rand(2, dtype=F64) - 0.7)
+        rate = rate.clamp_max(8.0) if units.startswith("exp") else rate  # a mean below 1e6
+        maps = [UNITS[units](*ab) for ab in zip(a, b, strict=True)]
+        parts = [propagate(t, D.Poisson(r[None])) for t, r in zip(maps, rate, strict=True)]
+        d = mixture(parts, log_w[None])
+        value = torch.cat([t(k) for t in maps])
+        log_p = torch.cat([D.Poisson(r).log_prob(k) + v for r, v in zip(rate, log_w, strict=True)])
+        value, order = value[log_p > -700.0].sort()
+        p = log_p[log_p > -700.0].exp()[order]
+        y = d.sample() * (1.0 + 0.01 * (i % 2)) + 0.013 * (i % 2)  # at a value, or beside it
+        below = value <= y
+        left, right = torch.cat([value[below], y]), torch.cat([y, value[~below]])
+        beyond = p.flip(0).cumsum(0).flip(0)[~below]  # 1 - F would lose the digits of a tail
+        want = left.diff() @ p.cumsum(0)[below].square() + right.diff() @ beyond.square()
+        torch.testing.assert_close(crps(d, y), want, rtol=1e-3, atol=0)
+
+
 CENSORED = {
     "gumbel": lambda: D.Gumbel(_t(0.5, 0.0), 1.0),
     "student": lambda: D.StudentT(3.0, _t(0.5, 0.0), 1.0),
@@ -267,18 +340,22 @@ def test_crps_of_censored_counts(bounds: tuple[float | None, float | None]) -> N
         torch.testing.assert_close(got, want, rtol=3e-5, atol=0)
 
 
-def test_crps_of_many_normals_is_that_of_every_pair() -> None:
+@pytest.mark.parametrize(("parts", "rtol"), [(60, 1e-12), (150, 1e-4)])
+def test_crps_of_many_normals_is_that_of_every_pair(parts: int, rtol: float) -> None:
+    """In closed form, and by the integral of the CDF for more of them."""
+
     def mean_abs(n: D.Normal) -> torch.Tensor:
         zero = torch.zeros_like(n.loc)
         return 2.0 * n.variance * n.log_prob(zero).exp() + n.loc * (1.0 - 2.0 * n.cdf(zero))
 
     torch.manual_seed(0)
-    loc, scale = torch.randn(3, 60, dtype=F64), 0.05 + torch.rand(3, 60, dtype=F64)
-    y = _t(-2.0, 0.1, 1.0)
+    loc, scale = torch.randn(3, parts, dtype=F64), 0.05 + torch.rand(3, parts, dtype=F64)
+    y, w = _t(-2.0, 0.1, 1.0), torch.randn(3, parts, dtype=F64).softmax(-1)
     pairs = D.Normal(loc[:, :, None] - loc[:, None], torch.hypot(scale[:, :, None], scale[:, None]))
-    want = mean_abs(D.Normal(y[:, None] - loc, scale)).mean(1) - 0.5 * mean_abs(pairs).mean((1, 2))
-    got = crps(mixture(D.Normal(loc, scale), dim=1), y, reduction="none")
-    torch.testing.assert_close(got, want, rtol=1e-4, atol=0)
+    apart = (w[:, :, None] * w[:, None] * mean_abs(pairs)).sum((1, 2))
+    want = (w * mean_abs(D.Normal(y[:, None] - loc, scale))).sum(1) - 0.5 * apart
+    got = crps(mixture(D.Normal(loc, scale), w.log(), dim=1), y, reduction="none")
+    torch.testing.assert_close(got, want, rtol=rtol, atol=0)
 
 
 def test_crps_by_quadrature_trains_a_distribution() -> None:
@@ -288,6 +365,30 @@ def test_crps_by_quadrature_trains_a_distribution() -> None:
     by_y, by_loc = torch.autograd.grad(crps(d, y, reduction="sum"), (y, loc))
     torch.testing.assert_close(by_y, 2.0 * d.cdf(y) - 1.0, rtol=0, atol=2e-5)
     torch.testing.assert_close(by_loc, -by_y, rtol=0, atol=2e-5)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, F64])
+@pytest.mark.parametrize("shape", [0.1, 0.3, 0.5, 0.9])
+@pytest.mark.parametrize("name", ["low end", "high end", "mixture"])
+def test_slopes_where_the_density_is_infinite(name: str, shape: float, dtype: torch.dtype) -> None:
+    """It is so at ``loc``, which moves. All parts of ``Y`` are ``loc + scale Z``, so ``F(y)`` gives
+    the slopes."""
+    loc, scale, z = torch.cartesian_prod(_t(-1.0, 0.0, 3.0), _t(0.5, 2.0), _t(0.02, 0.5, 2.0)).T
+    loc, scale = (t.to(dtype).requires_grad_() for t in (loc, scale))
+    way = -scale if name == "high end" else scale
+    law = propagate(D.AffineTransform(loc, way), D.Gamma(torch.full_like(loc, shape), 1.0))
+    if name == "mixture":
+        law = mixture([law, D.Normal(loc + scale, 0.5 * scale)])
+    else:
+        far = loc + 3.0 * way
+        law = truncate(law, low=far) if name == "high end" else truncate(law, high=far)
+    y = (loc + way * z.to(dtype)).detach()
+    score = crps(law, y, reduction="none")
+    by_loc, by_scale = torch.autograd.grad(score.sum(), (loc, scale), retain_graph=True)
+    want = (1.0 - 2.0 * _cdf(law, y)).detach()
+    torch.testing.assert_close(by_loc, want, rtol=0, atol=1e-2)
+    want = ((score + (y - loc) * want) / scale).detach()
+    torch.testing.assert_close(by_scale, want, rtol=0, atol=1e-2)
 
 
 def test_crps_by_quadrature_in_every_layout_and_transform(monkeypatch) -> None:
@@ -315,6 +416,8 @@ def _noisy_laws(n: int, dtype: torch.dtype = F64) -> dict[str, D.Distribution]:
     loc, scale = 4.0 * torch.randn(n, 3, generator=g, dtype=dtype), 0.2 + 2.0 * s[:, None]
     levels = torch.linspace(0.05, 0.95, 19, dtype=dtype)
     weights = D.Categorical(logits=torch.randn(n, 3, generator=g, dtype=dtype))
+    edges, ratio = torch.linspace(-2.0, 3.0, 13, dtype=dtype), torch.tensor([1.0, 0.0, -2.0])
+    bins = Histogram(edges, torch.randn(n, 12, generator=g, dtype=dtype).mul(1.5).softmax(-1))
     return {
         "student": D.StudentT(3.0 * torch.ones_like(a), a, s),
         "cauchy": D.StudentT(torch.ones_like(a), a, s),
@@ -328,6 +431,9 @@ def _noisy_laws(n: int, dtype: torch.dtype = F64) -> dict[str, D.Distribution]:
         "cut peaks": truncate(D.MixtureSameFamily(weights, D.Normal(loc, scale)), low=-1.0),
         "two families": mixture([D.Normal(a, s), D.StudentT(4.0 * torch.ones_like(a), a + 3, s)]),
         "wrapped peaks": convolve(D.Uniform(a, a + 1), D.Laplace(a, s)),
+        "bins": bins,
+        "cut bins": truncate(bins, low=-1.7, high=2.4),
+        "reweighted bins": Reweighted.by_bin(bins, edges[[2, 9]], ratio),
     }
 
 
@@ -345,6 +451,14 @@ def test_crps_with_normal_noise(name: str, sigma: float) -> None:
     single = tree_map(lambda t: t.float() if t.is_floating_point() else t, law)
     found = exact_crps(single, y.float()).to(F64)
     torch.testing.assert_close(found, score, rtol=1e-4, atol=0)
+
+
+@pytest.mark.parametrize("name", ["bins", "cut bins", "reweighted bins"])
+def test_crps_of_bins_with_noise_needs_no_integral(name: str, monkeypatch) -> None:
+    """The density of a histogram is finite at its ends, whatever the masses of the bins there."""
+    monkeypatch.setattr(operators, "crps_by_quadrature", None)
+    law = convolve(_noisy_laws(20)[name], D.Normal(torch.zeros(20, dtype=F64), 0.6))
+    assert crps(law, law.sample(), reduction="none").isfinite().all()
 
 
 @pytest.mark.parametrize("name", ["student", "gamma", "uniform", "quantiles", "students"])

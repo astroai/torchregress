@@ -33,7 +33,9 @@ y = x[:, :1] + (0.2 + x[:, 1:2].abs()) * torch.randn(3000, 1)  # the noise depen
 train, cal, test = torch.arange(3000).split([1500, 500, 1000])
 
 # Train a network that predicts a mean and a spread
-net = torch.nn.Sequential(torch.nn.Linear(4, 64), torch.nn.SiLU(), torch.nn.Linear(64, 2))
+net = torch.nn.Sequential(
+    torch.nn.Linear(4, 64), torch.nn.SiLU(), torch.nn.Linear(64, 2)
+)
 loss_fn = tr.GaussianNLLLoss()
 opt = torch.optim.Adam(net.parameters(), lr=1e-2)
 for _ in range(200):
@@ -49,10 +51,15 @@ def predict(rows):
 
 # Score it, and make its 90% intervals hold
 pred = predict(test)
-print("CRPS", tr.crps(pred, y[test]))
+print(f"CRPS {tr.crps(pred, y[test]):.3f}")
 cp = tr.SplitConformal(alpha=0.1).fit(predict(cal), y[cal])
 low, high = tr.interval(cp(pred))
-print("coverage", tr.coverage((low, high), y[test]))
+print(f"90% intervals hold {tr.coverage((low, high), y[test]):.0%}")
+```
+
+```text
+CRPS 0.555
+90% intervals hold 92%
 ```
 
 Predictions compose. Here the labels carry a known error and stop at a detection limit: say so, and the network
@@ -62,8 +69,9 @@ learns the target behind them.
 from torch.distributions import Normal
 from torchregress.distributions import censor, convolve
 
-measured = convolve(loss_fn.distribution(net(x)), Normal(0.0, 0.3))  # the target plus the error of its label
-reading = censor(measured, low=-2.0)                                 # on an instrument that stops at -2
+target = loss_fn.distribution(net(x))
+measured = convolve(target, Normal(0.0, 0.3))  # plus the error of its label
+reading = censor(measured, low=-2.0)           # on an instrument that stops at -2
 loss = tr.nll(reading, y.clamp(min=-2.0))
 ```
 
@@ -73,9 +81,13 @@ together. Several get one region per row for the whole vector:
 ```python
 targets = torch.cat([y, 0.5 * y + 0.2 * torch.randn_like(y)], dim=1)
 model = tr.JointRegressor("gaussian").fit(x[:2000], targets[:2000])  # tensors or arrays
-joint = model.predict(x[test])               # one joint distribution per row
-region = model.region(x[test], alpha=0.1)    # 90% regions
-print("coverage", tr.coverage(region, targets[test]))
+joint = model.predict(x[test])             # one joint distribution per row
+region = model.region(x[test], alpha=0.1)  # 90% regions
+print(f"90% regions hold {tr.coverage(region, targets[test]):.0%}")
+```
+
+```text
+90% regions hold 93%
 ```
 
 <p align="center">
@@ -87,7 +99,7 @@ print("coverage", tr.coverage(region, targets[test]))
 | Module | For |
 |:--|:--|
 | `losses` | distributions, quantiles, robust fits, limits, counts, ordered classes, noisy inputs, rare targets |
-| `distributions` | mixture, convolve, propagate, censor, truncate, marginal; quantiles and intervals; more families; tables for files |
+| `distributions` | mixture, convolve, propagate, censor, truncate, marginal, condition; quantiles and intervals; more families; tables for files |
 | `metrics` | point, interval, distribution and joint scores; calibration checks |
 | `conformal`, `estimators` | intervals with guaranteed coverage for any model, scikit-learn models included |
 | `calibration` | recalibration on held-out rows |
@@ -123,3 +135,6 @@ pixi run ci    # lint, types, tests, docs
 
 See [CONTRIBUTING.md](https://github.com/astroai/torchregress/blob/main/CONTRIBUTING.md) and the
 [changelog](https://github.com/astroai/torchregress/blob/main/CHANGELOG.md). MIT license.
+
+To cite torchregress, use **Cite this repository** on its
+[GitHub page](https://github.com/astroai/torchregress). The docs name the paper behind each method.

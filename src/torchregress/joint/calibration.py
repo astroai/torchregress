@@ -19,9 +19,10 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 import torch
+from numpy.typing import ArrayLike
 from scipy.special import gammaincinv
 from torch import Tensor
 from torch.distributions import Distribution
@@ -31,7 +32,8 @@ from .._rows import mark, not_fitted, records_fit, row_keys
 from .._state import _Saved
 from ..distributions._recalibrated import _Spline, score_map
 from ..distributions.pytree import _register
-from ..utils.numerics import lbfgs, normal_cdf, to_f64
+from ..utils.numerics import full_precision, lbfgs, normal_cdf, to_f64
+from ..utils.validation import refuse_missing
 from .predictive import JointPredictive, as_joint, rescale
 
 __all__ = ["LatentRecalibrator", "ScaleRecalibrator"]
@@ -98,33 +100,45 @@ class ScaleRecalibrator(_Saved):
         if objective not in ("variance", "nll"):
             raise ValueError(f"objective must be 'variance' or 'nll', got {objective!r}")
         self.objective = objective
-        self.scale_: Optional[Tensor] = None
-        self._rows: tuple[Optional[Tensor], Optional[Tensor]] = (None, None)
+        self.scale_: Tensor | None = None
+        self._rows: tuple[Tensor | None, Tensor | None] = (None, None)
 
     @records_fit
     def fit(
         self,
         dist: Distribution,
-        y: Tensor,
-        mask: Optional[Tensor] = None,
+        y: ArrayLike,
+        mask: ArrayLike | None = None,
         *,
-        rows: Optional[Tensor] = None,
+        rows: ArrayLike | None = None,
     ) -> ScaleRecalibrator:
-        """Fit the factors on calibration rows: predictions ``dist``, targets ``y [n, d]`` and an
-        optional boolean ``mask [n, d]`` (``True`` = observed). ``rows`` are optional integer row
-        ids."""
+        """Fit the factors on held-out rows.
+
+        Args:
+            dist: Their predictions.
+            y: Their targets ``[n, d]``.
+            mask: ``True`` for observed targets.
+            rows: Integer ids of the rows, for the check that conformal predictors make.
+        """
         joint = as_joint(dist)
         y = _targets(joint, y)
         if mask is None:
             seen = torch.ones_like(y, dtype=torch.bool)
         else:
             seen = joint._check_mask(y, mask, density=self.objective == "nll")
+        refuse_missing("ScaleRecalibrator.fit", "y", y, seen)
         if not bool(seen.any(0).all()):
             raise ValueError("every target needs at least one observed calibration value")
         with torch.no_grad():
             var = joint.variance if self.objective == "variance" else None
             centre = joint.center.detach()
             expected = 1.0 if var is None else var + (joint.mean - centre).square()
+        refuse_missing("ScaleRecalibrator.fit", "dist", centre, seen)
+        if var is not None and not bool((var.isfinite() | ~seen).all()):
+            raise ValueError(
+                "ScaleRecalibrator.fit: some predictions have no finite variance; use "
+                "objective='nll'"
+            )
         resid = torch.where(seen, y - centre, 0.0)
         ratio = (resid.square() / expected).sum(0) / seen.sum(0)
         free = torch.isfinite(ratio) & (ratio > 0)
@@ -175,6 +189,7 @@ class ScaleRecalibrator(_Saved):
                             break
         return best
 
+    @full_precision
     def __call__(self, dist: Distribution) -> Distribution:
         """The law of :math:`c + s \\odot (Y - c)`, with all that ``dist`` can do."""
         if self.scale_ is None:
@@ -242,7 +257,7 @@ class LatentRecalibratedJoint(JointPredictive):
     def from_latent(self, z: Tensor) -> Tensor:
         return self.base.from_latent(self._radial(self._check(z), inverse=False))
 
-    def log_prob(self, value: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def log_prob(self, value: Tensor, mask: Tensor | None = None) -> Tensor:
         y = self._check(value)
         if mask is not None:
             self._check_mask(y, mask)  # raises: a radial map mixes the targets
@@ -304,27 +319,37 @@ class LatentRecalibrator(_Saved):
           Normalizing Flows. *NeurIPS*. https://arxiv.org/abs/2505.16636
     """
 
-    def __init__(self, n_knots: Optional[int] = None) -> None:
+    def __init__(self, n_knots: int | None = None) -> None:
         if n_knots is not None and n_knots < 2:
             raise ValueError("n_knots must be at least 2")
         self.n_knots = n_knots
-        self.spline_: Optional[_Spline] = None
-        self._rows: tuple[Optional[Tensor], Optional[Tensor]] = (None, None)
+        self.spline_: _Spline | None = None
+        self._rows: tuple[Tensor | None, Tensor | None] = (None, None)
 
     @records_fit
     def fit(
-        self, dist: Distribution, y: Tensor, *, rows: Optional[Tensor] = None
+        self, dist: Distribution, y: ArrayLike, *, rows: ArrayLike | None = None
     ) -> LatentRecalibrator:
-        """Fit ``r`` on calibration rows ``y [n, d]`` (``rows``: optional integer row ids)."""
+        """Fit ``r`` on held-out rows.
+
+        Args:
+            dist: Their predictions, with a latent space.
+            y: Their targets ``[n, d]``.
+            rows: Integer ids of the rows, for the check that conformal predictors make.
+        """
         joint = _latent_joint(dist)
         y = _targets(joint, y)
+        refuse_missing("LatentRecalibrator.fit", "y", y)
         with torch.no_grad():
-            found = score_map(_log_norm(joint.to_latent(y)), self.n_knots)
+            norm = _log_norm(joint.to_latent(y))
+        refuse_missing("LatentRecalibrator.fit", "dist", norm)
+        found = score_map(norm, self.n_knots)
         half = gammaincinv(0.5 * joint.event_dim, normal_cdf(found.y).numpy())
         self.spline_ = _Spline(0.5 * (2.0 * torch.as_tensor(half)).log(), found.x, found.args[2])
         self._rows = row_keys(dist, y, rows)
         return self
 
+    @full_precision
     def __call__(self, dist: Distribution) -> Distribution:
         """The recalibrated distribution, with a density where ``dist`` has one."""
         if self.spline_ is None:

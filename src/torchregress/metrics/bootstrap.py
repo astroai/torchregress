@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 
 __all__ = ["block_bootstrap_ci"]
@@ -14,7 +15,7 @@ __all__ = ["block_bootstrap_ci"]
 
 def block_bootstrap_ci(
     statistic: Callable[[Tensor], Any],
-    blocks: Any,
+    blocks: ArrayLike,
     /,
     *,
     n_boot: int = 2000,

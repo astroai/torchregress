@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from typing import Any, Optional, Union
+from typing import Any
 
 import torch
 import torch.nn.functional as F
@@ -113,7 +113,7 @@ class GaussianNLLLoss(DistributionLoss):
         super().__init__(reduction)
         self.min_variance = float(validate_positive(min_variance, "min_variance"))
 
-    def distribution(self, y_pred: Union[Tensor, tuple[Tensor, Tensor]]) -> Normal:
+    def distribution(self, y_pred: Tensor | tuple[Tensor, Tensor]) -> Normal:
         if isinstance(y_pred, Tensor):
             if y_pred.shape[-1] % 2:
                 raise ValueError(
@@ -128,7 +128,7 @@ class GaussianNLLLoss(DistributionLoss):
         return Normal(mean, std, validate_args=False)
 
     def _elementwise(
-        self, y_pred: Any, target: Tensor, mask: Optional[Tensor]
+        self, y_pred: Any, target: Tensor, mask: Tensor | None
     ) -> tuple[Normal, Tensor]:
         """The Normal per entry, and the target in its shape with masked entries filled."""
         dist = self._resolve(y_pred)
@@ -150,7 +150,11 @@ class GaussianCRPSLoss(GaussianNLLLoss):
 
     It is in the units of the target, and grows linearly with the error where the
     likelihood grows quadratically, so outliers pull less on the variance.
-    Arguments and shapes are those of :class:`GaussianNLLLoss`.
+    Outputs and shapes are those of :class:`GaussianNLLLoss`.
+
+    Args:
+        min_variance: Smallest variance, as in :class:`GaussianNLLLoss`.
+        reduction: ``"mean"``, ``"sum"`` or ``"none"``.
 
     Example:
         >>> import torch
@@ -167,8 +171,8 @@ class GaussianCRPSLoss(GaussianNLLLoss):
         self,
         y_pred: Any,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         dist, target = self._elementwise(y_pred, target, mask)
         crps = exact_crps(dist, target)
@@ -219,8 +223,8 @@ class BetaNLLLoss(GaussianNLLLoss):
         self,
         y_pred: Any,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         dist, target = self._elementwise(y_pred, target, mask)
         scale = dist.variance.detach() ** self.beta
@@ -259,12 +263,12 @@ class FaithfulGaussianLoss(GaussianNLLLoss):
         AISTATS, arXiv:2212.09184.
     """
 
-    mean_weight: Union[float, Tensor]
+    mean_weight: float | Tensor
 
     def __init__(
         self,
-        mean_weight: Union[float, Sequence[float], Tensor] = 1.0,
-        huber_delta: Optional[float] = None,
+        mean_weight: float | Sequence[float] | Tensor = 1.0,
+        huber_delta: float | None = None,
         min_variance: float = 1e-6,
         reduction: str = "mean",
     ) -> None:
@@ -285,8 +289,8 @@ class FaithfulGaussianLoss(GaussianNLLLoss):
         self,
         y_pred: Any,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         dist, target = self._elementwise(y_pred, target, mask)
         if self.huber_delta is None:
@@ -307,7 +311,7 @@ class _CovarianceLoss(DistributionLoss):
     proper = True
     n_targets: int
 
-    def _terms(self, raw: Tensor, resid: Tensor, mask: Optional[Tensor]) -> tuple[Tensor, Tensor]:
+    def _terms(self, raw: Tensor, resid: Tensor, mask: Tensor | None) -> tuple[Tensor, Tensor]:
         r"""``r^T Sigma^{-1} r`` and ``log det(Sigma) / 2`` over the observed targets."""
         raise NotImplementedError
 
@@ -315,8 +319,8 @@ class _CovarianceLoss(DistributionLoss):
         self,
         y_pred: Any,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
         if isinstance(y_pred, Distribution):
             return super().forward(y_pred, target, mask, weights)
@@ -397,7 +401,7 @@ class MultivariateGaussianLoss(_CovarianceLoss):
         factor = regression_factor(y_pred[..., d:], d, self.min_std)
         return MultivariateNormal(y_pred[..., :d], scale_tril=factor, validate_args=False)
 
-    def _terms(self, raw: Tensor, resid: Tensor, mask: Optional[Tensor]) -> tuple[Tensor, Tensor]:
+    def _terms(self, raw: Tensor, resid: Tensor, mask: Tensor | None) -> tuple[Tensor, Tensor]:
         slopes, std = regressions(raw, self.n_targets, self.min_std)
         if mask is None:  # the regressions one by one
             z = (resid - matvec(slopes, resid)) / std
@@ -465,7 +469,7 @@ class LowRankGaussianLoss(_CovarianceLoss):
         factor, variance = self._factor(y_pred[..., d:])
         return LowRankMultivariateNormal(y_pred[..., :d], factor, variance, validate_args=False)
 
-    def _terms(self, raw: Tensor, resid: Tensor, mask: Optional[Tensor]) -> tuple[Tensor, Tensor]:
+    def _terms(self, raw: Tensor, resid: Tensor, mask: Tensor | None) -> tuple[Tensor, Tensor]:
         factor, variance = self._factor(raw)
         if mask is not None:
             factor, variance = decoupled(factor, variance, mask)

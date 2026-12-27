@@ -498,6 +498,26 @@ def test_what_a_class_without_draws_and_cdf_lacks_is_said() -> None:
         energy_score(Joint(_LOC), _Y)
 
 
+def test_a_joint_law_of_the_user_with_bounds_for_every_target() -> None:
+    class Waits(D.Distribution):
+        """Two waiting times, by a formula that also gives numbers below zero."""
+
+        arg_constraints = {"rate": constraints.positive}
+        support = constraints.independent(constraints.nonnegative, 1)
+
+        def __init__(self, rate):
+            self.rate = rate
+            super().__init__(rate.shape[:-1], rate.shape[-1:])
+
+        def log_prob(self, y):
+            return (self.rate.log() - self.rate * y).sum(-1)
+
+    rate, y = torch.rand(3, 2) + 0.5, torch.tensor([[0.2, 1.0], [-0.1, 1.0], [0.3, -2.0]])
+    want = nll(D.Independent(D.Exponential(rate), 1), y, reduction="none")
+    assert want.isinf().tolist() == [False, True, True]
+    torch.testing.assert_close(nll(Waits(rate), y, reduction="none"), want)
+
+
 def test_a_level_that_a_cdf_cannot_reach() -> None:
     """``1 - F`` has few digits left above a far cut: its last step stands for a higher level."""
     low = _LOC + 4.0 * _SCALE

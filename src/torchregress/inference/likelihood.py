@@ -23,14 +23,15 @@ parameters in very different units need no scaling:
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator
 from typing import NamedTuple
 
 import torch
+from numpy.typing import ArrayLike
 from scipy.special import chdtri
 from torch import Tensor
 
-from ..utils.numerics import as_float, as_like
+from ..utils.numerics import as_float, as_like, learns
 from ..utils.validation import alpha_levels
 
 __all__ = [
@@ -105,14 +106,14 @@ class ProfileInterval(NamedTuple):
 # ─── validation helpers ─────────────────────────────────────────────────────
 
 
-def _check_x(x: Tensor) -> Tensor:
+def _check_x(x: ArrayLike) -> Tensor:
     x = as_float(x).detach()
     if x.dim() < 1:
         raise ValueError("x must have a leading row dimension [N, ...]")
     return x
 
 
-def _check_bounds(bounds: Tensor | Sequence[Sequence[float]], x: Tensor) -> tuple[Tensor, Tensor]:
+def _check_bounds(bounds: ArrayLike, x: Tensor) -> tuple[Tensor, Tensor]:
     box = as_like(bounds, x)
     if box.dim() != 2 or box.shape[1] != 2 or box.shape[0] < 1:
         raise ValueError(f"bounds must have shape [P, 2], got {tuple(box.shape)}")
@@ -124,7 +125,7 @@ def _check_bounds(bounds: Tensor | Sequence[Sequence[float]], x: Tensor) -> tupl
     return lo, hi
 
 
-def _check_rows(name: str, value: Tensor, shape: tuple[int, ...], x: Tensor) -> Tensor:
+def _check_rows(name: str, value: ArrayLike, shape: tuple[int, ...], x: Tensor) -> Tensor:
     tensor = as_like(value, x).detach()
     if tuple(tensor.shape) != shape:
         raise ValueError(f"{name} must have shape {shape}, got {tuple(tensor.shape)}")
@@ -407,20 +408,21 @@ def _ascend(
 # ─── public API ─────────────────────────────────────────────────────────────
 
 
+@learns
 def maximize_score(
     score: ScoreFn,
-    x: Tensor,
-    bounds: Tensor | Sequence[Sequence[float]],
+    x: ArrayLike,
+    bounds: ArrayLike,
     *,
     n_candidates: int = 256,
     n_starts: int = 4,
     steps: int = 50,
-    init: Tensor | None = None,
+    init: ArrayLike | None = None,
     tol: float | None = None,
     chunk_size: int | None = None,
     generator: torch.Generator | None = None,
 ) -> ScoreMaximum:
-    r"""Batched global maximization of a score over a box (the MLE).
+    r"""The parameters with the highest score in a box, for many rows at once (the MLE).
 
     Computes :math:`\hat\theta_n = \arg\max_{\theta \in B} s(\theta, x_n)` for
     every row ``n`` simultaneously: ``n_candidates`` quasi-random candidates
@@ -537,9 +539,9 @@ def maximize_score(
 
 def likelihood_ratio_statistic(
     score: ScoreFn,
-    x: Tensor,
-    theta0: Tensor,
-    s_max: Tensor,
+    x: ArrayLike,
+    theta0: ArrayLike,
+    s_max: ArrayLike,
     *,
     clamp: bool = True,
     chunk_size: int | None = None,
@@ -579,17 +581,17 @@ def likelihood_ratio_statistic(
         >>> likelihood_ratio_statistic(score, x, torch.zeros(2, 1), s_max)
         tensor([0.0450, 0.7200])
     """
-    x = _check_x(x)
-    n_rows = x.shape[0]
+    data = _check_x(x)
+    n_rows = data.shape[0]
     chunk = _check_chunk(chunk_size)
-    s_max = _check_rows("s_max", s_max, (n_rows,), x)
-    theta0 = as_like(theta0, x).detach()
-    rows = torch.arange(n_rows, device=x.device)
+    s_max = _check_rows("s_max", s_max, (n_rows,), data)
+    theta0 = as_like(theta0, data).detach()
+    rows = torch.arange(n_rows, device=data.device)
 
     def values(theta: Tensor, theta_rows: Tensor) -> Tensor:
         with torch.no_grad():
             parts = [
-                _call_score(score, theta[sl], x[theta_rows[sl]])
+                _call_score(score, theta[sl], data[theta_rows[sl]])
                 for sl in _chunks(theta.shape[0], chunk)
             ]
         return torch.cat(parts) if parts else theta.new_empty(0)
@@ -612,16 +614,17 @@ def likelihood_ratio_statistic(
     return stat.clamp_min(0.0) if clamp else stat
 
 
+@learns
 def profile_interval(
     score: ScoreFn,
-    x: Tensor,
-    theta_hat: Tensor,
-    s_max: Tensor,
+    x: ArrayLike,
+    theta_hat: ArrayLike,
+    s_max: ArrayLike,
     index: int,
-    bounds: Tensor | Sequence[Sequence[float]],
+    bounds: ArrayLike,
     *,
     alpha: float = 0.1,
-    threshold: float | Tensor | None = None,
+    threshold: ArrayLike | None = None,
     n_scan: int = 8,
     steps: int = 20,
     max_iter: int = 50,

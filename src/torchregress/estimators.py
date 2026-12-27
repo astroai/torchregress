@@ -8,7 +8,8 @@ torch model, use the predictors themselves on its predictions.
 from __future__ import annotations
 
 import copy
-from typing import Any, Callable, Optional, Self, Union
+from collections.abc import Callable
+from typing import Any, Self
 
 import numpy as np
 import torch
@@ -16,10 +17,11 @@ from torch import Tensor
 from torch.distributions import Distribution
 
 from ._parameters import Parameters
+from ._rows import not_fitted
 from .conformal import CQR, CTI, CVPlus, SplitConformal
 from .conformal.predictors import _IntervalPredictor
 from .distributions import QuantileDistribution, interval, tree_map
-from .utils.numerics import to_tensor
+from .utils.numerics import to_f64, to_tensor
 
 __all__ = ["ConformalRegressor"]
 
@@ -50,6 +52,7 @@ class ConformalRegressor(Parameters):
 
     Example:
         >>> import numpy as np
+        >>> import torch
         >>> from sklearn.ensemble import RandomForestRegressor
         >>> from torch.distributions import Normal
         >>> from torchregress import ConformalRegressor, SplitConformal
@@ -72,13 +75,15 @@ class ConformalRegressor(Parameters):
         torch.Size([1000])
     """
 
+    _fitted_by = "predictor_"
+
     def __init__(
         self,
         model: Any,
-        predictor: Union[_IntervalPredictor, CTI, None] = None,
+        predictor: _IntervalPredictor | CTI | None = None,
         *,
-        predict: Optional[Callable[[Any, Any], Any]] = None,
-        cv: Optional[int] = None,
+        predict: Callable[[Any, Any], Any] | None = None,
+        cv: int | None = None,
         held_out: float = 0.25,
         prefit: bool = False,
         seed: int = 0,
@@ -106,8 +111,12 @@ class ConformalRegressor(Parameters):
             **rows: What the ``fit`` of the predictor takes for each row, given for every row
                 of ``X``: ``groups``, ``weights`` or ``x``.
         """
-        y = np.asarray(y, dtype=np.float64)
+        y = np.atleast_1d(to_f64(y).detach().cpu().numpy())
         n, predictor = len(y), self._predictor()
+        for name, value in {"X": X, **rows}.items():
+            size = _array(value).shape[0]
+            if size != n:
+                raise ValueError(f"{name} and y must have the same rows, got {size} and {n}")
         order = np.random.default_rng(self.seed).permutation(n)
         if self.cv is not None:
             if rows:
@@ -180,7 +189,7 @@ class ConformalRegressor(Parameters):
         lower, upper = interval(self.distribution(X, **rows))
         return lower.numpy(), upper.numpy()
 
-    def _predictor(self) -> Union[_IntervalPredictor, CTI]:
+    def _predictor(self) -> _IntervalPredictor | CTI:
         """A copy of the predictor, or the default one."""
         if self.predictor is not None:
             return copy.deepcopy(self.predictor)
@@ -190,7 +199,7 @@ class ConformalRegressor(Parameters):
     def _fitted(self) -> Any:
         """The calibrated predictor."""
         if self.predictor_ is None:
-            raise RuntimeError("ConformalRegressor must be fitted before use: call fit(X, y) first")
+            raise not_fitted(self, "fit(X, y)")
         return self.predictor_
 
     def _trained(self, X: Any, y: np.ndarray, idx: np.ndarray) -> Any:
@@ -201,7 +210,7 @@ class ConformalRegressor(Parameters):
         return model
 
     @torch.no_grad()
-    def _predict(self, model: Any, X: Any) -> Union[Tensor, Distribution]:
+    def _predict(self, model: Any, X: Any) -> Tensor | Distribution:
         """The predictions of rows ``X``, on the CPU as the rows are."""
         if self.predict_fn is not None:
             pred = self.predict_fn(model, X)
@@ -216,8 +225,11 @@ class ConformalRegressor(Parameters):
         return to_tensor(pred, torch.float64)
 
 
+def _array(X: Any) -> Any:
+    """``X`` if it is a data frame, an array, a tensor or a sparse matrix, else as an array."""
+    return X if hasattr(X, "shape") else np.asarray(X)
+
+
 def _take(X: Any, idx: np.ndarray) -> Any:
-    """Rows ``idx`` of a data frame, an array, a tensor or a sparse matrix, of the same kind."""
-    if hasattr(X, "iloc"):
-        return X.iloc[idx]
-    return (X if hasattr(X, "shape") else np.asarray(X))[idx]
+    """Rows ``idx`` of ``X``, of the same kind."""
+    return X.iloc[idx] if hasattr(X, "iloc") else _array(X)[idx]

@@ -17,13 +17,14 @@ basis is :class:`torchregress.utils.BSplineDensityBasis`.
 from __future__ import annotations
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 
 from .._parameters import Shown
 from .numerics import to_f64, to_tensor
 
 
-def _sorted_1d(values: Tensor, name: str, min_len: int) -> Tensor:
+def _sorted_1d(values: ArrayLike, name: str, min_len: int) -> Tensor:
     v = to_tensor(values)
     if v.dim() != 1 or v.numel() < min_len:
         raise ValueError(f"{name} must be a 1-D tensor with at least {min_len} entries")
@@ -41,6 +42,9 @@ class HistogramBasis(Shown):
 
     ``E[h(Y)]`` is the vector of bin masses; the features sum to one on the support.
 
+    Args:
+        edges: Edges of the :math:`K` bins, increasing, ``[K + 1]``.
+
     Examples:
         >>> import torch
         >>> from torchregress.utils import HistogramBasis
@@ -52,7 +56,7 @@ class HistogramBasis(Shown):
 
     partition_of_unity = True
 
-    def __init__(self, edges: Tensor) -> None:
+    def __init__(self, edges: ArrayLike) -> None:
         self.edges = _sorted_1d(edges, "edges", 2)
 
     @property
@@ -65,7 +69,7 @@ class HistogramBasis(Shown):
             device=y.device, dtype=y.dtype if y.is_floating_point() else self.edges.dtype
         )
         y = y.to(e.dtype)
-        idx = torch.bucketize(y, e, right=True) - 1
+        idx = torch.bucketize(y.contiguous(), e, right=True) - 1
         idx = torch.where(y == e[-1], torch.full_like(idx, self.n_features - 1), idx)
         inside = (idx >= 0) & (idx < self.n_features)
         one_hot = torch.nn.functional.one_hot(idx.clamp(0, self.n_features - 1), self.n_features)

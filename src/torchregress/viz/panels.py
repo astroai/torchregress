@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import math
-from typing import Optional, Union
 
 import numpy as np
 from matplotlib.axes import Axes
-from torch import Tensor
+from numpy.typing import ArrayLike
 from torch.distributions import Distribution
 
 from torchregress.distributions import interval
@@ -22,14 +21,14 @@ __all__ = ["plot_calibration", "plot_intervals", "plot_pit", "plot_uncertainty"]
 
 
 def plot_intervals(
-    pred: Union[Distribution, tuple[Tensor, Tensor]],
-    y_true: Tensor,
+    pred: Distribution | tuple[ArrayLike, ArrayLike],
+    y_true: ArrayLike,
     *,
-    x: Optional[Tensor] = None,
-    alpha: Optional[float] = None,
-    ax: Optional[Axes] = None,
+    x: ArrayLike | None = None,
+    alpha: float | None = None,
+    ax: Axes | None = None,
 ) -> Axes:
-    r"""Prediction intervals with the observed values, misses in red.
+    r"""Prediction intervals with the observed values, misses in orange.
 
     Args:
         pred: A one-target predictive distribution, or an interval ``(lower, upper)``.
@@ -82,7 +81,7 @@ def plot_intervals(
 
 
 def plot_pit(
-    pred: Distribution, y_true: Tensor, *, bins: int = 20, ax: Optional[Axes] = None
+    pred: Distribution, y_true: ArrayLike, *, bins: int = 20, ax: Axes | None = None
 ) -> Axes:
     r"""Histogram of the PIT values :math:`F(y \mid x)`, flat when the prediction is calibrated.
 
@@ -120,11 +119,11 @@ def plot_pit(
 
 def plot_calibration(
     pred: Distribution,
-    y_true: Tensor,
+    y_true: ArrayLike,
     *,
     label: str = "Prediction",
     color: str = MAIN,
-    ax: Optional[Axes] = None,
+    ax: Axes | None = None,
 ) -> Axes:
     r"""Reliability curve: the share of targets below each predicted quantile against its level.
 
@@ -170,12 +169,12 @@ def plot_calibration(
 
 def plot_uncertainty(
     pred: Distribution,
-    y_true: Tensor,
+    y_true: ArrayLike,
     *,
     bins: int = 10,
     label: str = "Prediction",
     color: str = MAIN,
-    ax: Optional[Axes] = None,
+    ax: Axes | None = None,
 ) -> Axes:
     """Root mean squared error against the predicted standard deviation, in bins of equal size.
 

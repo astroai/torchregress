@@ -19,7 +19,7 @@ import math
 from collections.abc import Callable
 from functools import partial
 from statistics import NormalDist
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 import torch
 from torch import Tensor
@@ -67,11 +67,15 @@ from ._support import (
     is_a,
     is_discrete,
     jumps,
+    limits,
+    log_density,
     log_sum,
     massive,
     nearest,
     plain,
+    unchecked,
 )
+from .empirical import draws_quantile, weighted_draws
 from .families import SkewNormal, SkewT
 from .pytree import _kind
 from .student_t_mixture import _mixture_tail_quantile
@@ -94,7 +98,7 @@ def _by_sign(sign: Any, up: Callable[[], Tensor], down: Callable[[], Tensor]) ->
     return torch.where(sign > 0, up(), down())
 
 
-def _inside(d: Distribution, x: Tensor) -> tuple[Tensor, Optional[Tensor]]:
+def _inside(d: Distribution, x: Tensor) -> tuple[Tensor, Tensor | None]:
     """:func:`into_support` for a CDF. A discrete ``d`` also has one between its values, and
     that of a continuous one is 0 or 1 at the ends of the support."""
     discrete = is_discrete(d)
@@ -130,7 +134,8 @@ def _own_tail(d: Any, x: Tensor, upper: bool = False, log: bool = False) -> Tens
     try:
         if not gives(d, "cdf"):
             raise NotImplementedError
-        c = d.cdf(x)
+        with unchecked():
+            c = d.cdf(x)
     except NotImplementedError as err:
         draws = next((name for name in ("sample", "rsample") if gives(d, name)), None)
         use = f"use draws of it, Empirical(dist.{draws}((1000,)))" if draws else "write one"
@@ -222,9 +227,7 @@ def _cdf_ends(d: Any, x: Tensor, wide: bool = False) -> tuple[Tensor, Tensor]:
     return _log_tail(d, x, upper=False, before=True).exp() if jumps(d) else upto, upto
 
 
-def _quantile(
-    d: Any, q: Tensor, upper: Optional[Tensor] = None, wide: Optional[Tensor] = None
-) -> Tensor:
+def _quantile(d: Any, q: Tensor, upper: Tensor | None = None, wide: Tensor | None = None) -> Tensor:
     r"""``F^{-1}(q)`` of a univariate ``d``, and ``F^{-1}(1 - q)`` where ``upper`` is true;
     for a discrete ``d`` the smallest value whose CDF reaches the level. ``wide`` is ``q`` in
     double precision, where a level underflows in the precision of ``d``.
@@ -253,7 +256,7 @@ def _quantile(
     return loc + scale * _standard_quantile(family, shapes, q, upper, wide)
 
 
-def _solved_quantile(d: Any, q: Tensor, upper: Optional[Tensor], wide: Optional[Tensor]) -> Tensor:
+def _solved_quantile(d: Any, q: Tensor, upper: Tensor | None, wide: Tensor | None) -> Tensor:
     """:func:`_quantile` of a ``d`` without a formula, row by row."""
     if upper is None:
         level = q
@@ -263,9 +266,9 @@ def _solved_quantile(d: Any, q: Tensor, upper: Optional[Tensor], wide: Optional[
         level = _below_one(q, upper)
     solved = _solve_mixture(d, q if wide is None else wide, upper)
     if solved is not None:
-        return _implicit_gradient(d, solved, level, partial(_cdf, d))
+        return _implicit_gradient(d, solved, q, upper)
     if gives(d, "icdf"):
-        with contextlib.suppress(NotImplementedError):
+        with contextlib.suppress(NotImplementedError), unchecked():
             return d.icdf(level)
     return _solve(d, q, upper)
 
@@ -278,12 +281,15 @@ def _below_one(q: Tensor, upper: Tensor) -> Tensor:
 def _solve(
     d: Distribution,
     q: Tensor,
-    upper: Optional[Tensor] = None,
-    log_tail: Optional[Callable[[Tensor, bool], Tensor]] = None,
+    upper: Tensor | None = None,
+    log_tail: Callable[[Tensor, bool], Tensor] | None = None,
 ) -> Tensor:
     """:func:`_quantile` by :func:`_search`. With ``upper`` on the logarithm of the mass in that
     tail, since a level near 1 has too few digits left. ``log_tail(x, upper)`` stands for
-    :func:`_log_tail` where ``d`` has a faster way to call it many times."""
+    :func:`_log_tail` where ``d`` has a faster way to call it many times. Mixtures of draws need no
+    search."""
+    if (draws := weighted_draws(d)) is not None:
+        return draws_quantile(draws, q if upper is None else torch.where(upper, 1.0 - q, q))
     tail = log_tail or partial(_log_tail, d)
 
     def cdf(x: Tensor, *before: bool) -> Tensor:
@@ -304,31 +310,61 @@ def _solve(
         x = _search(d, torch.where(upper, -q.log(), q.log()), log_mass, upper)
     if atoms(d) > 1:  # single values, onto which a map brings what is close to them
         return nearest(d, x)
-    return _implicit_gradient(d, x, level, cdf)
+    return _implicit_gradient(d, x, q, upper, log_tail)
 
 
 def _implicit_gradient(
-    d: Distribution, x: Tensor, q: Tensor, cdf: Callable[[Tensor], Tensor]
+    d: Distribution,
+    x: Tensor,
+    q: Tensor,
+    upper: Tensor | None,
+    log_tail: Callable[[Tensor, bool], Tensor] | None = None,
 ) -> Tensor:
-    r"""``x``, the root of ``cdf(x) = q``, with the gradient of the implicit function theorem.
+    r"""``x``, where ``F(x) = q`` or, if ``upper``, ``1 - F(x) = q``, with the gradient of the
+    implicit function theorem.
 
     The value stays ``x``; the gradient is that of one Newton step from the root,
     :math:`\partial x / \partial \theta = -(\partial F / \partial \theta) / f(x)` and
     :math:`\partial x / \partial q = 1 / f(x)`. Rows where the density vanishes (``q``
-    falls in a gap between mixture components) get no gradient, and neither do discrete
-    distributions and values with a probability, where quantiles are piecewise constant.
+    falls in a gap between mixture components) get no gradient. Where the CDF jumps, the quantile
+    is that value whatever the parameters, and moves with it.
     """
     if not torch.is_grad_enabled() or is_discrete(d):
         return x
-    level = cdf(x)
-    if not (level.requires_grad or q.requires_grad):
+    at = nearest(d, x, masses=2) if jumps(d) else x
+    level = _cdf(d, x) if log_tail is None else log_tail(x, False).exp()
+    if not (level.requires_grad or q.requires_grad or at.requires_grad):
         return x
-    density = d.log_prob(x).exp()
-    positive = density > torch.finfo(density.dtype).tiny
-    if atoms(d):
-        positive = positive & ~massive(d, x)
-    step = torch.where(positive, (q - level) / torch.where(positive, density, 1.0), 0.0)
+    missing = (q if upper is None else _below_one(q, upper)) - level
+    if upper is not None:  # this close to 1, F has too few digits left for a slope
+        far = upper & (q < 128.0 * torch.finfo(q.dtype).eps)
+        if traced() or bool(far.any()):
+            above = (log_tail or partial(_log_tail, d))(x, True).exp()
+            missing = torch.where(far, above - q, missing)
+    with torch.no_grad():
+        density = density_of_parts(d, x)
+        some = density > torch.finfo(density.dtype).tiny
+        if jumps(d):
+            some &= ~((at == x) | massive(d, x))
+    step = torch.where(some, missing / torch.where(some, density, 1.0), 0.0)
+    if jumps(d):
+        step = step + torch.where(at == x, at, 0.0)
     return x + (step - step.detach())
+
+
+def density_of_parts(d: Any, x: Tensor) -> Tensor:
+    """The slope of the CDF of ``d`` at ``x``, without a gradient: its density, or that of its other
+    parts where some of them are point masses or draws."""
+    if not jumps(d):
+        return log_density(d, x).exp()
+    if hasattr(d, "_beyond") and not jumps(d.base):  # censored
+        return torch.where(d._beyond(x), 0.0, log_density(d.base, x).exp())
+    if traced():
+        slope = torch.func.vjp(partial(_cdf, d), x)[1]
+        return slope(torch.ones_like(x))[0]
+    with torch.enable_grad():  # torch.func.vjp refuses the hooks of torch.utils.checkpoint
+        x = x.detach().requires_grad_()
+        return torch.autograd.grad((_cdf(d, x) + 0.0 * x).sum(), x)[0]
 
 
 def _bracket(
@@ -338,18 +374,17 @@ def _bracket(
     most ``low`` and at least ``high``, and what it is there.
 
     They start at ``mean -/+ 10 stddev`` (see :func:`_centre_and_spread`), and move out by the
-    length of the bracket, up to the end of the support. If ``cdf`` stays below ``high``, ``b`` is
-    where it was last seen to grow.
+    length of the bracket, up to the :func:`limits` of the values. If ``cdf`` stays below ``high``,
+    ``b`` is where it was last seen to grow.
     """
     if d.event_shape:
         raise NotImplementedError(f"{type(d).__name__} has no icdf, and more than one target")
     mean, std = _centre_and_spread(d, low)
-    bounds = _bounds(_constraint(d))
     first, last = (
         as_like(end if bound is None else bound, low)
-        for bound, end in zip(bounds, (-math.inf, math.inf), strict=True)
+        for bound, end in zip(limits(d, low), (-math.inf, math.inf), strict=True)
     )
-    a, b = torch.maximum(mean - 10.0 * std, first), torch.minimum(mean + 10.0 * std, last)
+    a, b = (torch.minimum(torch.maximum(mean + k * std, first), last) for k in (-10.0, 10.0))
     fa, fb = cdf(a), cdf(b)
     a, b, _ = torch.broadcast_tensors(a, b, low)
     fixed, end = traced(), b
@@ -357,7 +392,7 @@ def _bracket(
         below, above = (fa > low) & (a > first), (fb < high) & (b < last)
         if not fixed and not bool((below | above).any()):
             break
-        width = b - a
+        width = torch.maximum(b - a, std)
         a = torch.where(below, torch.maximum(a - width, first), a)
         b = torch.where(above, torch.minimum(b + width, last), b)
         fa, before, fb = cdf(a), fb, cdf(b)
@@ -421,7 +456,7 @@ def _location_and_scale(d: Any, like: Tensor) -> tuple[Tensor, Tensor]:
     return 0.5 * (low + high), 0.5 * (high - low)
 
 
-def _standardized(d: Any) -> Optional[tuple[Any, Any, Callable[..., Distribution], list[Tensor]]]:
+def _standardized(d: Any) -> tuple[Any, Any, Callable[..., Distribution], list[Tensor]] | None:
     """``loc``, ``scale``, the family of ``Z`` and its shape parameters, for a ``d`` that is the
     distribution of ``loc + scale * Z``."""
     if type(d) in (Normal, Laplace, Cauchy, Gumbel):
@@ -443,8 +478,8 @@ def _standard_quantile(
     family: Callable[..., Distribution],
     shapes: list[Tensor],
     q: Tensor,
-    upper: Optional[Tensor],
-    wide: Optional[Tensor],
+    upper: Tensor | None,
+    wide: Tensor | None,
 ) -> Tensor:
     """:func:`_quantile` of ``family(*shapes)``, solved once for each distinct combination of
     shapes and level: predictions often share theirs, however many rows there are."""
@@ -456,9 +491,7 @@ def _standard_quantile(
         law = family(*own, validate_args=False)
         z = _solved_quantile(law, cast(Tensor, level), side, fine)[back].reshape(batch)
     if any(t.requires_grad for t in (q, *shapes)):
-        law = family(*shapes, validate_args=False)
-        level = q if upper is None else _below_one(q, upper)
-        return _implicit_gradient(law, z, level, partial(_cdf, law))
+        return _implicit_gradient(family(*shapes, validate_args=False), z, q, upper)
     return z
 
 
@@ -478,7 +511,7 @@ def _search(
     d: Distribution,
     q: Tensor,
     cdf: Callable[..., Tensor],
-    upper: Optional[Tensor] = None,
+    upper: Tensor | None = None,
 ) -> Tensor:
     """Where ``cdf``, an increasing function of the values of ``d``, reaches ``q``, down to its
     rounding. For a discrete ``d`` the smallest value where it does. Where ``cdf`` jumps past
@@ -565,29 +598,56 @@ def _search(
 
 @torch.no_grad()
 def landmarks(d: Any, like: Tensor) -> Tensor:
-    """A few values ``[L, *d.batch_shape]`` that enclose all but 1e-4 of the mass on either side
-    and lie where most of it is: quantiles where they are cheap, else the ends of
-    :func:`_bracket` and values up to three standard deviations from the mean."""
+    """A few values ``[L, *d.batch_shape]`` that enclose all but 1e-6 of the mass on either side
+    and lie where most of it is: quantiles where they are cheap, those of the components for a
+    mixture, else the ends of :func:`_bracket`, values up to three standard deviations from the
+    mean and those of its base."""
     if hasattr(d, "_landmarks"):
         return d._landmarks(like)
-    lead = (-1,) + (1,) * len(d.batch_shape)
-    cheap = type(d) in _elementary.FAMILIES or hasattr(d, "_from_normal") or _is_transformed(d)
-    z = [-3.7, -2.3, -1.3, 0.0, 1.3, 2.3, 3.7] if cheap else [-3.0, -1.5, -0.5, 0.5, 1.5, 3.0]
-    at = as_like(z, like).reshape(lead)
-    if cheap:
+    if is_a(d, MixtureSameFamily):
+        parts = landmarks(d.component_distribution, like)  # [L, *batch, K]
+        return some_of(parts.movedim(-1, 1).flatten(0, 1))
+    image = _is_transformed(d)
+    if image and has_quantiles(d, parts=True):
+        return _push(d, landmarks(d.base_dist, like))
+    scores = image or has_quantiles(d)
+    z = [1.3, 2.3, 3.7, 6.5] if scores else [0.5, 1.5, 3.0]
+    z = [-v for v in z] + [0.0] * scores + z
+    at = as_like(z, like).reshape((-1,) + (1,) * len(d.batch_shape))
+    if scores:
         return _from_normal_scores(d, at.expand((-1,) + d.batch_shape))
-    level = like.new_full(d.batch_shape, 1e-4)
+    level = like.new_full(d.batch_shape, 1e-6)
     a, b, _, _ = _bracket(d, lambda x: _cdf(d, x), level, 1.0 - level)
     mean, std = _centre_and_spread(d, like)
-    inner = torch.minimum(torch.maximum(mean + at * std, a), b)
-    out = torch.cat([a.unsqueeze(0), inner, b.unsqueeze(0)])
-    if hasattr(d, "_clamp"):  # no panel across a limit, where the density jumps
-        out = d._clamp(out)
+    middle = (mean + at * std).expand((-1,) + d.batch_shape)
+    out = torch.cat([a.unsqueeze(0), middle, b.unsqueeze(0)])
+    if hasattr(d, "base"):  # truncated, or a sum
+        out = some_of(torch.cat([out, landmarks(d.base, like)]))
+    out = torch.minimum(torch.maximum(out, a), b)
     return out.round() if is_discrete(d) else out
 
 
+def has_quantiles(d: Any, parts: bool = False) -> bool:
+    """Whether the quantiles of ``d``, or with ``parts`` those of all components of a mixture, come
+    from a formula and take no search."""
+    if _is_transformed(d):
+        return has_quantiles(d.base_dist, parts)
+    if parts and is_a(d, MixtureSameFamily):
+        return has_quantiles(d.component_distribution, parts)
+    if parts and hasattr(d, "components"):
+        return all(has_quantiles(c, parts) for c in d.components)
+    return type(d) in _elementary.FAMILIES or hasattr(d, "_from_normal")
+
+
+def some_of(values: Tensor) -> Tensor:
+    """At most 18 of ``values [L, *shape]``, sorted: both ends, and evenly spread ranks."""
+    most = min(len(values), 18)
+    ranks = torch.linspace(0, len(values) - 1, most, dtype=torch.float32, device=values.device)
+    return values.sort(dim=0).values[ranks.round().long()]
+
+
 @torch.no_grad()
-def _solve_mixture(d: Distribution, q: Tensor, upper: Optional[Tensor]) -> Optional[Tensor]:
+def _solve_mixture(d: Distribution, q: Tensor, upper: Tensor | None) -> Tensor | None:
     """Quantiles of a Student-t, or of a mixture of Normals or Student-t's, else ``None``.
 
     Also ``None`` under ``vmap`` and ``torch.compile``, which cannot stop the solver on a value.
@@ -662,8 +722,9 @@ def _level(log_q: Tensor) -> Tensor:
 
 def _nearer_tail(below: Tensor, above: Tensor) -> Tensor:
     """The normal score with the log probabilities ``below`` and ``above`` it."""
-    z = _ndtri_exp(torch.minimum(below, above))
-    return torch.where(above < below, -z, z)
+    upper = above < below  # not torch.minimum: at the median its slope is the mean of the two, 0
+    z = _ndtri_exp(torch.where(upper, above, below))
+    return torch.where(upper, -z, z)
 
 
 def _score(d: Any, y: Tensor, before: bool = False) -> Tensor:
@@ -698,8 +759,14 @@ def _score_ends(d: Distribution, y: Tensor, wide: bool = False) -> tuple[Tensor,
     if atoms(d):
         return _score(d, y, before=True), _normal_scores(d, y)
     ends, upto = _cdf_ends(d, y, wide), _score(d, y)
-    below, up = (torch.where(ends[0] < ends[1], normal_icdf(p), upto) for p in ends)
-    return below, up
+    jump = ends[0] < ends[1]
+
+    def score(p: Tensor) -> Tensor:  # infinite at the levels 0 and 1, without a slope
+        inner = jump & (p > 0.0) & (p < 1.0)
+        z = normal_icdf(torch.where(inner, p, 0.5))
+        return torch.where(inner, z, torch.where(jump, (p.detach() - 0.5) * math.inf, upto))
+
+    return score(ends[0]), score(ends[1])
 
 
 def _from_normal_scores(d: Any, z: Tensor, eps: float = 0.0) -> Tensor:

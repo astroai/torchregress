@@ -9,9 +9,9 @@ import numpy as np
 import torch
 from matplotlib.axes import Axes
 
-# Paul Tol's "bright" qualitative palette (colour-blind safe), low-contrast hues last.
-PALETTE = ("#4477AA", "#EE6677", "#228833", "#AA3377", "#CCBB44", "#66CCEE")
-MAIN, ALERT = PALETTE[0], PALETTE[1]
+# Neighbours stay apart for colour-blind readers, and each has a contrast of 3 on white.
+PALETTE = ("#0f9d8f", "#e07a2e", "#14345c", "#7c5cbf", "#c2410c")
+MAIN, ALERT = PALETTE[0], PALETTE[1]  # ALERT: misses and departures
 GREY = "#8a8a8a"  # reference lines
 BAND = "#dddddd"  # bands expected under calibration
 

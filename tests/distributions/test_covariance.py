@@ -10,7 +10,7 @@ import pytest
 import torch
 from torch.distributions import Independent, LowRankMultivariateNormal, MultivariateNormal, Normal
 
-from torchregress.distributions import StudentTMixture, convolve, marginal, propagate
+from torchregress.distributions import StudentTMixture, condition, convolve, marginal, propagate
 from torchregress.distributions._special import _low_rank_terms, _lower_factor
 from torchregress.distributions.masking import observed_log_prob
 from torchregress.joint import as_joint
@@ -122,9 +122,9 @@ def test_operators_keep_the_digits(name) -> None:
         "correlated noise": lambda p, to: convolve(p, to(noise)),
         "independent noise": lambda p, to: convolve(p, to(extra)),
     }
+    given = pred.sample()[:, 1:3]
+    made["condition"] = lambda p, to: condition(p, [1, 2], given)
     if name in ("full", "low rank"):
-        given = pred.sample()[:, 1:3]
-        made["condition"] = lambda p, to: as_joint(p).condition([1, 2], given.to(p.loc))
         made["map"] = lambda p, to: propagate(lambda x: x @ turn.T.to(x), p)
 
     def double(dist: Any) -> Any:
