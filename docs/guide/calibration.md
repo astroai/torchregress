@@ -56,16 +56,12 @@ interval_width    1.175
 interval_score    2.222
 ```
 
-| PIT histogram | The predictions are |
-|:--|:--|
-| flat | calibrated on average |
-| U-shaped | too narrow |
-| a hump in the middle | too wide |
-| tilted | biased |
+The histogram of the PIT values names the problem:
 
-[`plot_pit`][torchregress.viz.plot_pit] and
-[`plot_calibration`][torchregress.viz.plot_calibration] draw it; the gallery has
-[an example](../examples/pit-diagnostics.md).
+[![PIT histograms of four predictions: too sure, as fitted, not sure enough, and too high](../assets/gallery/pit-diagnostics.png){ width="1111" }](../examples/pit-diagnostics.md)
+
+[`plot_pit`][torchregress.viz.plot_pit] draws yours, and
+[`plot_calibration`][torchregress.viz.plot_calibration] the share of targets below each quantile.
 
 ## Repair it
 

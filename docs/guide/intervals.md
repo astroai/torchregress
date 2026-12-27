@@ -8,6 +8,8 @@ Conformal prediction moves the intervals of a model until they hold the share of
 you ask for. It needs rows that the model was not trained on, and assumes nothing about the model
 or the noise.
 
+![Sorted scores with the threshold, the intervals of new rows, and the coverage of one calibration set of 60, 250 and 1000 rows](../assets/math/split.png){ width="861" }
+
 ```python
 import torch
 from torchregress.conformal import SplitConformal

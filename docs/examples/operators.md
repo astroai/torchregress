@@ -43,14 +43,14 @@ def draw(ax, title, law, *before):
 fig, axes = plt.subplots(
     2, 4, figsize=(11, 4.4), sharex=True, sharey=True, layout="constrained"
 )
+key, panels = axes[0, 3], [*axes[0, :3], *axes[1]]
 before = [(p, q), (p,), (p,), (p,), (p,), (), ()]
-for ax, (title, law), old in zip(axes.flat, made.items(), before):
+for ax, (title, law), old in zip(panels, made.items(), before):
     draw(ax, title, law, *old)
-for ax in axes[1, 1:3]:
+for ax in panels[5:]:
     ax.scatter(*both.sample((800,)).T, s=2, c="0.8", zorder=0)
 ax.axhline(1.2, c="C2", lw=1)
 ax.set_ylim(0, 1.6)
-key = axes[1, 3]
 key.axis("off")
 key.fill_between([], [], color="0.87", label="what goes in")
 key.plot([], [], lw=2, label="what comes out")

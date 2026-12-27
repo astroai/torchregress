@@ -7,6 +7,8 @@ icon: lucide/audio-waveform
 Measured values come with error bars. Put them in the likelihood, as distributions, and the network
 learns the relation behind the noise.
 
+![Errors of the targets widen their law, errors of the inputs flatten a line, and SIMEX extrapolates the slope back to no noise](../assets/math/noise.png){ width="861" }
+
 ## Labels with error bars
 
 `convolve(pred, noise)` is the distribution of what is measured: the target plus its error. Train

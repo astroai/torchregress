@@ -6,6 +6,8 @@ icon: lucide/shield
 
 Squared error lets one bad label pull the whole fit. A robust loss bounds that pull.
 
+[![Lines fitted by three losses to labels of which a fifth are wrong, and their errors on the correct values](../assets/gallery/robust-losses.png){ width="861" }](../examples/robust-losses.md)
+
 ```python
 import torch
 from torchregress import losses

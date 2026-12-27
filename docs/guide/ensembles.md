@@ -8,6 +8,8 @@ A network that predicts a spread knows the noise in its data. It does not know t
 seen an input like this one. Several networks do: they agree where there was data and disagree
 elsewhere.
 
+![Twelve curves that fit the same points: close together where the points are, far apart in the gap](../assets/concepts/kinds.png){ width="861" }
+
 ## Deep ensemble
 
 Train the same network from several random starts, and pool the predictions with

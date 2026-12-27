@@ -97,6 +97,8 @@ decrease with \(k\), which the proportional-odds form
 
 When some ranges of \(y\) are rare, the fit is pulled towards the common ones.
 
+![Many small targets and few large ones, what a plain and a balanced fit answer to a measurement, and their mean error for each target](../assets/math/rare.png){ width="861" }
+
 **Weights** that rise where the density \(\hat p\) of the training targets is low
 ([`DensityWeights`][torchregress.losses.DensityWeights]), with \(s = 1\) the inverse density and
 \(s = \tfrac12\) the milder root of [Yang et al. 2021](https://arxiv.org/abs/2102.09554):

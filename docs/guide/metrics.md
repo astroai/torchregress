@@ -61,6 +61,8 @@ interval_score     4.255
   targets, predicted for every row, is calibrated and useless.
 - **Several targets:** the energy score hardly sees a wrong correlation, the variogram score does.
 
+![Left: a predicted CDF, the step of the outcome and the area of the squared gap. Right: log score and CRPS of a standard normal forecast against the outcome](../assets/math/scores.png){ width="861" }
+
 ## Part of the rows
 
 ```python

@@ -55,8 +55,9 @@ trained on them. If they were, predict them out of fold, as scikit-learn's `cros
 chosen differently, weight them by one over their probability to be chosen (`labeled_weights`), or by
 [`cross_fit_density_ratio`][torchregress.inference.cross_fit_density_ratio].
 
-[Estimate a mean from few labels](../examples/prediction-powered-mean.md) repeats this on patients,
-500 times.
+[Estimate a mean from few labels](../examples/prediction-powered-mean.md) repeats this on patients:
+
+[![Intervals of the mean for 25 draws of 30 labels, and the standard error against the number of labels](../assets/gallery/prediction-powered-mean.png){ width="861" }](../examples/prediction-powered-mean.md)
 
 A parameter that solves an equation, here the slope of a line, needs that equation. Blocks keep
 dependent rows together, such as neighbours on the sky or visits of one patient:

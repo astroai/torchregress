@@ -9,6 +9,8 @@ The network outputs the parameters of a distribution, and the loss knows how to 
 [`torch.distributions`](https://pytorch.org/docs/stable/distributions.html) object that every
 metric, interval and post-hoc step takes.
 
+![Densities of a Gaussian, a Student-t, a mixture, a log-normal and a Poisson law](../assets/math/families.png){ width="861" }
+
 ## Which one
 
 | Given \(x\), the target | Loss |

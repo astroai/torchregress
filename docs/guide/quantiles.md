@@ -47,8 +47,10 @@ a prediction never crosses, and joins them into a density with exponential tails
 and post-hoc step takes it. For `D` targets the network returns `[n, D, Q]`.
 
 The intervals are only as good as the fit. [`CQR`][torchregress.conformal.CQR] moves them to the
-right coverage on held-out rows ([Intervals with coverage](intervals.md)); an
-[example](../examples/conformalized-quantiles.md) does so for boosted trees.
+right coverage on held-out rows ([Intervals with coverage](intervals.md)), here for the quantiles of
+boosted trees:
+
+[![Quantile intervals of 102 test patients, before and after CQR](../assets/gallery/conformalized-quantiles.png){ width="620" }](../examples/conformalized-quantiles.md)
 
 ## Which loss
 

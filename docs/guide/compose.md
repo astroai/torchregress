@@ -5,8 +5,9 @@ icon: lucide/blocks
 # Compose predictions
 
 A prediction is a [`torch.distributions`](https://pytorch.org/docs/stable/distributions.html)
-object, so predictions compose as Python calls. Seven operators make new distributions from old ones
-([in pictures](../examples/operators.md)):
+object, so predictions compose as Python calls. Seven operators make new distributions from old ones:
+
+![Seven panels, one per operator: the density of the result over the densities that it was made from](../assets/gallery/operators.png){ width="1111" }
 
 | Operator | Gives the distribution of |
 |:--|:--|
@@ -19,7 +20,8 @@ object, so predictions compose as Python calls. Seven operators make new distrib
 | [`condition(p, dims, values)`][torchregress.distributions.condition] | the other targets, once some are known |
 
 A noise scale, a limit or the weights of a mixture can differ from row to row. For one target their shape
-is `[N]` or `[N, 1]`, whichever of the two the prediction has.
+is `[N]` or `[N, 1]`, whichever of the two the prediction has. The code of the picture is in
+[Seven operators in one picture](../examples/operators.md).
 
 ## In a line or two
 

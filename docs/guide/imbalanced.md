@@ -7,6 +7,8 @@ icon: lucide/scale
 Most rows have ordinary targets, and the interesting ones are rare. A fit then pulls the rare ones
 towards the crowd: when a measurement is ambiguous, the common value is the better bet.
 
+![Many small targets and few large ones, what a plain and a balanced fit answer to a measurement, and their mean error for each target](../assets/math/rare.png){ width="861" }
+
 So first decide what you need. If new data are distributed like the training data, that pull is
 right: keep the plain loss. If every target value counts the same however rare it is, weight the
 rows or balance the loss:

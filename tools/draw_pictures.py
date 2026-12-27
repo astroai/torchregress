@@ -489,6 +489,32 @@ def limits() -> plt.Figure:
     return fig
 
 
+def rare() -> plt.Figure:
+    """Few large targets, what a plain and a balanced fit make of a measurement, and their bias."""
+    y, seen, error = torch.linspace(0, 10, 501), torch.linspace(-6, 16, 441), 1.4
+    likelihood = Normal(y, error).log_prob(seen[:, None]).exp()
+    common = torch.exp(-y / 2)
+    fits = {
+        "plain": (likelihood * common) @ y / (likelihood @ common),
+        "balanced": likelihood @ y / likelihood.sum(-1),
+    }
+    fig, axes = panels(3)
+    draws = y[torch.multinomial(common, 5000, replacement=True)]
+    axes[0].hist(draws, bins=20, color="0.8", edgecolor="white")
+    axes[0].set(title="targets of the training rows", xlabel="y", yticks=[])
+    inside = (seen > 0) & (seen < 10)
+    for colour, (name, fit) in zip(("C2", "C0"), fits.items(), strict=True):
+        axes[1].plot(seen[inside], fit[inside], c=colour, lw=2, label=name)
+        weights = likelihood / likelihood.sum(0)
+        axes[2].plot(y, fit @ weights - y, c=colour, lw=2)
+    axes[1].plot([0, 10], [0, 10], c="0.55", ls=":")
+    axes[1].set(title="the answer to a measurement", xlabel="y as measured", ylabel="prediction")
+    axes[1].legend(frameon=False, fontsize=9)
+    axes[2].axhline(0, c="0.55", ls=":")
+    axes[2].set(title="mean error for each target", xlabel="y")
+    return fig
+
+
 def noise() -> plt.Figure:
     """Errors of the targets widen a law; errors of the inputs flatten a line; SIMEX goes back."""
     fig, axes = panels(3)
@@ -626,6 +652,7 @@ PICTURES: dict[str, Callable[[], plt.Figure]] = {
     "math/limits.png": limits,
     "math/noise.png": noise,
     "math/levels.png": levels,
+    "math/rare.png": rare,
     "math/shifts.png": shifts,
     "math/few_labels.png": few_labels,
 }

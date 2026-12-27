@@ -7,6 +7,8 @@ icon: lucide/shapes
 Limits, counts, waiting times and ratings are not Gaussian, and treating them as if they were
 biases the fit. The likelihood of each kind is one call away.
 
+![A law with a limit: values below it reported at the limit, or missing from the data; and a law cut into four ordered classes](../assets/math/limits.png){ width="861" }
+
 | Target | Score it with |
 |:--|:--|
 | a value known only up to a limit | [`censor(pred, low=, high=)`][torchregress.distributions.censor] |
