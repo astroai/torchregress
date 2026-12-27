@@ -1,10 +1,12 @@
 """``condition(dist, dims, values)``: the other targets once some are known.
 
-Every closed form is checked by the identity ``p(y) = p(y_known) p(y_rest | y_known)``.
+Every closed form is checked by the identity ``p(y) = p(y_known) p(y_rest | y_known)``, and the
+integral along one target, for other densities, against the closed forms.
 """
 
 import math
 from collections.abc import Callable
+from typing import Any
 
 import pytest
 import torch
@@ -12,6 +14,7 @@ from torch.distributions import (
     AffineTransform,
     Categorical,
     Distribution,
+    Exponential,
     ExpTransform,
     Gamma,
     Independent,
@@ -22,11 +25,13 @@ from torch.distributions import (
     Normal,
     Poisson,
     StudentT,
+    Uniform,
 )
 
 from torchregress.distributions import (
     Empirical,
     FlowDistribution,
+    Histogram,
     StudentTMixture,
     condition,
     marginal,
@@ -184,6 +189,124 @@ def test_gradients_reach_the_values_and_the_law() -> None:
     assert torch.autograd.gradcheck(score, inputs)
 
 
+class Unknown(Distribution):
+    """A law with a density and draws, whose parts nobody can see."""
+
+    arg_constraints: dict[str, Any] = {}
+
+    def __init__(self, law: Distribution) -> None:
+        self.hidden = [law]
+        super().__init__(law.batch_shape, law.event_shape, validate_args=False)
+
+    def log_prob(self, value: torch.Tensor) -> torch.Tensor:
+        return self.hidden[0].log_prob(value)
+
+    def sample(self, sample_shape: Any = torch.Size()) -> torch.Tensor:
+        return self.hidden[0].sample(sample_shape)
+
+    @property
+    def support(self) -> Any:
+        return self.hidden[0].support
+
+
+def _ridges(width: float, dtype: torch.dtype) -> MixtureSameFamily:
+    """``y2 = y1`` or ``y2 = -y1``, both within ``width``."""
+    roots = [[[1.0, 0.0], [sign, width]] for sign in (1.0, -1.0)]
+    parts = MultivariateNormal(
+        torch.zeros(6, 2, 2, dtype=dtype), scale_tril=torch.tensor(roots, dtype=dtype)
+    )
+    return MixtureSameFamily(Categorical(logits=torch.tensor([0.5, 0.0]).expand(6, 2)), parts)
+
+
+def _two(root: list[list[float]], loc: float = 0.0, dtype: torch.dtype = F64) -> Distribution:
+    root_, centre = torch.tensor(root, dtype=dtype), torch.full((6, 2), loc, dtype=dtype)
+    return MultivariateNormal(centre, scale_tril=root_)
+
+
+INTEGRATED: dict[str, Callable[[torch.dtype], Distribution]] = {
+    "Gaussian": lambda t: _two([[1.0, 0.0], [0.8, 0.6]], dtype=t),
+    "far from zero": lambda t: _two([[1e-2, 0.0], [8e-3, 6e-3]], 10.0, dtype=t),
+    "large units": lambda t: _two([[1e5, 0.0], [8e4, 6e4]], dtype=t),
+    "almost one value": lambda t: _two([[1.0, 0.0], [1.0, 1e-4]], dtype=t),
+    "heavy tails": lambda t: StudentTMixture(
+        torch.zeros(6, 1, dtype=t),
+        torch.zeros(6, 1, 2, dtype=t),
+        scale_tril=torch.tensor([[1.0, 0.0], [0.9, 0.4]], dtype=t).expand(6, 1, 2, 2),
+        df=1.0,
+    ),
+    "two ridges": lambda t: _ridges(0.02, t),
+    "positive": lambda t: propagate(ExpTransform(), _two([[1.0, 0.0], [0.8, 0.6]], dtype=t)),
+    "hard ends": lambda t: Independent(Uniform(torch.zeros(6, 2, dtype=t), 30.0), 1),
+    "highest at its end": lambda t: Independent(Exponential(torch.ones(6, 2, dtype=t)), 1),
+}
+
+
+@pytest.mark.parametrize("dtype", [F64, torch.float32], ids=str)
+@pytest.mark.parametrize("name", INTEGRATED)
+def test_the_last_target_of_any_density(name: str, dtype: torch.dtype) -> None:
+    law = INTEGRATED[name](dtype)
+    loc, scale = {"far from zero": (10.0, 0.01), "large units": (0.0, 1e5)}.get(name, (0.0, 1.0))
+    y = loc + scale * torch.tensor([-2.0, -1.0, -0.1, 0.4, 1.7, 3.0], dtype=dtype)
+    y = y.exp() if name in ("positive", "hard ends", "highest at its end") else y
+    exact = marginal(condition(law, 0, y), 0)
+    given = condition(Unknown(law), 0, y)
+    assert given.batch_shape == (6,) and given.event_shape == (1,)
+    one = marginal(given, 0)
+    assert isinstance(one, Histogram) and one.probs.dtype == dtype
+    for level in (0.001, 0.1, 0.5, 0.8, 0.999):
+        at = quantile(exact, level)
+        torch.testing.assert_close(one.cdf(at), torch.full_like(at, level), rtol=0, atol=6e-4)
+        assert float((one.log_prob(at) - exact.log_prob(at)).abs().max()) < 0.3
+    if name != "heavy tails":  # which has no moments
+        assert float(((one.mean - exact.mean) / exact.stddev).abs().max()) < 1e-3
+        torch.testing.assert_close(one.stddev, exact.stddev, rtol=1e-3, atol=0)
+
+
+def test_the_last_of_several_targets_in_any_order_and_batch() -> None:
+    law = MultivariateNormal(LOCS, scale_tril=TRILS)  # batch [N, K]
+    for left in range(D):
+        known = [i for i in range(D) if i != left][::-1]
+        y = LOCS[..., known] + 0.3
+        exact, given = condition(law, known, y), condition(Unknown(law), known, y)
+        assert given.batch_shape == (N, K) and given.event_shape == (1,)
+        torch.testing.assert_close(given.mean, exact.mean, rtol=1e-4, atol=1e-4)
+        torch.testing.assert_close(given.stddev, exact.stddev, rtol=1e-3, atol=0)
+    alone = condition(Unknown(MultivariateNormal(torch.zeros(2), torch.eye(2))), 0, 3.0)
+    assert alone.batch_shape == () and alone.mean.shape == (1,)
+
+
+def test_a_flow_and_a_mixture_that_holds_one() -> None:
+    torch.manual_seed(0)
+    flow = create_flow_model(2, 3)
+    with torch.no_grad():
+        for p in flow.parameters():
+            p.mul_(1.5)
+    law = FlowDistribution(flow, torch.randn(400, 3))
+    y = law.sample()
+    state = torch.random.get_rng_state()
+    for j in (0, 1):
+        given = condition(law, j, y[:, j])
+        # A sample is uniform within its own law, whichever target came first.
+        u = marginal(given, 0).cdf(y[:, 1 - j]).sort()[0]
+        steps = (torch.arange(400) + 0.5) / 400
+        assert float((u - steps).abs().max()) < 1.63 / 20  # Kolmogorov, at 1%
+        assert not given.log_prob(y[:, [1 - j]]).requires_grad
+    assert torch.equal(state, torch.random.get_rng_state())
+    two = MultivariateNormal(torch.zeros(400, 2), torch.eye(2))
+    for both in (mixture([as_joint(two), as_joint(law)]), mixture([two, law])):
+        given = condition(both, 0, y[:, 0])
+        at = torch.linspace(-1, 1, 5)[:, None].expand(5, 400)
+        points = torch.stack([y[:, 0].expand(5, 400), at], dim=-1)
+        gap = both.log_prob(points).detach() - given.log_prob(at[..., None])
+        assert float((gap - gap.mean(0)).abs().quantile(0.99)) < 0.1  # log p(y1), for every y2
+
+
+def test_known_values_that_cannot_be() -> None:
+    law = Unknown(propagate(ExpTransform(), _two([[1.0, 0.0], [0.8, 0.6]])))
+    given = condition(law, 0, torch.tensor([-1.0, 1.0, 1.0, 1.0, 1.0, 1.0], dtype=F64))
+    assert bool(given.mean[0].isnan()) and bool(given.mean[1:].isfinite().all())
+
+
 def test_what_cannot_be_conditioned() -> None:
     two = MultivariateNormal(torch.zeros(3, 2), torch.eye(2))
     with pytest.raises(ValueError, match="nothing is left"):
@@ -197,9 +320,12 @@ def test_what_cannot_be_conditioned() -> None:
     with pytest.raises(ValueError, match=r"values must be \[..., 1\]"):
         condition(two, [0], torch.zeros(3, 2))
     counts = SklarJoint(Poisson(torch.ones(3, 2)), two)
-    flow = FlowDistribution(create_flow_model(2, 1), torch.zeros(3, 1))
-    for law in (Empirical(torch.zeros(9, 3, 2), event_dims=1), flow, counts, as_joint(flow)):
-        with pytest.raises(NotImplementedError, match="no closed form"):
+    for law in (Empirical(torch.zeros(9, 3, 2), event_dims=1), counts):
+        with pytest.raises(NotImplementedError, match="without a density"):
             condition(law, 0, torch.zeros(3))
-        with pytest.raises(NotImplementedError, match="no closed form"):
+        with pytest.raises(NotImplementedError, match="without a density"):
             condition(mixture([as_joint(two), as_joint(law)]), 0, torch.zeros(3))
+    three = FlowDistribution(create_flow_model(3, 1), torch.zeros(3, 1))
+    for law in (three, as_joint(three)):
+        with pytest.raises(NotImplementedError, match="no closed form for 2 targets"):
+            condition(law, 0, torch.zeros(3))

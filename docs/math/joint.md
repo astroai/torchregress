@@ -36,6 +36,7 @@ without the products that square the condition number. The other conditionals fo
 | mixture \(\sum_k w_k\, p_k(y)\) | mixture of the \(p_k(y_A \given y_B)\), with weights \(\propto w_k\, p_k(y_B)\) |
 | low rank, \(\Sigma = W W^\top + D\) | low rank, with \(W_A\) times a root of \((I + W_B^\top D_B^{-1} W_B)^{-1}\) and \(D_A\) |
 | [copula](#eq-sklar) with scores \(z \sim q\) | the same marginals \(F_A\), with scores \(z_A \given z_B\) |
+| any other density, one target \(j\) left | \(p(y) / \int p(y)\, \mathrm{d}y_j\), a histogram whose bins follow the density along \(y_j\) |
 
 **Missing targets.** A row where only the targets \(O\) were observed is scored by the
 marginal \(-\log p(y_O \given x)\), which is exact for Gaussians and their mixtures. It is

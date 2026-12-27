@@ -80,6 +80,7 @@ from ..distributions.operators import (
     _covariance,
     _diag_normal,
     _given_mvn,
+    _has_density,
     _per_target,
     _register_marginal,
     _register_mixture,
@@ -493,15 +494,6 @@ def _latent_maps(dist: Distribution) -> _Maps | None:
         return None
     to, back = inner
     return (lambda y: to(forward(y))), (lambda z: inverse(back(z)))
-
-
-def _has_density(dist: Distribution) -> bool:
-    """``False`` for draws, also transformed or as the components of a mixture."""
-    if is_a(dist, MixtureSameFamily):
-        return _has_density(dist.component_distribution)
-    if is_a(dist, TransformedDistribution):
-        return _has_density(dist.base_dist)
-    return not isinstance(dist, Empirical) and getattr(dist, "has_density", True)
 
 
 class DistributionJoint(JointPredictive):

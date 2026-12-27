@@ -361,9 +361,13 @@ class _LinearCDF(Distribution):
             u = u.clamp(info.tiny, 1.0 - info.eps)
         return self.icdf(u)
 
-    def _moments(self) -> tuple[Tensor, Tensor]:
-        """Mean and second moment about the middle of the knots, and that middle."""
-        centre = self._x.detach().mean(-1, keepdim=True)
+    def _moments(self) -> tuple[Tensor, Tensor, Tensor]:
+        """Mean and second moment about the middle of the mass between the knots, and that value.
+        Knots far from a narrow distribution would cost the digits of its spread about any other.
+        """
+        middle = 0.5 * (self._x[..., :-1] + self._x[..., 1:])
+        total = self._mass.sum(-1, keepdim=True)
+        centre = ((self._mass * middle).sum(-1, keepdim=True) / total).detach()
         x = self._x - centre
         a, b = x[..., :-1], x[..., 1:]
         first = (self._mass * (a + b) / 2.0).sum(-1)
@@ -374,15 +378,16 @@ class _LinearCDF(Distribution):
             first = first + m0 * (x0 - b0) + m1 * (x1 + b1)
             second = second + m0 * ((x0 - b0).square() + b0.square())
             second = second + m1 * ((x1 + b1).square() + b1.square())
-        return first, second
+        return first, second, centre.squeeze(-1)
 
     @property
     def mean(self) -> Tensor:
-        return self._moments()[0] + self._x.detach().mean(-1)
+        first, _, centre = self._moments()
+        return first + centre
 
     @property
     def variance(self) -> Tensor:
-        first, second = self._moments()
+        first, second, _ = self._moments()
         return (second - first.square()).clamp_min(0.0)
 
 
@@ -641,4 +646,4 @@ class Histogram(_LinearCDF):
     @property
     def density(self) -> Tensor:
         """Density in each bin, shape ``[..., K]``."""
-        return self.probs / self.widths
+        return self.probs / self.widths.clamp_min(torch.finfo(self.probs.dtype).tiny)

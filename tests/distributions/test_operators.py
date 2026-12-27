@@ -1354,7 +1354,7 @@ def test_operators_name_what_is_not_a_distribution() -> None:
 
 
 def test_marginal_rejects_what_it_cannot_do() -> None:
-    with pytest.raises(ValueError, match="no event axis"):
+    with pytest.raises(ValueError, match="has one target"):
         marginal(D.Normal(0.0, 1.0), 0)
     with pytest.raises(ValueError, match="out of range"):
         marginal(D.MultivariateNormal(torch.zeros(2), torch.eye(2, dtype=torch.float32)), 2)

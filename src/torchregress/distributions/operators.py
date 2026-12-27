@@ -60,7 +60,7 @@ from ..utils.numerics import as_like, row_blocks, seeded, solve_root, traced, wo
 from ..utils.validation import as_dist
 from . import _elementary
 from ._draws import drawn_moments, kept_draws
-from ._quadrature import UNKNOWN_BEYOND, _limited, crps_by_quadrature
+from ._quadrature import UNKNOWN_BEYOND, _limited, along, crps_by_quadrature
 from ._special import _log1mexp, _lower_factor, _sum_factor
 from ._support import (
     Density,
@@ -106,7 +106,7 @@ from ._univariate import (
     landmarks,
 )
 from .crps import beside, closed_form, half_difference
-from .empirical import Empirical, _LinearCDF
+from .empirical import Empirical, Histogram, _LinearCDF
 from .families import AsymmetricLaplace, SkewNormal, SkewT, ZeroInflatedPoisson
 from .pytree import (
     _apart,
@@ -2313,6 +2313,17 @@ def _times(a: Tensor, x: Tensor) -> Tensor:
     return (a @ x.unsqueeze(-1)).squeeze(-1)
 
 
+def _has_density(dist: Any) -> bool:
+    """``False`` for draws, also transformed or as the components of a mixture."""
+    if is_a(dist, MixtureSameFamily):
+        return _has_density(dist.component_distribution)
+    if is_a(dist, TransformedDistribution, Independent):
+        return _has_density(dist.base_dist)
+    if isinstance(dist, Mixture) and not hasattr(dist, "has_density"):
+        return all(_has_density(c) for c in dist.components)
+    return not isinstance(dist, Empirical) and getattr(dist, "has_density", True)
+
+
 def _closed_condition(
     dist: Any, known: list[int], rest: list[int], y: Tensor
 ) -> Distribution | None:
@@ -2331,8 +2342,12 @@ def condition(dist: Distribution, dims: int | Sequence[int], values: ArrayLike) 
 
     Exact for multivariate Normals (full and low-rank), ``Independent`` distributions, mixtures
     of these, :class:`StudentTMixture`, Gaussian copulas (:class:`~torchregress.joint.SklarJoint`),
-    and any of these after transforms that act on one target at a time. Draws, flows and other
-    distributions have no closed form and raise a ``NotImplementedError``.
+    and any of these after transforms that act on one target at a time.
+
+    Any other density, such as that of a flow, is integrated along the last target once all the
+    others are known. The result is a :class:`Histogram` of 639 bins without gradients, whose CDF
+    is good to about ``1e-4``; it takes 1,152 values of the density for each row. With more targets
+    left, and for draws, a ``NotImplementedError`` is raised.
 
     Args:
         dist: Distribution over several targets.
@@ -2364,13 +2379,22 @@ def condition(dist: Distribution, dims: int | Sequence[int], values: ArrayLike) 
     y = y.unsqueeze(-1) if isinstance(dims, int) else y
     if y.dim() and y.shape[-1] != len(known):
         raise ValueError(f"values must be [..., {len(known)}] for dims {dims}, got {list(y.shape)}")
-    found = _closed_condition(dist, known, rest, y.expand(*dist.batch_shape, len(known)))
-    if found is None:
+    y = y.expand(*dist.batch_shape, len(known))
+    found = _closed_condition(dist, known, rest, y)
+    if found is not None:
+        return found
+    name = type(dist).__name__
+    if not _has_density(dist):
+        raise NotImplementedError(f"{name} holds draws or counts, without a density to condition")
+    if len(rest) > 1:
         raise NotImplementedError(
-            f"the conditional distribution of {type(dist).__name__} has no closed form: "
-            "a multivariate Normal, a mixture or a Gaussian copula has one"
+            f"the conditional distribution of {name} has no closed form for {len(rest)} targets: "
+            "a multivariate Normal, a mixture of them or a Gaussian copula has one, and any "
+            "density can be conditioned on all targets but one"
         )
-    return found
+    law = along(dist, known, rest[0], y)
+    each = Histogram(law.edges.unsqueeze(-2), law.probs.unsqueeze(-2), validate_args=False)
+    return Independent(each, 1, validate_args=False)
 
 
 @_register_condition(MultivariateNormal)

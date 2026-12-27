@@ -85,6 +85,7 @@ from ..distributions._support import atoms, is_a
 from ..distributions._univariate import _from_normal_scores, _normal_scores
 from ..distributions.empirical import Empirical
 from ..distributions.flow import FlowDistribution
+from ..distributions.operators import _has_density
 from ..distributions.pytree import _map_params, _register
 from ..losses.gaussian import regression_factor
 from ..losses.mdn import MixtureDensityLoss
@@ -92,7 +93,7 @@ from ..models._residual import ResidualNetwork
 from ..models.flows import create_flow_model
 from ..utils.numerics import as_float, nearest_rows, normal_icdf, safe_cholesky, seeded, units_of
 from ._common import target_index, train
-from .predictive import GaussianJoint, JointPredictive, _has_density, as_joint
+from .predictive import GaussianJoint, JointPredictive, as_joint
 
 __all__ = [
     "ConditionalGaussianCopula",

@@ -523,6 +523,6 @@ def cde_loss(
     if not isinstance(dist, Histogram):
         raise TypeError(f"cde_loss needs a Histogram, got {type(dist).__name__}")
     y = match_target(dist, y_true)
-    integral = (dist.probs.square() / dist.widths).sum(-1)
+    integral = (dist.probs * dist.density).sum(-1)
     score = integral - 2.0 * dist.log_prob(y).exp()
     return reduce_scores(score, mask=mask, weights=weights, reduction=reduction)

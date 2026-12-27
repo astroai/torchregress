@@ -550,7 +550,9 @@ def density(dist: Distribution, y: Tensor) -> Density:
     its parts answers by a method ``_density(y)``.
     """
     if not ours(next(base for base in type(dist).__mro__ if "log_prob" in vars(base))):
-        support = _constraint(dist)  # a user wrote it
+        support, n = _constraint(dist), 0  # a user wrote it
+        while isinstance(support, constraints.independent):  # the same bounds for every target
+            support, n = support.base_constraint, n + support.reinterpreted_batch_ndims
         at, side = into_support(support, y)
         lp = dist.log_prob(at)
         if side is not None and not support.is_discrete:
@@ -560,7 +562,7 @@ def density(dist: Distribution, y: Tensor) -> Density:
                 odd = odd & (into_support(support, y, ends=False)[1] != 0)
                 at, side = into_support(support, y, out=odd)
                 lp = dist.log_prob(at)
-        return lp, None if side is None else side == 0
+        return lp, None if side is None else _all(None, side == 0, n)
     dist = plain(dist)
     if hasattr(dist, "_density"):
         return dist._density(y)

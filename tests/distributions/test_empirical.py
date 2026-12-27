@@ -378,6 +378,16 @@ def test_a_histogram_is_that_of_scipy() -> None:
     torch.testing.assert_close(draws.mean(), dist.mean[0], atol=0.03, rtol=0)
 
 
+def test_a_narrow_histogram_with_edges_far_out_keeps_the_digits_of_its_spread() -> None:
+    edges = torch.cat(
+        [torch.tensor([-2000.0]), torch.linspace(0.99, 1.01, 41), torch.tensor([9.0])]
+    )
+    probs = torch.cat([torch.zeros(1), torch.rand(40), torch.zeros(1)])
+    single, exact = (Histogram(edges.to(t), probs.to(t)) for t in (torch.float32, F64))
+    torch.testing.assert_close(single.stddev.double(), exact.stddev, rtol=1e-4, atol=0)
+    torch.testing.assert_close(single.mean.double(), exact.mean, rtol=1e-6, atol=0)
+
+
 def test_normal_scores_are_infinite_outside_a_histogram() -> None:
     dist = Histogram(torch.tensor([0.0, 1.0, 2.0]), torch.tensor([[0.5, 0.5]]).expand(5, -1))
     y = torch.tensor([-1.0, 0.0, 1.0, 2.0, 3.0])

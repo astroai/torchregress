@@ -148,7 +148,7 @@ unlinked = Independent(Normal(pred.mean, pred.stddev), 1)  # the same, without t
 fig, axes = plot_joint_diagnostics(unlinked, y_new)
 ```
 
-![Diagnostics of a model that ignores the link between the targets](../assets/images/joint/guide/example_diagnostics.png){ width="1597" }
+![Diagnostics of a model that ignores the link between the targets](../assets/images/joint/guide/example_diagnostics.png){ width="1114" }
 
 Orange marks a departure at the 5% level. Each target alone is right here (the PIT curves are teal),
 but the joint checks are not: this model thinks the targets are unrelated. The same numbers come from
@@ -180,8 +180,9 @@ spread of y2: 0.50, given y1 0.22
 spread of y3: 0.30, given y1 0.30
 ```
 
-Gaussians, their mixtures, Student-t mixtures and Gaussian copulas have an exact `condition`; a flow
-has none. [Predict two blood values together](../examples/joint-targets.md) and
+`condition` is exact for Gaussians, their mixtures, Student-t mixtures and Gaussian copulas. Any
+other density, such as a flow's, is integrated along the last target once the others are known.
+[Predict two blood values together](../examples/joint-targets.md) and
 [Forecast a whole year, not twelve months](../examples/whole-path.md) use it.
 
 The likelihood losses take the same `mask=`. `JointConformal().fit(pred, y, mask=seen)` calibrates
