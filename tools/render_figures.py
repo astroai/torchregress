@@ -27,6 +27,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import matplotlib
+import numpy as np
 from PIL import Image
 
 matplotlib.use("Agg")
@@ -42,6 +43,7 @@ GALLERY = {
             "gaussian-head",
             "conformalized-quantiles",
             "mixture-density",
+            "map-from-points",
             "joint-targets",
             "whole-path",
             "rotated-digits",
@@ -197,12 +199,16 @@ def agree(output: str, printed: str) -> bool:
 
 
 def save(fig: plt.Figure, path: Path) -> int:
-    """Write a figure in few colours, sharp on a dense screen; return its width on the page."""
+    """Write a figure, sharp on a dense screen, in 128 colours unless they change it; return its
+    width on the page."""
     path.parent.mkdir(parents=True, exist_ok=True)
     raw = io.BytesIO()
     fig.savefig(raw, dpi=200, bbox_inches="tight")
     image = Image.open(raw).convert("RGB")
-    image.quantize(128, dither=Image.Dither.NONE).save(path, optimize=True)
+    small = image.quantize(128, dither=Image.Dither.NONE)
+    change = np.asarray(image, dtype=int) - np.asarray(small.convert("RGB"), dtype=int)
+    with_a_colour_map = (np.abs(change).max(-1) > 16).mean() > 0.005
+    (image if with_a_colour_map else small).save(path, optimize=True)
     return image.width // 2
 
 

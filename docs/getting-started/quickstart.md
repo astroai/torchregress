@@ -123,8 +123,8 @@ CRPS 0.403, 90% intervals hold 90%
 ```
 
 `"mixture"` allows skewed and two-peaked predictions. `JointRegressor()`, with no argument, trains
-several kinds of network and weights them by their score on held-out rows: usually the best choice,
-in a minute or two instead of a second. All of them take
+several kinds of network, with few rows a Gaussian process too, and weights them by their score on
+held-out rows: usually the best choice, in a minute or two instead of a second. All of them take
 [several targets](../guide/several-targets.md) at once.
 
 ## Next

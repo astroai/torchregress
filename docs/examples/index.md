@@ -33,6 +33,12 @@ A distribution for every row: of an amount, a count, two targets or a whole path
 
     To hit a target, a ball can fly low or high. The mean of the two angles hits nothing; a mixture density network gives both.
 
+-   [![Draw a map from 300 points](../assets/gallery/map-from-points.png)](map-from-points.md)
+
+    :lucide-map: **[Draw a map from 300 points](map-from-points.md)**
+
+    The height is measured at 300 places. What is the land between them, and how sure is that? A Gaussian process gives a distribution for every place.
+
 -   [![Predict two blood values together](../assets/gallery/joint-targets.png)](joint-targets.md)
 
     :lucide-scatter-chart: **[Predict two blood values together](joint-targets.md)**

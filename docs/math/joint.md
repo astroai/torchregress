@@ -70,6 +70,45 @@ The dependence models are choices of \(q\):
 | [`FlowDependence`][torchregress.joint.FlowDependence] | a conditional spline flow |
 | [`SchaakeShuffle`][torchregress.joint.SchaakeShuffle] | the ranks of the training scores ([Clark et al. 2004](https://doi.org/10.1175/1525-7541(2004)005%3C0243:TSSAMF%3E2.0.CO;2)); draws only |
 
+## A Gaussian process for few rows
+
+A network needs rows to learn from. With few of them,
+[`JointRegressor`][torchregress.joint.JointRegressor] also asks for the smoothest functions that
+agree with the data. With all columns in units of their standard deviations, the function \(f_j\) of
+target \(j\) is a constant, a trend and a smooth part with one length \(\ell_k\) per feature. Its
+values at any two inputs are Gaussian, with the covariance (Rasmussen and Williams 2006)
+
+<a id="eq-gp-kernel"></a>
+
+$$
+k_j(x, x') = \sigma_j^2 \Big[ 1 + a\, \frac{x^\top x'}{p} + \Big( 1 + r + \frac{r^2}{3} \Big) e^{-r} \Big],
+\qquad r^2 = 5 \sum_{k=1}^p \frac{(x_k - x'_k)^2}{\ell_k^2} .
+\tag{J3}
+$$
+
+Given \(n\) rows with errors of variance \(\lambda_j \sigma_j^2 / w_i\), \(C_j\) the covariance of
+their targets and \(k_j(x)\) that of \(f_j(x)\) with them, the center and the spread at \(x\) are
+
+<a id="eq-gp-prediction"></a>
+
+$$
+\mu_j(x) = k_j(x)^\top C_j^{-1} y_j,
+\qquad
+s_j^2(x) = k_j(x, x) + \lambda_j \sigma_j^2 - k_j(x)^\top C_j^{-1} k_j(x) .
+\tag{J4}
+$$
+
+The errors of the \(d\) targets are correlated and may be large: together they follow a Student-t,
+fitted to the residuals of each row under the model of the other rows (Lange et al. 1989). With
+\(\nu\) degrees of freedom and \(q_i\) the squared length of residual \(i\) in units of its
+covariance, the row gets the weight \(w_i = (\nu + d) / (\nu + q_i)\), and (J4) is computed again.
+A glitch then weighs little:
+
+![Two predictions from the same 65 rows with three glitches: Gaussian errors bend towards them and widen everywhere, Student-t errors do not](../assets/math/process.png){ width="861" }
+
+The lengths and \(a\) maximise the marginal likelihood, and \(\lambda_j\) and \(\sigma_j\) the log
+score of each row under the model of the others, which (J4) gives without fitting again.
+
 ## Regions
 
 \(d\) intervals with coverage \(1 - \alpha\) each hold all targets together with probability
@@ -81,13 +120,13 @@ at least \(1 - d\alpha\) only. A region comes from one score of the whole vector
 $$
 R(x) = \{ y : s(x, y) \le \hat q \},
 \qquad \Prob\big( y \in R(x) \big) \ge 1 - \alpha ,
-\tag{J3}
+\tag{J5}
 $$
 
 with \(\hat q\) the [conformal quantile](conformal.md#eq-conformal-quantile) of the scores
 \(s(x_i, y_i)\) of the calibration rows.
 [Dheur et al. 2025](https://arxiv.org/abs/2501.10533) compare such scores. Every one below gives
-(J3); they differ in the size and the shape of the region:
+(J5); they differ in the size and the shape of the region:
 
 | Score | \(s(x, y)\) | Region |
 |:--|:--|:--|
@@ -114,7 +153,7 @@ $$
 \hat p(y \given x) = \frac1K \sum_{k=1}^K \prod_{j=1}^d \frac{1}{h_j}\,
 \varphi\Big( \frac{y_j - y^{(k)}_j}{h_j} \Big),
 \qquad h_j = \operatorname{sd}_k\big( y^{(k)}_j \big) \Big( \frac{4}{(d + 2) K} \Big)^{1 / (d + 4)} .
-\tag{J4}
+\tag{J6}
 $$
 
 **Volumes.** A region without a closed form gets its volume from points \(y_i\) of a density
@@ -133,11 +172,11 @@ For a prediction with a map \(T\) to a standard normal, the norm
 
 $$
 u = F_{\chi_d}(L) \sim \operatorname{Uniform}(0, 1) .
-\tag{J5}
+\tag{J7}
 $$
 
 [`LatentRecalibrator`][torchregress.joint.LatentRecalibrator] moves each latent point
-radially, \(l \mapsto \hat F_L^{-1}(F_{\chi_d}(l))\), so that (J5) holds on the
+radially, \(l \mapsto \hat F_L^{-1}(F_{\chi_d}(l))\), so that (J7) holds on the
 calibration rows. Levels for predictions without such a map are in
 [Calibration and coverage](checks.md#several-targets).
 
@@ -145,6 +184,11 @@ calibration rows. Levels for predictions without such a map are in
 
 - Sklar, A. (1959). Fonctions de répartition à n dimensions et leurs marges.
   *Publications de l'Institut de Statistique de l'Université de Paris* 8, 229-231.
+- Rasmussen, C. E. and Williams, C. K. I. (2006). *Gaussian Processes for Machine Learning*.
+  MIT Press. [gaussianprocess.org/gpml](https://gaussianprocess.org/gpml/)
+- Lange, K. L., Little, R. J. A. and Taylor, J. M. G. (1989). Robust statistical modeling using
+  the t distribution. *JASA* 84, 881-896.
+  [doi:10.1080/01621459.1989.10478852](https://doi.org/10.1080/01621459.1989.10478852)
 - Clark, M. et al. (2004). The Schaake shuffle: a method for reconstructing space-time
   variability in forecasted precipitation and temperature fields. *Journal of
   Hydrometeorology* 5, 243-262.

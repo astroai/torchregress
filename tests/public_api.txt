@@ -334,7 +334,7 @@ joint.JointRegion.covers_complete_rows
 joint.JointRegion.log_volume(n_samples=1024)
 joint.JointRegion.n_levels
 joint.JointRegion.sample(sample_shape=torch.Size([]), *, level=None, max_rounds=50)
-joint.JointRegressor(method='auto', *, marginals=None, hidden_dim=128, n_blocks=2, n_components=5, rank=None, max_epochs=300, patience=30, batch_size='auto', lr=0.002, weight_decay=1e-05, val_fraction=0.1, conformal_fraction=0.1, cv=None, recalibrate=True, clip_features=True, score=None, n_members=None, device=None, seed=0)
+joint.JointRegressor(method='auto', *, marginals=None, hidden_dim=128, n_blocks=2, n_components=5, rank=None, max_epochs=300, patience=30, batch_size='auto', lr=0.002, weight_decay=1e-05, val_fraction=0.1, conformal_fraction=0.1, cv='auto', recalibrate=True, clip_features=True, score=None, n_members=None, device=None, seed=0)
 joint.JointRegressor.calibrate(X, Y)
 joint.JointRegressor.fit(X, Y)
 joint.JointRegressor.get_params(deep=True)

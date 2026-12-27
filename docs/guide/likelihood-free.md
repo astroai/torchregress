@@ -59,7 +59,7 @@ for name, p in zip(["offset", "slope", "log noise"], p_values):
 50% regions hold 49%, 90% regions 91%
 are the ranks of the offset uniform? p-value 0.04
 are the ranks of the slope uniform? p-value 0.28
-are the ranks of the log noise uniform? p-value 0.85
+are the ranks of the log noise uniform? p-value 0.86
 ```
 
 One small p-value among several can be chance: look again with other simulations. Here six more

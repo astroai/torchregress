@@ -46,7 +46,9 @@ print(f"90% regions hold {coverage(region, y_new):.1%} of the new vectors")
 
 `"gaussian"` is quick and often enough. `JointRegressor()` also trains a mixture, a normalizing
 flow and one model per target with a copula, and weighs them by their likelihood on held-out
-rows. With a few hundred rows, `cv=5` lets every row train and calibrate.
+rows. Up to 2,000 rows it adds a
+[Gaussian process](../math/joint.md#a-gaussian-process-for-few-rows), and trains in five folds,
+so that every row also serves to weigh and to calibrate.
 
 A corner plot shows one prediction: each target alone, each pair, the true values and the region.
 

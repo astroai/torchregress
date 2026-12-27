@@ -437,6 +437,34 @@ def regions() -> plt.Figure:
     return fig
 
 
+def process() -> plt.Figure:
+    """A Gaussian process near three glitches, with Gaussian and with Student-t errors."""
+    from sklearn.gaussian_process import GaussianProcessRegressor, kernels
+
+    x = torch.cat([3.3 * torch.rand(40), 5 + 3 * torch.rand(25)]).sort().values
+    y = torch.sin(1.3 * x) + 0.12 * torch.randn(65)
+    y[torch.tensor([12, 24, 55])] += torch.tensor([3.5, 3.0, -3.0])
+    grid = torch.linspace(0, 8, 200)
+    kernel = kernels.ConstantKernel() * kernels.Matern(nu=2.5) + kernels.WhiteKernel()
+    gaussian = GaussianProcessRegressor(kernel).fit(x[:, None], y)
+    laws = {
+        "Gaussian errors": Normal(
+            *map(torch.as_tensor, gaussian.predict(grid[:, None], return_std=True))
+        ),
+        "Student-t errors": tr.JointRegressor("gp").fit(x[:, None], y).predict(grid[:, None]),
+    }
+    fig, axes = panels(2, sharex=True, sharey=True)
+    for ax, (title, law) in zip(axes, laws.items()):
+        low, high = (end.reshape(-1) for end in interval(law, alpha=0.1))
+        ax.fill_between(grid, low, high, color="C0", alpha=0.25, lw=0, label="90% interval")
+        ax.plot(grid, torch.sin(1.3 * grid), color="C1", lw=1.5, ls="--", label="truth")
+        ax.plot(grid, law.mean.reshape(-1), color="C0", lw=2, label="prediction")
+        ax.scatter(x, y, s=10, color="0.4", lw=0, zorder=3)
+        ax.set(title=title, xlabel="x", ylim=(-2.6, 4.6), xlim=(0, 8))
+    axes[0].legend(frameon=False, fontsize=9, loc="upper right")
+    return fig
+
+
 def limits() -> plt.Figure:
     """A censored law, a truncated one, and ordered classes."""
     law, y = Normal(0.3, 1.0), torch.linspace(-3, 3.5, 500)
@@ -594,6 +622,7 @@ PICTURES: dict[str, Callable[[], plt.Figure]] = {
     "math/conditional.png": conditional,
     "math/copula.png": copula,
     "math/regions.png": regions,
+    "math/process.png": process,
     "math/limits.png": limits,
     "math/noise.png": noise,
     "math/levels.png": levels,

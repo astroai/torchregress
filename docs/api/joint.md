@@ -24,7 +24,7 @@ icon: lucide/chart-scatter
 | [`JointConformal`][torchregress.joint.JointConformal] | Conformal regions of several targets, from one score of the whole vector. |
 | [`JointPredictive`][torchregress.joint.JointPredictive] | A batch of ``n`` joint predictive distributions over ``d`` targets. |
 | [`JointRegion`][torchregress.joint.JointRegion] | Calibrated joint regions \(R_\alpha(x_i) = \{y : s(x_i, y) \le t_i\}\). |
-| [`JointRegressor`][torchregress.joint.JointRegressor] | Joint predictive distributions \(p(y \mid x)\) for \(y \in \mathbb R^d\). |
+| [`JointRegressor`][torchregress.joint.JointRegressor] | Arrays in, a calibrated joint distribution of all targets out. |
 | [`LatentRecalibrator`][torchregress.joint.LatentRecalibrator] | Recalibrates the norm of the latent residuals (Dheur and Ben Taieb 2025). |
 | [`LatentScore`][torchregress.joint.LatentScore] | Latent norm, \(s(x, y) = \lVert T^{-1}(y; x) \rVert_2\) (L-CP). |
 | [`MahalanobisScore`][torchregress.joint.MahalanobisScore] | Standardized residual (ellipsoid), from the predictive mean and covariance. |

@@ -92,8 +92,9 @@ missing targets and `weights=`.
     ```
 
 The network learns how the noise depends on the inputs ([L2](math/likelihood.md#eq-gaussian-nll)); a
-Gaussian process with a white kernel takes it as constant. For skewed, heavy-tailed or two-peaked
-targets, only the loss changes: [Distributions](guide/distributions.md).
+Gaussian process takes it as constant. `tr.JointRegressor("gp")` is one, for several targets too. For
+skewed, heavy-tailed or two-peaked targets, only the loss changes:
+[Distributions](guide/distributions.md).
 
 ## Quantiles
 

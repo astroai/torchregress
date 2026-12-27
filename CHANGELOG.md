@@ -101,6 +101,11 @@ one.
   `stacking_weights` for the weights of a mixture.
 - **scikit-learn**: `JointRegressor` and `ConformalRegressor` work in its pipelines, `cross_val_score` and `GridSearchCV`.
   Their `score(X, y)` is the R² of the predicted means; give `scoring=` a proper score to compare distributions.
+- **Small tables**: with up to 2,000 rows `JointRegressor()` trains in five folds, so that every row trains, weighs the
+  heads and calibrates the regions, and its stack has an exact Gaussian process with Student-t errors as well, also
+  alone as `JointRegressor("gp")`. On seven real tables with 60 to 1,000 rows its log score is better than with one
+  split in nine comparisons of ten and its energy score 6% lower on average, for 2.5 times the training time. `cv=None`
+  gives one split again.
 - **Printing**: a composed prediction shows its parts, and a calibrator or a conformal predictor the call that makes it.
 - **Estimates with uncertainty**: `ppi_mean`, `ppi_quantile` and `partially_linear_effect` return the distribution of the
   estimate, so `interval(estimate, alpha=0.1)` is its confidence interval. `partially_linear_effect` takes several inputs
@@ -115,7 +120,7 @@ one.
 - **Evidence against a prediction**: in `experimental.multiple_testing`, `shift_log_e_value` gives the e-value of a shift
   of the observation, `combine_log_e_values` averages or multiplies e-values, and `calibrate_log_e_values` makes those of
   a learned density valid with any number of draws under the null.
-- **Documentation**: a quick start, short guides, a cookbook, a gallery of 26 examples, most of them on real data, the
+- **Documentation**: a quick start, short guides, a cookbook, a gallery of 27 examples, most of them on real data, the
   full mathematical definitions with pictures, and an API reference made from the docstrings. The tests run the code of
   every page.
 
@@ -169,7 +174,7 @@ In the tables, `Normal`, `StudentT`, `MultivariateNormal`, `Categorical` and the
 | `GaussianLatentForwardObservationNLLLoss` | `nll(convolve(propagate(forward, latent), Normal(0.0, sigma)), y)`, with `forward` a torch transform such as `ExpTransform()` |
 | `MixtureDensityLoss(k, d)`: `.predict_mean_std(out)`, `.predict_interval(out)`, `.expected_output_size` | `MixtureDensityLoss(k, d)`: `.distribution(out)` with its `mean` and `stddev`, `interval(...)`, `.n_outputs` |
 | `EvidentialRegressionLoss.predict_with_uncertainty(out)` | `.distribution(out)` (Student-t), or `.evidence(out)` for the two parts of the variance |
-| `SkewNormalNLLLoss`, `SkewTLoss`, `JohnsonSUNLLLoss`, `SinhArcsinhNLLLoss`, `GEVNLLLoss`, `AsymmetricLaplaceNLLLoss`, `BetaRegressionNLLLoss`, `NegativeBinomialNLLLoss`, `ZeroInflatedPoissonNLLLoss` | `DistributionNLLLoss(SkewNormal)` and so on, with the family from `torchregress.distributions` or torch. The networks for `SkewT` and `GEV` have to be trained again: `df` and `shape` have links now that keep the variance finite |
+| `SkewNormalNLLLoss`, `SkewTLoss`, `JohnsonSUNLLLoss`, `SinhArcsinhNLLLoss`, `GEVNLLLoss`, `AsymmetricLaplaceNLLLoss`, `BetaRegressionNLLLoss`, `NegativeBinomialNLLLoss`, `ZeroInflatedPoissonNLLLoss` | `DistributionNLLLoss(SkewNormal)` and so on, with the family from `torchregress.distributions` or torch. The networks for `SkewT`, `GEV`, `JohnsonSU` and `SinhArcsinh` have to be trained again: their shapes have links now that keep the variance finite. On taxi fares a few intervals of `JohnsonSU` were 1e6 times too wide |
 | `skew_normal_nll`, `skew_t_nll`, `johnson_su_nll`, `sinh_arcsinh_nll`, `gev_nll`, `asymmetric_laplace_nll`, `beta_regression_nll`, `WeightedNLLLoss` | `nll(SkewNormal(loc, scale, alpha), y)` and so on |
 | `AFTLoss`, `CensoredGaussianNLLLoss` | `nll(censor(dist, low=low, high=high), y)`, with the limits equal to `y` in the censored rows and infinite elsewhere |
 | `TransformedTargetLoss("log")` | `nll(LogNormal(mean, std), y)`; any other transform: `TransformedDistribution` |
@@ -445,7 +450,8 @@ The names stay, but the numbers differ from 0.5.0.
 - `MultivariateGaussianLoss` and `LowRankGaussianLoss` read the raw output of a network. A full covariance, also in a
   `MixtureDensityLoss` or a `GaussianCopulaSplineLoss`, is a regression of each target on others. Its slopes are divided
   by the number of targets, and low-rank loadings by the square root: with many targets networks learn better that way.
-  Partly observed rows are scored by the exact marginal of what was observed.
+  Partly observed rows are scored by the exact marginal of what was observed. In a `GaussianCopulaSplineLoss` spreads
+  beyond `bound` grow like a logarithm: on unusual rows they could reach thousands.
 - `iteratively_reweighted_fit` takes the MAD about zero, as statsmodels does.
 - `simex` extrapolates in the reliability of the inputs instead of fitting a parabola to the added noise.
 - A missing target (`NaN`) without a `mask` gives `NaN` in every metric. The coverage of an interval counted it as a
@@ -462,6 +468,8 @@ The names stay, but the numbers differ from 0.5.0.
 - `JointRegressor`, its marginal engines and the copulas fit residual networks and predict with an average of the last
   weights. On eight data sets their log scores and energy scores are as good as before or better, most of all with many
   targets and little noise.
+- `JointRegressor` clamps a feature one standard deviation beyond the range of the training rows, not at the range
+  itself.
 - `create_flow_model` starts with a learned location and scale of each target, given the context and the targets before
   it, and a transform that makes heavy tails light. Standardized targets of any range fit, and `bound=` is only for the
   flow without them.

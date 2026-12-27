@@ -99,6 +99,7 @@ nav = [
       { "Predict a mean and a spread" = "examples/gaussian-head.md" },
       { "Repair the quantiles of any model" = "examples/conformalized-quantiles.md" },
       { "When two answers are right" = "examples/mixture-density.md" },
+      { "Draw a map from 300 points" = "examples/map-from-points.md" },
       { "Predict two blood values together" = "examples/joint-targets.md" },
       { "Forecast a whole year, not twelve months" = "examples/whole-path.md" },
       { "Read an angle from an image" = "examples/rotated-digits.md" },

@@ -550,7 +550,7 @@ def test_estimates_far_from_zero(name: str) -> None:
 
 
 # The factors of the recalibration of a density are those of ``ScaleRecalibrator[nll]`` above.
-@pytest.mark.parametrize("method, single", [("gaussian", 5e-3), ("energy", 2e-5)])
+@pytest.mark.parametrize("method, single", [("gaussian", 5e-3), ("energy", 2e-5), ("gp", 5e-3)])
 def test_joint_regressor(method: Any, single: float) -> None:
     targets = torch.stack([OUTCOME, GUESS], 1)
 

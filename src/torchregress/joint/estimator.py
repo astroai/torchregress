@@ -1,34 +1,9 @@
-r"""`JointRegressor`: arrays in, calibrated joint predictive distributions out.
+"""`JointRegressor`: arrays in, a calibrated joint distribution of all targets out.
 
-.. code-block:: python
-
-    model = JointRegressor().fit(X, Y)          # Y [n, d]; NaN marks a missing target
-    dist = model.predict(X_new)                 # JointPredictive, one distribution per row
-    dist.sample((256,)); dist.log_prob(Y_new); dist.marginal([0, 2])
-    region = model.region(X_new, alpha=0.1)     # conformal region, finite-sample coverage
-    region.contains(Y_new); region.log_volume()
-
-What ``fit`` does, in order:
-
-1. **Standardise** features and targets (statistics of the training rows).  Heads are
-   fitted on standardised targets and their predictives are mapped back to the units of the
-   data, so raw units never meet a bounded spline.
-2. **Fit the heads** on the training split with early stopping on a validation split.
-3. **Stack** the heads' densities with weights that maximise the validation log score
-   (a convex problem; Yao et al. 2018), giving a mixture predictive.
-4. **Recalibrate** on a held-out split: one scale factor per target, chosen by held-out
-   log score (by matching the variance of standardised residuals for a draws-only
-   predictive), kept only if it improves the validation score.
-5. **Conformalise** on another held-out split: ``region`` returns a set with
-   :math:`P(Y \in R(X)) \ge 1 - \alpha` under exchangeability, whatever the model.
-
-Steps 4 and 5 use different rows: a recalibrator fitted on the conformal rows would break
-the exchangeability the coverage statement rests on.
-
-With ``cv=K`` (cross-fitting) the rows are not split once: ``K`` fold models each train
-on all rows but one fold, stacking and recalibration use the out-of-fold densities of
-every row, ``predict`` averages the fold models and ``region`` is cross-conformal (a
-weaker guarantee, see :class:`~torchregress.joint.CrossConformalRegion`).
+A `_Stack` holds the heads fitted on one split of the rows, their units and their weights. The
+estimator has one stack, or one for each fold of ``cv``, and adds what needs other rows: the
+recalibration and the conformal regions. These two never share rows: a recalibrator fitted on the
+conformal rows would break the exchangeability that the coverage statement rests on.
 """
 
 from __future__ import annotations
@@ -53,10 +28,19 @@ from ..distributions.empirical import Empirical
 from ..distributions.student_t_mixture import StudentTMixture
 from ..ensemble.stacking import _em_mixture_weights
 from ..metrics.distribution import energy_score
-from ..utils.numerics import median, seeded, to_tensor, units_of
+from ..utils.numerics import seeded, to_tensor, units_of
 from ..utils.validation import alpha_levels
 from ._common import target_index, train
-from ._heads import VALIDATION_DRAWS, EnergyHead, FlowHead, GaussianHead, Head, MixtureHead
+from ._heads import (
+    VALIDATION_DRAWS,
+    EnergyHead,
+    FlowHead,
+    GaussianHead,
+    GaussianProcessHead,
+    Head,
+    MixtureHead,
+    robust_location_scale,
+)
 from .calibration import ScaleRecalibrator
 from .dependence import (
     ConditionalGaussianCopula,
@@ -103,6 +87,12 @@ _RECAL_FRACTION = 0.05
 #: Most rows of a held-out split: a conformal quantile from 20,000 rows is within 5e-5 of its
 #: level, and the other rows are worth more for the training.
 _MAX_HOLDOUT = 20_000
+#: Fewest rows for a fit, and complete rows for the Gaussian process of ``method="auto"``.
+_MIN_ROWS = 50
+#: ``method="auto"`` is cross-fitted, and stacks a Gaussian process as well, up to this many rows.
+_FEW_ROWS = 2000
+#: Folds of ``cv="auto"`` for few rows.
+_FOLDS = 5
 #: Folds for the out-of-fold normal scores of the Sklar route.
 _SKLAR_FOLDS = 3
 #: Draws per row in the energy-score loss, the choice of Shen and Meinshausen (2024): the
@@ -111,7 +101,7 @@ _ENERGY_DRAWS = 2
 #: Rows evaluated at once: a whole fold of a 10^7-row fit ran a 12 GB GPU out of memory.
 _CHUNK = 65_536
 
-Method = Literal["auto", "gaussian", "mixture", "flow", "sklar", "energy"]
+Method = Literal["auto", "gaussian", "mixture", "flow", "gp", "sklar", "energy"]
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -179,15 +169,6 @@ def _target_units(y: Tensor, observed: Tensor) -> tuple[Tensor, Tensor]:
     """Mean and standard deviation ``[d]`` of the observed values. A constant target is predicted
     within about 1e-6 of its size."""
     return units_of(y, observed, still=1e-6)
-
-
-def _robust_location_scale(y: Tensor, observed: Tensor) -> tuple[Tensor, Tensor]:
-    """Per-target median and 3 times the normalised MAD of the observed values ``[d]``, or 3
-    times their standard deviation where the MAD is zero (repeated values)."""
-    centre = median(y, 0, mask=observed)
-    mad = 1.4826 * median((y - centre).abs(), 0, mask=observed)
-    varies = mad > torch.finfo(y.dtype).eps * centre.abs()
-    return centre, 3.0 * torch.where(varies, mad, _target_units(y, observed)[1])
 
 
 def _auto_batch_size(n_train: int) -> int:
@@ -371,9 +352,10 @@ def _scores(marginals: Distribution, y: Tensor) -> Tensor:
 class _Stack:
     """The heads fitted on one training split, the units they work in and their weights.
 
-    Heads see standardised features, clamped to the range of the training rows, and
-    standardised targets, in single precision.  Their predictions are put back in the units of
-    the data in its own precision: single would lose the digits of a date or a position.
+    Heads see standardised features, clamped to the range of the training rows and one standard
+    deviation beyond, and standardised targets, in single precision.  Their predictions are put
+    back in the units of the data in its own precision: single would lose the digits of a date or
+    a position.
 
     Attributes:
         heads: The copies of each head, by name.
@@ -391,6 +373,7 @@ class _Stack:
         *,
         seed: int,
         generator: torch.Generator,
+        fold: bool = False,
     ) -> None:
         x, y, observed = data.rows(train_rows)
         count = observed.sum(0)
@@ -400,7 +383,7 @@ class _Stack:
             raise ValueError(
                 f"each target needs at least 2 observed values among the {len(x)} training "
                 f"rows; observed counts by target index: {short}"
-                + (" (in one fold model of cv)" if est.cv is not None else "")
+                + (" (in one fold model of cv)" if fold else "")
             )
         self.seed, self.n_train, self.n_val = seed, len(x), len(val_rows)
         self.batch_size = (
@@ -412,16 +395,16 @@ class _Stack:
         self.x_range: tuple[Tensor, Tensor] | None = None
         if est.clip_features:
             xs = self.features(x)
-            self.x_range = xs.amin(0), xs.amax(0)
+            self.x_range = xs.amin(0) - 1.0, xs.amax(0) + 1.0
         self.defensive = _DEFENSIVE_WEIGHT if est.method == "auto" else 0.0
-        self.robust = _robust_location_scale(y, observed)
+        self.robust = robust_location_scale(y, observed)
 
         held_in = data.rows(torch.cat([train_rows, val_rows]))
         xs = self.features(held_in.x)
         train, val = torch.arange(len(xs), device=xs.device).split([self.n_train, self.n_val])
         observed = held_in.observed.to(xs.device)
         split = _Split(xs, self.targets(held_in), observed, train, val, generator)
-        copies = est.n_members or (3 if est.method == "auto" and est.cv is None else 1)
+        copies = est.n_members or (3 if est.method == "auto" and not fold else 1)
         self.heads: dict[str, list[Head | _SklarHead]] = {}
         for offset, name in enumerate(names):
             if name == "sklar":
@@ -431,7 +414,7 @@ class _Stack:
             else:
                 self.heads[name] = [
                     self._fit_head(est, name, split, offset, copy_id)
-                    for copy_id in range(1 if name == "energy" else copies)
+                    for copy_id in range(1 if name in ("energy", "gp") else copies)
                 ]
         self.scores = self.row_scores(data.rows(val_rows))
         self.weights = _stacking_weights(self.scores)
@@ -482,12 +465,16 @@ class _Stack:
     def _fit_head(
         self, est: JointRegressor, name: str, split: _Split, offset: int, copy_id: int
     ) -> Head:
-        """One copy of a network head, with early stopping on the validation rows."""
+        """One copy of a head: a network with early stopping on the validation rows, or the
+        Gaussian process, which needs none."""
         torch.manual_seed(self.seed + offset + 7919 * copy_id)
         d = split.y.shape[1]
         size = split.x.shape[1], d, est.hidden_dim, est.n_blocks
         rows, val = split.train, split.val
         head: Head
+        if name == "gp":
+            rows = split.complete(rows)
+            return GaussianProcessHead(split.x[rows], split.y[rows])
         if name == "gaussian":
             head = GaussianHead(*size, est.rank if est.rank or d <= 32 else 8)
         elif name == "mixture":
@@ -674,126 +661,117 @@ def _most_frequent(names: Sequence[str]) -> str | None:
 
 
 class JointRegressor(Parameters):
-    r"""Joint predictive distributions :math:`p(y \mid x)` for :math:`y \in \mathbb R^d`.
+    r"""Arrays in, a calibrated joint distribution of all targets out.
+
+    ``fit(X, Y)`` learns the law of the targets given the features, ``predict(X)`` returns it as
+    one :class:`~torchregress.joint.JointPredictive` per row, and ``region(X, alpha)`` a region
+    that holds all targets of a row at once with a stated coverage.  ``fit`` takes five steps:
+
+    1. Features and targets are put in units of their standard deviations.
+    2. Several models of :math:`p(y \mid x)` are trained: the heads of ``method``.
+    3. Their densities are mixed with the weights that maximise the log score of held-out rows
+       (stacking, Yao et al. 2018).
+    4. The spread of each target is multiplied by one factor, if held-out rows support it.
+    5. Held-out rows are kept to calibrate the regions (conformal prediction).
+
+    Few rows leave none to spare.  The held-out rows are then those of 5 folds: see
+    **Cross-fitting** below.
 
     Args:
-        method: ``"auto"`` (default) fits several heads and stacks their densities by
-            validation log score.  A single head can be requested instead:
-            ``"gaussian"`` (full or low-rank covariance, the reference model),
-            ``"mixture"`` (mixture density network), ``"flow"`` (conditional spline
-            flow), ``"sklar"`` (per-target marginals joined by the simplest model of
-            their dependence that validation supports: independence, constant Gaussian
-            copula, covariate-dependent Gaussian copula, conditional Gaussian mixture,
-            conditional flow) or
-            ``"energy"`` (engression: a generator :math:`g(x, \varepsilon)` trained by
-            the energy score; draws only, see below).  ``"auto"`` never includes
-            ``"energy"`` (its stacking is by log score).  It gives a weight of 0.001 to
-            independent Student-t distributions with 3 degrees of freedom around the
-            median of each target, 3 times as wide as the targets: a row far outside
-            what the heads learned then has a finite log density that means something.
-        marginals: Marginal engine for the Sklar route (a :class:`MarginalEngine`),
-            used as is.  ``None`` (default) fits three built-in engines,
-            :class:`QuantileNetworkEngine` (``"quantile"``),
-            :class:`MixtureNetworkEngine` with ``n_components`` components
-            (``"mixture"``) and with one component (``"gaussian"``: a heteroscedastic
-            Gaussian per target), once each on the training rows and keeps the one
-            with the larger mean held-out sum of marginal log densities
-            :math:`\sum_j \log f_j(y_j \mid x)` on the complete validation rows (the
-            rows the dependence ladder is selected on).  Only the chosen engine is
-            refitted out of fold to produce the normal scores the dependence model is
-            trained on.
+        method: One of the heads below, or ``"auto"`` (default) for a stack of them.
+        marginals: A :class:`MarginalEngine` for the ``"sklar"`` head.  ``None`` (default): the
+            best on validation rows of :class:`QuantileNetworkEngine`,
+            :class:`MixtureNetworkEngine` and one Gaussian per target.
         hidden_dim, n_blocks: Width of the residual networks of the heads, and their number of
             blocks.
-        n_components: Mixture components of the mixture head and, per target, of the
-            built-in :class:`MixtureNetworkEngine` of the Sklar route.
-        rank: Rank of the Gaussian head's low-rank covariance; ``None`` uses a full
-            covariance up to 32 targets and rank 8 beyond.
-        max_epochs, patience, lr, weight_decay: Training budget per head (and per
-            marginal engine of the Sklar route).  The networks for the dependence in
-            the Sklar route keep their own epochs and patience (200/20 or 300/25), capped
-            by these.
-        batch_size: Minibatch size, or ``"auto"`` (default): 256, halved while an
-            epoch would have fewer than 8 steps, down to 16 (below about 2,000 training
-            rows), and doubled while it would take more than 400 steps, up to 4096
-            (256 up to about 100,000 training rows, 4096 from about 800,000).
-        val_fraction, conformal_fraction: Held-out shares for early stopping and
-            stacking, and for conformal calibration, at most 20,000 rows each.
-        cv: ``None`` (default): one split, as described below.  An integer
-            :math:`K \ge 2`: cross-fitting for small data sets, see
-            **Cross-fitting** below.  ``K`` fits instead of one.
-        recalibrate: Fit the per-target scale recalibration, on 5% of the rows.
-        clip_features: Clamp every feature to the range seen in the training rows
-            before it enters the networks (default).  A network has no information
-            beyond that range and extrapolates arbitrarily: one test row with a
-            feature 178 standard deviations out (a sensor glitch in a river-flow
-            data set) had a log density of :math:`-10^{11}` without it.  Rows inside
-            the range are untouched; the clamp is applied to calibration and test
-            rows alike, so the coverage statement of :meth:`region` is unchanged.
+        n_components: Components of the mixture head and, per target, of
+            :class:`MixtureNetworkEngine`.
+        rank: Rank of the covariance of the Gaussian head.  ``None`` (default): a full covariance
+            up to 32 targets, rank 8 beyond.
+        max_epochs, patience, lr, weight_decay: Training budget of each network.  The networks
+            for the dependence in the ``"sklar"`` head keep their own epochs and patience
+            (200/20 or 300/25), capped by these.
+        batch_size: Rows per training step, or ``"auto"`` (default): 256, fewer below about 2,000
+            training rows (down to 16) and more above about 100,000 (up to 4096).
+        val_fraction: Share of the rows for early stopping and stacking, at most 20,000 rows.
+        conformal_fraction: Share of the rows to calibrate regions, at most 20,000 rows.
+        cv: ``"auto"`` (default) means 5 folds for ``method="auto"`` with at most 2,000 rows, and
+            one split otherwise.  ``None``: one split.  An integer of at least 2: that many
+            folds, and as many fits.
+        recalibrate: Fit the factor of each target (step 4), with one split on 5% of the rows.
+        clip_features: Clamp each feature to the range of the training rows, widened by one
+            standard deviation on either side (default).  A network extrapolates arbitrarily: one
+            test row with a feature 178 standard deviations out (a sensor glitch in a river-flow
+            data set) had a log density of :math:`-10^{11}` without it.  Calibration and test
+            rows are clamped alike, so the coverage of :meth:`region` is unchanged.
         score: Conformity score of :meth:`region`. Default: the choice of
             :class:`~torchregress.joint.JointConformal`.
-        n_members: Independently initialised copies of each network head (Gaussian,
-            mixture, flow), averaged with equal weights: a deep ensemble
-            (Lakshminarayanan et al. 2017).  ``None`` (default) means 3 for
-            ``method="auto"`` and 1 for a single named head or with ``cv``.  With more
-            than one copy the head's predictive is a mixture of its copies (a Gaussian
-            head is then no longer a single Gaussian); stacking is across head types.
-            The Sklar and energy heads always have one copy.
+        n_members: Independently trained copies of the Gaussian, mixture and flow heads, averaged
+            with equal weights: a deep ensemble (Lakshminarayanan et al. 2017).  ``None``
+            (default): 3 for ``method="auto"`` with one split, 1 otherwise.
         device: Training device (default: CUDA when available, else CPU).
         seed: Seed for splits, initialisation and shuffling.
 
-    Missing targets (``NaN`` in ``Y``) are integrated out exactly by the Gaussian and
-    mixture heads.  The flow head needs complete rows, so ``"auto"`` leaves it out when
-    targets are missing; it also leaves it out beyond 32 targets, where its cost has not
-    been measured (``method="flow"`` has no such limit).
+    **Heads.**
 
-    **The energy head** (``method="energy"``, engression; Shen and Meinshausen 2024)
-    is a network :math:`g(x, \varepsilon)`, :math:`\varepsilon \sim \mathcal N(0, I_d)`,
-    trained to minimise the energy score (Gneiting and Raftery 2007) of two draws per row,
+    * ``"gaussian"``: one Gaussian with a full covariance, both from a network.
+    * ``"mixture"``: a mixture of Gaussians (mixture density network).
+    * ``"flow"``: a conditional spline flow.
+    * ``"sklar"``: one law per target, joined by the simplest model of their dependence that
+      validation rows support: independence, a Gaussian copula, one that changes with
+      :math:`x`, a conditional Gaussian mixture or a conditional flow.
+    * ``"gp"``: exact Gaussian process regression (Rasmussen and Williams 2006): per target a
+      linear trend plus a smooth function, with one length per feature, and correlated Student-t
+      errors, so that a glitch weighs little.  It has no epochs and takes seconds.  For a few
+      thousand rows at most: its cost grows with their cube.
+    * ``"energy"``: a network that turns noise into draws (engression).  It has no density.
+    * ``"auto"``: a stack of ``"gaussian"``, ``"mixture"``, ``"sklar"``, ``"flow"`` (up to 32
+      targets) and ``"gp"`` (up to 2,000 rows).  A weight of 0.001 goes to independent Student-t
+      laws with 3 degrees of freedom, 3 times as wide as the targets: a row far outside what the
+      heads learned then has a finite log density that means something.
+
+    **Missing targets** (``NaN`` in ``Y``) are integrated out exactly by the Gaussian and mixture
+    heads, which learn from every row.  The Gaussian process learns from the complete rows (at
+    least 50 for ``"auto"``).  The flow and Sklar heads need complete rows, and ``"auto"`` leaves
+    them out when a target is missing.
+
+    **The energy head** (Shen and Meinshausen 2024) is a network :math:`g(x, \varepsilon)`,
+    :math:`\varepsilon \sim \mathcal N(0, I_d)`, trained to minimise the energy score (Gneiting
+    and Raftery 2007) of two draws per row,
 
     .. math::
         \tfrac12 \lVert y - g_1 \rVert + \tfrac12 \lVert y - g_2 \rVert
         - \tfrac12 \lVert g_1 - g_2 \rVert .
 
-    It assumes no density family and draws in one forward pass, but has no density:
-    its predictive is draws only (``has_density`` is ``False``), so there is no log
-    score and no latent region, and recalibration uses the variance objective.
-    :meth:`region` smooths the draws.  With missing targets the norms run
-    over the observed coordinates of each row: that is the energy score of the
-    predictive marginal of the observed sub-vector, a proper score for that marginal
-    (not for the joint), so the head is fitted on every row in that sense.  Early
-    stopping uses the validation energy score with the same noise every epoch.
+    It assumes no family.  Its predictive is draws only (``has_density`` is ``False``), so there
+    is no log score and no latent region, :meth:`region` smooths the draws, and recalibration
+    matches variances.  With missing targets the norms run over the observed ones: the energy
+    score of their marginal law, which is proper for that marginal but not for the joint.
 
-    **How** ``fit`` **splits the rows.**  A random permutation (from ``seed``) gives
-    ``round(val_fraction * N)`` validation rows (early stopping and stacking),
-    5% recalibration rows and ``round(conformal_fraction * N)`` conformal rows (each
-    at least 8 and at most 20,000); the rest (75% with the defaults, 94% at a million
-    rows) trains the heads.  :meth:`calibrate` replaces the conformal rows with data
-    you supply.
+    **One split.**  A random permutation (from ``seed``) gives ``round(val_fraction * N)``
+    validation rows, 5% recalibration rows and ``round(conformal_fraction * N)`` conformal rows,
+    each at least 8 and at most 20,000.  The rest trains the heads: 75% with the defaults, 94% at
+    a million rows.  :meth:`calibrate` replaces the conformal rows with data of your own.
 
-    **Cross-fitting** (``cv=K``).  One seeded permutation cuts the ``N`` rows into
-    ``K`` folds (sizes differ by at most one).  Fold model :math:`k` is fitted on the
-    other ``K - 1`` folds, with its own standardisation, feature clamp, defensive
-    component and an inner validation split for early stopping: it never sees fold
-    :math:`k`.  No recalibration or conformal rows are held out.  Then:
+    **Cross-fitting** (``cv=K``).  A random permutation cuts the rows into ``K`` folds.  Fold
+    model :math:`k` is fitted on the other folds, with its own units, clamp and inner validation
+    rows, and never sees fold :math:`k`.  No other rows are held out.  Then:
 
-    * **Stacking** maximises the out-of-fold log density of every row (each row scored
-      by the fold model that did not see it).
-    * **Prediction**: :meth:`predict` is the equal-weight average of the ``K``
-      stacked fold predictives, one flat mixture whose components carry the
-      recalibration of their fold.
-    * **Recalibration**: one :class:`~torchregress.joint.ScaleRecalibrator` fitted
-      on the out-of-fold predictive of every complete row and applied to every
-      fold model, each scaled about its own center.  No rows are left to accept or
-      reject the factors on: factors within 2% of one are skipped, and with a
-      density the ``"nll"`` objective never returns factors that score worse
-      than leaving the predictive alone on those rows (an in-sample statement).
-    * **Regions**: cross-conformal (:meth:`region`).  The fold models used for its
-      scores are stacked with their own inner-validation weights and not
-      recalibrated, so that fold model :math:`k` depends on no row of fold
-      :math:`k`, as the guarantee requires.  The training rows are kept on the
-      estimator to compute the out-of-fold scores.
+    * **Stacking** maximises the log density of every row under the fold model that did not see
+      it.
+    * **Recalibration** fits one factor per target on the same out-of-fold densities, and applies
+      it to every fold model about its own center.  No rows are left to accept or reject the
+      factors on; factors within 2% of one are skipped.
+    * **Prediction** is the equal-weight average of the ``K`` stacks, one flat mixture.
+    * **Regions** are cross-conformal: what is proven is a coverage of about
+      :math:`1 - 2\alpha`, what is seen is close to :math:`1 - \alpha` (see :meth:`region`).
+      Here the fold models keep their own inner-validation weights and no recalibration, so
+      that fold model :math:`k` depends on no row of fold :math:`k`.  The estimator keeps the
+      training rows to compute their scores.
 
-    The cost is ``K`` fits and ``K`` times the scoring work at :meth:`region`.
+    On seven real tables with 60 to 1,000 rows the default had a better log score than one split
+    in nine comparisons of ten, and an energy score 6% lower on average, for 2.5 times the
+    training time.
 
     Attributes:
         members_: Names of the fitted heads.
@@ -865,7 +843,7 @@ class JointRegressor(Parameters):
         weight_decay: float = 1e-5,
         val_fraction: float = 0.1,
         conformal_fraction: float = 0.1,
-        cv: int | None = None,
+        cv: int | Literal["auto"] | None = "auto",
         recalibrate: bool = True,
         clip_features: bool = True,
         score: ConformalScore | None = None,
@@ -879,7 +857,7 @@ class JointRegressor(Parameters):
             raise ValueError("held-out fractions must be positive and sum to at most 0.8")
         for name, value, low in (
             ("batch_size", None if batch_size == "auto" else batch_size, 1),
-            ("cv", cv, 2),
+            ("cv", None if cv == "auto" else cv, 2),
             ("n_members", n_members, 1),
         ):
             whole = isinstance(value, (int, float)) and not isinstance(value, bool)
@@ -938,33 +916,38 @@ class JointRegressor(Parameters):
         n, d = data.y.shape
         if not bool(data.observed.any(0).all()):
             raise ValueError("every target needs at least one observed value")
-        if n < 50:
-            raise ValueError("at least 50 rows are needed to hold out calibration splits")
-        if self.cv is not None and self.cv > n:
-            raise ValueError(f"cv = {self.cv} exceeds the {n} rows: every fold needs a row")
-        names = self._member_names(d, not bool(data.complete.all()))
+        if n < _MIN_ROWS:
+            raise ValueError(f"at least {_MIN_ROWS} rows are needed to hold some out")
+        few = self.method == "auto" and n <= _FEW_ROWS
+        folds = (_FOLDS if few else None) if self.cv == "auto" else self.cv
+        if folds is not None and folds > n:
+            raise ValueError(f"cv = {folds} exceeds the {n} rows: every fold needs a row")
+        names = self._member_names(d, few, int(data.complete.sum()), n)
         self.n_features_in_, self.n_targets_ = data.x.shape[1], d
         with seeded(self.seed):
             scores = (
-                self._fit_split(data, names) if self.cv is None else self._fit_folds(data, names)
+                self._fit_split(data, names)
+                if folds is None
+                else self._fit_folds(data, names, int(folds))
             )
         self._calibrated = {}
         self._report(names, scores)
         return self
 
-    def _member_names(self, d: int, has_missing: bool) -> list[str]:
+    def _member_names(self, d: int, few: bool, n_complete: int, n: int) -> list[str]:
         if self.method != "auto":
-            if self.method == "flow" and has_missing:
+            if self.method in ("flow", "gp") and n_complete < n:
                 warnings.warn(
-                    "the flow head needs complete rows: rows with missing targets are dropped",
+                    f"the {self.method} head needs complete rows: rows with missing targets are "
+                    "dropped",
                     UserWarning,
                     stacklevel=3,
                 )
             return [self.method]
         names = ["gaussian", "mixture"]
-        if not has_missing:
-            names += ["sklar", "flow"] if d <= _AUTO_FLOW_MAX_TARGETS else ["sklar"]
-        return names
+        if n_complete == n:
+            names += ["sklar"] + ["flow"] * (d <= _AUTO_FLOW_MAX_TARGETS)
+        return names + ["gp"] * (few and n_complete >= _MIN_ROWS)
 
     def _held_out(self, fraction: float, n: int) -> int:
         """Rows of a held-out split of ``n`` rows."""
@@ -985,23 +968,22 @@ class JointRegressor(Parameters):
         self.n_recal_, self.n_conformal_ = len(recal), len(conformal)
         return stack.scores
 
-    def _fit_folds(self, data: _Table, names: list[str]) -> Tensor:
-        """``K`` fold models; returns the out-of-fold scores of every row."""
-        assert self.cv is not None
+    def _fit_folds(self, data: _Table, names: list[str], n_folds: int) -> Tensor:
+        """``n_folds`` fold models; returns the out-of-fold scores of every row."""
         n = len(data.x)
         order = torch.randperm(n, generator=torch.Generator().manual_seed(self.seed))
         folds = torch.empty(n, dtype=torch.long)
         scores = torch.empty(n, len(names), dtype=torch.float64)
-        self._stacks, held = [], [order[k :: self.cv].sort().values for k in range(self.cv)]
+        self._stacks, held = [], [order[k::n_folds].sort().values for k in range(n_folds)]
         for k, rows in enumerate(held):
             folds[rows] = k
-        for k in range(self.cv):
+        for k in range(n_folds):
             seed = self.seed + 1009 * (k + 1)
             generator = torch.Generator().manual_seed(seed)
             rest = (folds != k).nonzero().squeeze(1)
             rest = rest[torch.randperm(len(rest), generator=generator)]
             val, rows = rest.tensor_split([self._held_out(self.val_fraction, len(rest))])
-            stack = _Stack(self, data, names, rows, val, seed=seed, generator=generator)
+            stack = _Stack(self, data, names, rows, val, seed=seed, generator=generator, fold=True)
             scores[held[k]] = stack.row_scores(data.rows(held[k]))
             self._stacks.append(stack)
         self.weights_, self.folds_ = _stacking_weights(scores), folds
@@ -1064,7 +1046,7 @@ class JointRegressor(Parameters):
         self.marginal_scores_ = _mean_tables([head.marginal_scores for head in sklar])
         self.dependence_scores_ = _mean_tables([head.dependence_scores for head in sklar])
         self.fold_choices_ = {}
-        if self.cv is not None and sklar:
+        if self.folds_ is not None and sklar:
             self.fold_choices_ = {"marginal_engine": engines, "dependence": ties}
 
     @property
