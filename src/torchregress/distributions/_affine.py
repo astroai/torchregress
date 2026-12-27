@@ -226,20 +226,10 @@ def _bounded(d: Any, f: _Map) -> Distribution:
     return type(d)(_apply(d.base, f), bound(d.low), bound(d.high))
 
 
-@_rule(Recalibrated)
+@_rule(Recalibrated, Reweighted, Rescored)
 def _recalibrated(d: Recalibrated, f: _Map) -> Distribution:
     # G(F(T^-1(y))) is G applied to the CDF of T(base): map the base, keep the knots.
-    return Recalibrated(_apply(d.base, f), d.maps, d.cell)
-
-
-@_rule(Reweighted)
-def _reweighted(d: Reweighted, f: _Map) -> Distribution:
-    return Reweighted(_apply(d.base, f), d.old, d.new, d.log_factor)
-
-
-@_rule(Rescored)
-def _rescored(d: Rescored, f: _Map) -> Distribution:
-    return Rescored(_apply(d.base, f), d.scores)
+    return d.on(_apply(d.base, f))
 
 
 @_rule(RecalibratedJoint)

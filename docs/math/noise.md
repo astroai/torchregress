@@ -44,18 +44,18 @@ The nodes are those of Gauss-Legendre rules of four points between marks: points
 that follow the width and the tails of \(g\), the same for \(f\), and the places
 where a density jumps or bends: the edges of the bins of a histogram, and the knots of a
 [calibration map](calibration.md), of which 128 are kept if there are more. Next to a bound
-where a density is infinite, as that of a Gamma
-with a shape below 1, they are even in the power of the distance that the CDF follows
-there. So they resolve the narrower of the two densities, whether the noise is a
-millionth or a million times the width of \(f\), and the values far from both. In our
-tests the relative error of the density is between \(10^{-7}\) and \(10^{-5}\) for most
+where a density is infinite, as that of a Gamma with a shape below 1, they are even in the
+power of the distance that the CDF follows there, and they move with the bound, or the gradient
+by its place would be far too large. So they resolve the narrower of the two densities, whether
+the noise is a millionth or a million times the width of \(f\), and the values far from both.
+In our tests the relative error of the density is between \(10^{-7}\) and \(10^{-5}\) for most
 families and for calibrated predictions, up to \(10^{-3}\) for a log-normal with
 \(\sigma = 3\) or a Gamma with shape 0.1, and more for a map with a knot at every one of
-thousands of ranks. The CDF sums the tail of \(g\) at the same nodes, and beyond the reach of the noise takes
-the tail of \(f\) as a whole, so that both of its tails keep their digits. Several dependent
-targets without a closed form take the average of \(f(y - e)\) over `n_samples` draws of the
-noise. Of three or more terms, those with a closed form for their sum are added first, and each of
-the others takes one more sum (E2).
+thousands of ranks. The CDF sums the tail of \(g\) at the same nodes, and beyond the reach of
+the noise takes the tail of \(f\) as a whole, so that both of its tails keep their digits.
+Several dependent targets without a closed form take the average of \(f(y - e)\) over
+`n_samples` draws of the noise. Of three or more terms, those with a closed form for their sum
+are added first, and each of the others takes one more sum (E2).
 
 <a id="counts"></a>
 

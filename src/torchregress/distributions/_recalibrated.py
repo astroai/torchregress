@@ -37,6 +37,7 @@ from ._support import (
     atoms,
     density,
     jumps,
+    limits,
     log_density,
     nearest,
     shown,
@@ -259,6 +260,9 @@ class Recalibrated(Integrated):
     def support(self) -> Any:  # type: ignore[override]
         return self.base.support
 
+    def _limits(self, like: Tensor) -> list[Tensor | None]:
+        return limits(self.base, like)
+
     def expand(self, batch_shape: _size, _instance: Any = None) -> Recalibrated:
         batch_shape = torch.Size(batch_shape)
         base = _expanded(self.base, batch_shape)
@@ -285,10 +289,15 @@ class Recalibrated(Integrated):
             return [(cell == c).nonzero()[:, 0] for c in range(n)]
         return cell.argsort(stable=True).split(torch.bincount(cell, minlength=n).tolist())
 
+    def on(self, base: Distribution) -> Recalibrated:
+        """The same map on another ``base``."""
+        return Recalibrated(base, self.maps, self.cell)
+
     def through(self, most: int) -> Recalibrated:
         """This law with maps through at most ``most`` knots, also in its base."""
-        maps = [spline.through(most) for spline in self.maps]
-        return Recalibrated(_with_few_knots(self.base, most), maps, self.cell)
+        few = self.on(_with_few_knots(self.base, most))
+        few.maps = tuple(spline.through(most) for spline in self.maps)
+        return few
 
     def _kinks(self) -> Tensor:
         """The values ``[*batch, K]`` at the knots of the map, where the density bends."""
@@ -444,8 +453,8 @@ class Reweighted(Recalibrated):
         rows = (t.expand(batch_shape + t.shape[-1:]) for t in (self.old, self.new, self.log_factor))
         return Reweighted(_expanded(self.base, batch_shape), *rows)
 
-    def through(self, most: int) -> Reweighted:
-        return Reweighted(_with_few_knots(self.base, most), self.old, self.new, self.log_factor)
+    def on(self, base: Distribution) -> Reweighted:
+        return Reweighted(base, self.old, self.new, self.log_factor)
 
     def _density(self, value: Tensor) -> Density:
         """That of the base times the factor of the bin."""
@@ -500,8 +509,8 @@ class Rescored(Recalibrated):
         batch_shape = torch.Size(batch_shape)
         return Rescored(_expanded(self.base, batch_shape), _expanded(self.scores, batch_shape))
 
-    def through(self, most: int) -> Rescored:
-        return Rescored(_with_few_knots(self.base, most), self.scores)
+    def on(self, base: Distribution) -> Rescored:
+        return Rescored(base, self.scores)
 
     def _map(self, w: Tensor, inverse: bool = False) -> tuple[Tensor, Tensor]:
         out = (_from_normal_scores if inverse else _normal_scores)(self.scores, w)

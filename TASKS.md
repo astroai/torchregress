@@ -40,11 +40,14 @@ zero, where a density is infinite at a limit, for a narrow component, for a targ
 limit or exactly at one, and for predicted draws or counts in other units. Models trained with
 `CRPSLoss` on truncated, censored, shifted or mixed laws will change; the scores move by less than
 0.1%, except for log-normal laws with a log-spread above 4. The density of a calibrated prediction
-plus noise was up to 10% off, and its CRPS stopped with an error in single precision. The gradient
-through `LabelShift` was NaN for a law with a limit. The limit that `0.7.0rc3` put on the spreads of
-`GaussianCopulaSplineLoss` also shrank the one that a target has of its own: train such a model
-again. Every `fit` works under `torch.no_grad()`, and predictions in half precision are scored in
-single precision. `concordance_index` also counts the pairs whose first target is an upper limit.
+plus noise was up to 10% off, and its CRPS stopped with an error in single precision. With noise,
+the gradient by the location of a law with an infinite density at its end, as a Gamma with a small
+shape, was up to 1e10 times too large, and an outlier under a log-normal law got a log density of
+-1.6 million in place of -122. The gradient through `LabelShift` was NaN for a law with a limit.
+The limit that `0.7.0rc3` put on the spreads of `GaussianCopulaSplineLoss` also shrank the one that
+a target has of its own: train such a model again. Every `fit` works under `torch.no_grad()`, and
+predictions in half precision are scored in single precision. `concordance_index` also counts the
+pairs whose first target is an upper limit.
 
 In `0.7.0rc3`: `condition(p, dims, values)` gives the other targets once some are known.
 `JointRegressor()` with at most 2,000 rows trains in five folds and adds a Gaussian process; it

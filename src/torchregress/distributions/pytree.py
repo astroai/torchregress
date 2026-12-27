@@ -862,8 +862,8 @@ def _register_torchregress() -> None:
     _register(QuantileDistribution, quantile_parts, quantile_build)
 
     def histogram_parts(d: Any) -> tuple[Sequence[str], list[Any], Any]:
-        edges = d.edges.expand(d.batch_shape + d.edges.shape[-1:])
-        return ("edges", "probs"), [edges, d.probs], None
+        parts = [t.expand(d.batch_shape + t.shape[-1:]) for t in (d.edges, d.probs)]
+        return ("edges", "probs"), parts, None
 
     def histogram_build(children: list[Any], context: Any) -> Any:
         return Histogram(children[0], children[1], validate_args=False)

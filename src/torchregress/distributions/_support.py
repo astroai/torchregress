@@ -402,17 +402,16 @@ def limits(d: Any, like: Tensor) -> list[Tensor | None]:
         return d._limits(like)
     if _is_transformed(d):
         low, high = limits(d.base_dist, like)
-        if low is not None or high is not None:
+        maps = steps(d.transforms)
+        if (low, high) != (None, None) or any(_bounds(t.codomain) != (None, None) for t in maps):
             ends = (-math.inf if low is None else low, math.inf if high is None else high)
             ends = [as_like(end, like) for end in ends]
-            # The image of an infinite one takes no gradient, which would be NaN.
-            pushed = [
-                torch.where(
-                    end.isinf(), _push(d, end).detach(), _push(d, end.nan_to_num(1.0, 1.0, 1.0))
-                )
-                for end in ends
-            ]
-            return list(torch.stack(torch.broadcast_tensors(*pushed)).sort(0).values)
+            for t in maps:  # the image of an infinite one takes no gradient, which would be NaN
+                ends = [
+                    torch.where(end.isinf(), t(end).detach(), t(end.nan_to_num(1.0, 1.0, 1.0)))
+                    for end in ends
+                ]
+            return list(torch.stack(torch.broadcast_tensors(*ends)).sort(0).values)
     return [None if end is None else as_like(end, like) for end in _bounds(_constraint(d))]
 
 

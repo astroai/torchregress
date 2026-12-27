@@ -28,7 +28,7 @@ import itertools
 import math
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
-from typing import Any, TypeVar, cast
+from typing import Any, NamedTuple, TypeVar, cast
 
 import numpy as np
 import torch
@@ -52,8 +52,10 @@ from torch.distributions import (
     Poisson,
     StudentT,
     TransformedDistribution,
+    Uniform,
     constraints,
 )
+from torch.distributions.transforms import AffineTransform
 from torch.types import _size
 
 from ..utils.numerics import (
@@ -78,7 +80,9 @@ from ._support import (
     _all,
     _bounds,
     _constraint,
+    _endless,
     _is_transformed,
+    _pull,
     _push,
     _sum,
     atoms,
@@ -107,6 +111,7 @@ from ._support import (
     within,
 )
 from ._univariate import (
+    _by_sign,
     _cdf,
     _cdf_ends,
     _log_cdf,
@@ -697,6 +702,7 @@ def _gauss_legendre(k: int) -> tuple[list[float], list[float], list[list[float]]
 _NODES, _WEIGHTS, _UPTO = (np.array(a) for a in _gauss_legendre(4))  # from 0 to 1
 _LEVELS = (0.001, 0.01, 0.05, 0.2, 0.5, 0.8, 0.95, 0.99, 0.999)
 _SHARES = (0.001, 0.01, 0.1, 0.3, 0.5, 0.7, 0.9, 0.99, 0.999)
+_CLOSER = (1e-4, 1e-9, 1e-18)
 _LADDER = (0.0, 0.15, 0.7, 1.5, 3.0, 6.0, 12.0, 30.0)
 _STEPS = {  # marks at loc +- step * scale, for the families whose quantiles take a solver
     Normal: (0.0, 1.5, 3.0, 5.0, 8.0),
@@ -709,18 +715,31 @@ _STEPS = {  # marks at loc +- step * scale, for the families whose quantiles tak
 # Counts whose probabilities are a smooth function of the count.
 _COUNTS = (Poisson, Binomial, NegativeBinomial, Geometric)
 
-_Marks = tuple[Tensor, bool, list[tuple[Tensor, Tensor]]]
-_Parts = tuple[list[Any], list[Tensor]]
+_Powers = tuple[Tensor, Tensor]
+
+
+class _Marks(NamedTuple):
+    """Points of a univariate law between which its density is smooth (see :func:`_marks`)."""
+
+    at: Tensor  # [J, *batch], in ascending order
+    jumps: Tensor | None  # [K, *batch]: those where the density jumps, if it does
+    bounds: list[tuple[Tensor, _Powers]]  # those where it is infinite, each with `_powers`
+    middle: Tensor  # [*batch]
+    off: Tensor | float = 0.0  # the size of numbers taken off the values, which left their rounding
+
+
+class _Parts(NamedTuple):
+    """Two laws whose sum is wanted, the first one being the base (see :meth:`Convolved._parts`)."""
+
+    laws: list[Any]
+    moved: list[Tensor]  # what was taken off them
+    marks: list[_Marks]
 
 
 def _marks(d: Any) -> _Marks:
-    """Points ``[J, *batch]`` of a univariate ``d``, in ascending order, between which its density
-    is smooth: some that follow its width and its tails, and those where it jumps. Only the latter
-    carry a gradient, since the sum of the integrals between them depends on their places.
-
-    Then whether it jumps anywhere, and its bounds, each with the power ``k <= 1`` of the distance
-    to it that the probability beyond a point follows; the density is infinite there if ``k < 1``.
-    """
+    """The marks of ``d``: some that follow its width and its tails, and those where its density
+    jumps. Only the latter carry a gradient, since the sum of the integrals between them depends
+    on their places."""
     with torch.no_grad():
         if type(d) in _COUNTS:  # 0 is on its own
             x = _around(d.mean, d.variance)
@@ -728,12 +747,14 @@ def _marks(d: Any) -> _Marks:
             if type(d) in (NegativeBinomial, Geometric):  # a power of the count below its scale
                 powers = 0.5 ** torch.arange(1.0, 17.0).to(x).reshape((-1,) + (1,) * d.mean.dim())
                 marks.append((d.variance / d.mean * powers).floor() + 0.5)
-            return torch.cat(marks), True, []
+            return _Marks(torch.cat(marks), marks[0], [], d.mean)
         if type(d) in _STEPS:
             half = _STEPS[type(d)]
             steps = d.loc.new_tensor([*(-k for k in half[:0:-1]), *half])
-            return d.loc + d.scale * steps.reshape((-1,) + (1,) * d.loc.dim()), False, []
-        levels = _ref(d).new_tensor(_LEVELS).reshape((-1,) + (1,) * len(d.batch_shape))
+            at = d.loc + d.scale * steps.reshape((-1,) + (1,) * d.loc.dim())
+            return _Marks(at, None, [], d.loc)
+        steps = (-1,) + (1,) * len(d.batch_shape)
+        levels = _ref(d).new_tensor(_LEVELS).reshape(steps)
         q = _quantile(d, levels.expand((-1, *d.batch_shape)))
         middle, ends = q[len(_LEVELS) // 2], q[[0, -1]]
         marks = [q, *(middle + k * (ends - middle) for k in (1.7, 3.5))]
@@ -742,29 +763,59 @@ def _marks(d: Any) -> _Marks:
                 marks[0] = ends
             marks.append(kinks)
     knots, flat = _carried(d, _jumps_of), _is_flat(d)
-    if jumps := knots is not None:  # with no other mark next to one, or where all is flat
+    if knots is not None:  # with no other mark next to one, or where all is flat
         first, last = knots[0], knots[-1]
-        slack = 1e-6 * (last - first).detach()
+        slack = 8.0 * torch.finfo(first.dtype).eps * (last - first).detach()
         if flat:
             near = [(m > first - slack) & (m < last + slack) for m in marks]
         else:
             near = [((m.unsqueeze(1) - knots).abs() <= slack).any(1) for m in marks]
-        marks = [torch.where(n, first, m) for n, m in zip(near, marks, strict=True)] + [knots]
-    out, bounds = torch.cat(marks), []
+        marks = [torch.where(n, first, m) for n, m in zip(near, marks, strict=True)]
+    out, steep = torch.cat(marks), []
     low, high = limits(d, out)
-    for bound, inside, near in ((low, torch.gt, q[1:3]), (high, torch.lt, q[[-2, -3]])):
+    for bound, inside, near in ((low, torch.gt, q[:3]), (high, torch.lt, q[[-1, -2, -3]])):
         if bound is not None:
-            jumps = True
+            if not flat:
+                with torch.no_grad():  # the probability beyond a point follows a power below 1
+                    gap = (near - bound).abs()  # with probabilities 0.001, 0.01 and 0.05 beyond
+                    at = (gap[1] > 10.8 * gap[0]) | (gap[2] > 5.3 * gap[1])
+                    there = gap[1] <= 8.0 * torch.finfo(gap.dtype).eps * bound.abs()
+                    at |= there & bound.isfinite()
+                if traced() or bool(at.any()):
+                    steep.append((bound, at, bound is high))
+                    with torch.no_grad():  # some more, since that power may change
+                        gap = (out - bound).abs()
+                        gap = torch.where(gap > 0.0, gap, math.inf).amin(0)
+                        gap = gap * gap.new_tensor(_CLOSER).reshape(steps)
+                        gap = torch.where(gap > torch.finfo(gap.dtype).tiny, gap, 0.0)
+                        more = torch.where(at, bound + (middle - bound).sign() * gap, middle)
+                    out = torch.cat([out, more])
+                # Marks near it move with it: their distance to it may be tiny.
+                place = torch.where(bound.isinf(), 0.0, bound)
+                out = torch.where(inside(middle, out), _moves_with(place, out), out)
             out = torch.where(inside(out, bound), out, bound)
-            if flat:
-                continue
-            with torch.no_grad():  # from the points with probabilities 0.01 and 0.05 beyond them
-                gap = (near - bound).abs().clamp_min(torch.finfo(out.dtype).tiny)
-                k = math.log(5.0) / (gap[1] / gap[0]).log()
-                k = torch.where(k < 0.97, k, 1.0)
-            if traced() or bool((k < 1.0).any()):
-                bounds.append((bound, k))
-    return out.sort(0).values, jumps, bounds
+            knots = None if knots is None else torch.where(inside(knots, bound), knots, bound)
+    jumps = [end.expand_as(out[:1]) for end in (low, high) if end is not None]
+    if knots is not None:
+        out, jumps = torch.cat([out, knots]), [*jumps, knots]
+    out = out.sort(0).values
+    bounds = [(b, _powers(d, out.detach(), b, at, up)) for b, at, up in steep]
+    return _Marks(out, torch.cat(jumps) if jumps else None, bounds, middle)
+
+
+@torch.no_grad()
+def _powers(d: Any, marks: Tensor, bound: Tensor, steep: Tensor, upper: bool) -> _Powers:
+    """The distances ``[J, ...]`` of the ascending ``marks`` to a ``bound``, in ascending order, and
+    the powers ``[J - 1, ...]`` of the distance that the probability between it and a point follows
+    from each of them to the next: 1 at most, and everywhere where the bound is not ``steep``."""
+    r, log_p = (marks - bound).abs(), _log_tail(d, marks, upper)
+    if upper:
+        r, log_p = r.flip(0), log_p.flip(0)
+    k = log_p.diff(dim=0) / r.log().diff(dim=0)
+    known = k.isfinite() & (r[:-1] > 0.0)
+    first = torch.arange(len(k), device=k.device).reshape((-1,) + (1,) * (k.dim() - 1))
+    k = k.gather(0, first.maximum((~known).cumprod(0).sum(0)).clamp_max(len(k) - 1))
+    return r, torch.where(steep & k.isfinite(), k.clamp(0.02, 1.0), 1.0)
 
 
 def _carried(d: Any, places: Callable[[Any], Tensor | None]) -> Tensor | None:
@@ -829,6 +880,47 @@ def _with_few_knots(d: Any, most: int) -> Any:
     return Transformed(few, d.transforms, validate_args=False)
 
 
+def _at_zero(d: Any) -> tuple[Any, Tensor | None]:
+    """``d`` with its location or its limit at 0, where the values near it keep all their digits,
+    and what was taken off; also after a recalibration."""
+    from ._affine import _LOC_SCALE, AffineTransformed, _apply, _Map, shift
+
+    if type(d) in _LOC_SCALE:
+        values = {name: getattr(d, name) for name in _LOC_SCALE[type(d)]}
+        values |= {"loc": torch.zeros_like(d.loc)}
+        return type(d)(**values, validate_args=False), d.loc
+    if type(d) is Uniform:
+        return Uniform(torch.zeros_like(d.low), d.high - d.low, validate_args=False), d.low
+    if isinstance(d, Histogram):
+        loc = d.edges[..., :1]
+        edges = torch.cat([torch.zeros_like(loc), d.edges[..., 1:] - loc], -1)
+        moved = Histogram(edges, d.probs, validate_args=False)
+        return moved, loc.squeeze(-1).expand(d.batch_shape)
+    if isinstance(d, AffineTransformed):
+        base, t = d.base_dist, d._affine
+        loc = as_like(t.loc, _ref(d)).expand(d.batch_shape)
+        if _is_image(base):  # of the same law under both maps
+            maps = [*base.transforms, AffineTransform(0.0, t.scale)]
+            return Transformed(base.base_dist, maps, validate_args=False), loc
+        return _apply(base, _Map(k=t.scale, flips=True)), loc
+    if isinstance(d, Truncated) and (d.low is not None or limits(d.base, _ref(d))[0] is None):
+        end = cast(Tensor, d.high if d.low is None else d.low)
+        loc = torch.where(end.isinf(), 0.0, end)
+        zero = torch.where(end.isinf(), end, 0.0).detach()
+        if end is d.high:
+            return Truncated(shift(d.base, -loc), None, zero), loc
+        high = None if d.high is None else d.high - loc
+        return Truncated(shift(d.base, -loc), zero, high), loc
+    if not (isinstance(d, Truncated) or hasattr(d, "_kinks")):
+        return d, None
+    base, loc = _at_zero(d.base)
+    if loc is None:
+        return d, None
+    if isinstance(d, Truncated):
+        return Truncated(base, None, d.high - loc), loc
+    return d.on(base), loc
+
+
 def _is_image(d: Any) -> bool:
     """Whether ``d`` is the image of another law under a map that is not affine."""
     from ._affine import AffineTransformed
@@ -836,12 +928,25 @@ def _is_image(d: Any) -> bool:
     return _is_transformed(d) and not isinstance(d, AffineTransformed)
 
 
+def _finite_slope(d: Any, x: Tensor, spare: Tensor) -> Tensor:
+    """The image of ``x``; where it is so large that its derivative may have no number, a large
+    constant, since the product of an infinite slope with a density of 0 is NaN. ``spare`` is any
+    value without this problem."""
+    out, most = _push(d, x), torch.finfo(x.dtype).max ** 0.5
+    far = ~(out.detach().abs() < most)
+    if traced() or bool(far.any()):
+        bound = out.detach().clamp(-most, most)
+        out = torch.where(far, bound, _push(d, torch.where(far, spare.detach(), x)))
+    return out
+
+
 def _has_pole(d: Any) -> bool:
     """Whether ``d`` is the image of a law that has an end, and infinite there, as 1 / X at 0."""
-    if not _is_image(d):
+    if not _is_transformed(d):
         return False
     ends = [end for end in limits(d.base_dist, _ref(d)) if end is not None]
-    return any(bool((_push(d, end).isinf() & ~end.isinf()).any()) for end in ends)
+    pole = any(bool((_push(d, end).isinf() & ~end.isinf()).any()) for end in ends)
+    return pole or _has_pole(d.base_dist)
 
 
 def _marks_before(d: Any) -> _Marks:
@@ -849,23 +954,63 @@ def _marks_before(d: Any) -> _Marks:
     steps between its outer values: it may level off, or change where ``X`` has no mark."""
     if not _is_image(d):
         return _marks(d)
-    marks, jumps, bounds = _marks(d.base_dist)
+    marks = _marks(d.base_dist)
     with torch.no_grad():
-        most = 0.25 * torch.finfo(marks.dtype).max
-        low, high = _push(d, marks[[0, -1]]).clamp(-most, most)
-        shares = marks.new_tensor(_SHARES).reshape((-1,) + (1,) * low.dim())
-        more = origin(d, low + shares * (high - low)).maximum(marks[1]).minimum(marks[-2])
-    return _merged(more, marks), jumps, bounds
+        values = _push(d, marks.at)
+        fine = values.abs() < 0.25 * torch.finfo(values.dtype).max  # not at a pole of ``g``
+        low = torch.where(fine, values, math.inf).amin(0)
+        high = torch.where(fine, values, -math.inf).amax(0)
+        shares = low.new_tensor(_SHARES).reshape((-1,) + (1,) * low.dim())
+        more = origin(d, low + shares * (high - low)).maximum(marks.at[1]).minimum(marks.at[-2])
+    return marks._replace(at=_merged(_placed(more, marks.at), marks.at))
+
+
+@torch.no_grad()
+def _marks_by_share(d: Any, marks: Tensor) -> Tensor:
+    """For an image ``d = g(X)`` and ascending ``marks`` of ``X``, some more, between which there
+    are even shares of the integral of ``F (1 - F)`` over the values of ``d``: these may lie far out
+    in the tail of ``X``, as for a log-normal law."""
+    parts = as_like([0.0, 0.25, 0.5, 0.75], marks).reshape((-1,) + (1,) * (marks.dim() - 1))
+    t = marks[:-1, None] + marks.diff(dim=0)[:, None] * parts
+    t = torch.cat([t.flatten(0, 1), marks[-1:]])
+    most = 0.25 * torch.finfo(t.dtype).max
+    rise = (_log_tail(d.base_dist, t, False) + _log_tail(d.base_dist, t, True)).exp()
+    rise = (rise[1:] + rise[:-1]) * _push(d, t).clamp(-most, most).diff(dim=0).abs()
+    share = rise.cumsum(0) / rise.sum(0).clamp_min(torch.finfo(t.dtype).tiny)
+    wanted = as_like(_SHARES, t).reshape((-1,) + (1,) * (t.dim() - 1))
+    k = (share.unsqueeze(1) < wanted).sum(0).clamp_max(len(share) - 1)
+    end, start = share.gather(0, k), torch.cat([torch.zeros_like(share[:1]), share]).gather(0, k)
+    part = ((wanted - start) / (end - start).clamp_min(torch.finfo(t.dtype).tiny)).clamp(0.0, 1.0)
+    return t.gather(0, k) + part * t.diff(dim=0).gather(0, k)
+
+
+def _beside(x: Tensor, marks: Tensor, size: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+    """The values ``x [K, ...]`` with the derivative of the nearest of the ascending ``marks
+    [J, ...]``; whether they meet it but for the rounding of numbers of this ``size``, where they
+    become it; and the distance between the two marks around each."""
+    with torch.no_grad():
+        above = (marks.unsqueeze(1) < x).sum(0)
+        k = above.clamp(1, len(marks) - 1)
+        low, high = (marks.gather(0, i) for i in (k - 1, k))
+        gap = torch.where((above == 0) | (above == len(marks)), math.inf, high - low)
+        k = k - (x - low < high - x).to(k)
+    near = marks.gather(0, k)
+    met = (x - near).detach().abs() <= 8.0 * torch.finfo(x.dtype).eps * size
+    return torch.where(met, near, _moves_with(near, x)), met, gap
+
+
+def _placed(more: Tensor, marks: Tensor, jumps: Tensor | None = None) -> Tensor:
+    """``more``, with the outer ``marks`` for those at infinity: each moves with the nearest of the
+    marks, but for those of the ``jumps`` that do not meet one."""
+    more = torch.where(more.isinf(), torch.where(more < 0.0, marks[0], marks[-1]), more)
+    near, met, _ = _beside(more, marks, more.detach().abs())
+    return near if jumps is None else torch.where(jumps & ~met, more, near)
 
 
 def _merged(more: Tensor, marks: Tensor) -> Tensor:
-    """``marks`` and ``more`` in ascending order, none beyond the outer ``marks``. One that meets
-    one of ``marks``, whose place may carry a gradient, moves with it."""
-    low, high = marks[0], marks[-1]
-    more = torch.where(more < low, low, torch.where(more > high, high, more))
+    """Both in ascending order."""
     out = torch.cat([more, marks])
-    out = out.gather(0, out.argsort(dim=0, stable=True))
-    return torch.cat([torch.where(out[1:] == out[:-1], out[1:], out[:-1]), out[-1:]])
+    return out.gather(0, out.argsort(dim=0, stable=True))
 
 
 def _around(mean: Tensor, variance: Tensor) -> Tensor:
@@ -913,9 +1058,9 @@ def _sum_between(marks: Tensor, y: Tensor) -> tuple[Tensor, Tensor, Tensor]:
     t = torch.stack([middle + half, inner]).clamp_min(0.0).sqrt()
     w = ((1.0 - r) / 12.0 - inner) / (4.0 * half)
     w = torch.stack([w, 0.5 - w]).clamp_min(0.0)
-    k = 0.5 * (marks[1:] + marks[:-1]) + m * torch.cat([t, -t])
+    k = 0.5 * (marks[1:] + marks[:-1]) + m * torch.cat([-t, t.flip(0)])
     k = torch.where(m > 4.0, k, k.round()).flatten(0, 1)
-    log_w = (m * torch.cat([w, w])).log().flatten(0, 1)
+    log_w = (m * torch.cat([w, w.flip(0)])).log().flatten(0, 1)
     return k, (y.to(k) - k).to(y), log_w.to(y)
 
 
@@ -1094,19 +1239,52 @@ def _gauss_rule(y: Tensor) -> tuple[Tensor, Tensor]:
 
 
 def _graded(
-    one: Tensor, two: Tensor, k: Tensor, u: Tensor, w: Tensor
+    one: Tensor, two: Tensor, powers: _Powers, u: Tensor, w: Tensor
 ) -> tuple[Tensor, Tensor, Tensor]:
     """For panels with ends at the distances ``one`` and ``two`` from a bound: whether an end is
     much closer to it than the other, and for these the distances of nodes at even steps of the
-    distance to the power ``k``, with the logarithms of their weights."""
+    distance to a power (see :func:`_powers`), with the logarithms of their weights."""
     swap = one.abs() > two.abs()
     near, far = torch.where(swap, two, one), torch.where(swap, one, two)
     wide = 2.0 * near.abs() < far.abs()
     near, far = torch.where(wide, near, 0.0), torch.where(wide, far, 1.0)
-    gap = 1.0 - (near / far).clamp_min(torch.finfo(far.dtype).tiny).pow(k)
+    r, k = (
+        p.reshape(p.shape[:1] + (1,) * (far.dim() - p.dim()) + p.shape[1:]).expand(
+            -1, *far.shape[1:]
+        )
+        for p in powers
+    )
+    k = k.gather(0, ((r.unsqueeze(1) < far.abs()).sum(0) - 1).clamp(0, len(k) - 1))
+    least = torch.finfo(far.dtype).tiny
+    gap = 1.0 - (near / far).clamp_min(least).pow(k)
     v = 1.0 - gap * u
-    r = v.pow(1.0 / k)
-    return wide, far * r, (far.abs() * gap / k * r / v * w).log()
+    new = far * v.pow(1.0 / k)
+    new = torch.where(new.abs() < least, least * far.sign(), new)
+    return wide, new, far.abs().log() + (gap / k * w).log() + (1.0 / k - 1.0) * v.log()
+
+
+def _between(
+    t: Tensor, bounds: Sequence[Any], y: Tensor, spare: Tensor | None = None
+) -> tuple[Tensor, Tensor]:
+    """The nodes ``[4 (J - 1), ...]`` between the ascending marks ``t [J, ...]``, for values like
+    ``y``, with the logarithms of their weights: at even steps of a power of the distance to one of
+    the ``bounds`` where the density is infinite. Those between equal marks may be ``spare``: a
+    map may have no slope at an end."""
+    width, (u, w) = t.diff(dim=0), _gauss_rule(y)
+    x = t[:-1] + width * u
+    log_w = width.clamp_min(torch.finfo(t.dtype).tiny).log() + w.log()
+    for bound, powers in bounds:
+        wide, new, log_new = _graded(t[1:] - bound, t[:-1] - bound, powers, u, w)
+        x, log_w = torch.where(wide, bound + new, x), torch.where(wide, log_new, log_w)
+    if spare is not None:
+        x = torch.where(width > 0.0, x, spare.detach())
+    return x.flatten(0, 1), log_w.flatten(0, 1)
+
+
+def _for_values(marks: Tensor, y: Tensor) -> Tensor:
+    """``marks [J, *batch]`` for each of the values ``y [*S, *batch]``."""
+    marks = marks.reshape(marks.shape[:1] + (1,) * (y.dim() + 1 - marks.dim()) + marks.shape[1:])
+    return marks.expand(-1, *y.shape)
 
 
 def _moves_with(moving: Tensor, value: Tensor) -> Tensor:
@@ -1171,12 +1349,12 @@ class Convolved(Distribution):
     def variance(self) -> Tensor:
         return with_moments(self.base).variance + with_moments(self.noise).variance
 
-    def _parts(self, knots: int = 128) -> _Parts:
-        """The base and the noise, and what was taken off both: a law with a location is moved to
-        0, where the values near it keep all their digits. If one of them is an image under a map,
-        it is the base. A recalibrated law keeps ``knots`` of its knots."""
-        from ._affine import _LOC_SCALE
-
+    def _parts(self, y: Tensor | None = None, knots: int = 128) -> _Parts:
+        """The base and the noise with their marks, and what was taken off both: a law with a
+        location is moved to 0, where the values near it keep all their digits. If one of them is
+        an image under a map, it is the base. A recalibrated law keeps ``knots`` of its knots.
+        Single precision becomes double where it has too few digits: next to a limit with an
+        infinite density, or for an image at values ``y`` far larger than the noise is wide."""
         parts: list[Any] = [self.base, self.noise]
         if self.event_shape:
             parts = [marginal(d, 0) for d in parts]
@@ -1185,47 +1363,59 @@ class Convolved(Distribution):
             parts.reverse()
         moved = []
         for i, d in enumerate(parts):
-            if type(d) in _LOC_SCALE:
-                moved.append(d.loc)
-                values = {name: getattr(d, name) for name in _LOC_SCALE[type(d)]}
-                d = type(d)(**values | {"loc": torch.zeros_like(d.loc)}, validate_args=False)
+            d, loc = _at_zero(d)
+            if loc is not None:
+                moved.append(loc)
             if type(d) is Poisson:  # with its derivative at a rate of 0
                 d = Poisson(d.rate + torch.finfo(d.rate.dtype).tiny, validate_args=False)
             parts[i] = d
-        return parts, moved
+        marks = [_marks_before(parts[0]), _marks(parts[1])]
+        marks[0] = marks[0]._replace(off=sum((loc.detach().abs() for loc in moved), 0.0))
+        dtype, work = marks[0].at.dtype, work_dtype(marks[0].at.device)
+        if dtype != work and not traced():
+            few = any(m.bounds for m in marks)
+            if not few and y is not None and _is_image(parts[0]):
+                width = marks[1].at[-1] - marks[1].at[0]
+                y = y.squeeze(-1) if self.event_shape else y
+                few = bool((width < 2.0**14 * torch.finfo(dtype).eps * y.abs()).any())
+            if few:
+                wide = _map_params(lambda t: t.to(work) if t.is_floating_point() else t, self)
+                return cast(Convolved, wide)._parts(knots=knots)
+        return _Parts(parts, moved, marks)
 
     @classmethod
     def _rule(cls, base: Any, marks: list[_Marks], y: Tensor) -> tuple[Any, ...]:
-        """The density of the base at the nodes (see :func:`density`), and :meth:`_nodes`."""
+        """The density of the base at the nodes (see :func:`density`), :meth:`_nodes`, and the sign
+        of the map if the base is an image, whose nodes are values before the map."""
         if not _is_image(base):
             x, *more = cls._nodes(base, marks, y)
-            return cls._base_density(base, x), x, *more
+            return cls._base_density(base, x), x, *more, 1.0
         x, *more = cls._nodes_before(base, marks, y)
-        return density(base.base_dist, x), _push(base, x), *more
+        return density(base.base_dist, x), x, *more
 
     @staticmethod
     def _nodes_before(base: Any, marks: list[_Marks], y: Tensor) -> tuple[Tensor, ...]:
         """:meth:`_nodes` for the image ``g(X)`` of another law, with values of ``X`` in place of
         those of the base: there the integrand has no slope of ``g``, which may be without bounds
-        or, where ``g`` levels off, too small for the digits of its values. The marks stay where
-        they are as ``y`` moves, unless the density of the noise jumps at some of them."""
-        (t, *_, bounds), (e, jumps, gaps) = marks
-        t, e = (
-            m.reshape(m.shape[:1] + (1,) * (y.dim() + 1 - m.dim()) + m.shape[1:]).expand(
-                -1, *y.shape
-            )
-            for m in (t, e)
-        )
-        at = (y if jumps else y.detach()) - e
-        t = _merged(origin(base, at), t)
-        width, (u, w) = t.diff(dim=0), _gauss_rule(y)
-        x = t[:-1] + width * u
-        log_w = width.clamp_min(torch.finfo(y.dtype).tiny).log() + w.log()
-        for bound, k in [*bounds, *((origin(base, y - b), k) for b, k in gaps)]:
-            wide, new, log_new = _graded(t[1:] - bound, t[:-1] - bound, k, u, w)
-            x, log_w = torch.where(wide, bound + new, x), torch.where(wide, log_new, log_w)
-        x = x.flatten(0, 1)
-        return x, y - _push(base, x), log_w.flatten(0, 1), at[[0, -1]]
+        or, where ``g`` levels off, too small for the digits of its values. The marks stay in the
+        base as ``y`` moves, unless the density of the noise jumps at some of them. Last comes the
+        sign of ``g``."""
+        of_x, of_e = marks
+        t, e = (_for_values(m.at, y) for m in marks)
+        at, jumps = (y.detach() if of_e.jumps is None else y) - e, None
+        if of_e.jumps is not None:
+            jumps = _for_values((of_e.at.unsqueeze(1) == of_e.jumps).any(1), y)
+            slack = 8.0 * torch.finfo(y.dtype).eps * (y.abs() + e.abs() + of_x.off).detach()
+            for end in limits(base, y):  # which some values miss by their rounding
+                at = at if end is None else torch.where((at - end).abs() <= slack, end, at)
+        before, sign, outside = _pull(base, at)
+        before = _endless(before, sign, outside)
+        more = _placed(before, t, jumps)
+        last = torch.where(before.isinf(), before.detach(), more)[[0, -1]]
+        t = _merged(more, t)
+        ends = [(origin(base, y - b), (r[:1], k[:1])) for b, (r, k) in of_e.bounds]
+        x, log_w = _between(t, [*of_x.bounds, *ends], y, of_x.middle)
+        return x, y - _finite_slope(base, x, of_x.middle), log_w, last, sign
 
     @staticmethod
     def _nodes(base: Distribution, marks: list[_Marks], y: Tensor) -> tuple[Tensor, ...]:
@@ -1235,66 +1425,59 @@ class Convolved(Distribution):
 
         A small ``x`` has lost its digits in ``y - x``, and a small ``e`` in ``y - e``: so both are
         kept for each mark, and each width is the difference of the smaller ones. As ``y`` moves, a
-        mark where a density jumps keeps its place in that law, and all others theirs in the
-        narrower law, whose steep slopes would cancel in the sum, but only to so many digits."""
-        x, e = (
-            m.reshape(m.shape[:1] + (1,) * (y.dim() + 1 - m.dim()) + m.shape[1:]).expand(
-                -1, *y.shape
-            )
-            for m, *_ in marks
-        )
+        mark where a density jumps keeps its place in that law, and each other one its distance to
+        the nearest mark of the law with more marks around it: the steep slopes of that law would
+        cancel in the sum, but only to so many digits."""
+        x, e = (_for_values(m.at, y) for m in marks)
         if type(base) in _COUNTS:
             last = _bounds(_constraint(base))[1]
             near, away = (y - e).detach().floor() + 0.5, torch.arange(len(e)).to(y) - len(e) // 2
             # Steps of 1, 1, 2, 4, ... counts around y at least, for noise narrower than a count.
-            least = away.sign() * (1.0 if marks[1][1] else 2.0) ** (away.abs() - 1.0)
+            least = away.sign() * (2.0 if marks[1].jumps is None else 1.0) ** (away.abs() - 1.0)
             least = near[len(e) // 2] - least.reshape((-1,) + (1,) * y.dim())
             above = away.reshape(least.shape[:1] + (1,) * y.dim()) < 0.0
             near = torch.where(above, near.maximum(least), near.minimum(least))
             x = torch.cat([x, near]).clamp_min(-0.5)
             x = x if last is None else x.minimum(last + 0.5)
             return *_sum_between(x.sort(0).values, y), x[[-len(e), -1]]
-        spread = [m[3 * len(m) // 4] - m[len(m) // 4] for m in (x, e)]
-        narrow = spread[0] < spread[1]
-        with_y = (torch.where(narrow, 0.0, y), torch.where(narrow, y, 0.0))
-        points = [
-            at if jumps else tuple(_moves_with(v, a) for v, a in zip(with_y, at, strict=True))
-            for at, (_, jumps, _) in zip(
-                [(x.flip(0), y - x.flip(0)), (y - e, e)], marks, strict=True
-            )
-        ]
-        ends = points[1][0][[0, -1]]
-        if marks[0][1] and not marks[1][1]:  # the marks at jumps come last
-            points.reverse()
-        x, e = (torch.cat(p) for p in zip(*points, strict=True))
+        placed = []
+        for i, (own, other) in enumerate(((x, e), (e, x))):
+            size = y.abs() + own.abs() + marks[0].off
+            at, met, gap = _beside(y.detach() - own.detach(), other, size)
+            near = own.detach().diff(dim=0)
+            near = 0.5 * (torch.cat([near[:1], near]) + torch.cat([near, near[-1:]]))
+            # Where two laws jump, the tails of the noise go with the base.
+            both = marks[1 - i].jumps is not None and (i or marks[0].jumps is None)
+            moves = met if both else torch.zeros_like(met)
+            moves = moves if marks[i].jumps is not None else moves | (gap < near)
+            pair = torch.where(moves, y - at, own), torch.where(moves, at, y - own)
+            placed.append((*(pair[::-1] if i else pair), moves if i else ~moves))
+        ends = placed[1][0][[0, -1]]
+        x, e, fixed = (torch.cat(p) for p in zip(*placed, strict=True))
         order = x.argsort(dim=0, descending=True, stable=True)
-        x, e = x.gather(0, order), e.gather(0, order)
+        x, e, fixed = (m.gather(0, order) for m in (x, e, fixed))
         order = e.argsort(dim=0, stable=True)  # where values of e round to the same, x decides
-        x, e = x.gather(0, order), e.gather(0, order)
-        if any(jumps for _, jumps, _ in marks):  # a mark that meets one of these moves with it
-            met = (x[1:] == x[:-1]) & (e[1:] == e[:-1])
-            x, e = (torch.cat([torch.where(met, m[1:], m[:-1]), m[-1:]]) for m in (x, e))
+        x, e, fixed = (m.gather(0, order) for m in (x, e, fixed))
         by_x, by_e = -x.diff(dim=0), e.diff(dim=0)
         width = torch.where((x[1:] + x[:-1]).abs() < (e[1:] + e[:-1]).abs(), by_x, by_e)
         width = width.clamp_min(torch.finfo(y.dtype).tiny)
-        width = _moves_with(torch.where(narrow, by_x, by_e), width)
+        width = _moves_with(torch.where(fixed[1:] & fixed[:-1], by_x, by_e), width)
         u, w = _gauss_rule(y)
         nodes, log_w = [x[:-1] - by_x * u, e[:-1] + by_e * u], width.log() + w.log()
-        for i, (*_, bounds) in enumerate(marks):
-            for bound, k in bounds:
+        for i, of_one in enumerate(marks):
+            for bound, powers in of_one.bounds:
                 one, two = (z - bound for z in ((x[1:], x[:-1]), (e[1:], e[:-1]))[i])
-                wide, new, log_new = _graded(one, two, k, u, w)
+                wide, new, log_new = _graded(one, two, powers, u, w)
                 new = bound + new
                 nodes[i] = torch.where(wide, new, nodes[i])
                 nodes[1 - i] = torch.where(wide, y - new, nodes[1 - i])
                 log_w = torch.where(wide, log_new, log_w)
         return *(n.flatten(0, 1) for n in nodes), log_w.flatten(0, 1), ends
 
-    def _value(self, value: Tensor, moved: list[Tensor]) -> Tensor:
-        ref = _ref(self.noise)
-        y = as_like(value, ref)
+    def _value(self, value: Tensor, parts: _Parts) -> Tensor:
+        y = as_like(value, _ref(parts.laws[1]))
         y = y.squeeze(-1) if self.event_shape else y
-        for loc in moved:
+        for loc in parts.moved:
             y = y - loc
         return y.expand(torch.broadcast_shapes(y.shape, self.batch_shape))
 
@@ -1315,15 +1498,16 @@ class Convolved(Distribution):
             extra = (1,) * (value.dim() - e.dim() + 1)
             lp, inside = density(self.base, value - e.reshape(e.shape[:1] + extra + e.shape[1:]))
             return pooled(lp - math.log(self.n_samples), inside, 0)
-        (base, noise), moved = self._parts()
-        y = self._value(value, moved)
+        parts = self._parts(value)
+        (base, noise), y = parts.laws, self._value(value, parts)
         if type(base) is Poisson and type(noise) is Normal:
             x, e, log_w = _sum_between(_likely_counts(base.rate, noise.scale, y), y)
             lp, inside = self._base_density(base, x)
         else:
-            (lp, inside), _, e, log_w, _ = self._rule(base, [_marks_before(base), _marks(noise)], y)
+            (lp, inside), _, e, log_w, *_ = self._rule(base, parts.marks, y)
         lq, too = density(noise, e)
-        return pooled(lp + lq + log_w, _all(inside, too, 0), 0)
+        lp, inside = pooled(lp + lq + log_w, _all(inside, too, 0), 0)
+        return lp.to(_ref(self.noise)), inside
 
     @staticmethod
     def _base_density(base: Distribution, x: Tensor) -> Density:
@@ -1334,49 +1518,52 @@ class Convolved(Distribution):
     def log_prob(self, value: Tensor) -> Tensor:
         return log_density(self, value)
 
-    def _log_tail(self, value: Tensor, upper: bool, *parts: Any) -> Tensor:
-        return self._log_tails(value, *parts)[upper]
+    def _log_tail(self, value: Tensor, upper: bool, parts: _Parts | None = None) -> Tensor:
+        return self._log_tails(value, parts)[upper]
 
-    def _log_tails(
-        self, value: Tensor, parts: _Parts | None = None, marks: list[_Marks] | None = None
-    ) -> tuple[Tensor, Tensor]:
+    def _log_tails(self, value: Tensor, parts: _Parts | None = None) -> tuple[Tensor, Tensor]:
         """``log F(value)`` and ``log(1 - F(value))``."""
         if self.event_shape:
             raise NotImplementedError("cdf is defined for a scalar event only")
-        (base, noise), moved = parts = parts or self._parts()
-        marks = marks or [_marks_before(base), _marks(noise)]
+        parts = parts or self._parts(value)
         if len(blocks := self._blocks(value)) > 1:
-            each = (self._log_tails(value[b], parts, marks) for b in blocks)
-            below, above = zip(*each, strict=True)
+            below, above = zip(*(self._log_tails(value[b], parts) for b in blocks), strict=True)
             return torch.cat(below), torch.cat(above)
-        y = self._value(value, moved)
+        (base, noise), y = parts.laws, self._value(value, parts)
         far = y.isinf()
-        at_x, x, e, log_w, ends = self._rule(base, marks, torch.where(far, 0.0, y))
+        y_here = torch.where(far, 0.0, y)
+        at_x, x, e, log_w, ends, sign = self._rule(base, parts.marks, y_here)
+        law = base.base_dist if _is_image(base) else base
         mass = within(*at_x) + log_w
         below, above = (mass + _log_tail(noise, e, up) for up in (False, True))
+        below_low, below_high, above_low, above_high = _tails(law, ends[1], ends[0], (False, False))
 
-        def tail(up: bool) -> Tensor:
+        def tail(up: bool, own: Tensor, other: Tensor) -> Tensor:
             """The noise hardly moves the base beyond ``end`` to the other side of the value: all
             of it counts, less the little that is moved."""
-            end = ends[0 if up else 1]
-            near, stay, move = (x < end, above, below) if up else (x > end, below, above)
-            stay = [torch.where(near, stay, -math.inf), _log_tail(base, end, up).unsqueeze(0)]
+            end, stay, move = (ends[0], above, below) if up else (ends[1], below, above)
+            near = (x < end) == ((sign > 0) == up)
+            rest = _by_sign(sign, lambda: own, lambda: other)
+            stay = [torch.where(near, stay, -math.inf), rest.unsqueeze(0)]
             whole = log_sum(torch.cat(stay), 0)
             moved = move - whole.clamp_min(torch.finfo(whole.dtype).min)
-            return whole + torch.log1p(-torch.where(near, -math.inf, moved).exp().sum(0))
+            moved = torch.where(near, -math.inf, moved).exp().sum(0)
+            every = moved >= 1.0  # where the map reaches no value as far as that end
+            kept = torch.log1p(-torch.where(every, 0.0, moved))
+            return torch.where(every, -math.inf, whole + kept)
 
-        low, high = tail(False), tail(True)
+        low, high = tail(False, below_low, above_low), tail(True, above_high, below_high)
         total = torch.logaddexp(low, high)
         below = torch.where(far, torch.where(y > 0.0, 0.0, -math.inf), low - total)
-        return below, torch.where(far, torch.where(y < 0.0, 0.0, -math.inf), high - total)
+        above = torch.where(far, torch.where(y < 0.0, 0.0, -math.inf), high - total)
+        return below.to(_ref(self.noise)), above.to(_ref(self.noise))
 
     def cdf(self, value: Tensor) -> Tensor:
         return self._log_tail(value, upper=False).exp()
 
     def _tail_quantile(self, q: Tensor, upper: Tensor | None = None) -> Tensor:
-        parts = (base, noise), _ = self._parts()  # once for every step of the search
-        marks = [_marks_before(base), _marks(noise)]
-        return _solve(self, q, upper, lambda x, up: self._log_tail(x, up, parts, marks))
+        parts = self._parts()  # once for every step of the search
+        return _solve(self, q, upper, lambda x, up: self._log_tail(x, up, parts))
 
     def icdf(self, value: Tensor) -> Tensor:
         ref = _ref(self.base)
@@ -1395,11 +1582,8 @@ class Convolved(Distribution):
 # ``E|X + e - y| - E|X - X' + e - e'| / 2``: the noise is averaged exactly, and X is a few dozen
 # nodes, one set for each row instead of one for each value of a CDF.
 
-# What the double sum of |x - x'| over the nodes of a panel of length 1 misses of its integral, as
-# a quadratic form in their masses: the kernel has a corner where x = x'.
-_GAP = np.abs(_NODES[:, None] - _NODES)
-_CORNER = np.einsum("i,ia,ib->ab", _WEIGHTS, _UPTO / _WEIGHTS, 1.0 - _UPTO / _WEIGHTS)
-_CORNER = _CORNER + _CORNER.T - _GAP
+_GAP = np.abs(_NODES[:, None] - _NODES)  # between the nodes of a panel of length 1
+_MEAN_GAP = float(_WEIGHTS @ _GAP @ _WEIGHTS)
 
 
 def _mean_distance(x: Tensor, sigma: Tensor | float) -> Tensor:
@@ -1409,8 +1593,17 @@ def _mean_distance(x: Tensor, sigma: Tensor | float) -> Tensor:
     return x * torch.erf(z) + unit * _INV_SQRT_PI * torch.exp(-z.square())
 
 
+def _missed(x: Tensor, m: Tensor, step: Tensor) -> Tensor:
+    """What the double sum of ``|x - x'|`` over the nodes ``x [4, J, ...]`` of each panel, with
+    masses ``m`` and weights ``step``, misses of its integral: the kernel has a corner where
+    ``x = x'``. The integral is that of ``2 F (1 - F)``."""
+    upto = torch.einsum("ia,a...->i...", as_like(_UPTO / _WEIGHTS, m), m)
+    whole = 2.0 * (step * upto * (m.sum(0) - upto)).sum(0)
+    return whole - torch.einsum("a...,b...,ab...->...", m, m, (x.unsqueeze(1) - x).abs())
+
+
 def _corner(h: Tensor, sigma: Tensor) -> Tensor:
-    """The share of :data:`_CORNER` that is left for a panel of length ``h`` where noise with
+    """The share of :func:`_missed` that is left for a panel of length ``h`` where noise with
     standard deviation ``sigma`` rounds the corner, from that of a constant density."""
     eta = (0.5 * h / sigma).clamp(0.7, 1e4)
     weights = as_like(np.outer(_WEIGHTS, _WEIGHTS), h)
@@ -1419,7 +1612,7 @@ def _corner(h: Tensor, sigma: Tensor) -> Tensor:
     square, curve = eta.square(), torch.exp(-eta.square())
     integral = (square + 1.5) * eta * torch.erf(eta)
     integral = integral + ((square + 1.0) * curve - 1.0) * _INV_SQRT_PI
-    share = (integral / (3.0 * square) - double) / (eta * float(_WEIGHTS @ _CORNER @ _WEIGHTS))
+    share = (integral / (3.0 * square) - double) / (eta * (1.0 / 3.0 - _MEAN_GAP))
     return torch.where(0.5 * h > 0.7 * sigma, share, 0.0)
 
 
@@ -1434,54 +1627,70 @@ def _noisy_nodes(d: Any, y: Tensor) -> tuple[Tensor, ...]:
         x, ends = zero.unsqueeze(0), zero.expand(2, *zero.shape)
         first = _mean_distance(y - d.loc, d.scale)
         return first, x, torch.ones_like(x), d.loc, d.scale, zero, ends, zero, zero
-    (base, noise), moved = d._parts(knots=32)  # the score hardly needs the others
+    parts = d._parts(y, knots=32)  # the score hardly needs the others
+    (base, noise), (marks, of_noise) = parts.laws, parts.marks
     if type(noise) is not Normal:
-        base, noise = noise, base
-    sigma, marks, counted = noise.scale, [_marks_before(base), _marks(noise)], type(base) in _COUNTS
-    image = _is_image(base)  # whose nodes t are values of the law before the map
-    law = base.base_dist if image else base
-    t = marks[0][0].sort(0).values
-    t = t.reshape(t.shape[:1] + (1,) * (3 - t.dim()) + t.shape[1:]).expand(-1, *d.batch_shape)
-    at = _push(base, t) if image else t
-    ends, centre = at[[0, -1]], at[len(at) // 2]
-    log_tail = [_log_tail(law, t[:2], False), _log_tail(law, t[[-1, -2]], True)]
-    tail, reach = torch.stack([v[0] for v in log_tail]).exp(), (ends - centre).abs()
+        base, noise, marks, of_noise = noise, base, of_noise, marks
+    counted, image = type(base) in _COUNTS, _is_image(base)
+    law = base.base_dist if image else base  # an image has nodes t of the law before the map
+    marks, sigma = _marks(law) if image else marks, noise.scale
+    centre = marks.middle.expand(d.batch_shape)
+    t = _for_values(marks.at.sort(0).values, centre)
+    at, centre = (_push(base, v) if image else v for v in (t, centre))
     with torch.no_grad():  # for a tail that is a power of the distance
-        power = torch.stack([v[1] - v[0] for v in log_tail])
-        power = power / (reach / (at[[1, -2]] - centre).abs()).log()
-        power = torch.where(tail > 0, power, math.inf)
+        reach = (at[[0, -1]] - centre).abs()
+        last, inner = _log_tail(law, t[:2], False), _log_tail(law, t[[-1, -2]], True)
+        last, inner = torch.stack([last, inner], 1)
+        power = (inner - last) / (reach / (at[[1, -2]] - centre).abs()).log()
+        power = torch.where(last > -math.inf, power, math.inf)
         length = torch.where(power >= 0.8, reach / (2.0 * power - 1.0), 0.0)
+        near = [(at - at[i]).abs() < 1e-5 * reach[i].minimum(sigma) for i in (0, -1)]
+    if image:
+        t = _merged(_placed(_marks_by_share(base, t), t), t)
+        at = _push(base, t)
+        near = [(at - at[i]).abs() < 1e-5 * reach[i].minimum(sigma) for i in (0, -1)]
+    if bool((near[0][1] | near[1][-2]).any()):
+        # The density may be infinite at an end: what lies this close to it is as good as there.
+        t = torch.where(near[0], torch.where(near[0], t, t[0]).amax(0), t)
+        t = torch.where(near[1], torch.where(near[1], t, t[-1]).amin(0), t)
+        at = _push(base, t) if image else t
+    ends = at[[0, -1]]
+    tail = torch.stack([_log_tail(law, t[0], False), _log_tail(law, t[-1], True)]).exp()
 
-    def masses(at_x: Density, x: Tensor, log_w: Tensor) -> tuple[Tensor, Tensor]:
+    def masses(at_x: Density, log_w: Tensor) -> tuple[Tensor, Tensor]:
         m = (within(*at_x) + log_w).exp()
-        if not image:  # whose nodes all lie between the marks
-            m = m * ((x > ends[0]) & (x < ends[1]))
         total = m.sum(0) + tail.sum(0)
         return torch.cat([tail, m]) / total, (total - 1.0).abs()
 
-    z = d._value(y, moved)
-    at_x, x, e, log_w, _ = d._rule(base, marks, z)
-    m, error = masses(at_x, x, log_w)
+    z = d._value(y, parts)
+    at_x, x, e, log_w, *_ = d._rule(base, [marks._replace(at=t), of_noise], z)
+    m, error = masses(at_x, torch.where((x > t[0]) & (x < t[-1]), log_w, -math.inf))
     first = (m * _mean_distance(torch.cat([z - ends, e]), sigma)).sum(0)
     if counted:
         x, _, log_w = _sum_between(t, centre)
     else:
-        (u, w), h = _gauss_rule(centre), t.diff(dim=0)
-        least = h.clamp_min(torch.finfo(h.dtype).tiny).log()
-        x, log_w = (t[:-1] + h * u).flatten(0, 1), (least + w.log()).flatten(0, 1)
-    at_x, h = d._base_density(law, x), at.diff(dim=0).abs()
-    x = _push(base, x) if image else x
-    m, too = masses(at_x, x, log_w)
-    panel, corner = m[2:].unflatten(0, (4, -1)), as_like(_CORNER, t)
-    missed = torch.einsum("apnk,bpnk,ab,pnk->nk", panel, panel, corner, h * _corner(h, sigma))
+        x, log_w = _between(t, marks.bounds, centre, marks.middle if image else None)
+    at_x, step = d._base_density(law, x), log_w.exp()
+    for f in base.transforms if image else ():
+        before, x = x, f(x)
+        step = step * f.log_abs_det_jacobian(before, x).exp()
+    m, too = masses(at_x, log_w)
+    panel, nodes, step = (v.unflatten(0, (4, -1)) for v in (m[2:], x, step))
+    (u, w), h = _gauss_rule(centre), at.diff(dim=0).abs()
+    share = _corner(h, sigma)
+    if counted:  # nothing for four counts, which have all pairs, and for many as for an integral
+        few = h.clamp_min(4.0).pow(-2)
+        share = share * (1.0 - 16.0 * few) * (1.0 - 2.6 * few)
+        panel = panel * torch.where(h > 4.0, h * w / step, 0.0)
+        nodes, step = h * u, h * w
+    missed = (_missed(nodes, panel, step) * share).sum(0)
     with torch.no_grad():
         lost = (error > 2e-4) | (too > 2e-4) | (counted & (sigma < 0.5))
         lost = lost | ~(power >= 0.8).all(0)
-        for _, k in marks[0][2]:  # an infinite density at a bound
-            lost = lost | (k < 1.0)
         far = ((z - centre).abs() + 4.0 * sigma - reach).clamp_min(0.0)
-        error = (tail * far).sum(0)
-    x, loc = torch.cat([ends, x.to(t)]), torch.stack(torch.broadcast_tensors(z, *moved)[1:]).sum(0)
+        error = (last.exp() * far).sum(0)
+    x = torch.cat([ends, x.to(t)])
+    loc = torch.stack(torch.broadcast_tensors(z, *parts.moved)[1:]).sum(0)
     return first, x, m, loc, sigma, missed, tail * length.sqrt(), error, lost.to(t)
 
 
@@ -1504,7 +1713,9 @@ def _noisy_score(laws: list[Any], weights: Tensor, y: Tensor) -> tuple[Tensor, T
         pairs = m[i:] * m[i] * distance
         second = second + 2.0 * pairs.sum(0) - pairs[0]
     score = first - 0.5 * second + beyond.square().sum(0)
-    return score, (error > 5e-3 * score) | (lost > 1e-4)
+    # Where the score is a small rest of two large means, it has lost too many digits as well.
+    lost = (error > 5e-3 * score) | (score < 2e-3 * first) | (lost > 1e-4)
+    return score.to(y), lost
 
 
 @closed_form(Convolved)
@@ -1926,8 +2137,18 @@ def _log_interval_mass(
         log_ratio = torch.where(log_a == -math.inf, -1.0, log_b - log_a)
         return log_a + _log1mexp(log_ratio.clamp(max=-torch.finfo(log_a.dtype).eps))
 
-    left, right = difference(below_hi, below_lo), difference(above_lo, above_hi)
-    return torch.where(below_hi < above_lo, left, right)
+    lower = below_hi < above_lo
+    out = torch.where(lower, difference(below_hi, below_lo), difference(above_lo, above_hi))
+    if traced() or low is None or high is None or jumps(d):
+        return out
+    # The difference of two almost equal values has no digits left: the density times the width.
+    ratio = torch.where(lower, below_lo - below_hi, above_hi - above_lo)
+    short = (ratio > -(torch.finfo(out.dtype).eps ** 0.5)) & (high > low)
+    if not bool(short.any()):
+        return out
+    width = torch.where(short, high - low, 1.0)
+    log_p = within(*density(d, torch.where(short, low, 0.0) + 0.5 * width))
+    return torch.where(short, log_p + width.log(), out)
 
 
 class Truncated(Integrated, _Bounded):

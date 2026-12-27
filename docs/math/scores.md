@@ -289,12 +289,13 @@ $$
 $$
 
 Both expectations are sums over the nodes of [(E2)](noise.md#eq-quadrature), a few dozen for each
-row. Where two nodes lie between the same two marks, the second gets back what the sum misses
-at the corner of \(|x - x'|\). A mixture of such sums, or of these and Gaussians, takes its
-pairs across the components, each with its own \(\sigma\). In our tests the relative error is
-below \(5 \cdot 10^{-4}\). Rows for which it may be larger go to the integral of the CDF: much
-probability beyond the last node, a density that is infinite at a bound, or counts with
-\(\sigma < 0.5\). The map of a calibrated prediction keeps 32 knots here: with a hundred, from
+row. If \(X\) is the image of another variable under a map, they are nodes of that variable: of
+the normal one for a log-normal. Where two nodes lie between the same two marks, the second gets
+back what the sum misses at the corner of \(|x - x'|\). A mixture of such sums, or of these and
+Gaussians, takes its pairs across the components, each with its own \(\sigma\). In our tests the
+relative error is below \(10^{-3}\), and below \(10^{-4}\) for most families. Rows for which it
+may be larger go to the integral of the CDF: much probability beyond the last node, a map with a
+pole, as \(1 / x\), or counts with \(\sigma < 0.5\). The map of a calibrated prediction keeps 32 knots here: with a hundred, from
 40,000 targets, a row may then be 0.5% off, and the mean of many rows 0.03%.
 
 ## References
