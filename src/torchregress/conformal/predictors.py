@@ -613,7 +613,8 @@ class CQR(_IntervalPredictor):
 
     def _band(self, pred: Prediction) -> tuple[Tensor, Tensor, Tensor | float]:
         lower, upper = _central(cast(Distribution, pred), self.alpha)
-        return lower, upper, upper - lower if self.normalize else 1.0
+        # not -0.0, which has infinite scores of the wrong sign
+        return lower, upper, (upper - lower).abs() if self.normalize else 1.0
 
     def _score(self, pred: Prediction, y: Tensor) -> tuple[Tensor, Tensor]:
         lower, upper, width = self._band(pred)
@@ -639,6 +640,10 @@ class DistributionalConformal(_IntervalPredictor):
     the right coverage at each input, not only on average. Where :math:`F_j` jumps, as for counts,
     limits and equal quantiles, the score is the smallest :math:`q` whose interval holds the
     target.
+
+    No level widens a prediction that is one point, such as quantiles that are all equal. If more
+    than :math:`\alpha` of the targets miss such predictions, no bounded sets cover enough, and a
+    warning or an error says so; :class:`CQR` widens every interval by the same amount instead.
 
     With several targets the intervals of a row together cover its whole vector, each in its own
     units: :math:`\hat q_j = \lambda c_j`, where :math:`c_j` is the conformal quantile of
@@ -688,7 +693,7 @@ class DistributionalConformal(_IntervalPredictor):
 
     def _score(self, pred: Prediction, y: Tensor) -> tuple[Tensor, Tensor]:
         base = self._univariate(pred)
-        below, upto = _score_ends(base, y.to(_reference_tensor(base).dtype), wide=True)
+        below, upto = _score_ends(base, y.to(_reference_tensor(base).dtype))
         score = torch.maximum(below, -upto).clamp_min(0.0)  # infinite outside the support
         return score, score
 
@@ -698,13 +703,12 @@ class DistributionalConformal(_IntervalPredictor):
         beyond = q + 128 * torch.finfo(q.dtype).eps * (1 + q)  # outward, as in _outputs.pin
         lower, upper = (_from_normal_scores(base, z) for z in (-beyond, beyond))
         lower, upper = lower - _out.rounding(lower), upper + _out.rounding(upper)
-        # Values outside the interval must score more than q. Where the bound does not, and the CDF
-        # does not jump there, the tail is too thin for a number: all values beyond the bound score
-        # the same, and the set holds them.
-        (a, b), (c, d) = (_score_ends(base, end, wide=True) for end in (lower, upper))
+        # Values outside the interval must score more than q. Where the bound does not, the tail is
+        # too thin for a number: all values beyond the bound score the same, and the set holds them.
+        below, upto = _score_ends(base, lower)[0], _score_ends(base, upper)[1]
         return (
-            torch.where((a < -q) | (a < b), lower, -math.inf),
-            torch.where((d > q) | (c < d), upper, math.inf),
+            torch.where(below < -q, lower, -math.inf),
+            torch.where(upto > q, upper, math.inf),
         )
 
 

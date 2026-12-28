@@ -169,10 +169,10 @@ class VarianceTemperatureScaler(_Saved):
         refuse_missing(who, "pred", mean, seen)
         residual = to_f64((y - mean).detach()[seen])
         v = to_f64(var.detach().expand(shape)[seen])
-        if len(residual) < 2 or not bool(torch.isfinite(residual).all()):
-            raise ValueError(f"{who} needs at least two targets, all finite; mask missing ones")
         if not bool((torch.isfinite(v) & (v > 0)).all()):
             raise ValueError(f"{who}: every predictive variance must be positive and finite")
+        if len(residual) < 2 or not bool(torch.isfinite(residual).all()):
+            raise ValueError(f"{who} needs at least two targets, all finite; mask missing ones")
 
         def per_target(value: ArrayLike, name: str) -> Tensor:
             t = to_tensor(value, device=device)

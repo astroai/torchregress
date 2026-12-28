@@ -38,7 +38,10 @@ version in `pyproject.toml`. The maintainer releases `0.7.0` from `astroai/torch
 In `0.7.0`, after the last candidate: `EstimatingEquationPPI` where a coefficient fits its gold
 rows exactly, such as a category with one labelled row. The standard errors of all coefficients
 were zero, or the estimate stayed at its start; the equations are now solved without a division
-by a variance of zero. The CI can run the tests on Apple silicon.
+by a variance of zero. `DistributionalConformal` covered too few targets (78 to 87% for 90%) if
+most rows had quantiles that are all equal and 15 to 30% of those were wrong, or if many counts lay
+far beyond their rates. Joint regions of counts had boxes and volumes that were too small. The CI
+can run the tests on Apple silicon.
 
 In `0.7.0rc4`: the gradient of a CRPS, a mean or a spread that has no formula. It was wrong, or
 zero, where a density is infinite at a limit, for a narrow component, for a target beyond a

@@ -111,7 +111,8 @@ def _own_tail(d: Any, x: Tensor, upper: bool = False, log: bool = False) -> Tens
     if is_a(d, Gamma):  # a Chi2 too
         return _reg_inc_gamma(d.concentration, d.rate * x, upper, log, shape_gradient=True)
     if type(d) is Poisson:
-        return _reg_inc_gamma(x + 1.0, d.rate, not upper, log)
+        tail = _reg_inc_gamma(x + 1.0, d.rate, not upper, log)
+        return torch.where(d.rate == 0, -math.inf, tail) if log and upper else tail
     if type(d) is Beta:
         return _reg_inc_beta(d.concentration1, d.concentration0, x, 1.0 - x, upper, log)
     if type(d) in (NegativeBinomial, Binomial):

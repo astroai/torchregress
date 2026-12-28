@@ -32,9 +32,11 @@ from .._rows import check_fresh, mark, not_fitted, records_fit, row_keys
 from ..conformal import _outputs as _out
 from ..conformal._thresholds import Calibration, rank
 from ..distributions._special import _observed_terms
-from ..distributions._support import is_a
+from ..distributions._support import atoms, is_a, is_discrete, massive, nearest
+from ..distributions.operators import Mixture
 from ..distributions.pytree import _draw, tree_map
 from ..utils.numerics import (
+    as_float,
     as_like,
     full_precision,
     safe_cholesky,
@@ -46,9 +48,11 @@ from ..utils.validation import alpha_levels, refuse_missing
 from ._common import sample_shape_of
 from .predictive import (
     AffineJoint,
+    DistributionJoint,
     GaussianJoint,
     JointPredictive,
     MixtureJoint,
+    SampleJoint,
     as_joint,
     kernel_centres,
     rescale,
@@ -804,8 +808,16 @@ class _SpreadLatent(JointPredictive):
         return self.base.log_prob(value) + log_ratio.logsumexp(-1) - math.log(len(widths))
 
 
+def _law(joint: JointPredictive) -> Distribution:
+    """The distribution in ``joint``, which knows where it has point masses."""
+    if isinstance(joint, MixtureJoint):
+        return Mixture([_law(c) for c in joint._joints], joint.logits)
+    return joint.distribution if isinstance(joint, DistributionJoint) else joint
+
+
 def _spread(law: JointPredictive) -> JointPredictive:
-    """A density that covers ``law`` and what lies far outside it, to propose points from."""
+    """A density that covers ``law`` and what lies far outside it, to propose points from. That
+    of counts covers the unit cells around them."""
     if isinstance(law, AffineJoint):
         return rescale(_spread(law.base), law.loc, law.scale)
     if isinstance(law, MixtureJoint):
@@ -817,6 +829,9 @@ def _spread(law: JointPredictive) -> JointPredictive:
         each, logits = dist.component_distribution, cast(Tensor, dist.mixture_distribution.logits)
         parts = [tree_map(lambda t, i=i: t[:, i], each) for i in range(each.batch_shape[1])]
         return MixtureJoint([_spread(as_joint(c)) for c in parts], logits)
+    if is_discrete(_law(law)):
+        draws = as_float(law.sample((256,)))
+        law = SampleJoint(draws + torch.rand_like(draws) - 0.5)
     first = law if law.has_density else smoothed(law)
     return MixtureJoint([first, *(smoothed(law, 64, c) for c in _WIDTHS[1:])])
 
@@ -1001,7 +1016,8 @@ class JointRegion:
         one, and otherwise wider normal kernels around 64 draws (Owen and Zhou 2000).
 
         ``+inf`` for an infinite threshold; ``-inf`` (standard error ``nan``) when no draw
-        falls inside.
+        falls inside.  The volume of counts or classes is the number of points in the region.
+        A single value that has a probability, such as the limit of censored targets, has none.
 
         Args:
             n_samples: Number of draws :math:`K` per row, where there is no closed form.
@@ -1019,9 +1035,19 @@ class JointRegion:
         return self._squeeze(est, -1), self._squeeze(se, -1)
 
     def _importance_log_volume(self, n_samples: int) -> tuple[Tensor, Tensor]:
+        law = _law(self.predictive)
+        whole, masses = is_discrete(law), atoms(law)
         with torch.no_grad():
-            law = _spread(self.predictive)
-            log_q, inside = _draw(law, n_samples, lambda y: (law.log_prob(y), self._inside(y)))
+            # Counts in other units, as 0.1 times a count, have cells of no known size.
+            q = self.predictive if masses > 1 and not whole else _spread(self.predictive)
+
+            def each(y: Tensor) -> tuple[Tensor, Tensor]:
+                inside = self._inside(y.round() if whole else y)
+                if masses == 1:  # the limit of censored targets has no length
+                    inside = inside & ~massive(law, y).any(-1, keepdim=True)
+                return q.log_prob(y), inside
+
+            log_q, inside = _draw(q, n_samples, each)
             inside = inside & torch.isfinite(log_q).unsqueeze(-1)  # [K, n, L]
         neg = (-log_q).unsqueeze(-1).expand_as(inside)
         terms = torch.where(inside, neg, torch.full_like(neg, -math.inf))
@@ -1033,7 +1059,9 @@ class JointRegion:
     def _propose(self, n_draws: int, level: int) -> tuple[Tensor, Tensor]:
         """One rejection round: candidate draws ``[B, n, d]`` and which are kept ``[B, n]``."""
         with torch.no_grad():
-            return _draw(self.predictive, n_draws, lambda y: (y, self._inside(y)[..., level]))
+            return _draw(
+                self.predictive, n_draws, lambda y: (as_float(y), self._inside(y)[..., level])
+            )
 
     def sample(
         self,
@@ -1099,32 +1127,42 @@ class JointRegion:
 
         The outermost of ``draws [S, n, d]`` moves on in rounds of 32 trial points: by the
         difference of two draws, as in differential evolution (Storn and Price 1997), or
-        toward the pole of the ellipsoid with the covariance of the draws.
+        toward the pole of the ellipsoid with the covariance of the draws. The search ends ten
+        rounds after the last one that moved a row by a fifth of its distance.
         """
         s, n, d = draws.shape
         rows, half = torch.arange(n, device=draws.device), 16
+        law = _law(self.predictive)
+        masses = atoms(law)
         centre = draws.mean(0)
         away = draws - centre
         ends = []
         for j in range(d):
             slope = (away * away[..., j : j + 1]).mean(0)  # of all targets on target j
             slope = slope / slope[:, j : j + 1].clamp_min(torch.finfo(slope.dtype).tiny)
+            slope[:, j] = 1.0  # also where all draws are equal
             end = draws[(sign * draws[..., j]).argmax(0), rows]
-            size = torch.ones_like(end[:, 0])
-            for _ in range(10):
+            size, left = torch.ones_like(end[:, 0]), 10
+            for _ in range(100):
                 one, other = torch.randint(s, (2, half, n), device=draws.device)
                 step = draws[one, rows] - draws[other, rows]
                 step = step * (sign * step[..., j : j + 1]).sign()
                 u, v, w = torch.rand(3, half, n, 1, dtype=draws.dtype, device=draws.device)
-                far = (end[:, j : j + 1] - centre[:, j : j + 1]) * (1.0 + 0.5 * u.square())
+                gone = end[:, j : j + 1] - centre[:, j : j + 1]
+                far = gone * (1.0 + 0.5 * u.square())
+                far = far + sign if masses > 1 else far  # the next count
                 w[: half // 2] = 1.0
                 toward = w * (centre + far * slope - end)
                 trial = end + torch.cat([size.unsqueeze(-1) * v * step, toward])
+                trial = nearest(law, trial) + 0.0 if masses else trial  # and not -0.0
                 inside = self._inside(trial)[..., level]
                 best, i = torch.where(inside, sign * trial[..., j], -math.inf).max(0)
-                better = best > sign * end[:, j]
-                end = torch.where(better.unsqueeze(-1), trial[i, rows], end)
+                gain = best - sign * end[:, j]
+                end = torch.where(gain.unsqueeze(-1) > 0, trial[i, rows], end)
                 size = size * torch.where(inside[:half].float().mean(0) > 0.2, 1.3, 0.7)
+                left = 10 if bool((gain > 0.2 * gone[:, 0].abs()).any()) else left - 1
+                if not left:
+                    break
             ends.append(end[:, j])
         return torch.stack(ends, dim=-1)
 
@@ -1133,10 +1171,11 @@ class JointRegion:
 
         Exact for the box and the ellipsoid.  Otherwise a search inside the region, for each
         target and side, from the outermost of ``n_samples`` draws (:meth:`sample`) outward in
-        ten rounds of 32 trial points.  For a prediction given as draws, it also starts from
-        these.  The box is never too large.  It is 0.3% too small for an ellipsoid in five
-        dimensions, and 1.3% in 16.  The search has a random stream of its own, so a region
-        always gets the same box.  ``-inf``/``+inf`` for an infinite threshold.
+        rounds of 32 trial points, ten or more.  For a prediction given as draws, it also starts
+        from these.  The box is never too large.  It is 0.3% too small for an ellipsoid in five
+        dimensions, and 1.2% in 16; for counts, 0.5% in five and 3% in 12.  The search has a
+        random stream of its own, so a region always gets the same box.  ``-inf``/``+inf`` for
+        an infinite threshold.
 
         Args:
             n_samples: Draws per row from which the search starts.

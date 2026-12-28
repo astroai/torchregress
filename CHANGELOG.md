@@ -562,7 +562,8 @@ Repeat the run if you used one of these in 0.5.0.
   targets with 256 draws. They now work in blocks, within 0.1 GB.
 - The volume of a joint region was too small where the prediction is too narrow and has no latent map, as for mixtures:
   with half the right width, by a factor of 1.2 to 1.8 per target. The bounding box of a region without a closed form
-  was too small too: by 11% per target for five targets and by 35% for 16. The errors are now about 3% and 1%.
+  was too small too: by 11% per target for five targets and by 35% for 16, and by 40% for five counts that vary five
+  times as much as predicted. The errors are now about 3% and 1%.
 - `sample_cfm` took Euler steps, so that its draws were too narrow: by 4% for a standard normal, and by a third for a
   density a thirtieth as wide. Midpoint steps bring the error below 0.4%, at the same cost.
 - With strongly correlated targets, marginals, conditional predictions and densities of rows with missing targets lost

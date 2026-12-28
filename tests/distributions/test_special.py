@@ -34,14 +34,16 @@ def test_incomplete_beta_matches_scipy(a, b) -> None:
     x = mean + std * np.linspace(-9.0, 9.0, 61)
     x = np.concatenate([[0.0, 1e-9, 0.5, 1.0 - 1e-9, 1.0], x[(x > 0.0) & (x < 1.0)]])
     args = [torch.as_tensor(v, dtype=F64, device=DEVICE) for v in (a, b, x, 1.0 - x)]
+    # Against 40 digits, scipy's own error is up to 1.4e-9 (a = 30, b = 1e8). Where its long double
+    # has 64 bits, as on Apple silicon, it grows like a + b.
+    tol = 5e-9 + 2e-16 * (a + b)
     for upper, exact in ((False, special.betainc), (True, special.betaincc)):
         want = torch.from_numpy(exact(a, b, x))
         got = _special._reg_inc_beta(*args, upper=upper).cpu()
-        # scipy's own error is up to 1.4e-9 here (a = 30, b = 1e8), against 40 digits
-        torch.testing.assert_close(got, want, rtol=5e-9, atol=1e-290)
+        torch.testing.assert_close(got, want, rtol=tol, atol=1e-290)
         log = _special._reg_inc_beta(*args, upper=upper, log=True).cpu()
         seen = want > 1e-290
-        torch.testing.assert_close(log[seen], want[seen].log(), rtol=5e-9, atol=5e-9)
+        torch.testing.assert_close(log[seen], want[seen].log(), rtol=tol, atol=tol)
 
 
 def test_incomplete_beta_at_the_ends() -> None:

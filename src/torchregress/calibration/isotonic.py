@@ -80,6 +80,9 @@ class IsotonicMeanCalibrator(_Saved):
         y = target_like(y, point.shape, point.device, who)
         refuse_missing(who, "pred", point)
         refuse_missing(who, "y", y)
+        if bool(point.isinf().any()):  # as of the exponential of a Student-t
+            some = f"{int(point.isinf().sum())} of {point.numel()}"
+            raise ValueError(f"{who}: {some} predictive means are infinite; use PITCalibrator")
         x, inverse, counts = np.unique(_numpy(point), return_inverse=True, return_counts=True)
         mean = np.bincount(inverse, weights=_numpy(y)) / counts  # equal predictions share a step
         step = isotonic_regression(mean, weights=counts)
