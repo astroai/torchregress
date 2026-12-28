@@ -7,11 +7,11 @@ compact_tables: true
 
 Label and covariate shift, drifting streams, causal effects, double ML and prediction-powered inference, against EconML, DoubleML, ppi_py, abstention, puncc and river.
 
-!!! info "Run of 2026-12-25 with torchregress 0.7.0rc1+`40e5fe7`"
-    Seeds 0, 1, 2, 60 epochs; `sbi`, `tabular` on cpu.
+!!! info "Run of 2026-12-25 to 2026-12-27 with torchregress 0.7.0rc4+`031fa81`"
+    Seeds 0, 1, 2, 60 epochs; `fm`, `image`, `tabular_big` on cuda; `sbi`, `tabular` on cpu.
     Method names are labels of the benchmark, not names of the API.
-    This is the CPU part of the run. The suites that need a GPU have not run with this version yet.
-    Each suite ran on the last commit that moves its numbers, 746f1c6 to c081257.
+    Each suite ran on the last commit that moves its numbers, 746f1c6 to d4fa454, whose library code is that of 031fa81 (0.7.0rc4).
+    The suites on images and most foundation models ran on an NVIDIA L4, up to three jobs at a time, so their times are upper limits. The rows of the spline copula and of `DINOv2+JointRegressor_Flow` ran alone on an H100. TabPFN outside of `fm_uq_scenarios` ran on CPUs.
     scikit-learn is held at 1.9.1, because EconML 0.17.1 does not work with 1.10.
 
 ## Label shift
@@ -22,31 +22,31 @@ Label and covariate shift, drifting streams, causal effects, double ML and predi
 
     | Method | Library | RMSE ↓ | NLL ↓ | CRPS ↓ | RatioRMSE ↓ | RiskError ↓ | CP_Coverage | CP_Width | train_s |
     | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `ExactRatio` | torchregress | **0.7105 ± 0.0253** | **1.2303 ± 0.0461** | **0.3630 ± 0.0089** | **0.0134 ± 0.0000** | **0.0813 ± 0.0023** | 0.8851 ± 0.0214 | 1.9899 ± 0.1467 | 6.970e-05 |
-    | `LabelShift` | torchregress | 0.7143 ± 0.0253 | 1.2379 ± 0.0402 | 0.3651 ± 0.0079 | 0.0801 ± 0.0089 | 0.0842 ± 0.0033 | 0.8851 ± 0.0214 | 1.9901 ± 0.1469 | 9.445e-05 |
-    | `Uncorrected` | torchregress | 0.7418 ± 0.0216 | 1.2655 ± 0.0388 | 0.3716 ± 0.0062 | 0.5539 ± 0.0000 | 0.2355 ± 0.0017 | 0.8727 ± 0.0144 | 1.9054 ± 0.1148 | 3.0073 |
-    | `abstention_BBSE` | abstention | 0.7149 ± 0.0246 | 1.2563 ± 0.0413 | 0.3660 ± 0.0079 | 0.2258 ± 0.0151 | 0.0963 ± 0.0076 | 0.8842 ± 0.0220 | 1.9893 ± 0.1468 | 6.989e-05 |
-    | `abstention_EM` | abstention | 0.7145 ± 0.0245 | 1.2534 ± 0.0423 | 0.3656 ± 0.0081 | 0.2160 ± 0.0130 | 0.0995 ± 0.0080 | 0.8842 ± 0.0220 | 1.9893 ± 0.1468 | 7.790e-05 |
+    | `ExactRatio` | torchregress | **0.7105 ± 0.0253** | **1.2303 ± 0.0461** | **0.3630 ± 0.0089** | **0.0134 ± 0.0000** | **0.0813 ± 0.0023** | 0.8851 ± 0.0214 | 1.9899 ± 0.1467 | 9.526e-05 |
+    | `LabelShift` | torchregress | 0.7149 ± 0.0255 | 1.2392 ± 0.0423 | 0.3655 ± 0.0082 | 0.0859 ± 0.0049 | 0.0854 ± 0.0044 | 0.8851 ± 0.0214 | 1.9901 ± 0.1469 | 9.323e-05 |
+    | `Uncorrected` | torchregress | 0.7418 ± 0.0216 | 1.2655 ± 0.0388 | 0.3716 ± 0.0062 | 0.5539 ± 0.0000 | 0.2355 ± 0.0017 | 0.8727 ± 0.0144 | 1.9054 ± 0.1148 | 3.5587 |
+    | `abstention_BBSE` | abstention | 0.7149 ± 0.0246 | 1.2563 ± 0.0413 | 0.3660 ± 0.0079 | 0.2258 ± 0.0151 | 0.0963 ± 0.0076 | 0.8842 ± 0.0220 | 1.9893 ± 0.1468 | 8.275e-05 |
+    | `abstention_EM` | abstention | 0.7145 ± 0.0245 | 1.2534 ± 0.0423 | 0.3656 ± 0.0081 | 0.2160 ± 0.0130 | 0.0995 ± 0.0080 | 0.8842 ± 0.0220 | 1.9893 ± 0.1468 | 8.070e-05 |
 
 === "diabetes"
 
     | Method | Library | RMSE ↓ | NLL ↓ | CRPS ↓ | RatioRMSE ↓ | RiskError ↓ | CP_Coverage | CP_Width | train_s |
     | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `ExactRatio` | torchregress | **52.5030 ± 0.5667** | **5.4846 ± 0.0521** | **30.5141 ± 0.6347** | **0.0153 ± 0.0000** | 0.1446 ± 0.0680 | 0.9799 ± 0.0157 | 259.6 ± 33.5 | 1.004e-04 |
-    | `LabelShift` | torchregress | 54.4805 ± 1.6128 | 5.5011 ± 0.0541 | 31.1204 ± 1.1398 | 1.1262 ± 0.5390 | 0.5241 ± 0.0862 | 0.9975 ± 0.0043 | 346.0 ± 30.9 (n=2) (1 non-finite) | 8.598e-05 |
-    | `Uncorrected` | torchregress | 55.7602 ± 1.1851 | 5.5761 ± 0.0442 | 32.5835 ± 0.6142 | 0.5630 ± 0.0000 | **0.0295 ± 0.0263** | 0.8847 ± 0.0189 | 185.9 ± 7.2 | 1.4693 |
-    | `abstention_BBSE` | abstention | 53.1820 ± 0.6359 | 11.6115 ± 1.1906 | 32.4913 ± 0.8920 | 1.2401 ± 0.2372 | 0.2592 ± 0.0419 | 0.9774 ± 0.0150 | 255.2 ± 26.5 | 8.209e-05 |
-    | `abstention_EM` | abstention | 52.6663 ± 0.9519 | 6.0796 ± 0.8094 | 31.4045 ± 0.7542 | 0.5763 ± 0.1193 | 0.2276 ± 0.0409 | 0.9850 ± 0.0075 | 273.2 ± 10.1 | 7.627e-05 |
+    | `ExactRatio` | torchregress | **52.5030 ± 0.5667** | 5.4846 ± 0.0521 | 30.5141 ± 0.6347 | **0.0153 ± 0.0000** | 0.1446 ± 0.0680 | 0.9799 ± 0.0157 | 259.6 ± 33.5 | 7.451e-05 |
+    | `LabelShift` | torchregress | 52.8702 ± 0.8419 | **5.4766 ± 0.0502** | **30.3875 ± 0.7379** | 0.4217 ± 0.1853 | 0.2977 ± 0.0395 | 0.9900 ± 0.0115 | 286.4 ± 30.1 | 7.117e-05 |
+    | `Uncorrected` | torchregress | 55.7602 ± 1.1851 | 5.5761 ± 0.0442 | 32.5835 ± 0.6142 | 0.5630 ± 0.0000 | **0.0295 ± 0.0263** | 0.8847 ± 0.0189 | 185.9 ± 7.2 | 1.3301 |
+    | `abstention_BBSE` | abstention | 53.1820 ± 0.6359 | 11.6115 ± 1.1906 | 32.4912 ± 0.8921 | 1.2401 ± 0.2372 | 0.2592 ± 0.0419 | 0.9774 ± 0.0150 | 255.2 ± 26.5 | 7.405e-05 |
+    | `abstention_EM` | abstention | 52.6663 ± 0.9519 | 6.0796 ± 0.8094 | 31.4043 ± 0.7542 | 0.5763 ± 0.1193 | 0.2276 ± 0.0409 | 0.9850 ± 0.0075 | 273.2 ± 10.1 | 6.881e-05 |
 
 === "folktables_income"
 
     | Method | Library | RMSE ↓ | NLL ↓ | CRPS ↓ | RatioRMSE ↓ | RiskError ↓ | CP_Coverage | CP_Width | train_s |
     | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `ExactRatio` | torchregress | 99528.9 ± 1159.4 | **21.0074 ± 0.3728** | 41505.6 ± 555.5 | **0.0159 ± 0.0000** | **0.1066 ± 0.0351** | 0.8866 ± 0.0055 | 2.855e+05 ± 7.783e+03 | 7.008e-05 |
-    | `LabelShift` | torchregress | 98595.0 ± 1614.9 | 21.1456 ± 0.3694 | 41073.6 ± 607.4 | 0.0951 ± 0.0401 | 0.1798 ± 0.0175 | 0.8836 ± 0.0045 | 2.789e+05 ± 9.709e+03 | 1.006e-04 |
-    | `Uncorrected` | torchregress | 98897.9 ± 2461.9 | 21.1705 ± 0.3892 | **40300.0 ± 1083.2** | 0.4154 ± 0.0000 | 0.3331 ± 0.0335 | 0.8739 ± 0.0065 | 2.596e+05 ± 9.733e+03 | 10.9967 |
-    | `abstention_BBSE` | abstention | 98425.4 ± 1559.0 | 21.1331 ± 0.3695 | 40620.2 ± 617.8 | 0.2254 ± 0.0154 | 0.1701 ± 0.0425 | 0.8834 ± 0.0056 | 2.784e+05 ± 6.861e+03 | 6.926e-05 |
-    | `abstention_EM` | abstention | **98355.1 ± 1661.8** | 21.1319 ± 0.3744 | 40517.6 ± 709.0 | 0.2104 ± 0.0042 | 0.1893 ± 0.0348 | 0.8826 ± 0.0056 | 2.758e+05 ± 6.913e+03 | 7.184e-05 |
+    | `ExactRatio` | torchregress | 99528.9 ± 1159.4 | **21.0074 ± 0.3728** | 41505.5 ± 555.5 | **0.0159 ± 0.0000** | **0.1066 ± 0.0351** | 0.8866 ± 0.0055 | 2.855e+05 ± 7.783e+03 | 7.990e-05 |
+    | `LabelShift` | torchregress | 98488.7 ± 1530.5 | 21.1469 ± 0.3714 | 41035.5 ± 599.7 | 0.1009 ± 0.0281 | 0.1815 ± 0.0232 | 0.8839 ± 0.0049 | 2.797e+05 ± 8.970e+03 | 1.068e-04 |
+    | `Uncorrected` | torchregress | 98897.9 ± 2461.9 | 21.1705 ± 0.3892 | **40300.0 ± 1083.2** | 0.4154 ± 0.0000 | 0.3331 ± 0.0335 | 0.8739 ± 0.0065 | 2.596e+05 ± 9.733e+03 | 12.1676 |
+    | `abstention_BBSE` | abstention | 98425.4 ± 1559.0 | 21.1331 ± 0.3695 | 40620.1 ± 617.8 | 0.2254 ± 0.0154 | 0.1701 ± 0.0425 | 0.8834 ± 0.0056 | 2.784e+05 ± 6.861e+03 | 9.160e-05 |
+    | `abstention_EM` | abstention | **98355.1 ± 1661.8** | 21.1319 ± 0.3744 | 40517.5 ± 709.0 | 0.2104 ± 0.0042 | 0.1893 ± 0.0348 | 0.8826 ± 0.0056 | 2.758e+05 ± 6.913e+03 | 1.062e-04 |
 
 ??? note "Methods in `label_shift`"
 

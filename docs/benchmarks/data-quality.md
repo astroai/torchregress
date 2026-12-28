@@ -7,11 +7,11 @@ compact_tables: true
 
 Outliers, input measurement error, zero-inflated, censored and ordinal targets, constraints and missing targets, against statsmodels, scikit-learn, SciPy, lifelines, LightGBM, XGBoost and Lightning-UQ-Box.
 
-!!! info "Run of 2026-12-25 with torchregress 0.7.0rc1+`40e5fe7`"
-    Seeds 0, 1, 2, 60 epochs; `sbi`, `tabular` on cpu.
+!!! info "Run of 2026-12-25 to 2026-12-27 with torchregress 0.7.0rc4+`031fa81`"
+    Seeds 0, 1, 2, 60 epochs; `fm`, `image`, `tabular_big` on cuda; `sbi`, `tabular` on cpu.
     Method names are labels of the benchmark, not names of the API.
-    This is the CPU part of the run. The suites that need a GPU have not run with this version yet.
-    Each suite ran on the last commit that moves its numbers, 746f1c6 to c081257.
+    Each suite ran on the last commit that moves its numbers, 746f1c6 to d4fa454, whose library code is that of 031fa81 (0.7.0rc4).
+    The suites on images and most foundation models ran on an NVIDIA L4, up to three jobs at a time, so their times are upper limits. The rows of the spline copula and of `DINOv2+JointRegressor_Flow` ran alone on an H100. TabPFN outside of `fm_uq_scenarios` ran on CPUs.
     scikit-learn is held at 1.9.1, because EconML 0.17.1 does not work with 1.10.
 
 ## Robust regression
@@ -160,7 +160,9 @@ Outliers, input measurement error, zero-inflated, censored and ordinal targets, 
 
 ## Errors in variables
 
-`eiv`: 7 datasets, 13 methods.
+`eiv`: 8 datasets, 13 methods.
+
+On folktables_eiv, `SIMEX` and `TLS` refuse the inputs: the indicator columns of a category sum to one, so in that direction there is nothing but noise.
 
 === "synthetic_eiv"
 
@@ -281,6 +283,22 @@ Outliers, input measurement error, zero-inflated, censored and ordinal targets, 
     | `TLS` | numpy | 0.2685 ± 0.0000 | 0.9362 ± 0.0000 | 0.9613 ± 0.0000 | - | - | - | 0.0069 |
     | `odrpack_ODR` | odrpack | 0.2685 ± 0.0000 | 0.9362 ± 0.0000 | 0.9613 ± 0.0000 | - | - | - | 0.4334 |
     | `sklearn_OLS` | scikit-learn | 0.8522 ± 0.0000 | 0.2016 ± 0.0000 | **0.9603 ± 0.0000** | - | - | - | 0.0043 |
+
+=== "folktables_eiv"
+
+    | Method | Library | RMSE_clean ↓ | Attenuation_clean | RMSE ↓ | NLL ↓ | Coverage | IntervalScore ↓ | train_s |
+    | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | `Clean` | torchregress | **58434.9 ± 80.5** | 0.3732 ± 0.0054 | **58508.0 ± 118.9** | - | - | - | 42.8987 |
+    | `GaussianNLL` | torchregress | 58551.0 ± 46.3 | 0.3417 ± 0.0109 | 58709.5 ± 58.3 | **12.1041 ± 0.0431** | 0.9317 ± 0.0035 | **2.127e+05 ± 1.914e+03** | 68.7312 |
+    | `MSE` | torchregress | 58439.0 ± 22.2 | 0.3712 ± 0.0024 | 58556.3 ± 68.0 | - | - | - | 38.7811 |
+    | `NoiseAugmentation` | torchregress | 58505.6 ± 195.4 | 0.3778 ± 0.0193 | 58614.2 ± 229.4 | - | - | - | 39.6870 |
+    | `ODR` | torchregress | 61438.3 ± 0.1 | 0.2966 ± 0.0000 | 61395.3 ± 0.0 | - | - | - | 2.1589 |
+    | `RC` | torchregress | 58484.3 ± 72.0 | 0.3670 ± 0.0055 | 58614.9 ± 94.3 | - | - | - | 44.3123 |
+    | `RC+GaussianNLL` | torchregress | 58526.5 ± 76.8 | 0.3457 ± 0.0071 | 58685.8 ± 72.7 | 12.1345 ± 0.0536 | 0.9330 ± 0.0028 | 2.130e+05 ± 2.481e+03 | 73.5598 |
+    | `odrpack_ODR` | odrpack | 61307.7 ± 0.0 | 0.2941 ± 0.0000 | 61394.9 ± 0.0 | - | - | - | 8584.8 |
+    | `sklearn_OLS` | scikit-learn | 61316.0 ± 0.0 | 0.2912 ± 0.0000 | 61417.8 ± 0.0 | - | - | - | 0.3411 |
+
+    Not shown: `SIMEX` (failed), `TLS` (failed).
 
 ??? note "Methods in `eiv`"
 
