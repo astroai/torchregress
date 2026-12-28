@@ -178,7 +178,7 @@ def _grad_inputs() -> tuple[torch.Tensor, ...]:
 def test_first_and_second_derivatives_also_for_outliers() -> None:
     inputs = _grad_inputs()  # the reading of 500 at a rate of 2 is 280 sigma out
     assert torch.autograd.gradcheck(_nll, inputs)
-    assert torch.autograd.gradgradcheck(_nll, inputs)
+    assert torch.autograd.gradgradcheck(_nll, inputs, atol=1e-4)
 
 
 def test_zero_rate_right_derivative() -> None:

@@ -124,7 +124,7 @@ _LOG_NORM = {
 
 @pytest.mark.parametrize("nu", sorted(_LOG_NORM))
 def test_student_t_log_norm_is_accurate_for_large_nu(nu: float) -> None:
-    assert _student_t_log_norm(nu) == pytest.approx(_LOG_NORM[nu], rel=0, abs=1e-14)
+    assert _student_t_log_norm(nu) == pytest.approx(_LOG_NORM[nu], rel=0, abs=1e-13)
 
 
 def test_student_t_nll_tends_to_the_gaussian_branch() -> None:

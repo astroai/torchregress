@@ -337,16 +337,88 @@ def test_the_power_has_the_smallest_mean_variance_ratio():
     assert best < min(ratio(lam - 0.05)[0], ratio(lam + 0.05)[0])
 
 
-def test_a_row_that_alone_fixes_a_coefficient_leaves_a_finite_covariance():
+def poisson_score(theta, batch):
+    x, y = batch["x"], batch["y"]
+    return x * (y - torch.exp(x @ theta)).unsqueeze(-1)
+
+
+def _exact_category(rows, label):
+    """An intercept, a covariate and a category with ``rows`` gold rows of one label, that its
+    coefficient fits exactly."""
     g = torch.Generator().manual_seed(6)
-    x = torch.cat([torch.randn(30, 2, generator=g, dtype=DT), torch.zeros(30, 1, dtype=DT)], 1)
-    x[4, 2] = 1.0  # the only gold row of a category
-    xu = torch.randn(300, 3, generator=g, dtype=DT)
-    y, yu = x.sum(1) + torch.randn(30, generator=g, dtype=DT), xu.sum(1)
-    rows = {"x": x, "y": y}, {"x": x, "y": x.sum(1)}, {"x": xu, "y": yu}
-    est = EstimatingEquationPPI(linear_score, *rows).fit(torch.zeros(3))
+    x, xu = (torch.randn(m, 3, generator=g, dtype=DT) for m in (40, 300))
+    x[:, 0] = xu[:, 0] = 1.0
+    x[:, 2], xu[:, 2] = 0.0, (xu[:, 2] > 1).to(DT)
+    x[:rows, 1], x[:rows, 2] = 0.5, 1.0
+    y, f = (torch.poisson(torch.exp(0.8 + 0.4 * x[:, 1]), generator=g) for _ in range(2))
+    y[:rows] = label
+    return {"x": x, "y": y}, {"x": x, "y": f}, {"x": xu, "y": torch.exp(0.8 + 0.4 * xu[:, 1])}
+
+
+@pytest.mark.parametrize("rows", [1, 4])
+@pytest.mark.parametrize("score, label", [(linear_score, 0.0), (poisson_score, 1.0)])
+def test_a_category_that_fits_exactly_leaves_the_others_as_they_are(score, label, rows):
+    """From a start where it already fits: its equation has no variance there, and none at the
+    solution. A single row leaves its coefficient without a standard error."""
+    gold, pred, unlabeled = _exact_category(rows, label)
+    est = EstimatingEquationPPI(score, gold, pred, unlabeled, lam=0.0).fit(torch.zeros(3))
+    others = [{"x": b["x"][rows:, :2], "y": b["y"][rows:]} for b in (gold, pred)]
+    unlabeled = {"x": unlabeled["x"][:, :2], "y": unlabeled["y"]}
+    want = EstimatingEquationPPI(score, *others, unlabeled, lam=0.0).fit(torch.zeros(2))
+    assert est.converged and want.converged
+    torch.testing.assert_close(est.theta[:2], want.theta)
+    level = torch.tensor([1.0, 0.5], dtype=DT)
+    fitted = label if score is linear_score else math.log(label)
+    assert (est.theta @ torch.tensor([1.0, 0.5, 1.0], dtype=DT)).item() == pytest.approx(fitted)
     for cov in (est.cov, est.cov_gold):
-        assert bool(torch.isfinite(cov).all()) and float(cov.diagonal().max()) < 10.0
+        torch.testing.assert_close(cov[:2, :2], want.cov)
+        variance = math.inf if rows == 1 else (level @ want.cov @ level).item()
+        assert cov[2, 2].item() == pytest.approx(variance)
+
+
+@pytest.mark.parametrize("lam", [0.0, "auto"])
+def test_a_mixture_of_the_equations_changes_nothing(lam):
+    """Also where one equation has no variance, in the sample or in a resample of its blocks."""
+    rows = _exact_category(1, 0.0)
+    mix = torch.tensor([[1.0, 0.5, -0.3], [0.2, 1.0, 0.4], [-0.6, 0.1, 1.0]], dtype=DT)
+    results = []
+    for matrix in (torch.eye(3, dtype=DT), mix):
+        ppi = EstimatingEquationPPI(
+            lambda theta, z, m=matrix: linear_score(theta, z) @ m.T, *rows, lam=lam
+        )
+        est = ppi.fit(torch.zeros(3))
+        grid = 0.4 + torch.tensor([-0.5, 0.2, 0.6], dtype=DT)
+        region = ppi.region(est, grid, interest=[1], n_boot=199)
+        results.append((est.theta, est.cov[:2, :2], region.statistic, region.critical))
+    for got, want in zip(*results, strict=True):
+        torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-8)
+
+
+def test_covariance_where_one_block_has_the_only_row_of_a_category():
+    """The other coefficients change by leaving it out as in a refit that holds this one."""
+    gold, pred, unlabeled = _exact_category(1, 2.0)
+    block, block_u = torch.arange(40) % 8, torch.arange(300) % 8
+
+    def fit(keep, keep_u, **kwargs):
+        rows = [{k: v[keep] for k, v in b.items()} for b in (gold, pred)]
+        return EstimatingEquationPPI(
+            linear_score,
+            *rows,
+            {k: v[keep_u] for k, v in unlabeled.items()},
+            labeled_blocks=block[keep],
+            unlabeled_blocks=block_u[keep_u],
+            lam=0.0,
+        ).fit(torch.zeros(3), **kwargs)
+
+    est = fit(block >= 0, block_u >= 0)
+    changes = torch.stack(
+        [
+            fit(block != k, block_u != k, fixed=[2] if k == 0 else None).theta - est.theta
+            for k in range(8)
+        ]
+    )[:, :2]
+    torch.testing.assert_close(est.cov[:2, :2], changes.T @ changes)
+    assert est.se.tolist()[2] == math.inf
 
 
 @pytest.mark.parametrize("critical", ["chi2", "block_bootstrap"])
@@ -450,7 +522,8 @@ def test_an_external_measurement_joins_with_its_inverse_variance(unit):
     y, f, fu = _mean_data()
     rows = EstimatingEquationPPI(mean_score, y, f, fu, lam=0.8)
     alone = rows.fit([0.0])
-    plain = rows._block_totals(alone.theta).covariance(0.8).item()  # what the fit weights with
+    totals = rows._block_totals(alone.theta, jacobian=True)
+    plain = totals.covariance(0.8).item()  # what the fit weights with
     value, var = 1.2, 0.003
     ppi = EstimatingEquationPPI(
         lambda theta, z: unit * mean_score(theta, z),
@@ -472,6 +545,27 @@ def test_an_external_measurement_joins_with_its_inverse_variance(unit):
     away = est.theta + 2 * math.sqrt(share * plain)
     stat, critical, _, _ = ppi.test(away, lam=0.8, critical="chi2")
     assert stat == pytest.approx(4.0) and critical == pytest.approx(3.841, abs=1e-3)
+
+
+def test_a_measurement_without_error_is_a_constraint():
+    """The sum of two coefficients to 1e-5 of its value, which is almost exact, and to 1e-12."""
+    rows = _exact_category(1, 2.0)
+
+    def fit(error):
+        cov = torch.tensor([[error**2]], dtype=DT)
+        total = (lambda theta: theta[:1] + theta[1:2] - 2.0, cov)
+        ppi = EstimatingEquationPPI(linear_score, *rows, external=[total])
+        est = ppi.fit(torch.zeros(3))
+        region = ppi.region(est, est.theta[:1] + torch.tensor([0.0, 0.1]), interest=[0])
+        return est, region
+
+    (almost, region), (exact, exact_region) = fit(1e-5), fit(1e-12)
+    assert exact.converged and exact.theta[:2].sum().item() == pytest.approx(2.0, abs=1e-12)
+    torch.testing.assert_close(exact.theta, almost.theta, rtol=1e-6, atol=0)
+    torch.testing.assert_close(exact.se, almost.se, rtol=1e-6, atol=0)
+    assert exact.statistic == pytest.approx(almost.statistic, rel=1e-6)
+    torch.testing.assert_close(exact_region.statistic, region.statistic, rtol=1e-6, atol=1e-6)
+    assert region.pvalue[0].item() == exact_region.pvalue[0].item() == 1.0
 
 
 def test_an_external_measurement_may_bring_a_parameter_of_its_own():

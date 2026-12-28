@@ -109,7 +109,7 @@ class ConRLoss(BaseLoss):
         # A row that is no anchor gets finite terms, so that its zero has a finite gradient.
         pull = torch.where(positive | ~anchor, s, -math.inf).logsumexp(1)
         repel = torch.where(negative, s + log_push, torch.where(anchor, -math.inf, s)).logsumexp(1)
-        loss = F.softplus(repel - pull) + positive.sum(1).clamp_min(1).log()
+        loss = F.softplus(repel - pull) + positive.sum(1).clamp_min(1).to(z).log()
         return self._reduce(torch.where(anchor[:, 0], loss, 0.0), rows)
 
     def extra_repr(self) -> str:

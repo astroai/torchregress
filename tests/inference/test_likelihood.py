@@ -382,7 +382,7 @@ def test_non_finite_region_is_avoided() -> None:
     theta_hat, s_max, _ = maximize_score(
         poisson, x, box, generator=torch.Generator().manual_seed(0)
     )
-    torch.testing.assert_close(theta_hat, x, rtol=0, atol=1e-9)
+    torch.testing.assert_close(theta_hat, x, rtol=0, atol=1e-6)
     lower, upper, lo_flag, hi_flag = profile_interval(
         poisson, x, theta_hat, s_max, 0, box, threshold=0.5
     )

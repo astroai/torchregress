@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.7.0] - 2026-12-26
+## [0.7.0] - 2026-12-28
 
 A smaller library in which every prediction is a `torch.distributions.Distribution`. A loss makes one from the output of
 a network, operators combine them, calibrators and conformal predictors take one and return one, and every metric scores
@@ -502,7 +502,8 @@ The names stay, but the numbers differ from 0.5.0.
   device.
 - `cov`, `se` and `cov_gold` of `EstimatingEquationPPI` and `DistributionPPI` are those of the jackknife over the blocks,
   HC3 for least squares. The plain sandwich was too small for few labelled rows: with 100 of them, 90% intervals of the
-  coefficients of a regression on the California housing data covered 81%, and now cover 86%.
+  coefficients of a regression on the California housing data covered 81%, and now cover 86%. Where a single block
+  identifies a coefficient, as with the only labelled row of a category, its variance is infinite.
 - `lam="auto"` and `"auto_diag"` of `EstimatingEquationPPI` minimise the variances relative to those of the gold rows
   alone, on average over the parameters. Their plain sum depended on the units of the covariates.
 - `EstimatingEquationPPI` raises an error if the rows do not identify every free parameter, and names those that they

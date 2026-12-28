@@ -213,7 +213,7 @@ def units_of(
         loc, correction = x.mean(0), min(1, len(x) - 1)
         spread = x.std(0, correction=correction)
     else:  # a missing entry at the mean adds nothing
-        count = observed.sum(0)
+        count = observed.sum(0).to(x)
         loc = torch.where(observed, x, 0.0).sum(0) / count
         x = torch.where(observed, x, loc)
         spread = x.std(0) * ((len(x) - 1) / (count - 1)).sqrt()

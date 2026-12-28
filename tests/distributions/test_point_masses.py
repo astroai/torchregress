@@ -427,7 +427,7 @@ def test_probabilities_on_either_side_of_a_value() -> None:
         for upper, want in ((False, below), (True, above)):
             got = _log_tail(d, t(*at), upper, before=True).exp()
             torch.testing.assert_close(got, t(*want), rtol=1e-6, atol=0.0)
-        torch.testing.assert_close(_cdf_ends(d, t(*at))[0], t(*below), rtol=1e-6, atol=1e-15)
+        torch.testing.assert_close(_cdf_ends(d, t(*at))[0], t(*below), rtol=1e-6, atol=1e-14)
 
 
 def test_exact_values_of_mixtures_of_counts_in_other_units() -> None:

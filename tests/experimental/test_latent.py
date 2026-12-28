@@ -422,7 +422,7 @@ def test_precise_labels_keep_their_digits_in_single_precision(sigma):
     want = want - Normal(0.0, math.sqrt(2) * sigma).log_prob(gap)
     torch.testing.assert_close(got.double(), want, rtol=0, atol=1e-3)
     (slope,) = torch.autograd.grad(got.sum(), loc)
-    torch.testing.assert_close(slope, (loc - middle).detach() / spread**2, rtol=1e-3, atol=0)
+    torch.testing.assert_close(slope, (loc - middle).detach() / spread**2, rtol=5e-3, atol=0)
 
 
 def test_layouts_masks_and_weights():

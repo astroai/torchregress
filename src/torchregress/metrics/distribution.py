@@ -487,7 +487,7 @@ def pinball(
     if levels is None and isinstance(dist, QuantileDistribution):
         tau, q = dist.levels, dist.values
     else:
-        levels = torch.arange(1, 20) / 20 if levels is None else levels
+        levels = torch.arange(1, 20, dtype=torch.float64) / 20 if levels is None else levels
         tau = as_like(levels, y).reshape(-1)
         q = torch.stack([_quantile(dist, y.new_full(dist.batch_shape, t.item())) for t in tau], -1)
     score = pinball_loss(q, y.unsqueeze(-1), tau).mean(dim=-1)

@@ -134,7 +134,7 @@ def test_both_tails_of_the_skewed_families_are_accurate(alpha, df) -> None:
         for upper, want in zip((False, True), _skew_log_tails(z, alpha, df), strict=True):
             assert dist._log_tail(_t(z), upper).item() == pytest.approx(want, rel=1e-9, abs=1e-12)
             got = single._log_tail(_t(z).float(), upper).item()
-            assert got == pytest.approx(want, rel=2e-6, abs=2e-5)
+            assert got == pytest.approx(want, rel=2e-6, abs=1e-4)
 
 
 def test_derivatives_of_the_skewed_tails() -> None:

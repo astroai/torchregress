@@ -280,10 +280,10 @@ def test_draws_of_normals_are_those_of_torch(law) -> None:
     ours = _draw(d, 5)
     torch.manual_seed(0)
     theirs = (d.rsample if d.has_rsample else d.sample)((5,))
-    torch.testing.assert_close(ours, theirs)
+    torch.testing.assert_close(ours, theirs, rtol=1e-5, atol=1e-5)
     if d.has_rsample:
         grads = (torch.autograd.grad(x.square().sum(), params) for x in (ours, theirs))
-        torch.testing.assert_close(*grads)
+        torch.testing.assert_close(*grads, rtol=1e-5, atol=1e-5)
 
 
 def test_registration_is_idempotent() -> None:

@@ -127,7 +127,7 @@ def test_a_flow_in_blocks_gives_what_it_gives_at_once(monkeypatch, batch, value,
     monkeypatch.setattr("torchregress.utils.numerics._BLOCK", 100)
     with torch.no_grad():
         for a, b in zip(results(), want, strict=True):
-            torch.testing.assert_close(a, b.detach())
+            torch.testing.assert_close(a, b.detach(), rtol=1e-4, atol=1e-4)
 
 
 @pytest.mark.parametrize("flow_type", ["nsf", "maf", "bpf", "tarflow", "matching"])

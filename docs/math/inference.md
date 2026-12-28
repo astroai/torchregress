@@ -121,7 +121,9 @@ $$
 
 which is HC3 for least squares and holds its level with few labelled rows, where the
 plain sandwich is too small
-([MacKinnon and White 1985](https://doi.org/10.1016/0304-4076(85)90158-7)).
+([MacKinnon and White 1985](https://doi.org/10.1016/0304-4076(85)90158-7)). Where a single
+block identifies a coordinate, as the only labelled row of a category does, there is no
+\(\hat\theta_{(k)}\) without it, and the variance of that coordinate is infinite.
 
 An independent measurement that depends on \(\theta\), with residual \(r(\theta)\), zero on average
 at the truth, and Gaussian errors of covariance \(C = L L^\top\), adds the equations

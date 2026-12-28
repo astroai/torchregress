@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from functools import partial
 
 import pytest
 import torch
@@ -40,9 +41,10 @@ def test_conr_is_the_formula() -> None:
     loss = ConRLoss(1.0, temperature=0.3, push=0.5, reduction="none")
     want = _by_loops(features.detach(), y, p, 0.5 * w, 1.0, 0.3)
     assert 5 < int((want > 0).sum()) < len(y)  # some rows are no anchors
-    torch.testing.assert_close(loss(features, y, weights=w, prediction=p).detach(), want)
+    close = partial(torch.testing.assert_close, rtol=1e-11, atol=1e-11)
+    close(loss(features, y, weights=w, prediction=p).detach(), want)
     ones = _by_loops(features.detach(), y, p, 0.5 * torch.ones_like(w), 1.0, 0.3)
-    torch.testing.assert_close(loss(features, y[:, None], prediction=p[:, None]).detach(), ones)
+    close(loss(features, y[:, None], prediction=p[:, None]).detach(), ones)
 
 
 def test_conr_masked_rows_do_not_exist() -> None:

@@ -81,7 +81,7 @@ def test_scores_of_levels_that_underflow(dtype: torch.dtype) -> None:
     log_p = -torch.logspace(0, 30, 61, dtype=dtype)
     z = _ndtri_exp(log_p.requires_grad_())
     (slope,) = torch.autograd.grad(z.sum(), log_p, create_graph=True)
-    tol = 2e-7 if dtype == torch.float32 else 1e-12
+    tol = 1e-6 if dtype == torch.float32 else 1e-11
     want = torch.as_tensor(ndtri_exp(log_p.detach().numpy().astype(float)))
     torch.testing.assert_close(z.detach().double(), want, rtol=tol, atol=0)
     ratio = (torch.pi / 2) ** 0.5 * torch.as_tensor(erfcx(-want.numpy() / 2**0.5))

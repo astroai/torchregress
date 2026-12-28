@@ -30,10 +30,15 @@ holds it.
 
 ## 2026-12-26: candidates of 0.7.0
 
-The candidates are commits of the main branch of `sfabbro/torchregress`; the version
-in `pyproject.toml` says which one (now `0.7.0rc4`). Reviews and repairs go on until
-the maintainer releases 0.7.0 from `astroai/torchregress`. What comes now goes under
-`## [0.7.0]` in `CHANGELOG.md`, and a change of the library gets a new candidate.
+The candidates were commits of the main branch of `sfabbro/torchregress`, with their
+version in `pyproject.toml`. The maintainer releases `0.7.0` from `astroai/torchregress`
+(`docs/project/releasing.md`). What comes after it goes under `## [Unreleased]` in
+`CHANGELOG.md`.
+
+In `0.7.0`, after the last candidate: `EstimatingEquationPPI` where a coefficient fits its gold
+rows exactly, such as a category with one labelled row. The standard errors of all coefficients
+were zero, or the estimate stayed at its start; the equations are now solved without a division
+by a variance of zero. The CI can run the tests on Apple silicon.
 
 In `0.7.0rc4`: the gradient of a CRPS, a mean or a spread that has no formula. It was wrong, or
 zero, where a density is infinite at a limit, for a narrow component, for a target beyond a

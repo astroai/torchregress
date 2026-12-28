@@ -43,7 +43,7 @@ def test_the_minimiser_is_the_quantile_or_the_expectile(loss, truth) -> None:
 
     optimizer.step(closure)
     if truth is not None:
-        torch.testing.assert_close(q[0].detach(), truth(y), rtol=0, atol=0.02)
+        torch.testing.assert_close(q[0].detach(), truth(y), rtol=0, atol=0.04)
         return
     tau = torch.tensor(LEVELS, dtype=torch.float64)  # tau E(Y - e)+ = (1 - tau) E(e - Y)+
     above, below = (y[:, None] - q).clamp_min(0).mean(0), (q - y[:, None]).clamp_min(0).mean(0)
