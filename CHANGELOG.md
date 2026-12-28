@@ -471,7 +471,8 @@ The names stay, but the numbers differ from 0.5.0.
 - The conformal intervals of several targets that together cover the whole vector have one width per target, in the units
   of each (Rousseau and Messoudi 2026). They all had the same width, that of the target with the largest errors.
 - Every `fit` refuses a missing target (`NaN`) and says so, except those that learn from the others, such as that of
-  `JointRegressor`. Many take a `mask`. One missing target switched `ScaleRecalibrator` off for all rows of it.
+  `JointRegressor`. Many take a `mask`. One missing target switched `ScaleRecalibrator` off for all rows of it, as did
+  one prediction without any spread.
 - `BayesianLinearHead` measures the precision of its prior relative to the noise, one for each target, and does not
   shrink the intercept. Features in different units get a prior in units of their spread.
 - `JointRegressor`, its marginal engines and the copulas fit residual networks and predict with an average of the last
@@ -505,7 +506,10 @@ The names stay, but the numbers differ from 0.5.0.
   coefficients of a regression on the California housing data covered 81%, and now cover 86%. Where a single block
   identifies a coefficient, as with the only labelled row of a category, its variance is infinite.
 - `lam="auto"` and `"auto_diag"` of `EstimatingEquationPPI` minimise the variances relative to those of the gold rows
-  alone, on average over the parameters. Their plain sum depended on the units of the covariates.
+  alone, on average over the parameters. Their plain sum depended on the units of the covariates. A parameter that the
+  gold rows fit exactly, such as the mass of a bin without a label, does not count, nor does one that they leave
+  infinite, such as the coefficient of a group without an event in a logistic regression. With `"auto_diag"` such a bin
+  or group had the power 0, so that its mass was 0 with a standard error of 0. It now has the common power of the others.
 - `EstimatingEquationPPI` raises an error if the rows do not identify every free parameter, and names those that they
   leave open. It returned one of the solutions, which one depended on the start, with `converged=True` and a small
   standard error.
@@ -576,12 +580,16 @@ Repeat the run if you used one of these in 0.5.0.
 - The standard errors of `batched_iteratively_reweighted_fit` were too small with Student-t weights and other robust
   ones: by 14% for five degrees of freedom, so that 90% intervals covered 84%. They now follow from the curvature of the
   objective.
+- In single precision, `solve_normal_equations` gave `NaN` for two equal columns, because rounding swallowed its ridge of
+  1e-8. The default ridge is now the square root of the rounding unit: 1.5e-8 in double precision, 3.5e-4 in single.
 - `profile_interval` did not reach the values beyond which the likelihood is zero: for one draw of a uniform law on
   `[0, theta]` its lower end was up to 6% below the draw.
 - `GEVNLLLoss` gave no gradient to a shape of exactly 0, so that a network whose last layer starts at zero never learned
   it.
 - `EstimatingEquationPPI` with a covariate of 1e8 or more, such as a mass, gave an intercept of 0 with a standard error
   of 0 and `converged=True`.
+- `constrained` of a `DistributionPPI` estimate stopped with an error, or was wrong, for 2 in 5 histograms whose masses
+  differ by a factor of 1e8.
 - A `JointRegressor` that was fitted on a GPU could not predict on a machine without one. It now follows the
   `map_location` of `torch.load`. A `DistributionPPI` and the posterior of a `MarginalRatioEstimator` could not be saved
   at all.

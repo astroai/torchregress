@@ -74,7 +74,8 @@ class ScaleRecalibrator(_Saved):
       L-BFGS on :math:`\log s`, and by a search that compares values where the density has steps,
       as between quantiles. It needs a density, and exact marginals where targets are missing.
 
-    A target whose residuals are all zero keeps :math:`s_j = 1`.
+    A target whose residuals are all zero keeps :math:`s_j = 1`, and a row whose prediction has no
+    spread in a target, which no factor changes, does not count for it.
 
     Args:
         objective: ``"variance"`` or ``"nll"``.
@@ -132,7 +133,8 @@ class ScaleRecalibrator(_Saved):
         with torch.no_grad():
             var = joint.variance if self.objective == "variance" else None
             centre = joint.center.detach()
-            expected = 1.0 if var is None else var + (joint.mean - centre).square()
+            spread = torch.ones_like(y) if var is None else var + (joint.mean - centre).square()
+            rounding = 0.0 if var is None else torch.finfo(y.dtype).eps * centre
         refuse_missing("ScaleRecalibrator.fit", "dist", centre, seen)
         if var is not None and not bool((var.isfinite() | ~seen).all()):
             raise ValueError(
@@ -140,7 +142,8 @@ class ScaleRecalibrator(_Saved):
                 "objective='nll'"
             )
         resid = torch.where(seen, y - centre, 0.0)
-        ratio = (resid.square() / expected).sum(0) / seen.sum(0)
+        told = seen & (spread > rounding * rounding)
+        ratio = torch.where(told, resid.square() / spread, 0.0).sum(0) / told.sum(0)
         free = torch.isfinite(ratio) & (ratio > 0)
         scale = torch.where(free, ratio.sqrt(), 1.0)
         if self.objective == "nll":

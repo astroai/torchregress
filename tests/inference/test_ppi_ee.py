@@ -337,6 +337,81 @@ def test_the_power_has_the_smallest_mean_variance_ratio():
     assert best < min(ratio(lam - 0.05)[0], ratio(lam + 0.05)[0])
 
 
+@pytest.mark.parametrize("mean", [torch.clone, torch.sigmoid, torch.exp])
+@pytest.mark.parametrize("lam", ["auto", "auto_diag"])
+def test_a_group_without_an_event_does_not_decide_the_power_for_all(mean, lam):
+    """Its labels fit a rate of 0 exactly, and in a logistic or a Poisson regression they have no
+    finite estimate of its coefficient: neither is a standard error to compare with."""
+    g = torch.Generator().manual_seed(4)
+    share = torch.tensor([0.0, 0.3, 0.4, 0.5, 0.6], dtype=DT)
+
+    def score(theta, batch):
+        return batch["x"] * (batch["y"] - mean(batch["x"] @ theta)).unsqueeze(-1)
+
+    def rows(n):
+        group = torch.arange(n) % 5
+        y, other = (torch.rand(n, generator=g, dtype=DT) < share[group] for _ in range(2))
+        wrong = torch.rand(n, generator=g, dtype=DT) < 0.1
+        x = torch.eye(5, dtype=DT)[group]
+        # some predictions of an event also in the first group
+        f = torch.where(wrong, other | (group == 0), y)
+        return {"x": x, "y": y.to(DT)}, {"x": x, "y": f.to(DT)}
+
+    (gold, pred), (_, unlabeled) = rows(200), rows(4000)
+    est = EstimatingEquationPPI(score, gold, pred, unlabeled, lam=lam).fit(torch.zeros(5))
+    kept = [
+        {"x": b["x"][b["x"][:, 0] == 0, 1:], "y": b["y"][b["x"][:, 0] == 0]}
+        for b in (gold, pred, unlabeled)
+    ]
+    common = EstimatingEquationPPI(score, *kept).fit(torch.zeros(4)).lam
+    others = EstimatingEquationPPI(score, *kept, lam=lam).fit(torch.zeros(4))
+    power = torch.as_tensor(est.lam).expand(5)
+    assert power[0].item() == pytest.approx(common, rel=0.02) and common > 0.5
+    torch.testing.assert_close(power[1:], torch.as_tensor(others.lam).expand(4), rtol=0.02, atol=0)
+    torch.testing.assert_close(est.variance_ratio[1:], others.variance_ratio, rtol=0.05, atol=0.0)
+
+
+@pytest.mark.parametrize("lam", ["auto", "auto_diag"])
+def test_labels_that_separate_the_classes_still_use_the_predictions(lam):
+    """They have no finite estimate of any coefficient: then all of them count."""
+    g = torch.Generator().manual_seed(1)
+
+    def rows(n):
+        x = torch.stack([torch.ones(n, dtype=DT), torch.randn(n, generator=g, dtype=DT)], 1)
+        rate = torch.sigmoid(8 * x[:, 1])
+        y, other = (torch.rand(n, generator=g, dtype=DT) < rate for _ in range(2))
+        f = torch.where(torch.rand(n, generator=g, dtype=DT) < 0.1, other, y)
+        return {"x": x, "y": y.to(DT)}, {"x": x, "y": f.to(DT)}
+
+    (gold, pred), (_, unlabeled) = rows(30), rows(3000)
+    with pytest.raises(ValueError, match="do not identify"):
+        EstimatingEquationPPI(logistic_score, gold, pred, unlabeled, lam=0.0).fit(torch.zeros(2))
+    est = EstimatingEquationPPI(logistic_score, gold, pred, unlabeled, lam=lam).fit(torch.zeros(2))
+    assert est.converged and bool((torch.as_tensor(est.lam) > 0.5).all())
+    assert abs(est.theta[1].item() - 8) < 1 and est.se[1].item() < 1
+
+
+@pytest.mark.parametrize("lam", [0.5, "auto", "auto_diag"])
+def test_a_fit_that_holds_every_parameter_measures_the_score_there(lam):
+    y, f, fu = _mean_data(d=2)
+    ppi = EstimatingEquationPPI(mean_score, y, f, fu, lam=lam)
+    est = ppi.fit(torch.zeros(2), fixed=[0, 1])
+    assert est.theta.tolist() == [0.0, 0.0] and not bool(est.cov.any())
+    statistic, *_ = ppi.test(torch.zeros(2), lam=est.lam, critical="chi2")
+    assert est.statistic == pytest.approx(statistic) and est.statistic > 0
+
+
+def test_equal_predictions_are_no_difference_between_the_samples():
+    """Rounding errors of their sums are all that differs."""
+    y, f, fu = _mean_data(d=2)
+    f, fu = (torch.stack([p[:, 0], torch.full_like(p[:, 0], 0.1)], 1) for p in (f, fu))
+    est = EstimatingEquationPPI(mean_score, y, f, fu, lam="auto_diag").fit(torch.zeros(2))
+    one = EstimatingEquationPPI(mean_score, y[:, :1], f[:, :1], fu[:, :1]).fit(torch.zeros(1))
+    assert est.balance[1].item() == 0.0 and est.lam[1].item() == 0.0
+    torch.testing.assert_close(est.balance[:1], one.balance)
+    assert est.balance_pvalue == pytest.approx(one.balance_pvalue)
+
+
 def poisson_score(theta, batch):
     x, y = batch["x"], batch["y"]
     return x * (y - torch.exp(x @ theta)).unsqueeze(-1)

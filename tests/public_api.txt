@@ -20,7 +20,7 @@ algorithms.batched_iteratively_reweighted_fit(problem, initial_theta, target, pr
 algorithms.iteratively_reweighted_fit(residuals, refit, state, *, weight='huber', weight_params=None, scale='mad', precision=None, mask=None, max_iter=50, tol=1e-06)
 algorithms.robust_weights(standardized_residuals, weight='huber', weight_params=None)
 algorithms.simex(estimator, x, *, levels=(0.0, 0.5, 1.0, 1.5, 2.0), n_replicates=20, extrapolant='reliability')
-algorithms.solve_normal_equations(normal, rhs, *, nonnegative=None, start=None, ridge=1e-08, kkt_tol=1e-10, rank_tol=0.0)
+algorithms.solve_normal_equations(normal, rhs, *, nonnegative=None, start=None, ridge=None, kkt_tol=1e-10, rank_tol=0.0)
 calibration.BinnedPITCalibrator(n_bins=5, min_count=100, nested=False, n_knots=None, n_samples=1000)
 calibration.BinnedPITCalibrator.__call__(pred, x)
 calibration.BinnedPITCalibrator.cells(x)

@@ -77,6 +77,20 @@ def test_nll_scales_maximize_the_likelihood():
     assert _nll(recal(cal), y) <= _nll(by_variance(cal), y) + 1e-9
 
 
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+@pytest.mark.parametrize("value, target", [(0.0, 0.0), (0.0, 0.3), (0.1, 0.1), (0.1, 0.4)])
+def test_a_prediction_without_spread_does_not_decide(value, target, dtype):
+    """One row whose draws are all equal, but for rounding errors of their mean and variance."""
+    gen = torch.Generator().manual_seed(3)
+    draws = torch.randn(50, 300, 2, generator=gen, dtype=dtype)
+    y = 2.0 * torch.randn(300, 2, generator=gen, dtype=dtype)
+    others = ScaleRecalibrator().fit(Empirical(draws[:, 1:], event_dims=1), y[1:])
+    draws[:, 0, 1], y[0, 1] = value, target
+    recal = ScaleRecalibrator().fit(Empirical(draws, event_dims=1), y)
+    assert recal.scale_[1].item() == pytest.approx(others.scale_[1].item())
+    assert recal.scale_[0].item() == pytest.approx(others.scale_[0].item(), rel=0.02)
+
+
 def test_a_prediction_without_a_finite_variance():
     """Its scales come from the likelihood; those from the variance would all be 0."""
     _, y = _data(2000, 1)

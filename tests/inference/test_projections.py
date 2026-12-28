@@ -21,12 +21,12 @@ def _problem(k: int, seed: int) -> tuple[Tensor, Tensor]:
     g = torch.Generator().manual_seed(seed)
     root = torch.randn(k, k, generator=g, dtype=F64)
     point = 0.5 * torch.randn(k, generator=g, dtype=F64) + 1.0 / k
-    return point, root @ root.T + 0.1 * torch.eye(k, dtype=F64)
+    return point, torch.linalg.inv(root @ root.T + 0.1 * torch.eye(k, dtype=F64))
 
 
-def _best(point: Tensor, metric: Tensor, constraints: Sequence[Any]) -> tuple[Any, float]:
+def _best(point: Tensor, cov: Tensor, constraints: Sequence[Any]) -> tuple[Any, float]:
     """The objective and its minimum by sequential quadratic programming."""
-    x, m = point.numpy(), metric.numpy()
+    x, m = point.numpy(), torch.linalg.inv(cov).numpy()
 
     def objective(t: np.ndarray) -> float:
         return 0.5 * (t - x) @ m @ (t - x)
@@ -39,23 +39,44 @@ def _best(point: Tensor, metric: Tensor, constraints: Sequence[Any]) -> tuple[An
 
 
 @pytest.mark.parametrize("seed", range(8))
-def test_simplex_in_a_metric(seed: int) -> None:
-    x, metric = _problem(6, seed)
-    p = project_simplex(x, metric)
-    objective, best = _best(x, metric, [{"type": "eq", "fun": lambda t: t.sum() - 1.0}])
+def test_simplex_with_a_covariance(seed: int) -> None:
+    x, cov = _problem(6, seed)
+    p = project_simplex(x, cov)
+    objective, best = _best(x, cov, [{"type": "eq", "fun": lambda t: t.sum() - 1.0}])
     assert float(p.sum()) == pytest.approx(1.0, abs=1e-12)
     assert bool((p >= 0.0).all())
     assert objective(p.numpy()) <= best + 1e-10
 
 
 @pytest.mark.parametrize("seed", range(8))
-def test_monotone_cdf_in_a_metric(seed: int) -> None:
-    x, metric = _problem(5, seed)
-    p = project_monotone_cdf(x, metric)
+def test_monotone_cdf_with_a_covariance(seed: int) -> None:
+    x, cov = _problem(5, seed)
+    p = project_monotone_cdf(x, cov)
     steps = [{"type": "ineq", "fun": lambda t, i=i: t[i + 1] - t[i]} for i in range(4)]
-    objective, best = _best(x, metric, steps)
+    objective, best = _best(x, cov, steps)
     assert bool((p.diff() >= -1e-12).all()) and p[0] >= -1e-12 and p[-1] <= 1.0 + 1e-12
     assert objective(p.numpy()) <= best + 1e-10
+
+
+@pytest.mark.parametrize("seed", range(24))
+def test_masses_of_very_different_sizes(seed: int) -> None:
+    """Shares of 200 rows: only the masses above 0 move, each by the same fraction of its size."""
+    g = torch.Generator().manual_seed(seed)
+    k = 3 + seed % 8
+    p = 10 ** (-9 * torch.rand(k, generator=g, dtype=F64))
+    p /= p.sum()
+    root = (torch.diag(p.sqrt()) - p[:, None] * p.sqrt()) / 200**0.5
+    x = p + 2 * root @ torch.randn(k, generator=g, dtype=F64)
+    order = (x / p).argsort(descending=True)
+    moves = (1 - x[order].cumsum(0)) / p[order].cumsum(0)
+    n = int((x[order] / p[order] + moves > 0).sum())
+    want = (x + moves[n - 1] * p).clamp_min(0.0)
+    cov, se = root @ root.T, (p * (1 - p) / 200).sqrt()
+    got = project_simplex(x, cov, whole=True)
+    torch.testing.assert_close(got / se, want / se, rtol=0.0, atol=1e-8)
+    total = torch.tril(torch.ones(k, k, dtype=F64))[:-1]
+    cdf = project_monotone_cdf(total @ x, total @ cov @ total.T)
+    torch.testing.assert_close(cdf, total @ want, rtol=0.0, atol=1e-8)
 
 
 def test_euclidean_simplex_matches_the_quadratic_program() -> None:
@@ -75,7 +96,7 @@ def test_valid_points_do_not_move() -> None:
 
 
 def test_wrong_inputs_are_refused() -> None:
-    with pytest.raises(ValueError, match="metric must be"):
+    with pytest.raises(ValueError, match="cov must be"):
         project_simplex(torch.ones(3), torch.eye(2))
     with pytest.raises(ValueError, match="one point"):
         project_monotone_cdf(torch.ones(2, 3))

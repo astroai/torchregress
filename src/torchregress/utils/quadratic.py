@@ -36,6 +36,7 @@ def box_program(
     hessian, linear = hessian / size, linear / size
     # -1 at the lower bound, 1 at the upper one, 0 free
     state = torch.where(x <= lower, -1, torch.where(x >= upper, 1, 0))
+    last = float("inf")  # length of the last step, if it was a whole one
     for _ in range(50 * (n + m) + 50):
         free = torch.nonzero(state == 0).reshape(-1)
         gradient = hessian @ x + linear
@@ -46,12 +47,14 @@ def box_program(
         rhs = torch.cat([-gradient[free], x0.new_zeros(m)])
         solution = torch.linalg.lstsq(kkt, rhs.unsqueeze(-1)).solution.squeeze(-1)
         step = torch.zeros_like(x).index_copy_(0, free, solution[:k])
-        if float(step.abs().max()) <= tol * max(1.0, float(x.abs().max())):
+        moved = float(step.abs().max())
+        # At the minimum for these free coordinates, whole steps are small or no longer shrink.
+        if moved <= tol * max(1.0, float(x.abs().max())) or moved >= 0.5 * last:
             pull = (gradient + equality.T @ solution[k:]) * -state  # < 0: better off the bound
             worst = int(pull.argmin())
             if float(pull[worst]) >= -tol:
                 return x
-            state[worst] = 0
+            state[worst], last = 0, float("inf")
             continue
         # Longest step that stays inside, and the coordinate that stops it.
         room = torch.where(step < 0, lower - x, upper - x) / step
@@ -61,7 +64,7 @@ def box_program(
         if length < 1.0:
             x = x + max(length, 0.0) * step
             state[first] = -1 if step[first] < 0 else 1
-            x[first] = lower[first] if step[first] < 0 else upper[first]
+            x[first], last = lower[first] if step[first] < 0 else upper[first], float("inf")
         else:
-            x = x + step
+            x, last = x + step, moved
     raise RuntimeError("the quadratic program did not converge")

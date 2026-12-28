@@ -15,7 +15,7 @@ from ..test_time.density_ratio import DensityRatio
 from ..utils.numerics import to_f64, to_tensor
 from ..utils.validation import refuse_missing
 from ._projections import project_monotone_cdf, project_simplex
-from .ppi_ee import EstimatingEquationPPI, Lam, PPIEstimate, PPIRegion
+from .ppi_ee import EstimatingEquationPPI, Lam, PPIEstimate, PPIRegion, _ratio
 
 _DTYPE = torch.float64
 
@@ -158,42 +158,18 @@ class DistributionEstimate:
         Args:
             kind: ``"simplex"`` for masses, which are at least 0 and sum to 1, or
                 ``"monotone"`` for values of a CDF, which increase.
-            metric: ``"mahalanobis"`` weights the distance with the (pseudo-)inverse of ``cov``,
-                the generalised least-squares projection. It raises an error if ``cov`` is
-                degenerate inside the feasible directions (an empty bin, say), where
-                ``"euclidean"`` still works.
+            metric: ``"mahalanobis"`` weights the distance with the inverse of ``cov``, the
+                generalised least-squares projection. It raises an error if ``cov`` is degenerate,
+                as with an empty bin at ``lam=0``, where ``"euclidean"`` still works.
         """
-        metric_m: Tensor | None = None
-        if metric == "mahalanobis":
-            q = self.theta.numel()
-            if kind == "simplex" and self.sum_to_one:
-                basis = _sum_zero_basis(q, self.cov.device)
-                inner = basis.T @ self.cov @ basis
-                evals = torch.linalg.eigvalsh(inner)
-                if float(evals.min()) <= 1e-12 * float(evals.max().clamp_min(1e-300)):
-                    raise ValueError(
-                        "covariance is degenerate on the simplex; use metric='euclidean'"
-                    )
-                metric_m = basis @ torch.linalg.inv(inner) @ basis.T
-            else:
-                evals = torch.linalg.eigvalsh(self.cov)
-                if float(evals.min()) <= 1e-12 * float(evals.max().clamp_min(1e-300)):
-                    raise ValueError("covariance is singular; use metric='euclidean'")
-                metric_m = torch.linalg.inv(self.cov)
-        elif metric != "euclidean":
+        if metric not in ("mahalanobis", "euclidean"):
             raise ValueError("metric must be 'mahalanobis' or 'euclidean'")
+        cov = self.cov if metric == "mahalanobis" else None
         if kind == "simplex":
-            return project_simplex(self.theta, metric_m)
+            return project_simplex(self.theta, cov, whole=self.sum_to_one)
         if kind == "monotone":
-            return project_monotone_cdf(self.theta, metric_m)
+            return project_monotone_cdf(self.theta, cov)
         raise ValueError("kind must be 'simplex' or 'monotone'")
-
-
-def _sum_zero_basis(q: int, device: torch.device) -> Tensor:
-    """Orthonormal basis ``[Q, Q-1]`` of ``{v : sum(v) = 0}``."""
-    a = torch.eye(q, q - 1, dtype=_DTYPE, device=device)
-    a[-1, :] = -1.0
-    return torch.linalg.qr(a).Q
 
 
 def _off_the_means(theta: Tensor, features: Tensor) -> Tensor:
@@ -303,10 +279,10 @@ class DistributionPPI:
                 ("labeled_pred", pred_g),
                 ("unlabeled_pred", pred_u),
             ):
-                dev = float((t.sum(1) - 1.0).abs().max())
-                if dev > atol:
+                off = (t.sum(1) - 1.0).abs()
+                if bool((off > atol).any()):
                     raise ValueError(
-                        f"{name} features do not sum to one (max deviation {dev:.3g}); "
+                        f"{name} features do not sum to one (max deviation {off.max():.3g}); "
                         "labels or predictions fall outside the basis support"
                     )
         self.q = q
@@ -340,20 +316,21 @@ class DistributionPPI:
                 -torch.ones(1, self.p, dtype=_DTYPE, device=theta.device),
             ]
         )
-        return torch.cat([theta, (1.0 - theta.sum()).reshape(1)]), jac @ cov @ jac.T
+        full = jac @ cov @ jac.T
+        if full[-1, -1] <= 1e-12 * cov.abs().sum():  # rounding errors of the others
+            full[-1] = full[:, -1] = 0.0
+        return torch.cat([theta, (1.0 - theta.sum()).reshape(1)]), full
 
     def fit(self, *, method: Literal["solve", "one_step"] = "solve") -> DistributionEstimate:
         """Solve the (linear) estimating equation; see :meth:`EstimatingEquationPPI.fit`."""
         est = self.ee.fit(self._theta0, method=method)
         theta, cov = self._embed(est.theta, est.cov)
         _, cov_gold = self._embed(est.theta, est.cov_gold)
-        gold = torch.diagonal(cov_gold)
-        ratio = torch.diagonal(cov) / torch.where(gold > 0, gold, torch.ones_like(gold))
         return DistributionEstimate(
             theta=theta,
             cov=cov,
             se=torch.sqrt(torch.diagonal(cov).clamp_min(0)),
-            variance_ratio=ratio,
+            variance_ratio=_ratio(cov, cov_gold),
             sum_to_one=self.sum_to_one,
             gold_support=self._support,
             ppi=est,

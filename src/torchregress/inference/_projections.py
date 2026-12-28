@@ -7,11 +7,11 @@ masses or decrease. The nearest valid one is
 
     \hat\theta_C = \arg\min_{\theta \in C} \tfrac12 (\theta - x)^\mathsf T M (\theta - x),
 
-with :math:`M` the identity or the inverse covariance of :math:`x` (generalised least squares).
-The monotone CDF values :math:`0 \le \theta_1 \le \dots \le \theta_K \le 1` are the cumulative sums
-of a simplex with :math:`K + 1` entries, so both cases are one quadratic program with bounds and
-an equality, solved exactly in a finite number of steps by an active-set method; the simplex with
-:math:`M = I` has a closed form.
+with :math:`M` the identity or the inverse covariance of :math:`x` (generalised least squares, the
+Mahalanobis distance). The differences of the monotone CDF values
+:math:`0 \le \theta_1 \le \dots \le \theta_K \le 1` are a simplex with :math:`K + 1` entries, so
+both cases are one quadratic program with bounds and an equality, solved exactly in a finite number
+of steps by an active-set method; the simplex with :math:`M = I` has a closed form.
 
 These are point summaries. A confidence region should come from the unconstrained estimate (for
 example :meth:`torchregress.inference.EstimatingEquationPPI.region`).
@@ -23,17 +23,17 @@ import torch
 from torch import Tensor
 
 from ..utils.numerics import to_f64, to_tensor
-from ..utils.quadratic import simplex_program
+from ..utils.quadratic import box_program
 
 
-def project_simplex(x: Tensor, metric: Tensor | None = None) -> Tensor:
+def project_simplex(x: Tensor, cov: Tensor | None = None, *, whole: bool = False) -> Tensor:
     r"""Nearest point to ``x`` with entries :math:`\ge 0` that sum to one.
 
     Args:
-        x: Points ``[..., K]``, or one point ``[K]`` when ``metric`` is given.
-        metric: Matrix :math:`M` ``[K, K]``, positive definite on the vectors that sum to zero:
-            the inverse covariance of ``x``, or its pseudo-inverse if ``x`` sums to one. The
-            default is the Euclidean distance.
+        x: Points ``[..., K]``, or one point ``[K]`` when ``cov`` is given.
+        cov: Covariance of ``x``, ``[K, K]``, for the Mahalanobis distance. The default is the
+            Euclidean one.
+        whole: ``x`` always sums to one, so that ``cov`` is singular in that direction.
 
     Example:
         >>> import torch
@@ -50,11 +50,26 @@ def project_simplex(x: Tensor, metric: Tensor | None = None) -> Tensor:
     x = to_tensor(x)
     if x.dim() < 1 or x.shape[-1] < 1:
         raise ValueError(f"x needs shape [..., K], got {tuple(x.shape)}")
-    if metric is not None:
+    if cov is not None:
         point = _single(x)
-        start = project_simplex(point)
-        m = _checked_metric(metric, point)
-        return simplex_program(m, -(m @ point), start).to(x)
+        c = _checked(cov, point)
+        # In standard errors, since those of masses may differ by many powers of ten.
+        se = torch.diagonal(c).clamp_min(0.0).sqrt()
+        rows = torch.arange(len(se), device=se.device)
+        if whole:  # one entry follows from the others: best the widest one
+            rows = rows[rows != se.argmax()]
+        known = float(se.min()) > 1e-6 * float(se.max())
+        if known:
+            corr = c[rows[:, None], rows] / se[rows, None] / se[rows]
+            values = torch.linalg.eigvalsh(corr)
+            known = float(values[0]) > 1e-12 * float(values[-1])
+        if not known:
+            raise ValueError("the covariance is degenerate; use metric='euclidean'")
+        hessian = torch.zeros_like(c)
+        hessian[rows[:, None], rows] = torch.linalg.inv(corr)
+        linear, zero = -(hessian @ (point / se)), torch.zeros_like(se)
+        start = project_simplex(point) / se
+        return (se * box_program(hessian, linear, zero, zero + torch.inf, start, total=se)).to(x)
     ordered = x.sort(dim=-1, descending=True).values
     k = torch.arange(1, x.shape[-1] + 1, device=x.device, dtype=x.dtype)
     excess = (ordered.cumsum(-1) - 1.0) / k
@@ -62,13 +77,13 @@ def project_simplex(x: Tensor, metric: Tensor | None = None) -> Tensor:
     return (x - excess.gather(-1, last)).clamp_min(0.0)
 
 
-def project_monotone_cdf(x: Tensor, metric: Tensor | None = None) -> Tensor:
+def project_monotone_cdf(x: Tensor, cov: Tensor | None = None) -> Tensor:
     r"""Nearest point to ``x`` with :math:`0 \le \theta_1 \le \dots \le \theta_K \le 1`.
 
     Args:
         x: One point ``[K]``, estimates of a CDF at increasing arguments.
-        metric: Positive definite matrix :math:`M` ``[K, K]``, such as the inverse covariance of
-            ``x``. The default is the Euclidean distance.
+        cov: Covariance of ``x``, ``[K, K]``, for the Mahalanobis distance. The default is the
+            Euclidean one.
 
     Example:
         >>> import torch
@@ -80,14 +95,11 @@ def project_monotone_cdf(x: Tensor, metric: Tensor | None = None) -> Tensor:
     point = _single(x)
     k = len(point)
     eye = torch.eye(k, dtype=point.dtype, device=point.device)
-    m = eye if metric is None else _checked_metric(metric, point)
-    cumulative = torch.tril(point.new_ones(k, k + 1))  # theta = cumulative @ increments
-    increments = simplex_program(
-        cumulative.T @ m @ cumulative,
-        -(cumulative.T @ (m @ point)),
-        point.new_full((k + 1,), 1.0 / (k + 1)),
-    )
-    return (cumulative @ increments).to(x)
+    c = eye if cov is None else _checked(cov, point)
+    # The increments, with the one up to 1 as the last, are masses.
+    step = torch.cat([eye, eye[:1] * 0]) - torch.cat([eye[:1] * 0, eye])
+    masses = step @ point + (torch.arange(k + 1, device=point.device) == k)
+    return project_simplex(masses, step @ c @ step.T, whole=True).cumsum(0)[:-1].to(x)
 
 
 def _single(x: Tensor) -> Tensor:
@@ -96,8 +108,8 @@ def _single(x: Tensor) -> Tensor:
     return to_f64(x)
 
 
-def _checked_metric(metric: Tensor, point: Tensor) -> Tensor:
-    m = to_f64(to_tensor(metric)).to(point.device)
-    if m.shape != (len(point), len(point)) or not bool(m.isfinite().all()):
-        raise ValueError(f"metric must be a finite [{len(point)}, {len(point)}] matrix")
-    return 0.5 * (m + m.T)
+def _checked(cov: Tensor, point: Tensor) -> Tensor:
+    c = to_f64(to_tensor(cov)).to(point.device)
+    if c.shape != (len(point), len(point)) or not bool(c.isfinite().all()):
+        raise ValueError(f"cov must be a finite [{len(point)}, {len(point)}] matrix")
+    return 0.5 * (c + c.T)
