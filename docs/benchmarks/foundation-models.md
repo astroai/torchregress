@@ -7,11 +7,11 @@ compact_tables: true
 
 TabICL, TabPFN, TabDPT, KumoTabular, TabFM and LimiX as base models, torchregress calibration layers on top of them in eight data scenarios, and a model of the dependence between several targets.
 
-!!! info "Run of 2026-12-25 to 2026-12-27 with torchregress 0.7.0rc2+`b133578`"
+!!! info "Run of 2026-12-25 to 2026-12-27 with torchregress 0.7.0rc4+`031fa81`"
     Seeds 0, 1, 2, 60 epochs; `fm`, `image`, `tabular_big` on cuda; `sbi`, `tabular` on cpu.
     Method names are labels of the benchmark, not names of the API.
-    Each suite ran on the last commit that moves its numbers, 746f1c6 to b133578.
-    The suites on images and most foundation models ran on an NVIDIA L4, up to three jobs at a time, so their times are upper limits. TabPFN outside of `fm_uq_scenarios` ran on CPUs.
+    Each suite ran on the last commit that moves its numbers, 746f1c6 to d4fa454, whose library code is that of 031fa81 (0.7.0rc4).
+    The suites on images and most foundation models ran on an NVIDIA L4, up to three jobs at a time, so their times are upper limits. The rows of the spline copula and of `DINOv2+JointRegressor_Flow` ran alone on an H100. TabPFN outside of `fm_uq_scenarios` ran on CPUs.
     scikit-learn is held at 1.9.1, because EconML 0.17.1 does not work with 1.10.
 
 ## Foundation models as base learners
@@ -42,7 +42,7 @@ TabICL, TabPFN, TabDPT, KumoTabular, TabFM and LimiX as base models, torchregres
     | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
     | `GP` | scikit-learn | 51.8194 ± 0.0000 | 0.5026 ± 0.0000 | 5.3728 ± 0.0000 | 29.3299 ± 0.0000 | 0.9173 ± 0.0000 | 215.4 ± 0.0 | 0.4456 |
     | `GaussianNLL` | torchregress | 52.4500 ± 0.8021 | 0.4903 ± 0.0157 | 5.4358 ± 0.0361 | 29.4658 ± 0.3248 | 0.7920 ± 0.0304 | 230.8 ± 4.7 | 2.9378 |
-    | `JointRegressor` | torchregress | 52.6787 ± 0.6882 | 0.4859 ± 0.0134 | 5.2981 ± 0.0159 | 28.9410 ± 0.3569 | 0.9123 ± 0.0189 | 201.2 ± 2.2 | 21.8547 |
+    | `JointRegressor` | torchregress | 51.6758 ± 0.3537 | 0.5053 ± 0.0068 | 5.2966 ± 0.0104 | 28.5176 ± 0.0579 | 0.9323 ± 0.0075 | 200.9 ± 1.9 | 86.0565 |
     | `JointRegressor_Gaussian` | torchregress | 52.3611 ± 0.5941 | 0.4921 ± 0.0115 | 5.3428 ± 0.0178 | 29.2649 ± 0.3656 | 0.9248 ± 0.0419 | 207.3 ± 5.6 | 0.9574 |
     | `KumoTabular` | structured-data-models | 51.3268 ± 0.3085 | 0.5120 ± 0.0059 | 5.3382 ± 0.0267 | 28.2350 ± 0.1761 | 0.9198 ± 0.0043 | **192.0 ± 1.0** | 2.3470 |
     | `LightGBM` | lightgbm | 51.5156 ± 0.0000 | 0.5084 ± 0.0000 | 5.8415 ± 0.0000 | 29.9433 ± 0.0000 | 0.6767 ± 0.0000 | 242.8 ± 0.0 | 0.7555 |
@@ -116,7 +116,7 @@ TabICL, TabPFN, TabDPT, KumoTabular, TabFM and LimiX as base models, torchregres
 
     | Method | Library | NLL ↓ | EnergyScore ↓ | VariogramScore ↓ | CRPS ↓ | HPDCoverage | HPD_KS ↓ | DependenceErr ↓ | train_s |
     | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-    | `Independence+KumoTabular` | structured-data-models | -3.8116 ± 0.0320 | **0.0327 ± 0.0012** | 0.0050 ± 0.0000 | **0.0203 ± 0.0007** | 0.7597 ± 0.0337 | 0.4062 ± 0.0229 | 0.0456 ± 0.0302 | 0.0066 |
+    | `Independence+KumoTabular` | structured-data-models | -3.8116 ± 0.0320 | **0.0327 ± 0.0012** | **0.0050 ± 0.0000** | **0.0203 ± 0.0007** | 0.7597 ± 0.0337 | 0.4062 ± 0.0229 | 0.0456 ± 0.0302 | 0.0066 |
     | `Independence+LightGBM` | lightgbm | -1.7373 ± 0.0000 | 0.0732 ± 0.0009 | 0.0107 ± 0.0000 | 0.0436 ± 0.0000 | 0.7013 ± 0.0065 | 0.4108 ± 0.0082 | **0.0146 ± 0.0000** | 1.6213 |
     | `Independence+TabDPT` | tabdpt | -3.1535 ± 0.0124 | 0.0794 ± 0.0013 | 0.0105 ± 0.0002 | 0.0468 ± 0.0002 | 0.9567 ± 0.0037 | 0.1065 ± 0.0049 | 0.3879 ± 0.0141 | 0.0068 |
     | `Independence+TabICL` | tabicl | -3.7448 ± 0.0245 | 0.0760 ± 0.0012 | 0.0094 ± 0.0001 | 0.0444 ± 0.0001 | 0.9351 ± 0.0065 | 0.0629 ± 0.0034 | 0.4008 ± 0.0088 | 0.0108 |
@@ -128,7 +128,7 @@ TabICL, TabPFN, TabDPT, KumoTabular, TabFM and LimiX as base models, torchregres
     | `JointRegressor+TabICL` | torchregress | -3.6459 ± 0.0248 | 0.0772 ± 0.0006 | 0.0095 ± 0.0005 | 0.0455 ± 0.0004 | 0.9481 ± 0.0065 | 0.1206 ± 0.0233 | 0.3159 ± 0.0123 | 173.8 |
     | `JointRegressor+TabPFN` | torchregress | -3.5082 ± 0.0101 | 0.0785 ± 0.0019 | 0.0093 ± 0.0004 | 0.0463 ± 0.0006 | 0.9437 ± 0.0075 | 0.1061 ± 0.0234 | 0.3065 ± 0.0656 | 122.7 |
     | `JointRegressor+TabularMLP` | torchregress | -2.2960 ± 0.1226 † | 0.0986 ± 0.0011 | 0.0171 ± 0.0021 | 0.0598 ± 0.0013 | 0.9545 ± 0.0260 | 0.1360 ± 0.0015 | 0.0705 ± 0.0493 | 215.2 |
-    | `torchregress_JointRegressor` | torchregress | -3.8473 ± 0.0394 | 0.0393 ± 0.0012 | **0.0043 ± 0.0002** | 0.0250 ± 0.0008 | 0.9307 ± 0.0391 | 0.1065 ± 0.0516 | 0.3824 ± 0.0840 | 143.7 |
+    | `torchregress_JointRegressor` | torchregress | -3.8317 ± 0.0156 | 0.0439 ± 0.0015 | 0.0051 ± 0.0002 | 0.0271 ± 0.0007 | 0.9654 ± 0.0037 | 0.2099 ± 0.0222 | 0.0504 ± 0.0338 | 453.3 |
     | `torchregress_MDN` | torchregress | -0.9806 ± 0.3655 † | 0.2389 ± 0.0118 | 0.0229 ± 0.0037 | 0.1597 ± 0.0086 | 0.9199 ± 0.0099 | **0.0593 ± 0.0058** | 0.0392 ± 0.0090 | 3.5315 |
     | `torchregress_NSF` | torchregress | -1.7462 ± 0.1864 † | 0.1970 ± 0.0124 | 0.0201 ± 0.0013 | 0.1287 ± 0.0087 | 0.9026 ± 0.0298 | 0.0835 ± 0.0339 | 0.0319 ± 0.0239 | 16.7836 |
 
@@ -148,7 +148,7 @@ TabICL, TabPFN, TabDPT, KumoTabular, TabFM and LimiX as base models, torchregres
     | `JointRegressor+TabICL` | torchregress | 0.7490 ± 0.0281 | 0.4645 ± 0.0042 | 0.2865 ± 0.0075 | 0.2161 ± 0.0019 | 0.9537 ± 0.0080 | 0.1551 ± 0.0085 | 0.3288 ± 0.0152 | 257.0 |
     | `JointRegressor+TabPFN` | torchregress | 0.6509 ± 0.0209 | 0.4528 ± 0.0022 | 0.2884 ± 0.0046 | 0.2109 ± 0.0007 | 0.9306 ± 0.0241 | 0.1293 ± 0.0208 | 0.2896 ± 0.0218 | 116.3 |
     | `JointRegressor+TabularMLP` | torchregress | 1.5045 ± 0.0488 | 0.5337 ± 0.0029 | 0.3277 ± 0.0022 | 0.2529 ± 0.0024 | 0.9583 ± 0.0000 | 0.2869 ± 0.0142 | 0.5304 ± 0.0089 | 218.8 |
-    | `torchregress_JointRegressor` | torchregress | 1.1585 ± 0.0989 † | 0.5038 ± 0.0073 | 0.2979 ± 0.0058 | 0.2373 ± 0.0044 | 0.9306 ± 0.0139 | 0.1748 ± 0.0484 | 0.4553 ± 0.0531 | 31.7344 |
+    | `torchregress_JointRegressor` | torchregress | 1.0301 ± 0.0188 | 0.4942 ± 0.0020 | 0.3084 ± 0.0025 | 0.2311 ± 0.0020 | 0.9583 ± 0.0000 | 0.1432 ± 0.0197 | 0.4896 ± 0.0080 | 106.6 |
     | `torchregress_MDN` | torchregress | 2.0577 ± 0.3829 † | 0.6107 ± 0.0225 | 0.3767 ± 0.0081 | 0.2869 ± 0.0119 | 0.8611 ± 0.0139 | 0.1655 ± 0.0645 | **0.2549 ± 0.1129** | 2.1818 |
     | `torchregress_NSF` | torchregress | 1.7053 ± 0.1527 † | 0.5760 ± 0.0363 | 0.3575 ± 0.0289 | 0.2722 ± 0.0138 | 0.8287 ± 0.0685 | 0.1842 ± 0.0494 | 0.3282 ± 0.0740 | 7.1139 |
 

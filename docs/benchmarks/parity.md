@@ -8,11 +8,11 @@ compact_tables: true
 Each pair runs a torchregress method and an external one on the same data and seeds,
 and compares the seed means of a few key metrics.
 
-!!! info "Run of 2026-12-25 to 2026-12-27 with torchregress 0.7.0rc2+`b133578`"
+!!! info "Run of 2026-12-25 to 2026-12-27 with torchregress 0.7.0rc4+`031fa81`"
     Seeds 0, 1, 2, 60 epochs; `fm`, `image`, `tabular_big` on cuda; `sbi`, `tabular` on cpu.
     Method names are labels of the benchmark, not names of the API.
-    Each suite ran on the last commit that moves its numbers, 746f1c6 to b133578.
-    The suites on images and most foundation models ran on an NVIDIA L4, up to three jobs at a time, so their times are upper limits. TabPFN outside of `fm_uq_scenarios` ran on CPUs.
+    Each suite ran on the last commit that moves its numbers, 746f1c6 to d4fa454, whose library code is that of 031fa81 (0.7.0rc4).
+    The suites on images and most foundation models ran on an NVIDIA L4, up to three jobs at a time, so their times are upper limits. The rows of the spline copula and of `DINOv2+JointRegressor_Flow` ran alone on an H100. TabPFN outside of `fm_uq_scenarios` ran on CPUs.
     scikit-learn is held at 1.9.1, because EconML 0.17.1 does not work with 1.10.
 
 ## Verdicts
@@ -168,12 +168,12 @@ The same algorithm on the same fitted model or data. These should agree to numer
     | `likelihood_inference` | lik_gaussian_mu_sigma | `tr_MaximizeScore_Profile` | `scipy_optimize` | 3 | RMSE 0.0534 vs 0.0534 (4.1e-06%, z=0.0)<br>Coverage68 0.6950 vs 0.6950 (0, z=0.0)<br>Width68 0.1079 vs 0.1079 (1.4e-07%, z=0.0) | - | exact |
     | `likelihood_inference` | lik_hetero_line_masked | `tr_MaximizeScore_Profile` | `iminuit_MIGRAD_MINOS` | 3 | RMSE 0.1154 vs 0.1154 (2.8e-05%, z=0.0)<br>Coverage68 0.6775 vs 0.6775 (0, z=0.0)<br>Width68 0.2195 vs 0.2195 (4.5e-10%, z=0.0) | - | exact |
     | `likelihood_inference` | lik_hetero_line_masked | `tr_MaximizeScore_Profile` | `scipy_optimize` | 3 | RMSE 0.1154 vs 0.1154 (5.0e-06%, z=0.0)<br>Coverage68 0.6775 vs 0.6775 (0, z=0.0)<br>Width68 0.2195 vs 0.2195 (2.1e-11%, z=0.0) | - | exact |
-    | `likelihoods` | lik_beta | `Linear` | `scipy_Linear` | 3 | NLL -0.2085 vs -0.2085 (6.9e-07%, z=0.0)<br>LocRMSE 0.1396 vs 0.1396 (2.1e-05%, z=0.0)<br>ScaleRMSE 0.1194 vs 0.1194 (6.9e-06%, z=0.0) | - | exact |
-    | `likelihoods` | lik_gev | `Linear` | `scipy_Linear` | 3 | NLL 1.0364 vs 1.0364 (2.2e-04%, z=0.0)<br>LocRMSE 0.0264 vs 0.0264 (0.02%, z=0.0)<br>ScaleRMSE 0.0202 vs 0.0203 (0.23%, z=0.0) | - | close |
-    | `likelihoods` | lik_johnsonsu | `Linear` | `scipy_Linear` | 3 | NLL 0.7621 vs 0.7621 (7.8e-05%, z=0.0)<br>LocRMSE 0.0842 vs 0.0842 (0.06%, z=0.0)<br>ScaleRMSE 0.0621 vs 0.0620 (0.07%, z=0.0) | - | close |
-    | `likelihoods` | lik_sinharcsinh | `Linear` | `scipy_Linear` | 3 | NLL 0.5759 vs 0.5759 (3.6e-05%, z=0.0)<br>LocRMSE 0.0439 vs 0.0438 (0.26%, z=0.0)<br>ScaleRMSE 0.0662 vs 0.0661 (0.06%, z=0.0) | - | close |
-    | `likelihoods` | lik_skewnormal | `Linear` | `scipy_Linear` | 3 | NLL 0.2947 vs 0.2947 (1.8e-04%, z=0.0)<br>LocRMSE 0.0157 vs 0.0157 (0.09%, z=0.0)<br>ScaleRMSE 0.0193 vs 0.0193 (0.03%, z=0.0) | - | close |
-    | `likelihoods` | lik_skewt | `Linear` | `scipy_Linear` | 3 | NLL 0.5651 vs 0.5651 (4.8e-04%, z=0.0)<br>LocRMSE 0.0296 vs 0.0296 (0.20%, z=0.0)<br>ScaleRMSE 0.0413 vs 0.0414 (0.19%, z=0.0) | - | close |
+    | `likelihoods` | lik_beta | `Linear` | `scipy_Linear` | 3 | NLL -0.2085 vs -0.2085 (5.9e-07%, z=0.0)<br>LocRMSE 0.1396 vs 0.1396 (1.4e-05%, z=0.0)<br>ScaleRMSE 0.1194 vs 0.1194 (3.6e-06%, z=0.0) | - | exact |
+    | `likelihoods` | lik_gev | `Linear` | `scipy_Linear` | 3 | NLL 1.0364 vs 1.0364 (5.0e-05%, z=0.0)<br>LocRMSE 0.0264 vs 0.0264 (3.9e-03%, z=0.0)<br>ScaleRMSE 0.0202 vs 0.0202 (0.03%, z=0.0) | - | close |
+    | `likelihoods` | lik_johnsonsu | `Linear` | `scipy_Linear` | 3 | NLL 0.7622 vs 0.7622 (5.5e-04%, z=0.0)<br>LocRMSE 0.0877 vs 0.0877 (0.01%, z=0.0)<br>ScaleRMSE 0.0613 vs 0.0613 (0.02%, z=0.0) | - | close |
+    | `likelihoods` | lik_sinharcsinh | `Linear` | `scipy_Linear` | 3 | NLL 0.5756 vs 0.5755 (7.9e-04%, z=0.0)<br>LocRMSE 0.0484 vs 0.0487 (0.53%, z=0.0)<br>ScaleRMSE 0.0705 vs 0.0707 (0.23%, z=0.0) | - | close |
+    | `likelihoods` | lik_skewnormal | `Linear` | `scipy_Linear` | 3 | NLL 0.2947 vs 0.2947 (7.0e-04%, z=0.0)<br>LocRMSE 0.0157 vs 0.0157 (0.02%, z=0.0)<br>ScaleRMSE 0.0193 vs 0.0193 (7.4e-03%, z=0.0) | - | close |
+    | `likelihoods` | lik_skewt | `Linear` | `scipy_Linear` | 3 | NLL 0.5651 vs 0.5652 (3.2e-03%, z=0.0)<br>LocRMSE 0.0297 vs 0.0298 (0.40%, z=0.0)<br>ScaleRMSE 0.0415 vs 0.0420 (1.38%, z=0.0) | - | close |
     | `ordinal` | folktables_decile | `AllThreshold_Linear` | `mord_LogisticAT` | 3 | LogLoss 1.8992 vs 1.8999 (0.04%, z=5.5)<br>RPS 1.0349 vs 1.0349 (6.8e-04%, z=12.2) | - | close |
     | `ordinal` | folktables_decile | `ProportionalOdds_Linear` | `statsmodels_OrderedModel` | 3 | LogLoss 1.8968 vs 1.8966 (0.02%, z=0.9)<br>RPS 1.0325 vs 1.0325 (9.2e-04%, z=1.7) | - | close |
     | `ordinal` | synthetic_ordinal | `AllThreshold_Linear` | `mord_LogisticAT` | 3 | LogLoss 0.5926 vs 0.5926 (4.2e-04%, z=3.5)<br>RPS 0.1887 vs 0.1887 (6.9e-04%, z=3.9) | - | close |
@@ -786,15 +786,15 @@ The same method with each library's own model or training recipe. A difference i
     | `joint_regression` | joint_nuisance_d8 | `MixtureCopula+QuantileNet` | `VineCopula+QuantileNet` | 3 | NLL 0.0675 vs 0.1561 (8.86%, z=3.2)<br>EnergyScore 0.9574 vs 0.9561 (0.14%, z=0.2) | no | **differs** |
     | `joint_regression` | mt_enb | `JointRegressor_Gaussian` | `ngboost_MVN` | 3 | NLL -2.7418 vs -1.5489 (77.02%, z=8.3)<br>EnergyScore 0.0868 vs 0.1258 (30.97%, z=6.4) | no | **differs** |
     | `joint_regression` | mt_enb | `MixtureCopula+QuantileNet` | `VineCopula+QuantileNet` | 3 | NLL -2.9930 vs -2.9336 (2.03%, z=0.5)<br>EnergyScore 0.0558 vs 0.0553 (0.98%, z=0.2) | yes | **differs** |
-    | `joint_regression` | mt_jura | `JointRegressor_Gaussian` | `ngboost_MVN` | 3 | NLL 1.6909 vs 5.5640 (69.61%, z=7.1)<br>EnergyScore 0.5539 vs 0.6002 (7.71%, z=5.4) | no | **differs** |
+    | `joint_regression` | mt_jura | `JointRegressor_Gaussian` | `ngboost_MVN` | 3 | NLL 1.6910 vs 5.5640 (69.61%, z=7.1)<br>EnergyScore 0.5532 vs 0.6002 (7.83%, z=5.5) | no | **differs** |
     | `joint_regression` | mt_jura | `MixtureCopula+QuantileNet` | `VineCopula+QuantileNet` | 3 | NLL 1.8859 vs 1.7489 (7.83%, z=2.0)<br>EnergyScore 0.5596 vs 0.5305 (5.20%, z=3.1) | no | **differs** |
     | `joint_regression` | mt_rf1 | `JointRegressor_Gaussian` | `ngboost_MVN` | 3 | NLL -18.1492 vs -2.9788 (509.28%, z=15.2)<br>EnergyScore 0.1041 vs 903.2 (99.99%, z=1.1) | no | **differs** |
     | `joint_regression` | mt_rf1 | `MixtureCopula+QuantileNet` | `VineCopula+QuantileNet` | 3 | NLL -16.1645 vs -15.5443 (3.99%, z=0.4)<br>EnergyScore 0.0800 vs 0.0828 (3.34%, z=0.2) | yes | **differs** |
     | `joint_regression` | mt_scm20d | `JointRegressor_Gaussian` | `ngboost_MVN` | 3 | NLL -1.6837 vs 7.9598 (121.15%, z=25.4)<br>EnergyScore 1.0201 vs 2.1039 (51.51%, z=9.9) | no | **differs** |
     | `joint_regression` | mt_scm20d | `MixtureCopula+QuantileNet` | `VineCopula+QuantileNet` | 3 | NLL 2.1321 vs 0.5924 (153.97%, z=4.0)<br>EnergyScore 0.8298 vs 0.8157 (1.70%, z=0.9) | no | **differs** |
     | `label_shift` | california_housing | `LabelShift` | `abstention_EM` | 3 | RatioRMSE 0.0859 vs 0.2160 (60.20%, z=16.2)<br>NLL 1.2392 vs 1.2534 (1.14%, z=0.4)<br>CRPS 0.3655 vs 0.3656 (0.01%, z=0.0) | no | **differs** |
-    | `label_shift` | diabetes | `LabelShift` | `abstention_EM` | 3 | RatioRMSE 0.4217 vs 0.5763 (26.83%, z=1.2)<br>NLL 5.4766 vs 6.0796 (9.92%, z=1.3)<br>CRPS 30.3875 vs 31.4045 (3.24%, z=1.7) | yes | **differs** |
-    | `label_shift` | folktables_income | `LabelShift` | `abstention_EM` | 3 | RatioRMSE 0.1009 vs 0.2104 (52.04%, z=6.7)<br>NLL 21.1469 vs 21.1319 (0.07%, z=0.0)<br>CRPS 41035.5 vs 40517.6 (1.26%, z=1.0) | no | **differs** |
+    | `label_shift` | diabetes | `LabelShift` | `abstention_EM` | 3 | RatioRMSE 0.4217 vs 0.5763 (26.83%, z=1.2)<br>NLL 5.4766 vs 6.0796 (9.92%, z=1.3)<br>CRPS 30.3875 vs 31.4043 (3.24%, z=1.7) | yes | **differs** |
+    | `label_shift` | folktables_income | `LabelShift` | `abstention_EM` | 3 | RatioRMSE 0.1009 vs 0.2104 (52.04%, z=6.7)<br>NLL 21.1469 vs 21.1319 (0.07%, z=0.0)<br>CRPS 41035.5 vs 40517.5 (1.26%, z=1.0) | no | **differs** |
     | `marginal_ratio` | mr_linear_p16 | `JointRegressor` | `sbi_NPE` | 3 | KL 0.0021 vs 0.0150 (1.29%, z=2.7)<br>NLL 1.9409 vs 1.9538 (0.66%, z=0.9) | no | close |
     | `marginal_ratio` | mr_linear_p16 | `MarginalRatio_Multiclass` | `sbi_NRE_C` | 3 | KL 5.591e-04 vs 0.0070 (0.65%, z=1.5)<br>NLL 1.9394 vs 1.9459 (0.33%, z=0.3) | yes | close |
     | `marginal_ratio` | mr_linear_p256 | `JointRegressor` | `sbi_NPE` | 3 | KL 0.0010 vs 0.0103 (0.92%, z=2.4)<br>NLL 2.0848 vs 2.0940 (0.44%, z=1.0) | no | close |
