@@ -81,6 +81,7 @@ def _combine(
 ) -> tuple[Tensor, Tensor, Tensor]:
     """Estimate, standard error and degrees of freedom, from the moments of the samples."""
     var_y, var_f, var_u = variances
+    var_f = torch.where(var_f > (1e-14 * means[1]).square(), var_f, 0.0)  # equal up to rounding
     gap = means[2] - means[1]
     tiny = torch.finfo(torch.float64).tiny
     if power is None:

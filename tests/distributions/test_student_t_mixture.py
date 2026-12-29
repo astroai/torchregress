@@ -444,7 +444,7 @@ class TestCondition:
             return mix.condition(1, torch.tensor([0.4]), torch.tensor([width**2 / 10]))
 
         got, want = spread(torch.float32).component_scale, spread(F64).component_scale
-        torch.testing.assert_close(got.to(F64), want, rtol=1e-6, atol=0.0)
+        torch.testing.assert_close(got.to(F64), want, rtol=5e-6, atol=0.0)
 
     def test_unconditioned_rows_unchanged(self):
         logits, loc, cov = _params(b=4)

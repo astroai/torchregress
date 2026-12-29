@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.7.0] - 2026-12-26
+## [0.7.0] - 2026-12-28
 
 A smaller library in which every prediction is a `torch.distributions.Distribution`. A loss makes one from the output of
 a network, operators combine them, calibrators and conformal predictors take one and return one, and every metric scores
@@ -126,7 +126,8 @@ one.
 - **Shift**: `LabelShift` and `DensityRatio`, and `BayesianLinearHead(forgetting=...)` for streams that drift.
 - **Evidence against a prediction**: in `experimental.multiple_testing`, `shift_log_e_value` gives the e-value of a shift
   of the observation, `combine_log_e_values` averages or multiplies e-values, and `calibrate_log_e_values` makes those of
-  a learned density valid with any number of draws under the null.
+  a learned density valid with any number of draws under the null. `leave_top_k_log_e` shows whether a product of
+  e-values rests on a few of them.
 - **Documentation**: a quick start, short guides, a cookbook, a gallery of 27 examples, most of them on real data, the
   full mathematical definitions with pictures, and an API reference made from the docstrings. The tests run the code of
   every page.
@@ -471,7 +472,8 @@ The names stay, but the numbers differ from 0.5.0.
 - The conformal intervals of several targets that together cover the whole vector have one width per target, in the units
   of each (Rousseau and Messoudi 2026). They all had the same width, that of the target with the largest errors.
 - Every `fit` refuses a missing target (`NaN`) and says so, except those that learn from the others, such as that of
-  `JointRegressor`. Many take a `mask`. One missing target switched `ScaleRecalibrator` off for all rows of it.
+  `JointRegressor`. Many take a `mask`. One missing target switched `ScaleRecalibrator` off for all rows of it, as did
+  one prediction without any spread.
 - `BayesianLinearHead` measures the precision of its prior relative to the noise, one for each target, and does not
   shrink the intercept. Features in different units get a prior in units of their spread.
 - `JointRegressor`, its marginal engines and the copulas fit residual networks and predict with an average of the last
@@ -502,9 +504,13 @@ The names stay, but the numbers differ from 0.5.0.
   device.
 - `cov`, `se` and `cov_gold` of `EstimatingEquationPPI` and `DistributionPPI` are those of the jackknife over the blocks,
   HC3 for least squares. The plain sandwich was too small for few labelled rows: with 100 of them, 90% intervals of the
-  coefficients of a regression on the California housing data covered 81%, and now cover 86%.
+  coefficients of a regression on the California housing data covered 81%, and now cover 86%. Where a single block
+  identifies a coefficient, as with the only labelled row of a category, its variance is infinite.
 - `lam="auto"` and `"auto_diag"` of `EstimatingEquationPPI` minimise the variances relative to those of the gold rows
-  alone, on average over the parameters. Their plain sum depended on the units of the covariates.
+  alone, on average over the parameters. Their plain sum depended on the units of the covariates. A parameter that the
+  gold rows fit exactly, such as the mass of a bin without a label, does not count, nor does one that they leave
+  infinite, such as the coefficient of a group without an event in a logistic regression. With `"auto_diag"` such a bin
+  or group had the power 0, so that its mass was 0 with a standard error of 0. It now has the common power of the others.
 - `EstimatingEquationPPI` raises an error if the rows do not identify every free parameter, and names those that they
   leave open. It returned one of the solutions, which one depended on the start, with `converged=True` and a small
   standard error.
@@ -561,7 +567,8 @@ Repeat the run if you used one of these in 0.5.0.
   targets with 256 draws. They now work in blocks, within 0.1 GB.
 - The volume of a joint region was too small where the prediction is too narrow and has no latent map, as for mixtures:
   with half the right width, by a factor of 1.2 to 1.8 per target. The bounding box of a region without a closed form
-  was too small too: by 11% per target for five targets and by 35% for 16. The errors are now about 3% and 1%.
+  was too small too: by 11% per target for five targets and by 35% for 16, and by 40% for five counts that vary five
+  times as much as predicted. The errors are now about 3% and 1%.
 - `sample_cfm` took Euler steps, so that its draws were too narrow: by 4% for a standard normal, and by a third for a
   density a thirtieth as wide. Midpoint steps bring the error below 0.4%, at the same cost.
 - With strongly correlated targets, marginals, conditional predictions and densities of rows with missing targets lost
@@ -574,12 +581,16 @@ Repeat the run if you used one of these in 0.5.0.
 - The standard errors of `batched_iteratively_reweighted_fit` were too small with Student-t weights and other robust
   ones: by 14% for five degrees of freedom, so that 90% intervals covered 84%. They now follow from the curvature of the
   objective.
+- In single precision, `solve_normal_equations` gave `NaN` for two equal columns, because rounding swallowed its ridge of
+  1e-8. The default ridge is now the square root of the rounding unit: 1.5e-8 in double precision, 3.5e-4 in single.
 - `profile_interval` did not reach the values beyond which the likelihood is zero: for one draw of a uniform law on
   `[0, theta]` its lower end was up to 6% below the draw.
 - `GEVNLLLoss` gave no gradient to a shape of exactly 0, so that a network whose last layer starts at zero never learned
   it.
 - `EstimatingEquationPPI` with a covariate of 1e8 or more, such as a mass, gave an intercept of 0 with a standard error
   of 0 and `converged=True`.
+- `constrained` of a `DistributionPPI` estimate stopped with an error, or was wrong, for 2 in 5 histograms whose masses
+  differ by a factor of 1e8.
 - A `JointRegressor` that was fitted on a GPU could not predict on a machine without one. It now follows the
   `map_location` of `torch.load`. A `DistributionPPI` and the posterior of a `MarginalRatioEstimator` could not be saved
   at all.

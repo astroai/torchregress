@@ -89,6 +89,33 @@ def test_auto_diag_picks_per_component_weights():
     assert reg.statistic.shape == (1,)
 
 
+@pytest.mark.parametrize("lam", ["auto_diag", "auto", 0.5])
+def test_a_bin_without_a_label_leaves_the_others_their_predictions(lam):
+    """The gold rows give it a mass of 0 without a variance: no reason to use no prediction."""
+    g = torch.Generator().manual_seed(3)
+    basis = HistogramBasis(torch.linspace(0.0, 1.5, 7, dtype=DT))
+
+    def predicted(y):  # 5% of the rows go to the fifth bin, and the sixth stays empty
+        near = (y + 0.05 * torch.randn(len(y), generator=g, dtype=DT)).clamp(0.0, 0.99)
+        wrong = torch.rand(len(y), generator=g, dtype=DT) < 0.05
+        return basis.evaluate(torch.where(wrong, 1.1, near))
+
+    y, unlabeled = (torch.rand(n, generator=g, dtype=DT) for n in (200, 20_000))
+    pred, pred_u = predicted(y), predicted(unlabeled)
+    est = DistributionPPI(basis, y, pred, pred_u, lam=lam).fit()
+    labels = basis.evaluate(y)[:, :4]
+    others = DistributionPPI(None, labels, pred[:, :4], pred_u[:, :4], lam=lam).fit()
+    torch.testing.assert_close(est.theta[:4], others.theta)
+    torch.testing.assert_close(est.se[:4], others.se)
+    torch.testing.assert_close(est.variance_ratio[:4], others.variance_ratio)
+    assert bool((est.variance_ratio[:4] < 0.6).all())
+    # The predictions say how well the mass of that bin is known, which the labels cannot.
+    assert abs(est.theta[4].item()) < 2 * est.se[4].item() and est.se[4].item() > 0.005
+    assert est.variance_ratio[4].item() == math.inf
+    if lam != "auto_diag":  # with one power for all, the masses add to one without the empty bin
+        assert est.se[5].item() == 0.0 and est.variance_ratio[5].item() == 1.0
+
+
 def test_design_based_greg_is_unbiased_under_informative_sampling():
     g = torch.Generator().manual_seed(2)
     basis = HistogramBasis(EDGES)
@@ -129,10 +156,12 @@ def test_transport_aipw_with_cross_fit_density_ratio():
     assert not bool(keep.all())  # the shifted gold misses the low tail
     z = ((est.theta - truth)[keep] / est.se[keep]).abs()
     assert float(z.max()) < 4.5
+    gold = DistributionPPI(basis, yg, m_g, m_t, labeled_weights=r, lam=0.0).fit()
     with pytest.raises(ValueError, match="degenerate"):
-        est.constrained("simplex")  # empty gold bins: no Mahalanobis metric there
-    simplex = est.constrained("simplex", metric="euclidean")
-    assert float(simplex.sum()) == pytest.approx(1.0, abs=1e-10) and bool((simplex >= 0).all())
+        gold.constrained("simplex")  # nothing says how well the masses of the empty bins are known
+    euclidean = gold.constrained("simplex", metric="euclidean")
+    for simplex in (est.constrained("simplex"), euclidean):
+        assert float(simplex.sum()) == pytest.approx(1.0, abs=1e-10) and bool((simplex >= 0).all())
 
 
 def test_only_the_whole_prediction_repairs_a_wrong_ratio():
@@ -185,6 +214,8 @@ def test_fail_closed():
     pred = torch.full((4, 2), 0.5, dtype=DT)
     with pytest.raises(ValueError, match="sum to one"):
         DistributionPPI(basis, torch.tensor([0.5, 1.5, 0.2, 3.0], dtype=DT), pred, pred)
+    with pytest.raises(ValueError, match="2 unlabeled rows"):
+        DistributionPPI(basis, torch.tensor([0.5, 1.5, 0.2, 1.0], dtype=DT), pred, pred[:0])
     xg = torch.tensor([0.0, 0.1, 0.2, 0.3], dtype=DT)
     xt = torch.tensor([5.0, 5.1, 5.2, 5.3], dtype=DT)  # separable
     folds = torch.tensor([0, 1, 0, 1])

@@ -55,6 +55,20 @@ jobs:
           TORCHREGRESS_TEST_CHECKS: ${{ matrix.python-version == '3.14' && 'off' || 'on' }}
         run: pytest -q -n 4
 
+  # Apple silicon, whose mathematics rounds in its own way: by hand, or for a pull request that
+  # is named "Release X.Y.Z".
+  test-macos:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.pull_request.title, 'Release ')
+    needs: pre-commit
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: prefix-dev/setup-pixi@v0.11.4
+        with:
+          pixi-version: v0.83.0
+      - name: Test
+        run: pixi run test
+
   # The package as users get it: build, check contents and metadata, install
   # the wheel with core dependencies only and import every submodule.
   package:

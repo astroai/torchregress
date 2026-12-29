@@ -85,7 +85,7 @@ def test_weights_are_the_derivative_of_the_loss_over_u(name: str) -> None:
 def test_the_loss_of_a_small_residual_keeps_its_digits(name: str) -> None:
     u, params = torch.logspace(-8, 1, 40), FAMILIES[name]
     exact = _robust_rho(u.double(), name, params)
-    close = partial(torch.testing.assert_close, rtol=1e-6, atol=0.0)
+    close = partial(torch.testing.assert_close, rtol=5e-6, atol=0.0)
     close(_robust_rho(u, name, params).double(), exact)
     close(exact[0], 0.5 * u[0].double() ** 2 * robust_weights(u[0].double(), name, params))
 

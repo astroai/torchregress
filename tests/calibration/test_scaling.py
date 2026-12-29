@@ -9,6 +9,7 @@ from torch.distributions import (
     AffineTransform,
     Exponential,
     Gamma,
+    HalfCauchy,
     Independent,
     Laplace,
     Normal,
@@ -309,6 +310,8 @@ def test_refusals():
         VarianceTemperatureScaler().fit(pred, y * math.nan)
     with pytest.raises(ValueError, match="variance"):
         VarianceTemperatureScaler().fit(Normal(y, torch.full((20,), math.inf)), y)
+    with pytest.raises(ValueError, match="variance"):  # and an infinite mean
+        VarianceTemperatureScaler().fit(HalfCauchy(torch.ones(20)), y.abs())
     with pytest.raises(ValueError, match="inlier_prob"):
         VarianceTemperatureScaler().fit(pred, y, inlier_prob=1.5)
     with pytest.raises(ValueError, match="target_var"):

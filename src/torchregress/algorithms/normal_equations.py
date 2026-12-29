@@ -65,7 +65,7 @@ def solve_normal_equations(
     *,
     nonnegative: ArrayLike | None = None,
     start: ArrayLike | None = None,
-    ridge: float = 1.0e-8,
+    ridge: float | None = None,
     kkt_tol: float = NNLS_KKT_TOL,
     rank_tol: float = 0.0,
 ) -> NormalEquationsSolution:
@@ -133,7 +133,9 @@ def solve_normal_equations(
             ``nonnegative``.
         ridge: positive relative ridge added to the scaled diagonal where the
             factorisation fails (or, with ``rank_tol > 0``, the final system
-            is numerically rank-deficient).
+            is numerically rank-deficient). By default the square root of the
+            rounding unit: 1.5e-8 in double precision, 3.5e-4 in single. A
+            smaller one amplifies rounding errors, a larger one biases more.
         rank_tol: smallest-to-largest eigenvalue ratio of the scaled final
             system at or below which a row counts as rank-deficient and takes
             the ridge. ``0`` (default) takes the ridge only where the
@@ -156,6 +158,8 @@ def solve_normal_equations(
     """
     normal, rhs = as_float(normal), as_float(rhs)
     nonnegative, start = read(nonnegative), read(start)
+    if ridge is None:
+        ridge = torch.finfo(rhs.dtype).eps ** 0.5
     _validate(normal, rhs, ridge, kkt_tol)
     if not (math.isfinite(rank_tol) and rank_tol >= 0.0):
         raise ValueError("rank_tol must be finite and >= 0")

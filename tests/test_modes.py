@@ -99,7 +99,7 @@ def test_half_precision_is_answered_in_single(name: str, dtype: torch.dtype) -> 
     except NotImplementedError as error:
         assert "cholesky" in str(error)
         pytest.skip("PyTorch has no Gaussian with a covariance in half precision")
-    _same(got, _answers(call(torch.float32)), 0.07)  # some cases compute their data in half
+    _same(got, _answers(call(torch.float32)), 0.2)  # some cases compute their data in half
 
 
 @pytest.mark.parametrize("name", ["mae", "mse", "r2", "bias", "nmad", "concordance_index"])

@@ -80,7 +80,9 @@ $$
 A labelled row without a prediction has \(m_i = 0\), and the first term is then multiplied by the
 share of \(\sum_i b_i\) that has one (`labeled_pred_mask`). The default power minimises over
 \([0, 1]\) the mean of \(\Var_\lambda(\hat\theta_p) / \Var_0(\hat\theta_p)\) over the parameters
-\(p\), a quadratic in \(\lambda\) that does not depend on their units.
+\(p\), a quadratic in \(\lambda\) that does not depend on their units. A parameter that the labels
+alone fit exactly, such as the rate of a group without an event, has \(\Var_0 = 0\) and does not
+count, nor does one that they leave infinite, such as the log-odds of that group.
 
 The weights carry the design: \(b_i = a_i / \pi_i\) for a labelled sample drawn with
 probability \(\pi_i\), and \(b_i = a_i\, p_T(x_i) / p_G(x_i)\) when the labels come from
@@ -121,7 +123,9 @@ $$
 
 which is HC3 for least squares and holds its level with few labelled rows, where the
 plain sandwich is too small
-([MacKinnon and White 1985](https://doi.org/10.1016/0304-4076(85)90158-7)).
+([MacKinnon and White 1985](https://doi.org/10.1016/0304-4076(85)90158-7)). Where a single
+block identifies a coordinate, as the only labelled row of a category does, there is no
+\(\hat\theta_{(k)}\) without it, and the variance of that coordinate is infinite.
 
 An independent measurement that depends on \(\theta\), with residual \(r(\theta)\), zero on average
 at the truth, and Gaussian errors of covariance \(C = L L^\top\), adds the equations

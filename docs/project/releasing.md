@@ -13,9 +13,11 @@ builds and tests the package.
 
 1. **GPU.** Run `pixi run -e cuda test-cuda` on a machine with a GPU and commit the report that it writes in
    `reports/cuda/`.
-2. **Changelog.** Move the notes under `## [X.Y.Z] - YYYY-MM-DD`, leave `## [Unreleased]` empty, and set the links at the
+2. **Mac.** For a pull request named `Release X.Y.Z`, or when you start it by hand, the CI runs the tests on Apple
+   silicon too.
+3. **Changelog.** Move the notes under `## [X.Y.Z] - YYYY-MM-DD`, leave `## [Unreleased]` empty, and set the links at the
    end of the file. Add the release to `ROADMAP.md` too. The script below sets both dates.
-3. **Candidate**, for a large release:
+4. **Candidate**, for a large release:
 
     ```bash
     ./scripts/release/prepare_release.sh X.Y.Zrc1
@@ -30,7 +32,7 @@ builds and tests the package.
     python scripts/release/smoke_install.py
     ```
 
-4. **Release:**
+5. **Release:**
 
     ```bash
     ./scripts/release/prepare_release.sh X.Y.Z
@@ -40,7 +42,7 @@ builds and tests the package.
     Once `main` has the new version, the [release page](https://github.com/astroai/torchregress/releases/new) of GitHub
     can make the tag too.
 
-5. Look at **Actions → Release**, then at [PyPI](https://pypi.org/project/torchregress/). The documentation of the new
+6. Look at **Actions → Release**, then at [PyPI](https://pypi.org/project/torchregress/). The documentation of the new
    version follows when that workflow has ended.
 
 `prepare_release.sh` sets the version in `pyproject.toml` and the date of a release, runs what the CI runs, builds and

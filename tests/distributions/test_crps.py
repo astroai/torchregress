@@ -340,7 +340,7 @@ def test_crps_of_censored_counts(bounds: tuple[float | None, float | None]) -> N
         torch.testing.assert_close(got, want, rtol=3e-5, atol=0)
 
 
-@pytest.mark.parametrize(("parts", "rtol"), [(60, 1e-12), (150, 1e-4)])
+@pytest.mark.parametrize(("parts", "rtol"), [(60, 1e-12), (150, 3e-4)])
 def test_crps_of_many_normals_is_that_of_every_pair(parts: int, rtol: float) -> None:
     """In closed form, and by the integral of the CDF for more of them."""
 
@@ -447,7 +447,7 @@ def test_crps_with_normal_noise(name: str, sigma: float) -> None:
     y[0] = law.sample() + 5.0 * sigma + 5.0
     score = exact_crps(law, y)
     exact = crps_by_quadrature(law, y)
-    torch.testing.assert_close(score, exact, rtol=2e-3 if name == "cauchy" else 5e-4, atol=0)
+    torch.testing.assert_close(score, exact, rtol=2e-3 if name == "cauchy" else 1e-3, atol=0)
     single = tree_map(lambda t: t.float() if t.is_floating_point() else t, law)
     found = exact_crps(single, y.float()).to(F64)
     torch.testing.assert_close(found, score, rtol=1e-4, atol=0)

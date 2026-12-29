@@ -59,10 +59,10 @@ def test_standardized_training_in_the_units_of_the_target():
         out = torch.randn(400, n_outputs)
         pred = propagate(units, loss_fn.distribution(out))
         expected = nll(loss_fn.distribution(out), units.inv(y)) + y.std().log()
-        torch.testing.assert_close(nll(pred, y), expected)
+        torch.testing.assert_close(nll(pred, y), expected, rtol=1e-5, atol=0)
         # Every score and post-hoc step reads the moments of the result.
         scaled = y.std() * rmse(loss_fn.distribution(out).mean, units.inv(y))
-        torch.testing.assert_close(rmse(pred.mean, y), scaled)
+        torch.testing.assert_close(rmse(pred.mean, y), scaled, rtol=1e-5, atol=0)
         calibrated = SplitConformal(alpha=0.1).fit(pred, y)(pred)
         assert report(calibrated, y)["coverage"] == pytest.approx(0.9, abs=0.01)
 

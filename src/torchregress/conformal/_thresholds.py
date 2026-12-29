@@ -61,7 +61,7 @@ def finite_sample_quantile(
     Args:
         scores: ``[n]``, or ``[n, ...]`` for one threshold per column.
         alpha: Miscoverage rate.
-        weights: ``[n]`` non-negative weights of the rows, on any scale.
+        weights: ``[n]`` finite, non-negative weights of the rows, on any scale.
         test_weights: The weight :math:`w_{n+1}` of a new row, on the scale of ``weights``, with
             which it is needed (1 without them), or ``[m]`` for one threshold per new row.
 
@@ -252,8 +252,12 @@ class Calibration:
         if w.numel() != n:
             raise ValueError(f"{self.who}: {name} must be [{n}], got {tuple(w.shape)}")
         w = w.detach().reshape(-1).to(self.scores.device).to(work_dtype(self.scores.device))
-        if not traced() and not bool((w >= 0).all()):  # NaN fails too
-            raise ValueError(f"{self.who}: {name} must be non-negative numbers")
+        fine = w >= 0  # false for NaN
+        if name == "weights":  # an infinite one hides all other rows; a new row gets all values
+            fine = fine & (w < math.inf)
+        if not traced() and not bool(fine.all()):
+            kind = "finite, non-negative" if name == "weights" else "non-negative"
+            raise ValueError(f"{self.who}: {name} must be {kind} numbers")
         return w
 
     def _groups(self, groups: Any, n: int) -> Tensor:

@@ -26,6 +26,7 @@ from torchregress.distributions import (
 
 F64 = torch.float64
 N = 3000  # rows to fit, and as many to cover: a standard error of 0.008 on the coverage
+PROMISED = math.ceil((N + 1) * 0.9)  # of its own rows a predictor holds as many, exactly
 KINDS = ["counts", "limited", "often zero"]
 METHODS: dict[str, Any] = {"cqr": CQR, "distributional": DistributionalConformal, "cti": CTI}
 
@@ -54,7 +55,9 @@ def _problem(kind: str, spread: float) -> tuple[Distribution, Tensor, Distributi
 @pytest.mark.parametrize("name", METHODS)
 def test_sets_cover_new_rows_and_the_prediction_stays(name: str, kind: str, spread: float) -> None:
     old, y_old, new, y = _problem(kind, spread)
-    out = METHODS[name](alpha=0.1).fit(old, y_old)(new)
+    cp = METHODS[name](alpha=0.1).fit(old, y_old)
+    assert int(contains(cp(old), y_old).sum()) >= PROMISED
+    out = cp(new)
     inside = contains(out, y)
     low, high = interval(out)
     # A central interval that ends at a probable value cannot leave out all that it could.
@@ -132,6 +135,53 @@ def test_equal_quantiles_have_the_sets_of_the_distribution(kind: str, dtype: tor
         cover = ((want[0] <= y) & (y <= want[1])).double().mean()
         inside = contains(out, y.to(dtype)).double().mean()
         assert float(inside) == pytest.approx(float(cover), abs=0.01)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, F64])
+@pytest.mark.parametrize("misses", [0.05, 0.15, 0.3])
+def test_quantiles_that_are_all_zero_may_be_wrong(misses: float, dtype: torch.dtype) -> None:
+    """Most rows predict that the amount is always 0, and some of them are wrong."""
+    torch.manual_seed(0)
+    always = torch.rand(N) < 0.6
+    amount = torch.randn(N, dtype=F64).exp()
+    y = torch.where(torch.rand(N) < torch.where(always, misses, 0.5), amount, 0.0).to(dtype)
+    values = torch.where(always[:, None], 0.0, torch.tensor([0.0, 0.0, 2.32], dtype=F64))
+    pred = QuantileDistribution([0.1, 0.5, 0.9], values.to(dtype))
+    cp = DistributionalConformal(alpha=0.1).fit(pred, y)
+    if 0.6 * misses < 0.1:
+        out = cp(pred)
+        low, high = interval(out)
+        assert (high - low)[always].max() < 1e-3
+        assert bool(low.isfinite().all() and high.isfinite().all())
+    else:  # one threshold cannot widen a point and leave the other intervals finite
+        with pytest.warns(UserWarning, match="unbounded.*use CQR"):
+            out = cp(pred)
+    assert int(contains(out, y).sum()) >= PROMISED
+
+
+def test_counts_far_beyond_their_rates() -> None:
+    """Their tail is too thin for a number there, so that all larger counts score the same."""
+    torch.manual_seed(0)
+    rate = 1.0 + 4.0 * torch.rand(N, dtype=F64)
+    y = torch.poisson(rate)
+    y[: N // 5] = 400.0
+    cp = DistributionalConformal(alpha=0.1).fit(Poisson(rate), y)
+    with pytest.warns(UserWarning, match="unbounded.*use CQR"):
+        assert contains(cp(Poisson(rate)), y).all()
+    # a rate of 0 excludes every count but 0
+    low, high = interval(cp(Poisson(torch.zeros(3, dtype=F64))))
+    assert low.eq(0.0).all() and high.eq(0.0).all()
+    with pytest.raises(ValueError, match="too few.*outside the support"):
+        DistributionalConformal(alpha=0.1).fit(Poisson(0.0 * rate), y)
+
+
+def test_an_interval_of_the_width_minus_zero() -> None:
+    pred = QuantileDistribution([0.01, 0.5, 0.99], torch.tensor([0.0, -0.0, -0.0]).expand(20, 3))
+    low, high = interval(pred, alpha=0.1)  # quantiles from `round` have such zeros
+    assert torch.signbit(high - low).all()
+    y = (torch.arange(20) < 5).float()
+    with pytest.raises(ValueError, match="too few.*5 targets lie outside the support"):
+        CQR(alpha=0.1, normalize=True).fit(pred, y)
 
 
 def test_a_symmetric_interval_needs_a_mean() -> None:

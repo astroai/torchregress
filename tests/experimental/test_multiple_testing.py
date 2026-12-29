@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import doctest
 import math
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -382,6 +384,26 @@ def test_leave_top_k_log_e_coherence_and_validity() -> None:
     loss = leave_top_k_log_e(v, k=1)
     loss.backward()
     assert v.grad is not None and v.grad.tolist() == pytest.approx([0.0, 1.0, 1.0])
+
+
+def test_the_module_loads_without_zuko() -> None:
+    code = "import sys, torchregress.experimental.multiple_testing; print('zuko' in sys.modules)"
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert done.stdout.strip() == "False"
+
+
+def test_leave_top_k_log_e_takes_arrays_and_missing_steps() -> None:
+    rows = [[4.0, 2.0, math.nan, -1.0], [math.nan, 3.0, 1.0, 0.5]]
+    seen = [[True, True, False, True], [False, True, True, True]]
+    for form in (list, np.array, torch.tensor):
+        got = leave_top_k_log_e(form(rows), mask=form(seen))
+        assert got.tolist() == pytest.approx([1.0, 1.5])
+        turned = leave_top_k_log_e(torch.tensor(rows).T, dim=0, mask=torch.tensor(seen).T)
+        assert turned.tolist() == pytest.approx([1.0, 1.5])
+    # Nothing observed is no evidence; a missing value without a mask is refused
+    assert leave_top_k_log_e([math.nan, math.nan], mask=[False, False]).item() == 0.0
+    with pytest.raises(ValueError, match="NaN"):
+        leave_top_k_log_e(torch.tensor(rows))
 
 
 def test_docstring_examples_run() -> None:

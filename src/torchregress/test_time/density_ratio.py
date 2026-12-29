@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import torch
 from numpy.typing import ArrayLike
 from torch import Tensor
@@ -121,8 +123,8 @@ def _shares(weights: ArrayLike | None, x: Tensor, name: str) -> Tensor:
     w = as_like(weights, x).reshape(-1)
     if len(w) != len(x):
         raise ValueError(f"{name}_weights has {len(w)} entries for {len(x)} rows")
-    if bool((w < 0).any()) or not float(w.sum()) > 0:
-        raise ValueError(f"{name}_weights must be non-negative and not all zero")
+    if bool((w < 0).any()) or not 0.0 < float(w.sum()) < math.inf:
+        raise ValueError(f"{name}_weights must be finite, non-negative and not all zero")
     return w / w.sum()
 
 

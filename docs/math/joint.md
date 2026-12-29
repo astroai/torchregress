@@ -161,7 +161,8 @@ $$
 \(q\), as the mean of \(1 / q(y_i)\) over those inside and 0 for the others. The points of the
 prediction itself miss most of the region of a model that is too confident, so \(q\) averages it
 with copies that are 2, 4 and 8 times as wide
-([`JointRegion.log_volume`][torchregress.joint.JointRegion]).
+([`JointRegion.log_volume`][torchregress.joint.JointRegion]). The volume of counts is their number
+in the region.
 
 ## Calibration of the whole vector
 

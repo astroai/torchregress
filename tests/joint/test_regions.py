@@ -9,6 +9,8 @@ import torch
 from scipy.stats import chi2
 from torch import Tensor
 from torch.distributions import (
+    AffineTransform,
+    Binomial,
     Categorical,
     Distribution,
     Independent,
@@ -16,11 +18,21 @@ from torch.distributions import (
     MixtureSameFamily,
     MultivariateNormal,
     Normal,
+    Poisson,
+    TransformedDistribution,
     Uniform,
 )
 
 from torchregress.conformal import finite_sample_quantile
-from torchregress.distributions import Empirical, contains, interval, marginal, mixture, tree_map
+from torchregress.distributions import (
+    Empirical,
+    censor,
+    contains,
+    interval,
+    marginal,
+    mixture,
+    tree_map,
+)
 from torchregress.distributions._special import _lower_factor
 from torchregress.joint import (
     ConformalScore,
@@ -389,6 +401,93 @@ def test_the_box_of_a_region_in_two_pieces():
     torch.testing.assert_close(lower, exact, atol=0.01, rtol=0)
     exact = torch.stack([3.0 + radius[:, 1], 1 + radius[:, 1]], 1)
     torch.testing.assert_close(upper, exact, atol=0.01, rtol=0)
+
+
+@pytest.mark.parametrize("score", [DensityScore, HPDScore])
+def test_boxes_far_outside_a_prediction(score):
+    torch.manual_seed(8)
+    pred = Independent(Normal(torch.zeros(400, 3, dtype=F64), 1.0), 1)
+    y = 300.0 * torch.randn(400, 3, dtype=F64)
+    region = JointConformal(0.1, score()).fit(pred, y).region(_rows(pred, slice(0, 20)))
+    low, high = torch.zeros(20, dtype=F64), torch.full((20,), 2000.0, dtype=F64)
+    for _ in range(50):  # the regions are balls: how far does each reach along an axis?
+        half = 0.5 * (low + high)
+        inside = region.contains(half.unsqueeze(-1) * torch.eye(3, dtype=F64)[0])
+        low, high = torch.where(inside, half, low), torch.where(inside, high, half)
+    assert float(low.min()) > 300.0
+    lower, upper = region.bounding_box()
+    assert bool((-lower <= high[:, None]).all() and (upper <= high[:, None]).all())
+    assert bool((upper - lower >= 0.98 * 2 * low[:, None]).all())
+
+
+def _counts(kind: str, row: slice) -> Distribution:
+    gen = torch.Generator().manual_seed(9)
+    x = torch.randn(300, 2, generator=gen, dtype=F64)[row]
+    rate, logits = (0.4 * x + 1.0).exp(), torch.stack([x, -x, 0 * x, x + 1], -1)
+    if kind == "classes":
+        return Independent(Categorical(logits=logits), 1)
+    if kind == "certain":  # some rows have a probability of 0 or 1
+        return Independent(Binomial(8, probs=torch.sigmoid(4 * x).round(decimals=1)), 1)
+    if kind == "mixture":
+        return mixture([Independent(Poisson(c * rate), 1) for c in (0.5, 1.5)])
+    if kind == "mixture of torch":
+        each = Independent(Poisson(torch.stack([0.5 * rate, 1.5 * rate], 1)), 1)
+        return MixtureSameFamily(Categorical(torch.ones(len(x), 2, dtype=F64)), each)
+    if kind == "censored":
+        return Independent(censor(Poisson(rate), high=4.0), 1)
+    if kind == "scaled":  # in tenths
+        tenths = TransformedDistribution(Poisson(rate), AffineTransform(0.0, 0.1))
+        return Independent(tenths, 1)
+    return Independent(Poisson(rate), 1)
+
+
+@pytest.mark.parametrize("wide", [1, 3], ids=["right", "too narrow"])
+@pytest.mark.parametrize(
+    "kind", ["Poisson", "classes", "certain", "mixture", "mixture of torch", "censored", "scaled"]
+)
+def test_regions_of_counts(kind, wide):
+    """Their boxes and volumes, against a list of all points."""
+    torch.manual_seed(10)
+    cal, test = _counts(kind, slice(0, 292)), _counts(kind, slice(292, 300))
+    top = {"classes": 3, "certain": 8, "censored": 4}.get(kind, 40)
+    unit = 0.1 if kind == "scaled" else 1.0
+    y = (cal.sample() * wide).clamp(max=top * unit)
+    region = JointConformal(0.1).fit(cal, y).region(test)
+    points = unit * torch.cartesian_prod(*2 * [torch.arange(top + 1.0, dtype=F64)])
+    inside = region.contains(points.unsqueeze(1).expand(-1, 8, 2))  # [(top + 1)^2, 8]
+    each = torch.where(inside.unsqueeze(-1), points.unsqueeze(1), math.nan)
+    lower, upper = region.bounding_box()
+    assert lower.dtype == F64 and not bool(torch.signbit(lower).any())
+    slack = float(kind.startswith("mixture"))  # a search in a region of another shape
+    short = lower - each.nan_to_num(math.inf).amin(0), each.nan_to_num(-math.inf).amax(0) - upper
+    assert all(bool((s >= -1e-9).all() and (s <= slack + 1e-9).all()) for s in short)
+    log_v, se = region.log_volume(8192)
+    if kind != "scaled" or wide == 1:
+        gap = (log_v - inside.sum(0).log()).abs()
+        assert bool((se < 0.1).all() and (gap <= 4 * se + 1e-9).all())
+    draws = region.sample((50,))
+    assert draws.shape == (50, 8, 2) and bool(region.contains(draws).all())
+
+
+@pytest.mark.parametrize("high", [None, 1.0])
+def test_regions_of_censored_targets(high):
+    """The box ends at the limit, which adds nothing to the volume."""
+    torch.manual_seed(11)
+
+    def predict(x):
+        return Independent(censor(Normal(x, 0.5), low=0.0, high=high), 1)
+
+    x = 0.5 + 0.7 * torch.randn(300, 2, dtype=F64)
+    y = (x + torch.randn_like(x)).clamp(0.0, high)
+    test = torch.tensor([[0.3, 0.6], [0.0, 1.0], [0.5, -0.2]], dtype=F64)
+    region = JointConformal(0.1).fit(predict(x), y).region(predict(test))
+    lower, upper = region.bounding_box()
+    assert bool((lower == 0).all()) and (high is None or bool((upper <= high).all()))
+    steps = torch.arange(0.005, 6.0 if high is None else high, 0.01, dtype=F64)
+    inside = region.contains(torch.cartesian_prod(steps, steps).unsqueeze(1).expand(-1, 3, 2))
+    log_v, se = region.log_volume(16384)
+    area = inside.sum(0) * 0.01**2
+    assert bool((se < 0.1).all() and ((log_v - area.log()).abs() <= 4 * se + 0.02).all())
 
 
 def test_draws_of_a_region_the_prediction_hardly_reaches():

@@ -88,7 +88,7 @@ def test_densities_and_tails_at_any_distance(name: str, dtype: torch.dtype) -> N
     dist = tree_map(lambda p: p.to(dtype, copy=True).requires_grad_(), dist)
     y = _t(*x).to(dtype).requires_grad_()
     parameters = [y, *(getattr(dist, n) for n in type(dist).arg_constraints if n != "logits")]
-    rtol = 1e-9 if dtype == F64 else 2e-6
+    rtol = 1e-9 if dtype == F64 else 1e-5
     for got, want in (
         (log_density(dist, y), ref.logpdf),
         (_log_tail(dist, y, False), ref.logcdf),

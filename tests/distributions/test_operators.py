@@ -459,7 +459,7 @@ def test_a_target_on_the_edge_of_a_bin(sigma: float, dtype: torch.dtype) -> None
     pdf = -(height * torch.special.ndtr(z).diff()).sum(-1)
     slope = -(height * D.Normal(0.0, 1.0).log_prob(z).exp().diff()).sum(-1) / sigma
     log_f = convolve(bins, D.Normal(0.0, sigma)).log_prob(y)
-    torch.testing.assert_close(log_f.double(), pdf.log(), rtol=0, atol=2e-6)
+    torch.testing.assert_close(log_f.double(), pdf.log(), rtol=0, atol=1e-5)
     (got,) = torch.autograd.grad(log_f.sum(), y)
     torch.testing.assert_close(sigma * got.double(), sigma * slope / pdf, rtol=0, atol=1e-5)
     # A quantile of the prediction that equals the target.

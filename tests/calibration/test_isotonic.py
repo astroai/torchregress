@@ -3,7 +3,7 @@
 import pytest
 import torch
 from sklearn.isotonic import IsotonicRegression
-from torch.distributions import Categorical, Independent, Laplace, Poisson
+from torch.distributions import Categorical, HalfCauchy, Independent, Laplace, Poisson
 
 from torchregress.calibration import IsotonicMeanCalibrator
 
@@ -45,3 +45,5 @@ def test_one_row_and_refusals():
         cal(Categorical(torch.ones(3, 4)))
     with pytest.raises(TypeError, match="with a probability .* must stay"):
         IsotonicMeanCalibrator().fit(Poisson(torch.ones(5)), torch.ones(5))
+    with pytest.raises(ValueError, match="5 of 5 predictive means are infinite; use PITCal"):
+        IsotonicMeanCalibrator().fit(HalfCauchy(torch.ones(5)), torch.ones(5))

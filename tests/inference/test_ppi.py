@@ -106,6 +106,16 @@ def test_constant_predictions_give_the_mean_of_the_labels() -> None:
     assert float(est.scale) == pytest.approx(float(y.std()) / math.sqrt(20), rel=0.05)
 
 
+@pytest.mark.parametrize("n", [7, 50, 200])
+def test_the_value_of_constant_predictions_does_not_matter(n: int) -> None:
+    y, _, other = _samples(n, 777)
+    zero = ppi_mean(y, torch.zeros_like(y), torch.zeros_like(other))
+    for value in (0.1, 1.1, 1e-3, 123.456, -0.7):  # their mean is off by rounding
+        est = ppi_mean(y, torch.full_like(y, value), torch.full_like(other, value))
+        for name in ("loc", "scale", "df"):
+            torch.testing.assert_close(getattr(est, name), getattr(zero, name), rtol=1e-9, atol=0.0)
+
+
 def test_mean_of_integers_arrays_and_columns() -> None:
     y = np.array([0, 1, 1, 0, 1])
     pred = np.array([0.1, 0.8, 0.7, 0.3, 0.9])

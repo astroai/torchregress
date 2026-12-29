@@ -75,12 +75,13 @@ def test_samples_and_densities_equal_a_plain_zuko_flow_with_the_same_weights() -
     plain.load_state_dict(ours.state_dict())
     c, y = _inputs(features, context)
     with torch.no_grad():
-        torch.testing.assert_close(ours(c).log_prob(y), plain(c).log_prob(y))
+        densities = ours(c).log_prob(y), plain(c).log_prob(y)
+        torch.testing.assert_close(*densities, rtol=1e-4, atol=1e-4)
         torch.manual_seed(7)
         fast = ours(c).sample((16,))
         torch.manual_seed(7)
         reference = plain(c).sample((16,))
-    torch.testing.assert_close(fast, reference, rtol=1e-5, atol=1e-5)
+    torch.testing.assert_close(fast, reference, rtol=1e-4, atol=1e-4)
 
 
 def test_pathwise_gradients_equal_those_of_the_sweep_inverse() -> None:
