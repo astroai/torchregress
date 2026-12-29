@@ -126,6 +126,7 @@ def test_a_constant_feature_says_nothing() -> None:
         (lambda s: finite_sample_quantile(s[:0], 0.1), "no calibration rows"),
         (lambda s: finite_sample_quantile(s[0], 0.1), "got a scalar"),
         (lambda s: finite_sample_quantile(s, 0.1, weights=-s.abs()), "non-negative"),
+        (lambda s: finite_sample_quantile(s, 0.1, weights=1 / (s - s[0]).abs()), "finite, non-"),
         (lambda s: finite_sample_quantile(s, 0.1, weights=0 * s), "sum to zero"),
         (lambda s: finite_sample_quantile(s, 0.1, weights=s[:3].abs()), r"must be \[50\]"),
         (lambda s: finite_sample_quantile(s, 0.1, weights=s.abs()), "needs test_weights="),
