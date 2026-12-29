@@ -126,7 +126,8 @@ one.
 - **Shift**: `LabelShift` and `DensityRatio`, and `BayesianLinearHead(forgetting=...)` for streams that drift.
 - **Evidence against a prediction**: in `experimental.multiple_testing`, `shift_log_e_value` gives the e-value of a shift
   of the observation, `combine_log_e_values` averages or multiplies e-values, and `calibrate_log_e_values` makes those of
-  a learned density valid with any number of draws under the null.
+  a learned density valid with any number of draws under the null. `leave_top_k_log_e` shows whether a product of
+  e-values rests on a few of them.
 - **Documentation**: a quick start, short guides, a cookbook, a gallery of 27 examples, most of them on real data, the
   full mathematical definitions with pictures, and an API reference made from the docstrings. The tests run the code of
   every page.
