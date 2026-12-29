@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import doctest
 import math
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -382,6 +384,12 @@ def test_leave_top_k_log_e_coherence_and_validity() -> None:
     loss = leave_top_k_log_e(v, k=1)
     loss.backward()
     assert v.grad is not None and v.grad.tolist() == pytest.approx([0.0, 1.0, 1.0])
+
+
+def test_the_module_loads_without_zuko() -> None:
+    code = "import sys, torchregress.experimental.multiple_testing; print('zuko' in sys.modules)"
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert done.stdout.strip() == "False"
 
 
 def test_leave_top_k_log_e_takes_arrays_and_missing_steps() -> None:

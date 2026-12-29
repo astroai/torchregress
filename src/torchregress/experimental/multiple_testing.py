@@ -276,7 +276,7 @@ def shift_log_e_value(null_dist: Distribution, y: Tensor, shift: Tensor | float)
         >>> shift_log_e_value(Normal(torch.zeros(2), 1.0), torch.tensor([0.0, 2.0]), 2.0).tolist()
         [-2.0, 2.0]
     """
-    from torchregress.distributions._support import log_density
+    from torchregress.distributions._support import log_density  # which loads zuko
 
     y = _log_values(y, "y")
     shift = _log_values(to_tensor(shift, dtype=y.dtype, device=y.device), "shift")
