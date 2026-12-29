@@ -160,6 +160,39 @@ def test_constant_features_and_noise_free_targets():
     assert bool(torch.isfinite(exact.scale).all() and (exact.scale < 1e-3).all())
 
 
+@pytest.mark.parametrize("noise", [1e-1, 1e-3, 1e-5])
+def test_the_noise_of_precise_targets(noise):
+    """The prior must go down to 1e-10 of the scatter, or its shrinkage counts as noise."""
+    g = torch.Generator().manual_seed(0)
+    x = torch.randn(400, 3, generator=g, dtype=DT)
+    y = x.sum(1) + noise * torch.randn(400, generator=g, dtype=DT)
+    scale = BayesianLinearHead().fit(x, y).distribution(x).scale
+    assert float(scale.mean()) == pytest.approx(noise, rel=0.15)
+
+
+def test_a_stream_may_move_far_from_its_start():
+    """As with the time as a feature: the first rows are forgotten, their place counts no more."""
+    g = torch.Generator().manual_seed(0)
+    t = 1e8 + torch.arange(500, dtype=DT)
+    x, y = t[:, None], 2 * t + 0.1 * torch.randn(500, generator=g, dtype=DT)
+    alone = BayesianLinearHead(forgetting=0.9).fit(x, y).distribution(x[-5:])
+    stream = BayesianLinearHead(forgetting=0.9).fit(x[:9] - 1e8, y[:9] - 2e8)
+    after = stream.update(x, y).distribution(x[-5:])
+    torch.testing.assert_close(after.mean - y[-5:], alone.mean - y[-5:], atol=1e-4, rtol=0)
+    torch.testing.assert_close(after.scale, alone.scale, atol=0, rtol=1e-3)
+    assert 0.05 < float(after.scale[0]) < 0.2
+
+
+def test_rows_without_weight_may_hold_anything(rows):
+    x, y, new = rows
+    filled = torch.cat([torch.full((3, 3), 1e20, dtype=DT), x])
+    weights = torch.cat([torch.zeros(3), torch.ones(12)])
+    got = BayesianLinearHead().fit(filled, torch.cat([y[:3], y]), weights=weights)
+    want = BayesianLinearHead().fit(x, y).distribution(new)
+    torch.testing.assert_close(got.distribution(new).scale, want.scale)
+    torch.testing.assert_close(got.distribution(new).mean, want.mean)
+
+
 def test_refusals():
     x, y = torch.randn(4, 2), torch.randn(4)
     with pytest.raises(RuntimeError, match="fit"):
@@ -168,6 +201,8 @@ def test_refusals():
         BayesianLinearHead().fit(x[:1], y[:1]).distribution(x)
     head = BayesianLinearHead(noise_std=1.0).fit(x[:1], y[:1])
     assert float(head.distribution(x[:1]).mean) == pytest.approx(float(y[0]))
+    with pytest.raises(RuntimeError, match="total weight above 0, got 0; add rows$"):
+        BayesianLinearHead(noise_std=1.0).fit(x, y, weights=torch.zeros(4)).distribution(x)
     assert head.distribution(x[:0]).mean.shape == (0,)
     with pytest.raises(ValueError, match="at least one row"):
         BayesianLinearHead().fit(x[:0], y[:0])

@@ -102,7 +102,7 @@ class BayesianLinearHead(Shown):
         self.prior_precision = prior_precision
         self.noise_std = noise_std
         self.forgetting = float(forgetting)
-        # Weighted second moments of (1, features, targets), about an origin near the first rows.
+        # Weighted second moments of (1, features, targets), about the mean of the newest rows.
         self._moments: Tensor | None = None
         self._origin: Tensor | None = None
         self._n_features = 0
@@ -139,7 +139,7 @@ class BayesianLinearHead(Shown):
             raise ValueError("features and y must be finite; leave out rows with missing values")
         if self._moments is None or self._origin is None:
             self._n_features, self._target_shape = phi.shape[1], target.shape[1:]
-            self._origin = z.mean(0)
+            self._origin = z.new_zeros(z.shape[1])
             self._moments = z.new_zeros(z.shape[1] + 1, z.shape[1] + 1)
         elif phi.shape[1] != self._n_features or target.shape[1:] != self._target_shape:
             raise ValueError(
@@ -152,6 +152,11 @@ class BayesianLinearHead(Shown):
             if len(given) != n or not bool(((given >= 0) & given.isfinite()).all()):
                 raise ValueError(f"weights must hold {n} non-negative values")
             w = w * given
+        if bool(w.sum() > 0):  # the origin goes along, or a stream far from its start loses digits
+            origin = w @ z / w.sum()
+            shift = torch.cat([z.new_zeros(1), self._origin - origin])
+            cross = torch.outer(shift, self._moments[0] + 0.5 * self._moments[0, 0] * shift)
+            self._moments, self._origin = self._moments + cross + cross.T, origin
         z = torch.cat([z.new_ones(n, 1), z - self._origin], 1)
         self._moments = self._moments * self.forgetting**n + (z * w.unsqueeze(1)).T @ z
         self._posterior = None
@@ -189,10 +194,11 @@ class BayesianLinearHead(Shown):
             return self._posterior
         d = self._n_features
         count = self._moments[0, 0]
-        if self.noise_std is None and not float(count) > 1.0:
+        least = 1 if self.noise_std is None else 0
+        if not float(count) > least:
             raise RuntimeError(
-                f"BayesianLinearHead needs a total weight above 1 to estimate the noise, got "
-                f"{float(count):.3g}; add rows, or pass noise_std="
+                f"BayesianLinearHead needs a total weight above {least}, got {float(count):.3g}; "
+                f"add rows{', or pass noise_std=' * least}"
             )
         center = self._moments[0, 1:] / count
         scatter = self._moments[1:, 1:] - count * torch.outer(center, center)
@@ -256,7 +262,8 @@ class BayesianLinearHead(Shown):
             log_tau = torch.full_like(total, math.log(self.prior_precision))
         else:  # the largest evidence, on nested grids; it is flat if all features are constant
             log_tau = torch.where(scale > 0, scale, 1.0).log().expand_as(total)
-            step = torch.linspace(-1.0, 1.0, 41, dtype=total.dtype, device=total.device)[:, None]
+            # From 1e-16 of the scatter, as a prior must be this weak for targets without noise.
+            step = torch.linspace(-2.0, 1.0, 61, dtype=total.dtype, device=total.device)[:, None]
             width = math.log(1e8) * (scale > 0)
             for _ in range(4):
                 grid = log_tau + width * step
