@@ -8,9 +8,9 @@ feature, the objects of a survey or the cells of a map.
   rounds of a scan can be averaged or multiplied first.
 - :func:`higher_criticism` detects a signal in a few of many tests, which their sum would dilute.
 - :func:`empirical_p_values` turns any statistic into p-values, from draws under the null.
-- :func:`shift_log_e_value`, :func:`combine_log_e_values` and :func:`calibrate_log_e_values`
-  make e-values from a predicted density under the null, merge them, and correct them with draws
-  under the null.
+- :func:`shift_log_e_value`, :func:`combine_log_e_values`, :func:`calibrate_log_e_values` and
+  :func:`leave_top_k_log_e` make e-values from a predicted density under the null, merge them,
+  correct them with draws under the null, and check multi-observation coherence.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ __all__ = [
     "e_benjamini_hochberg",
     "empirical_p_values",
     "higher_criticism",
+    "leave_top_k_log_e",
     "shift_log_e_value",
 ]
 
@@ -341,7 +342,11 @@ def combine_log_e_values(
 
 
 def calibrate_log_e_values(
-    log_e: Tensor, null_log_e: Tensor, *, finite_sample: bool = True
+    log_e: Tensor,
+    null_log_e: Tensor,
+    *,
+    dim: int | None = None,
+    finite_sample: bool = True,
 ) -> Tensor:
     r"""Log e-values that are valid whatever the density behind them, from draws under the null.
 
@@ -358,9 +363,16 @@ def calibrate_log_e_values(
     :func:`e_benjamini_hochberg`. For a product, multiply first, the null draws too, and calibrate
     the products: the product of calibrated values has a mean of 1 only for many draws.
 
+    Pass ``dim`` to calibrate a whole batch or grid of alternatives (such as a flux grid of size
+    ``M``) in one vectorized call: ``dim`` selects the null-draw axis of ``null_log_e``, and the
+    remaining axes broadcast against ``log_e``.
+
     Args:
         log_e: ``[...]`` log e-values, or the logarithms of any scores of at least 0.
-        null_log_e: ``[n]`` those of draws under the null which the density has not seen.
+        null_log_e: ``[n]`` (when ``dim=None``) or ``[..., n, ...]`` draws under the null which the
+            density has not seen.
+        dim: optional axis of ``null_log_e`` holding the null draws. ``None`` flattens
+            ``null_log_e`` into a single pool of draws.
         finite_sample: False divides by the mean of the :math:`E_i` alone. Its values have no upper
             limit, but their mean is 1 only for many draws.
 
@@ -374,18 +386,31 @@ def calibrate_log_e_values(
         >>> e = calibrate_log_e_values(torch.tensor([0.0, 6.0]).log(), null).exp()
         >>> e.round(decimals=3).tolist()
         [0.0, 2.0]
+        >>> null_grid = torch.tensor([[1.0, 2.0], [3.0, 4.0]]).log()
+        >>> cal = calibrate_log_e_values(torch.tensor([2.0, 6.0]).log(), null_grid, dim=0)
+        >>> cal.exp().round(decimals=4).tolist()
+        [1.0, 1.5]
 
     References:
         Ramdas & Wang (2024). Hypothesis testing with e-values, section 1.7.
         https://arxiv.org/abs/2410.23614
     """
     log_e = _log_values(log_e, "log_e")
-    null = _log_values(null_log_e, "null_log_e").reshape(-1)
-    n = null.numel()
-    if n == 0:
-        raise ValueError("null_log_e holds no draw")
+    null = _log_values(null_log_e, "null_log_e")
     exact = work_dtype(log_e.device)
-    total = torch.logsumexp(null.to(log_e.device).to(exact), 0)
+    if dim is None:
+        null_1d = null.reshape(-1)
+        n = null_1d.numel()
+        if n == 0:
+            raise ValueError("null_log_e holds no draw")
+        total = torch.logsumexp(null_1d.to(log_e.device).to(exact), 0)
+    else:
+        if null.ndim == 0:
+            raise ValueError("null_log_e must have at least one dimension when dim is set")
+        n = null.shape[dim]
+        if n == 0:
+            raise ValueError("null_log_e holds no draw")
+        total = torch.logsumexp(null.to(log_e.device).to(exact), dim)
     # Where all are 0, or two are infinite, the ratio is that of equal ones.
     excess = (total - log_e.to(exact)).nan_to_num(math.log(n), math.inf, -math.inf)
     if finite_sample:
@@ -393,3 +418,68 @@ def calibrate_log_e_values(
     else:
         out = math.log(n) - excess
     return out.to(log_e.dtype)
+
+
+def leave_top_k_log_e(
+    log_e: Tensor,
+    k: int = 1,
+    *,
+    dim: int = -1,
+    mask: Tensor | None = None,
+) -> Tensor:
+    r"""Product log e-value after removing the ``k`` largest positive per-step contributions.
+
+    Tests whether a multi-observation product e-value :math:`\sum_i \ell_i` is coherent across
+    observations rather than driven by up to ``k`` single-observation outliers or glints:
+
+    .. math::
+        \log E_{(-k)} = \sum_i \ell_i - \sum_{j=1}^{k} \max\!\bigl(\ell_{(j)},\, 0\bigr),
+
+    where :math:`\ell_{(1)} \ge \ell_{(2)} \ge \dots` are the valid per-step log e-values along
+    ``dim``. Because only positive contributions are removed,
+    :math:`\log E_{(-k)} \le \sum_i \ell_i` holds pointwise, preserving
+    :math:`\mathbb E_{H_0}[E_{(-k)}] \le 1` under the null whenever the full product is a valid
+    e-value, while handling ``+inf`` steps cleanly without ``inf - inf``.
+
+    Args:
+        log_e: ``[..., E, ...]`` per-step log e-values.
+        k: non-negative number of largest positive contributions to remove (default ``1``).
+        dim: observation axis (default ``-1``).
+        mask: optional Boolean tensor broadcastable to ``log_e``; ``False`` marks missing or
+            invalid steps (excluded from both the sum and the top-``k`` drop).
+
+    Returns:
+        ``[...]`` coherence log e-values without ``dim``.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.experimental.multiple_testing import leave_top_k_log_e
+        >>> leave_top_k_log_e(torch.tensor([[10.0, 2.0, 1.5], [10.0, -0.5, -0.5]]), k=1).tolist()
+        [3.5, -1.0]
+    """
+    if isinstance(k, bool) or not isinstance(k, int) or k < 0:
+        raise ValueError("k must be a non-negative integer")
+    x = _log_values(log_e, "log_e").movedim(dim, -1)
+    n = x.shape[-1]
+    if n == 0:
+        return torch.zeros(x.shape[:-1], dtype=x.dtype, device=x.device)
+    exact = work_dtype(x.device)
+    x64 = x.to(exact)
+    if mask is None:
+        m = torch.ones_like(x, dtype=torch.bool)
+    else:
+        m = (
+            torch.as_tensor(mask, dtype=torch.bool, device=x.device)
+            .broadcast_to(log_e.shape)
+            .movedim(dim, -1)
+        )
+    if k == 0:
+        return torch.where(m, x64, torch.zeros_like(x64)).sum(-1).to(x.dtype)
+
+    key = torch.where(m, x64, torch.full_like(x64, -math.inf))
+    sorted_vals, order = torch.sort(key, dim=-1, descending=True)
+    sorted_m = torch.gather(m, -1, order)
+    ranks = torch.arange(n, device=x.device)
+    dropped = (ranks < k) & sorted_m & (sorted_vals > 0.0)
+    kept = torch.where(sorted_m & ~dropped, sorted_vals, torch.zeros_like(sorted_vals))
+    return kept.sum(-1).to(x.dtype)
