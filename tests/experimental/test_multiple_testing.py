@@ -21,7 +21,6 @@ from torchregress.experimental.multiple_testing import (
     e_benjamini_hochberg,
     empirical_p_values,
     higher_criticism,
-    leave_top_k_log_e,
     shift_log_e_value,
 )
 
@@ -182,11 +181,16 @@ def test_empirical_p_values_are_valid_under_exchangeability() -> None:
             torch.tensor([0.0, 1.0]), method="product", weights=torch.tensor([0.5, 0.5])
         ),
         lambda: combine_log_e_values(torch.tensor([0.0, 1.0]), weights=torch.tensor([-0.5, 1.5])),
+        lambda: combine_log_e_values(torch.tensor([0.0, 1.0]), method="average", drop_largest=1),
+        lambda: combine_log_e_values(torch.tensor([0.0, 1.0]), method="product", drop_largest=-1),
+        lambda: combine_log_e_values(
+            torch.tensor([0.0, 1.0]),
+            method="product",
+            drop_largest=True,  # type: ignore[arg-type]
+        ),
         lambda: calibrate_log_e_values(torch.tensor([0.0]), torch.empty(0)),
-        lambda: calibrate_log_e_values(torch.tensor([0.0, 0.0]), torch.empty(0, 2), dim=0),
-        lambda: calibrate_log_e_values(torch.tensor([0.0]), torch.tensor(0.0), dim=0),
-        lambda: leave_top_k_log_e(torch.tensor([0.0, 1.0]), k=-1),
-        lambda: leave_top_k_log_e(torch.tensor([0.0, 1.0]), k=True),  # type: ignore[arg-type]
+        lambda: calibrate_log_e_values(torch.tensor([0.0, 0.0]), torch.empty(0, 2), null_dim=0),
+        lambda: calibrate_log_e_values(torch.tensor([0.0]), torch.tensor(0.0), null_dim=0),
     ],
 )
 def test_invalid_inputs_are_refused(call) -> None:
@@ -322,7 +326,7 @@ def test_batched_calibrate_log_e_values_matches_loop_and_preserves_null_mean() -
     )
 
     for fs in (True, False):
-        got = calibrate_log_e_values(obs_grid, null_grid, dim=0, finite_sample=fs)
+        got = calibrate_log_e_values(obs_grid, null_grid, null_dim=0, finite_sample=fs)
         ref = torch.stack(
             [
                 calibrate_log_e_values(obs_grid[:, m], null_grid[:, m], finite_sample=fs)
@@ -332,9 +336,11 @@ def test_batched_calibrate_log_e_values_matches_loop_and_preserves_null_mean() -
         )
         assert torch.allclose(got, ref, atol=1e-13, rtol=1e-13)
 
-    # Same with dim=-1 on transposed null_grid (m_grid, n_null)
-    got_t = calibrate_log_e_values(obs_grid, null_grid.T, dim=-1, finite_sample=True)
-    assert torch.allclose(got_t, calibrate_log_e_values(obs_grid, null_grid, dim=0), atol=1e-13)
+    # Same with null_dim=-1 on transposed null_grid (m_grid, n_null)
+    got_t = calibrate_log_e_values(obs_grid, null_grid.T, null_dim=-1, finite_sample=True)
+    assert torch.allclose(
+        got_t, calibrate_log_e_values(obs_grid, null_grid, null_dim=0), atol=1e-13
+    )
 
     # Exact finite-sample null expectation <= 1 simultaneously across every grid point
     trials = 10_000
@@ -344,11 +350,11 @@ def test_batched_calibrate_log_e_values_matches_loop_and_preserves_null_mean() -
         - 0.5
         + torch.randn(trials, n_draws + 1, m_grid, generator=gen, dtype=torch.float64)
     )
-    cal = calibrate_log_e_values(draws[:, 0, :], draws[:, 1:, :], dim=1, finite_sample=True)
+    cal = calibrate_log_e_values(draws[:, 0, :], draws[:, 1:, :], null_dim=1, finite_sample=True)
     assert torch.allclose(cal.exp().mean(dim=0), torch.ones(m_grid, dtype=torch.float64), atol=0.04)
 
 
-def test_leave_top_k_log_e_coherence_and_validity() -> None:
+def test_combine_product_drop_largest_coherence_and_validity() -> None:
     # Single-exposure glint (+50 nats in 1 step, negative elsewhere) collapses; multi-step survives
     x = torch.tensor(
         [
@@ -359,29 +365,33 @@ def test_leave_top_k_log_e_coherence_and_validity() -> None:
         ],
         dtype=torch.float64,
     )
-    got1 = leave_top_k_log_e(x, k=1)
+    got1 = combine_log_e_values(x, method="product", drop_largest=1)
     assert got1.tolist() == pytest.approx([-0.9, 6.0, -10.0, 2.5])
-    got2 = leave_top_k_log_e(x, k=2)
+    got2 = combine_log_e_values(x, method="product", drop_largest=2)
     assert got2.tolist() == pytest.approx([-0.9, 3.5, -10.0, 0.5])
-    assert leave_top_k_log_e(x[:3], k=0).tolist() == pytest.approx(x[:3].sum(-1).tolist())
+    assert combine_log_e_values(x[:3], method="product", drop_largest=0).tolist() == pytest.approx(
+        x[:3].sum(-1).tolist()
+    )
 
     # Mask excludes invalid entries (even if +100 or -inf) from both sum and top-k drop
     xm = torch.tensor([[100.0, 4.0, 2.0, -math.inf]], dtype=torch.float64)
     mask = torch.tensor([[False, True, True, False]])
-    assert leave_top_k_log_e(xm, k=1, mask=mask).item() == pytest.approx(2.0)
+    assert combine_log_e_values(xm, method="product", drop_largest=1, mask=mask).item() == (
+        pytest.approx(2.0)
+    )
 
-    # Pointwise <= full product => E_H0[exp(leave_top_k_log_e)] <= 1 under exact null
+    # Pointwise <= full product => E_H0[exp(combined)] <= 1 under exact null
     gen = torch.Generator().manual_seed(31)
     z = torch.randn(20_000, 6, generator=gen, dtype=torch.float64)
     delta = 1.2
     step_le = delta * z - 0.5 * delta * delta
-    drop1 = leave_top_k_log_e(step_le, k=1, dim=-1)
+    drop1 = combine_log_e_values(step_le, method="product", drop_largest=1, dim=-1)
     assert bool((drop1 <= step_le.sum(-1) + 1e-12).all())
     assert float(drop1.exp().mean()) <= 1.0 + 0.02
 
     # Differentiable
     v = torch.tensor([4.0, 2.0, 1.0], dtype=torch.float64, requires_grad=True)
-    loss = leave_top_k_log_e(v, k=1)
+    loss = combine_log_e_values(v, method="product", drop_largest=1)
     loss.backward()
     assert v.grad is not None and v.grad.tolist() == pytest.approx([0.0, 1.0, 1.0])
 
@@ -392,18 +402,39 @@ def test_the_module_loads_without_zuko() -> None:
     assert done.stdout.strip() == "False"
 
 
-def test_leave_top_k_log_e_takes_arrays_and_missing_steps() -> None:
+def test_combine_log_e_values_takes_arrays_and_missing_steps() -> None:
     rows = [[4.0, 2.0, math.nan, -1.0], [math.nan, 3.0, 1.0, 0.5]]
     seen = [[True, True, False, True], [False, True, True, True]]
     for form in (list, np.array, torch.tensor):
-        got = leave_top_k_log_e(form(rows), mask=form(seen))
+        got = combine_log_e_values(form(rows), method="product", drop_largest=1, mask=form(seen))
         assert got.tolist() == pytest.approx([1.0, 1.5])
-        turned = leave_top_k_log_e(torch.tensor(rows).T, dim=0, mask=torch.tensor(seen).T)
+        turned = combine_log_e_values(
+            torch.tensor(rows).T, dim=0, method="product", drop_largest=1, mask=torch.tensor(seen).T
+        )
         assert turned.tolist() == pytest.approx([1.0, 1.5])
-    # Nothing observed is no evidence; a missing value without a mask is refused
-    assert leave_top_k_log_e([math.nan, math.nan], mask=[False, False]).item() == 0.0
+    # Average with mask (unweighted and weighted) excludes missing entries, including NaNs
+    e_avg = torch.tensor([[1.0, 3.0, math.nan], [math.nan, 2.0, 6.0]], dtype=torch.float64).log()
+    m_avg = torch.tensor([[True, True, False], [False, True, True]])
+    assert combine_log_e_values(e_avg, method="average", mask=m_avg).exp().tolist() == (
+        pytest.approx([2.0, 4.0])
+    )
+    w = torch.tensor([1.0, 3.0, 1.0], dtype=torch.float64)
+    assert combine_log_e_values(e_avg, method="average", weights=w, mask=m_avg).exp().tolist() == (
+        pytest.approx([(1.0 + 9.0) / 4.0, (6.0 + 6.0) / 4.0])
+    )
+    # Nothing observed is no evidence (log E = 0); a missing value without a mask is refused
+    assert (
+        combine_log_e_values(
+            [math.nan, math.nan], method="product", drop_largest=1, mask=[False, False]
+        ).item()
+        == 0.0
+    )
+    assert (
+        combine_log_e_values([math.nan, math.nan], method="average", mask=[False, False]).item()
+        == 0.0
+    )
     with pytest.raises(ValueError, match="NaN"):
-        leave_top_k_log_e(torch.tensor(rows))
+        combine_log_e_values(torch.tensor(rows), method="product", drop_largest=1)
 
 
 def test_docstring_examples_run() -> None:
