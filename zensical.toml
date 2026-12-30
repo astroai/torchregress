@@ -7,7 +7,7 @@
 
 # ─── Site identity ─────────────────────────────────────────────────────────
 site_name = "torchregress"
-site_description = "PyTorch library for regression, uncertainty quantification, and robust estimation — losses, metrics, methods, and algorithms."
+site_description = "Building blocks for uncertainty-aware regression in PyTorch."
 site_author = "Sébastien Fabbro"
 site_url = "https://astroai.github.io/torchregress/"
 copyright = """
@@ -203,7 +203,8 @@ link = "https://pypi.org/project/torchregress/"
 [project.theme]
 variant = "modern"
 language = "en"
-favicon = "assets/images/favicon.svg" # relative to docs/
+logo = "assets/images/logo-small.png"
+favicon = "assets/images/favicon.png" # both relative to docs/
 # overrides/main.html shows the edge banner on /edge/ (see scripts/build_docs_pages.sh)
 custom_dir = "overrides"
 features = [
@@ -235,7 +236,6 @@ features = [
 
 [project.theme.icon]
 repo = "fontawesome/brands/github"
-logo = "lucide/trending-up"
 
 # ─── Fonts ────────────────────────────────────────────────────────────────
 # Loaded by stylesheets/extra.css (same trio as the torchfits docs)

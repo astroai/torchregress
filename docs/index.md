@@ -7,7 +7,8 @@ hide:
 <div class="tr-hero" markdown>
 <div class="tr-hero__fan"></div>
 <div class="tr-hero__inner" markdown>
-<p class="tr-hero__headline">Regression that says how sure it is</p>
+<img class="tr-hero__logo" src="assets/images/logo.png" alt="" width="640" height="640">
+<p class="tr-hero__headline">Building blocks for uncertainty-aware regression in PyTorch</p>
 <p class="tr-hero__lede">torchregress adds predictive distributions, intervals with guaranteed
 coverage and robust fits to your PyTorch training loop.</p>
 <div class="tr-hero__actions" markdown>

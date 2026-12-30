@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "torchregress"
 version = "0.7.0"
-description = "Probabilistic and robust regression for PyTorch: losses, metrics, conformal prediction and calibration."
+description = "Building blocks for uncertainty-aware regression in PyTorch."
 readme = {file = "README.md", content-type = "text/markdown"}
 authors = [
     {name = "Sébastien Fabbro", email = "sebfabbro@gmail.com"}
