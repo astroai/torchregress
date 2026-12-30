@@ -78,11 +78,22 @@ $$
 $$
 
 A labelled row without a prediction has \(m_i = 0\), and the first term is then multiplied by the
-share of \(\sum_i b_i\) that has one (`labeled_pred_mask`). The default power minimises over
-\([0, 1]\) the mean of \(\Var_\lambda(\hat\theta_p) / \Var_0(\hat\theta_p)\) over the parameters
-\(p\), a quadratic in \(\lambda\) that does not depend on their units. A parameter that the labels
-alone fit exactly, such as the rate of a group without an event, has \(\Var_0 = 0\) and does not
-count, nor does one that they leave infinite, such as the log-odds of that group.
+share of \(\sum_i b_i\) that has one (`labeled_pred_mask`).
+
+If \(\psi\) is the slope of a likelihood or of a loss, its derivative by \(\theta\) is symmetric.
+The search for \(\hat\theta\) then goes up the likelihood, or down the loss: where that curves the
+wrong way, a Newton step is turned back
+([Dauphin et al. 2014](https://arxiv.org/abs/1406.2572)). So the start may be rough, and the sign of
+\(\psi\) does not matter. For any other equation the steps have to make \(\hat U_\lambda\) shorter,
+and the start should be near the solution.
+
+The default power minimises over \([0, 1]\) the mean of
+\(\Var_\lambda(\hat\theta_p) / \Var_0(\hat\theta_p)\) over the parameters \(p\), which does not
+depend on their units. The search for it begins with the labels alone, at \(\lambda = 0\), and gives
+the predictions more weight as long as that mean falls. A parameter that the labels alone fit
+exactly, such as the rate of a group without an event, has \(\Var_0 = 0\) and does not count, nor
+does one that they leave infinite, such as the log-odds of that group. If none is left, as with
+labels that are all equal, \(\lambda = 1\).
 
 The weights carry the design: \(b_i = a_i / \pi_i\) for a labelled sample drawn with
 probability \(\pi_i\), and \(b_i = a_i\, p_T(x_i) / p_G(x_i)\) when the labels come from
@@ -114,7 +125,8 @@ consistent point estimate, so it stays valid when \(\theta\) is hardly identifie
 Nuisance coordinates are profiled, and each takes one degree of freedom.
 
 The covariance of \(\hat\theta\) itself is that of the jackknife. With
-\(\hat\theta_{(k)}\) the estimate without block \(k\), one Gauss-Newton step away,
+\(\hat\theta_{(k)}\) the estimate without block \(k\), one Gauss-Newton step away and with the
+power that is best without it,
 
 $$
 \widehat{\Cov}(\hat\theta) = \sum_{k=1}^K (\hat\theta_{(k)} - \hat\theta)
@@ -138,7 +150,8 @@ equations \(\hat U\) by \(\theta\), it uses
 
 [`DistributionPPI`][torchregress.inference.DistributionPPI] is the case
 \(\psi = h(y) - \theta\): bins of a histogram, values of a CDF or coefficients of a
-spline of the distribution of \(y\).
+spline of the distribution of \(y\), each with its own power. Where they sum to one, the largest
+takes what the others leave.
 
 ## Effects
 
@@ -294,6 +307,9 @@ a function of \(x\), which is enough for (I8) but not for \(\hat Z\).
   669-674. [arXiv:2301.09633](https://arxiv.org/abs/2301.09633)
 - Angelopoulos, A. N., Duchi, J. C. and Zrnic, T. (2023). PPI++: efficient
   prediction-powered inference. [arXiv:2311.01453](https://arxiv.org/abs/2311.01453)
+- Dauphin, Y. et al. (2014). Identifying and attacking the saddle point problem in
+  high-dimensional non-convex optimization. *NeurIPS*.
+  [arXiv:1406.2572](https://arxiv.org/abs/1406.2572)
 - Hansen, L. P. (1982). Large sample properties of generalized method of moments
   estimators. *Econometrica* 50, 1029-1054.
   [doi:10.2307/1912775](https://doi.org/10.2307/1912775)

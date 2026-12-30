@@ -89,7 +89,7 @@ def test_auto_diag_picks_per_component_weights():
     assert reg.statistic.shape == (1,)
 
 
-@pytest.mark.parametrize("lam", ["auto_diag", "auto", 0.5])
+@pytest.mark.parametrize("lam", ["auto_diag", "auto", 0.5, 0.7, 1.0])
 def test_a_bin_without_a_label_leaves_the_others_their_predictions(lam):
     """The gold rows give it a mass of 0 without a variance: no reason to use no prediction."""
     g = torch.Generator().manual_seed(3)
@@ -105,15 +105,82 @@ def test_a_bin_without_a_label_leaves_the_others_their_predictions(lam):
     est = DistributionPPI(basis, y, pred, pred_u, lam=lam).fit()
     labels = basis.evaluate(y)[:, :4]
     others = DistributionPPI(None, labels, pred[:, :4], pred_u[:, :4], lam=lam).fit()
-    torch.testing.assert_close(est.theta[:4], others.theta)
-    torch.testing.assert_close(est.se[:4], others.se)
-    torch.testing.assert_close(est.variance_ratio[:4], others.variance_ratio)
+    if lam == "auto_diag":  # one of the four takes what the powers of the others leave
+        assert bool(((est.theta[:4] - others.theta).abs() < 0.3 * others.se).all())
+    else:
+        torch.testing.assert_close(est.theta[:4], others.theta)
+        torch.testing.assert_close(est.se[:4], others.se)
+        torch.testing.assert_close(est.variance_ratio[:4], others.variance_ratio)
     assert bool((est.variance_ratio[:4] < 0.6).all())
     # The predictions say how well the mass of that bin is known, which the labels cannot.
     assert abs(est.theta[4].item()) < 2 * est.se[4].item() and est.se[4].item() > 0.005
     assert est.variance_ratio[4].item() == math.inf
     if lam != "auto_diag":  # with one power for all, the masses add to one without the empty bin
         assert est.se[5].item() == 0.0 and est.variance_ratio[5].item() == 1.0
+
+
+def test_a_histogram_takes_a_power_for_each_bin():
+    """One bin is what the others leave: the one with the most labels, or with NaN for a power."""
+    g = torch.Generator().manual_seed(4)
+    shares = torch.tensor([0.2, 0.5, 0.3], dtype=DT)
+    y, pred, pred_u = (
+        torch.eye(3, dtype=DT)[torch.multinomial(shares, n, replacement=True, generator=g)]
+        for n in (100, 100, 1000)
+    )
+
+    def fit(lam, weights=None):
+        ppi = DistributionPPI(
+            None, y, pred, pred_u, labeled_weights=weights, lam=lam, sum_to_one=True
+        )
+        return ppi, ppi.fit()
+
+    powers = [0.9, 0.4, 0.1]
+    ppi, est = fit(powers)
+    lam = torch.tensor(powers, dtype=DT)
+    want = lam * pred_u.mean(0) + (y - lam * pred).mean(0)
+    want[1] = 1 - want[0] - want[2]
+    torch.testing.assert_close(est.theta, want)
+    lam[1] = math.nan
+    torch.testing.assert_close(est.ppi.lam, lam, equal_nan=True)
+    region = ppi.region(est, est.theta[:1], interest=[0], n_boot=19)
+    assert bool(region.contains) and region.lam.isnan().tolist() == [False, True, False]
+    # So the powers of one fit are those of another, where another bin is the largest.
+    weights = 1 + 9 * y[:, 2]
+    assert fit("auto", weights)[0].left_out == 2
+    assert fit(est.ppi.lam, weights)[0].left_out == 1
+    with pytest.raises(ValueError, match="one per feature"):
+        fit([0.9, 0.1])
+
+
+@pytest.mark.parametrize("lam", ["auto_diag", "auto"])
+def test_a_rare_bin_may_be_the_last(lam):
+    """The bins add up to one, so that one of them takes what the others leave. If a rare one did,
+    it would have five times the squared error of the labels alone here."""
+    shares = torch.tensor([0.5, 0.3, 0.15, 0.04, 0.01], dtype=DT)
+    errors = torch.zeros(2, dtype=DT)
+    for seed in range(12):
+        g = torch.Generator().manual_seed(seed)
+
+        def rows(n, g=g):
+            label = torch.multinomial(shares, n, replacement=True, generator=g)
+            wrong = torch.rand(n, generator=g) < 0.5
+            guess = torch.where(wrong, torch.randint(0, 5, (n,), generator=g), label)
+            return torch.eye(5, dtype=DT)[label], torch.eye(5, dtype=DT)[guess]
+
+        (y, pred), (_, pred_u) = rows(200), rows(5000)
+        est, flipped = (
+            DistributionPPI(
+                None,
+                *(t.flip(1) if flip else t for t in (y, pred, pred_u)),
+                lam=lam,
+                sum_to_one=True,
+            ).fit()
+            for flip in (False, True)
+        )
+        torch.testing.assert_close(est.theta, flipped.theta.flip(0), rtol=0.0, atol=1e-9)
+        torch.testing.assert_close(est.se, flipped.se.flip(0), rtol=1e-6, atol=0.0)
+        errors += torch.stack([est.theta - shares, y.mean(0) - shares])[:, -1].square()
+    assert float(errors[0] / errors[1]) < 1.5
 
 
 def test_design_based_greg_is_unbiased_under_informative_sampling():

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from typing import Literal, Protocol
 
 import torch
@@ -12,10 +13,10 @@ from numpy.typing import ArrayLike
 from torch import Tensor
 
 from ..test_time.density_ratio import DensityRatio
-from ..utils.numerics import to_f64, to_tensor
+from ..utils.numerics import read, to_f64, to_tensor
 from ..utils.validation import refuse_missing
 from ._projections import project_monotone_cdf, project_simplex
-from .ppi_ee import EstimatingEquationPPI, Lam, PPIEstimate, PPIRegion, _ratio
+from .ppi_ee import EstimatingEquationPPI, PPIEstimate, PPIRegion, _ratio, _weights
 
 _DTYPE = torch.float64
 
@@ -122,7 +123,8 @@ class DistributionEstimate:
         gold_support: Gold rows with a non-zero true feature, per coordinate ``[Q]``.
             Where it is small (an empty bin) the gold term carries no information
             and ``se`` can be near zero: the variance is then not trustworthy.
-        ppi: The underlying :class:`PPIEstimate` over the free coordinates.
+        ppi: The underlying :class:`PPIEstimate` over the free coordinates. One power per
+            feature in its ``lam`` ``[Q]`` is NaN for a feature that is what the others leave.
 
     Examples:
         >>> import torch
@@ -172,9 +174,13 @@ class DistributionEstimate:
         raise ValueError("kind must be 'simplex' or 'monotone'")
 
 
-def _off_the_means(theta: Tensor, features: Tensor) -> Tensor:
-    """``theta`` leaves out the last mean if the features sum to one."""
-    return features[:, : theta.shape[-1]] - theta
+def _off_the_means(theta: Tensor, features: Tensor, left_out: int | None) -> Tensor:
+    """If the features sum to one, ``theta`` is without the last mean, which follows from the
+    others, and the score without the feature ``left_out``."""
+    if left_out is None:
+        return features - theta
+    off = features - torch.cat([theta, 1 - theta.sum(0, keepdim=True)])
+    return torch.cat([off[:, :left_out], off[:, left_out + 1 :]], dim=1)
 
 
 class DistributionPPI:
@@ -199,8 +205,9 @@ class DistributionPPI:
       Zhao, 1994). Any other ``lam``, the default included, keeps :math:`1 - \Lambda` times the
       difference between the weighted gold rows and the target.
 
-    Features that sum to one (a histogram) leave their last coordinate out of the equation, and
-    the estimate restores it.
+    Features that sum to one (a histogram) need one equation less. The feature with the largest
+    mean has none: its estimate is what the others leave. It takes up the differences between
+    their powers, which would be large errors for a rare one.
 
     Args:
         features: Feature map ``h`` (a basis from :mod:`torchregress.utils.bases`, or a
@@ -214,11 +221,12 @@ class DistributionPPI:
         unlabeled_weights: Target analysis weights ``a`` ``[N]``.
         labeled_blocks, unlabeled_blocks: Shared integer block labels.
         lam: As in :class:`EstimatingEquationPPI`; default ``"auto_diag"``. Use ``1`` where the
-            weights are estimated.
-        sum_to_one: Drop the implied last coordinate.  Default: the feature map's
-            ``partition_of_unity`` attribute (``False`` for a plain callable).  When
-            set, every feature row (true and predicted) must sum to one within
-            ``atol``, so labels outside the basis support fail.
+            weights are estimated. One power per feature ``[Q]`` may have NaN for the feature
+            without an equation, as the ``lam`` of an estimate has.
+        sum_to_one: Whether the features sum to one, so that the last mean follows from the
+            others.  Default: the feature map's ``partition_of_unity`` attribute (``False``
+            for a plain callable).  When set, every feature row (true and predicted) must sum
+            to one within ``atol``, so labels outside the basis support fail.
         atol: Tolerance of that check.
 
     Examples:
@@ -247,7 +255,7 @@ class DistributionPPI:
         unlabeled_weights: ArrayLike | None = None,
         labeled_blocks: ArrayLike | None = None,
         unlabeled_blocks: ArrayLike | None = None,
-        lam: Lam | Literal["auto", "auto_diag"] = "auto_diag",
+        lam: ArrayLike | Literal["auto", "auto_diag"] = "auto_diag",
         sum_to_one: bool | None = None,
         atol: float = 1e-6,
     ) -> None:
@@ -287,23 +295,31 @@ class DistributionPPI:
                     )
         self.q = q
         self.sum_to_one = bool(sum_to_one)
-        self.p = q - 1 if self.sum_to_one else q
-        p = self.p
-
-        if isinstance(lam, Tensor) and self.sum_to_one and lam.numel() == q:
-            lam = lam[:p]
+        self.p = p = q - 1 if self.sum_to_one else q
+        b = _weights(labeled_weights, len(h_gold), "labeled_weights", h_gold.device)
+        self.left_out = int((b @ h_gold).argmax()) if self.sum_to_one else None
+        lam = read(lam)
+        if isinstance(lam, Tensor) and lam.numel() > 1:
+            lam = lam.reshape(-1)
+            if len(lam) != q:
+                raise ValueError(f"lam must be a number or have one per feature [{q}]")
+            if self.left_out is not None:
+                if int(lam.isnan().sum()) == 1:
+                    self.left_out = int(lam.isnan().nonzero())
+                lam = lam[torch.arange(q, device=lam.device) != self.left_out]
         self.ee = EstimatingEquationPPI(
-            _off_the_means,
+            partial(_off_the_means, left_out=self.left_out),
             h_gold,
             pred_g,
             pred_u,
-            labeled_weights=labeled_weights,
+            labeled_weights=b,
             unlabeled_weights=unlabeled_weights,
             labeled_blocks=labeled_blocks,
             unlabeled_blocks=unlabeled_blocks,
             lam=lam,
         )
-        b = self.ee.b
+        if self.sum_to_one:
+            self.ee._implied = -torch.ones(1, p, dtype=_DTYPE, device=self.ee.device)
         self._support = (h_gold != 0).sum(0)
         self._theta0 = (b[:, None] * h_gold[:, :p]).sum(0) / b.sum()
 
@@ -326,6 +342,8 @@ class DistributionPPI:
         est = self.ee.fit(self._theta0, method=method)
         theta, cov = self._embed(est.theta, est.cov)
         _, cov_gold = self._embed(est.theta, est.cov_gold)
+        if (k := self.left_out) is not None and isinstance(lam := est.lam, Tensor):
+            est = replace(est, lam=torch.cat([lam[:k], lam.new_full((1,), math.nan), lam[k:]]))
         return DistributionEstimate(
             theta=theta,
             cov=cov,
@@ -358,8 +376,10 @@ class DistributionPPI:
             raise ValueError(f"interest coordinates must be in [0, {self.p})")
         if not math.isfinite(alpha) or not 0 < alpha < 1:
             raise ValueError("alpha must be in (0, 1)")
-        return self.ee.region(
-            estimate.ppi,
+        lam = estimate.ppi.lam
+        ppi = replace(estimate.ppi, lam=lam[~lam.isnan()] if isinstance(lam, Tensor) else lam)
+        region = self.ee.region(
+            ppi,
             grid,
             interest=interest_t,
             alpha=alpha,
@@ -367,6 +387,7 @@ class DistributionPPI:
             n_boot=n_boot,
             seed=seed,
         )
+        return replace(region, lam=lam)
 
 
 __all__ = [
