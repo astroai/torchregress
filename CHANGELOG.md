@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- **`experimental.multiple_testing`**: `leave_top_k_log_e` is replaced by `combine_log_e_values(..., method="product", drop_largest=k)`, which also adds `mask=` support to both averages and products (`drop_largest > 0` raises `ValueError` with `method="average"`). In `calibrate_log_e_values`, `dim` is renamed to `null_dim`.
-
 ## [0.7.0] - 2026-12-28
 
 A smaller library in which every prediction is a `torch.distributions.Distribution`. A loss makes one from the output of
@@ -129,9 +125,9 @@ one.
   the unlabelled rows agree in their predicted score (`balance`, `balance_pvalue`).
 - **Shift**: `LabelShift` and `DensityRatio`, and `BayesianLinearHead(forgetting=...)` for streams that drift.
 - **Evidence against a prediction**: in `experimental.multiple_testing`, `shift_log_e_value` gives the e-value of a shift
-  of the observation, `combine_log_e_values` averages or multiplies e-values, and `calibrate_log_e_values` makes those of
-  a learned density valid with any number of draws under the null. `leave_top_k_log_e` shows whether a product of
-  e-values rests on a few of them.
+  of the observation, `combine_log_e_values` averages or multiplies e-values (`drop_largest=k` leaves the `k` largest
+  out of a product, which shows whether it rests on a few of them), and `calibrate_log_e_values` makes those of a
+  learned density valid with any number of draws under the null.
 - **Documentation**: a quick start, short guides, a cookbook, a gallery of 27 examples, most of them on real data, the
   full mathematical definitions with pictures, and an API reference made from the docstrings. The tests run the code of
   every page.
