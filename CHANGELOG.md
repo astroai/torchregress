@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.7.1] - 2026-12-30
 
-Repairs of `EstimatingEquationPPI` and of `DistributionPPI`, which uses it. No other code changes, and no name does.
+Repairs of `EstimatingEquationPPI`, and of `DistributionPPI` and `experimental.ppi_selection`, which use it. No other code
+changes, and no name does.
 
 ### Fixed
 

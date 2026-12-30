@@ -5,9 +5,10 @@ torchsky, torchregress). Newest first.
 
 ## 2026-12-30: estimating equations that arrive (0.7.1)
 
-Done, all in `inference.EstimatingEquationPPI`, found by cosmodist's distance-redshift fits with 0.7.0, of
-which every fifth stopped before the solution: its solver, the choice of the power, the
-standard errors of a tuned fit, and the rare last bin of a histogram (`CHANGELOG.md`).
+Done in `inference.EstimatingEquationPPI` and `DistributionPPI`, found by cosmodist's
+distance-redshift fits with 0.7.0, of which every fifth stopped before the solution: the solver,
+the choice of the power, the standard errors of a tuned fit, and the rare last bin of a
+histogram (`CHANGELOG.md`).
 cosmodist's `pixi.lock` can move to 0.7.1; with 0.7.0 its fits would get worse.
 
 - The solver and the power were chosen on 243 nonlinear fits, nine likelihoods from rough starts
