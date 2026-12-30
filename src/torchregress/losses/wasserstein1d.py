@@ -1,134 +1,95 @@
-"""
-1-Wasserstein (earth mover's) loss between discrete distributions on a shared 1D grid.
-
-For two probability vectors ``p`` and ``q`` whose masses sit at the centres
-``c_1 < ... < c_K`` of ``K`` bins, the 1-Wasserstein distance has the closed
-form
-
-    W1(p, q) = sum_{k=1}^{K-1} |F_k - G_k| (c_{k+1} - c_k),
-
-where ``F``/``G`` are the cumulative sums.  It is differentiable almost
-everywhere in ``p`` and, unlike KL or cross-entropy, it penalises a mode placed
-in the wrong location proportionally to *how far* it is from the target mass
-(a "displacement" penalty), which is what makes it useful next to a local
-divergence when training binned or basis-expanded density heads.
-"""
+"""Earth mover's distance between binned distributions."""
 
 from __future__ import annotations
 
-from typing import Any, Optional, Sequence
+from collections.abc import Sequence
 
 import torch
 from torch import Tensor
 
+from ..utils.reduction import effective_weights
+from ..utils.validation import match_shape
 from .base import BaseLoss
-from .loss_registry import register_regression_loss
+from .binned_density import _bin_masses, _checked_edges
 
-__all__ = ["DiscreteWasserstein1Loss", "discrete_wasserstein1"]
-
-
-def discrete_wasserstein1(p: Tensor, q: Tensor, centers: Tensor) -> Tensor:
-    """``W1`` between mass vectors ``p`` and ``q`` (``[..., K]``) located at ``centers`` (``[K]``).
-
-    Both inputs are expected to be normalised along the last dimension; no
-    normalisation is applied here.  Returns shape ``[...]``.
-    """
-    if p.shape != q.shape:
-        raise ValueError(
-            f"p and q must have the same shape, got {tuple(p.shape)} vs {tuple(q.shape)}"
-        )
-    if centers.dim() != 1 or centers.numel() != p.shape[-1]:
-        raise ValueError("centers must be 1D with length equal to the last dimension of p")
-    gaps = (centers[1:] - centers[:-1]).to(p)
-    cdf_diff = torch.cumsum(p - q, dim=-1)[..., :-1]
-    return (cdf_diff.abs() * gaps).sum(dim=-1)
+__all__ = ["DiscreteWasserstein1Loss"]
 
 
-@register_regression_loss("discrete_wasserstein1")
 class DiscreteWasserstein1Loss(BaseLoss):
-    """1-Wasserstein loss between predicted and target distributions on a fixed 1D grid.
+    r"""Earth mover's distance between two distributions over the same bins.
+
+    With each mass at the centre :math:`c_k` of its bin, and the cumulative masses :math:`F`
+    of the prediction and :math:`G` of the target,
+
+    .. math::
+
+        \ell = \sum_{k=1}^{K-1} \lvert F_k - G_k \rvert\, (c_{k+1} - c_k) .
+
+    It grows with how far the predicted mass lies from the target, which a cross-entropy
+    ignores. Against a single value it is :math:`\mathbb E \lvert X - y \rvert`, which a point
+    mass at the median minimises: use it with target distributions, or next to
+    :class:`BinnedDensityLoss`.
 
     Args:
-        bin_edges: ``K + 1`` sorted bin edges; masses are placed at bin centres.
-            If ``None``, unit-spaced bins are assumed and the loss is measured
-            in "bin units".
-        from_logits: If ``True`` ``y_pred`` are logits and a softmax is applied
-            along the last dimension; otherwise ``y_pred`` are masses and are
-            renormalised to sum to one.
-        reduction: ``'none' | 'mean' | 'sum'`` over samples.
+        bin_edges: The ``K + 1`` increasing edges; ``None`` for bins of width 1.
+        from_logits: Whether ``y_pred`` holds logits. Otherwise it holds masses, which are
+            normalised.
+        reduction: ``"mean"``, ``"sum"`` or ``"none"``.
 
     Shapes:
-        ``y_pred``: ``[N, K]``.  ``target``: either ``[N, K]`` masses (renormalised)
-        or ``[N]`` / ``[N, 1]`` scalar values that are converted to a point mass
-        in the bin containing them (quantisation error at most half a bin width).
-        ``mask``/``weights``: ``[N]``.
+        ``y_pred`` is ``[..., K]``. ``target`` is ``[..., K]``, the masses of the target
+        distribution, or ``[...]``, values that count in the bin that holds them. ``mask``
+        and ``weights`` are ``[...]``.
 
-    Note:
-        Point-mass targets are quantised to bin centres.  When the predicted
-        distribution has a continuous parameterisation (e.g. a spline basis)
-        prefer an exact ``E|Z - z|`` computation instead of this discrete form.
+    Example:
+        >>> import torch
+        >>> from torchregress.losses import DiscreteWasserstein1Loss
+        >>> loss_fn = DiscreteWasserstein1Loss(bin_edges=[0.0, 1.0, 2.0, 3.0])
+        >>> p, q = torch.tensor([[1.0, 0.0, 0.0]]), torch.tensor([[0.0, 0.5, 0.5]])
+        >>> loss_fn(p, q), loss_fn(p, torch.tensor([2.5]))
+        (tensor(1.5000), tensor(2.))
     """
+
+    proper = False  # against a value it is E|X - y|, minimised by a point mass
 
     def __init__(
         self,
-        bin_edges: Optional[Tensor | Sequence[float]] = None,
+        bin_edges: Tensor | Sequence[float] | None = None,
         from_logits: bool = False,
         reduction: str = "mean",
     ) -> None:
-        super().__init__(reduction=reduction)
+        super().__init__(reduction)
         self.from_logits = bool(from_logits)
-        if bin_edges is None:
-            self.bin_edges: Optional[Tensor] = None
-        else:
-            edges = torch.as_tensor(bin_edges, dtype=torch.get_default_dtype()).reshape(-1)
-            if edges.numel() < 2 or not torch.all(edges[1:] > edges[:-1]):
-                raise ValueError("bin_edges must be strictly increasing with at least two entries")
-            self.bin_edges = edges
-
-    def _edges_for(self, k: int, ref: Tensor) -> Tensor:
-        if self.bin_edges is None:
-            return torch.arange(k + 1, dtype=ref.dtype, device=ref.device) - 0.5
-        if self.bin_edges.numel() != k + 1:
-            raise ValueError(
-                f"bin_edges has {self.bin_edges.numel() - 1} bins but y_pred has {k} columns"
-            )
-        return self.bin_edges.to(device=ref.device, dtype=ref.dtype)
+        self.bin_edges: Tensor | None
+        self.register_buffer("bin_edges", None if bin_edges is None else _checked_edges(bin_edges))
+        self.n_outputs = None if self.bin_edges is None else len(self.bin_edges) - 1
 
     def forward(
         self,
         y_pred: Tensor,
         target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
-        **kwargs: Any,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
     ) -> Tensor:
-        if y_pred.dim() != 2:
-            raise ValueError(f"y_pred must be [N, K], got {tuple(y_pred.shape)}")
-        n, k = y_pred.shape
-        edges = self._edges_for(k, y_pred)
-        centers = 0.5 * (edges[:-1] + edges[1:])
-
-        if self.from_logits:
-            p = torch.softmax(y_pred, dim=-1)
+        y_pred = self._outputs(y_pred)
+        if self.bin_edges is None:
+            edges = torch.arange(y_pred.shape[-1] + 1, device=y_pred.device).to(y_pred) - 0.5
         else:
-            p = y_pred / y_pred.sum(dim=-1, keepdim=True).clamp_min(torch.finfo(y_pred.dtype).tiny)
+            edges = self.bin_edges.to(y_pred)
+        given = target.shape == y_pred.shape  # masses, not values
+        shape = y_pred.shape if given else y_pred.shape[:-1]
+        target = match_shape(target, shape).to(y_pred)
+        if mask is not None:
+            target = torch.where(effective_weights(target, mask) > 0, target, 1.0)
+        p = y_pred.softmax(-1) if self.from_logits else _normalised(y_pred)
+        q = _normalised(target) if given else _bin_masses(target, edges, None)
+        gaps = (edges[2:] - edges[:-2]) / 2  # between the centres of neighbouring bins
+        loss = ((p - q).cumsum(-1)[..., :-1].abs() * gaps).sum(-1)
+        return self._reduce(loss, mask, weights)
 
-        if target.shape == y_pred.shape:
-            q = target.to(p) / target.to(p).sum(dim=-1, keepdim=True).clamp_min(
-                torch.finfo(p.dtype).tiny
-            )
-        elif target.numel() == n:
-            idx = (torch.bucketize(target.reshape(n).to(edges), edges) - 1).clamp(0, k - 1)
-            q = torch.nn.functional.one_hot(idx, num_classes=k).to(p)
-        else:
-            raise ValueError(
-                "target must be [N, K] masses or [N] scalar values; "
-                f"got {tuple(target.shape)} for y_pred {tuple(y_pred.shape)}"
-            )
+    def extra_repr(self) -> str:
+        return f"n_outputs={self.n_outputs}, from_logits={self.from_logits}, {super().extra_repr()}"
 
-        per_sample = discrete_wasserstein1(p, q, centers)
-        return self._reduce(
-            per_sample,
-            mask.reshape(n) if mask is not None else None,
-            weights.reshape(n) if weights is not None else None,
-        )
+
+def _normalised(mass: Tensor) -> Tensor:
+    return mass / mass.sum(-1, keepdim=True).clamp_min(torch.finfo(mass.dtype).tiny)

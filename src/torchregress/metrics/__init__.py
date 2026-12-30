@@ -1,263 +1,128 @@
-"""
-Metrics for evaluating regression models.
+"""Scores for regression: point predictions, intervals and predictive distributions.
 
-Point-error classes live in ``torchmetrics``. Calibration metrics live in
-``torchregress.calibration``.
+Every metric is a function ``metric(pred, y_true)`` that returns a tensor. The arguments that many
+of them share mean the same everywhere:
+
+- ``pred``: a distribution, an array of point predictions, or a pair ``(lower, upper)`` of
+  intervals, as each entry says.
+- ``mask``: true where a target counts. The others may hold NaN. Without a mask, a target that is
+  NaN makes the score NaN.
+- ``weights``: zero or more, one per row or one per target; a mean divides by their sum.
+- ``reduction``: ``"mean"``, ``"sum"``, or ``"none"`` for one score per target (per row, where a
+  score judges the targets of a row together).
+- ``n_samples``: draws, used only for a distribution whose score has no closed form.
+
+Which one to use:
+
+- **How far off are the predictions?** :func:`rmse`, :func:`mse`, :func:`mae`, :func:`bias`,
+  :func:`nmad`, :func:`outlier_fraction`, :func:`r2`; :func:`concordance_index` looks at the order
+  alone.
+- **How good is the distribution?** :func:`crps`, :func:`nll`, :func:`pinball` and
+  :func:`cde_loss`; for several targets at once :func:`nll`, :func:`energy_score`,
+  :func:`variogram_score` and :func:`dawid_sebastiani`. The truth has the lowest expected score.
+- **Do intervals hold what they promise?** :func:`coverage`, :func:`interval_width`, and
+  :func:`interval_score` for both in one number. For groups and regions of the inputs:
+  :func:`coverage_by_group`, :func:`conditional_coverage`, :func:`conditional_coverage_gap`,
+  :func:`worst_slab_coverage`.
+- **Are the probabilities right at every level?** :func:`calibration_error`, :func:`pit`,
+  :func:`pit_ks`, :func:`reduced_chi2`; for several targets :func:`hpd_coverage`,
+  :func:`hpd_level`, :func:`dependence_error`, :func:`multivariate_ranks`; for posteriors
+  :func:`sbc_ranks`, :func:`rank_pvalues`, :func:`tarp_level`.
+- **Does the model know where it is unsure?** :func:`risk_coverage_curve`,
+  :func:`uncertainty_decomposition`.
+- **For any of them**: :func:`report` runs all that apply, :func:`block_bootstrap_ci` gives a
+  confidence interval, and :func:`tail_mask` picks the rows with extreme targets.
 """
 
-from .censored import (
-    censoring_rate,
-    concordance_index,
-    interval_overlap_rate,
-    observed_mae,
+from .bootstrap import block_bootstrap_ci
+from .calibration import (
+    calibration_error,
+    dependence_error,
+    hpd_coverage,
+    hpd_level,
+    multivariate_ranks,
+    pit,
+    pit_ks,
+    rank_pvalues,
+    sbc_ranks,
+    tarp_level,
 )
-from .decision import (
-    RejectionPolicy,
-    RiskCoverageCurve,
-    risk_coverage_curve,
-)
-from .density import (
-    binned_cdf,
-    block_bootstrap_ci,
-    block_bootstrap_indices,
-    crps_from_binned_cdf,
-    paired_bootstrap_ci,
-    pit_cvm,
+from .conditional import (
+    conditional_coverage,
+    conditional_coverage_gap,
+    coverage_by_group,
+    worst_slab_coverage,
 )
 from .distribution import (
-    ContinuousRankedProbabilityScore,
-    DawidSebastianiScore,
-    EnergyScore,
-    PinballMetric,
-    VariogramScore,
-    VarioScore,
-    WassersteinGaussian,
-    conditional_density_estimation_loss,
-    continuous_ranked_probability_score,
-    crps_from_samples,
-    crps_gaussian,
-    distribution_metrics_report,
-    dss_score,
+    cde_loss,
+    crps,
+    dawid_sebastiani,
     energy_score,
-    gaussian_nll,
-    highest_posterior_density_coverage,
-    highest_posterior_density_level,
-    kolmogorov_smirnov_uniform_statistic,
-    model_hpd_level,
-    pinball_loss,
-    pinball_metric,
-    probability_integral_transform,
-    sample_hpd_coverage,
-    sample_hpd_level,
-    vario_score,
+    nll,
+    pinball,
+    reduced_chi2,
     variogram_score,
-    wasserstein_gaussian_p2,
 )
-from .ensemble import (
-    EnsembleIntervalMetrics,
-    GaussianNLLEnsemble,
-    ensemble_interval_bounds,
-    ensemble_interval_metrics,
-    ensemble_mean,
-    ensemble_statistics,
-    ensemble_std,
-    ensemble_variance_decomposition,
-    gaussian_nll_ensemble,
-    uncertainty_decomposition,
-)
-from .interval import (
-    IntervalScore,
-    MeanPredictionIntervalWidth,
-    PredictionIntervalCoverageProbability,
-    Sharpness,
-    interval_metrics_report,
-    interval_score,
-    prediction_interval_coverage_probability,
-    sharpness,
-)
-from .multivariate import (
-    MultivariateMAE,
-    MultivariateRMSE,
-)
-from .ood import (
-    EntropyScore,
-    KernelDensityScore,
-    MahalanobisDistance,
-    TypicalityScore,
-    entropy_score,
-    kernel_density_score,
-    mahalanobis_distance,
-    ood_metrics_report,
-    typicality_score,
-)
-from .ordinal import (
-    mean_absolute_class_error,
-    ordinal_accuracy,
-    quadratic_weighted_kappa,
-)
+from .interval import coverage, interval_score, interval_width
 from .point import (
-    HuberMetric,
-    MedianAbsoluteDeviation,
-    MedianAbsoluteError,
-    NormalizedMedianAbsoluteDeviation,
-    NormalizedRMSE,
-    OutlierFraction,
-    TrimmedMeanSquaredError,
-    attenuation_factor,
-    huber_loss,
-    mean_absolute_error,
-    mean_squared_error,
-    median_absolute_deviation,
-    median_absolute_error,
-    normalized_rmse,
-    r2_score,
-    regression_metrics_report,
-    rmse,
-    tail_mae,
-    tail_rmse,
-    trimmed_mean_squared_error,
-)
-from .representation import (
-    frozen_readout_metrics,
-    neighbour_target_gap,
+    bias,
+    concordance_index,
+    mae,
+    mse,
     nmad,
-    representation_geometry_report,
-    target_ordering,
+    outlier_fraction,
+    r2,
+    rmse,
+    tail_mask,
 )
-from .sbi import (
-    sbc_rank_histogram,
-    sbc_uniformity_pvalue,
-    simulation_based_calibration_ranks,
-    tarp_coverage,
-)
-from .tac import (
-    TaskAgnosticCorrelations,
-    task_agnostic_correlations,
-)
-from .uncertain import (
-    consistency_error,
-    noisy_target_gaussian_nll,
-    pseudo_label_acceptance_rate,
-    uncertain_gt_metrics_report,
-)
+from .report import report
+from .uncertainty import risk_coverage_curve, uncertainty_decomposition
 
 __all__ = [
-    "frozen_readout_metrics",
-    "binned_cdf",
-    # Simulation-based inference calibration (SBC / TARP)
-    "simulation_based_calibration_ranks",
-    "sbc_rank_histogram",
-    "sbc_uniformity_pvalue",
-    "tarp_coverage",
-    # Censored
-    "censoring_rate",
-    "observed_mae",
+    # Point predictions
+    "bias",
     "concordance_index",
-    "interval_overlap_rate",
-    # Distribution
-    "ContinuousRankedProbabilityScore",
-    "DawidSebastianiScore",
-    "EnergyScore",
-    "PinballMetric",
-    "VarioScore",
-    "VariogramScore",
-    "WassersteinGaussian",
-    "conditional_density_estimation_loss",
-    "continuous_ranked_probability_score",
-    "crps_from_samples",
-    "crps_from_binned_cdf",
-    "dss_score",
-    "energy_score",
-    "gaussian_nll",
-    "crps_gaussian",
-    "highest_posterior_density_coverage",
-    "highest_posterior_density_level",
-    "model_hpd_level",
-    "sample_hpd_coverage",
-    "sample_hpd_level",
-    "kolmogorov_smirnov_uniform_statistic",
-    "pinball_loss",
-    "pinball_metric",
-    "paired_bootstrap_ci",
-    "block_bootstrap_ci",
-    "block_bootstrap_indices",
-    "pit_cvm",
-    "probability_integral_transform",
-    "vario_score",
-    "variogram_score",
-    "wasserstein_gaussian_p2",
-    "distribution_metrics_report",
-    # Decision
-    "RiskCoverageCurve",
-    "RejectionPolicy",
-    "risk_coverage_curve",
-    # Ensemble
-    "GaussianNLLEnsemble",
-    "EnsembleIntervalMetrics",
-    "gaussian_nll_ensemble",
-    "ensemble_interval_bounds",
-    "ensemble_interval_metrics",
-    "ensemble_mean",
-    "ensemble_std",
-    "ensemble_statistics",
-    "ensemble_variance_decomposition",
-    "uncertainty_decomposition",
-    # Interval
-    "IntervalScore",
-    "MeanPredictionIntervalWidth",
-    "PredictionIntervalCoverageProbability",
-    "Sharpness",
-    "interval_score",
-    "sharpness",
-    "prediction_interval_coverage_probability",
-    "interval_metrics_report",
-    # Multivariate
-    "MultivariateMAE",
-    "MultivariateRMSE",
-    "TaskAgnosticCorrelations",
-    "task_agnostic_correlations",
-    # OOD
-    "EntropyScore",
-    "KernelDensityScore",
-    "MahalanobisDistance",
-    "TypicalityScore",
-    "entropy_score",
-    "kernel_density_score",
-    "mahalanobis_distance",
-    "typicality_score",
-    "ood_metrics_report",
-    # Ordinal
-    "ordinal_accuracy",
-    "mean_absolute_class_error",
-    "quadratic_weighted_kappa",
-    # Point
-    "HuberMetric",
-    "MedianAbsoluteError",
-    "MedianAbsoluteDeviation",
-    "NormalizedMedianAbsoluteDeviation",
-    "NormalizedRMSE",
-    "OutlierFraction",
-    "TrimmedMeanSquaredError",
-    "attenuation_factor",
-    "mean_squared_error",
-    "mean_absolute_error",
-    "median_absolute_error",
-    "huber_loss",
-    "rmse",
-    "r2_score",
-    "trimmed_mean_squared_error",
-    "median_absolute_deviation",
-    "normalized_rmse",
-    "tail_mae",
-    "tail_rmse",
-    "regression_metrics_report",
-    # Uncertain/weak ground-truth metrics
-    "noisy_target_gaussian_nll",
-    "consistency_error",
-    "pseudo_label_acceptance_rate",
-    "uncertain_gt_metrics_report",
-    "neighbour_target_gap",
+    "mae",
+    "mse",
     "nmad",
-    "representation_geometry_report",
-    "target_ordering",
+    "outlier_fraction",
+    "r2",
+    "rmse",
+    "tail_mask",
+    # Distributions
+    "cde_loss",
+    "crps",
+    "dawid_sebastiani",
+    "energy_score",
+    "nll",
+    "pinball",
+    "reduced_chi2",
+    "variogram_score",
+    # Intervals
+    "coverage",
+    "interval_score",
+    "interval_width",
+    # Calibration
+    "calibration_error",
+    "dependence_error",
+    "hpd_coverage",
+    "hpd_level",
+    "multivariate_ranks",
+    "pit",
+    "pit_ks",
+    "rank_pvalues",
+    "sbc_ranks",
+    "tarp_level",
+    # Conditional coverage
+    "conditional_coverage",
+    "conditional_coverage_gap",
+    "coverage_by_group",
+    "worst_slab_coverage",
+    # Uncertainty
+    "risk_coverage_curve",
+    "uncertainty_decomposition",
+    # Bootstrap
+    "block_bootstrap_ci",
+    # Everything at once
+    "report",
 ]

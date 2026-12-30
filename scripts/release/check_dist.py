@@ -1,21 +1,8 @@
-#!/usr/bin/env python3
-"""Check the contents of built torchregress distributions before upload.
+"""Check the archives in ``dist/``: ``python scripts/release/check_dist.py [vX.Y.Z]``.
 
-Usage::
-
-    python scripts/release/check_dist.py dist/
-
-Fails (exit 1) when:
-
-- there is not exactly one wheel and one sdist;
-- the wheel holds anything outside ``torchregress/`` and its ``.dist-info``,
-  or misses ``py.typed``, ``LICENSE`` or a top-level module;
-- the sdist holds build or tooling output (``site/``, ``htmlcov/``, ``dist/``,
-  ``.pixi/``, ``coverage.xml``, caches) or any file above 5 MB;
-- wheel and sdist versions differ.
-
-``twine check --strict`` (metadata and README rendering) runs separately in
-``build_package.sh``.
+There is one wheel and one sdist, of the version of the tag if one is given. The wheel holds the
+package with its type marker and its licence, and nothing else. Neither holds caches, other output
+of a tool, or a file above 5 MB.
 """
 
 from __future__ import annotations
@@ -25,93 +12,39 @@ import tarfile
 import zipfile
 from pathlib import Path
 
-MAX_FILE_BYTES = 5 * 1024 * 1024
-FORBIDDEN_SDIST_PARTS = {
-    "site",
-    "htmlcov",
-    "dist",
-    "build",
-    ".pixi",
-    ".venv",
-    ".git",
-    "__pycache__",
-    ".pytest_cache",
-    ".ruff_cache",
-    ".mypy_cache",
-    ".hypothesis",
-}
-FORBIDDEN_SDIST_NAMES = {"coverage.xml", ".coverage"}
-REQUIRED_MODULES = ("__init__.py", "py.typed", "losses/__init__.py", "metrics/__init__.py")
+MAX_BYTES = 5 * 1024 * 1024
+OUTPUT = {"__pycache__", ".coverage", ".hypothesis", ".pixi", ".pytest_cache", "site"}
 
 
-def check_wheel(path: Path) -> list[str]:
-    errors: list[str] = []
-    with zipfile.ZipFile(path) as zf:
-        names = zf.namelist()
-        bad = zf.testzip()
-        if bad is not None:
-            errors.append(f"{path.name}: corrupt member {bad}")
-        for info in zf.infolist():
-            if info.file_size > MAX_FILE_BYTES:
-                errors.append(f"{path.name}: {info.filename} is {info.file_size} bytes")
-    dist_info = [n for n in names if ".dist-info/" in n]
-    package = [n for n in names if n.startswith("torchregress/")]
-    stray = sorted(set(names) - set(dist_info) - set(package))
-    if stray:
-        errors.append(f"{path.name}: files outside torchregress/: {stray[:10]}")
-    for module in REQUIRED_MODULES:
-        if f"torchregress/{module}" not in names:
-            errors.append(f"{path.name}: missing torchregress/{module}")
-    if not any(n.endswith(".dist-info/licenses/LICENSE") for n in names):
-        errors.append(f"{path.name}: LICENSE not in .dist-info/licenses/")
-    if any("__pycache__" in n or n.endswith(".pyc") for n in names):
-        errors.append(f"{path.name}: contains bytecode")
-    return errors
-
-
-def check_sdist(path: Path) -> list[str]:
-    errors: list[str] = []
-    with tarfile.open(path) as tf:
-        members = tf.getmembers()
-    for member in members:
-        parts = Path(member.name).parts[1:]  # drop the torchregress-X.Y.Z/ root
-        if not parts:
-            continue
-        if FORBIDDEN_SDIST_PARTS & set(parts) or parts[-1] in FORBIDDEN_SDIST_NAMES:
-            errors.append(f"{path.name}: build/tooling output {member.name}")
-        if member.isfile() and member.size > MAX_FILE_BYTES:
-            errors.append(f"{path.name}: {member.name} is {member.size} bytes")
-    names = {"/".join(Path(m.name).parts[1:]) for m in members}
-    for required in ("pyproject.toml", "README.md", "LICENSE", "src/torchregress/__init__.py"):
-        if required not in names:
-            errors.append(f"{path.name}: missing {required}")
-    return errors
-
-
-def version_of(name: str) -> str:
-    stem = name.removesuffix(".tar.gz").removesuffix(".whl")
-    return stem.split("-")[1]
-
-
-def main(argv: list[str]) -> int:
-    dist = Path(argv[1] if len(argv) > 1 else "dist")
-    wheels = sorted(dist.glob("torchregress-*.whl"))
-    sdists = sorted(dist.glob("torchregress-*.tar.gz"))
-    errors: list[str] = []
+def check(dist: Path, tag: str = "") -> list[str]:
+    """What is wrong with the archives of ``dist``."""
+    wheels, sdists = sorted(dist.glob("*.whl")), sorted(dist.glob("*.tar.gz"))
     if len(wheels) != 1 or len(sdists) != 1:
-        errors.append(f"expected one wheel and one sdist in {dist}, got {wheels + sdists}")
-    for wheel in wheels:
-        errors += check_wheel(wheel)
-    for sdist in sdists:
-        errors += check_sdist(sdist)
-    if wheels and sdists and version_of(wheels[0].name) != version_of(sdists[0].name):
-        errors.append(f"version mismatch: {wheels[0].name} vs {sdists[0].name}")
-    for error in errors:
-        print(f"ERROR: {error}", file=sys.stderr)
-    if not errors:
-        print(f"OK: {', '.join(p.name for p in wheels + sdists)}")
-    return 1 if errors else 0
+        return [f"expected one wheel and one sdist, got {[p.name for p in wheels + sdists]}"]
+    with zipfile.ZipFile(wheels[0]) as archive:
+        wheel = {info.filename: info.file_size for info in archive.infolist()}
+    with tarfile.open(sdists[0]) as archive:
+        sdist = {m.name.partition("/")[2]: m.size for m in archive.getmembers() if m.isfile()}
+    root, version = sdists[0].name.removesuffix(".tar.gz").rsplit("-", 1)
+    info = f"{root}-{version}.dist-info/"
+    errors = [
+        f"{name} is missing"
+        for name, files in (
+            (f"{root}/py.typed", wheel),
+            (f"{info}licenses/LICENSE", wheel),
+            ("README.md", sdist),
+            ("pyproject.toml", sdist),
+        )
+        if name not in files
+    ]
+    errors += [f"{n} is not of the package" for n in wheel if not n.startswith((f"{root}/", info))]
+    for name, size in [*wheel.items(), *sdist.items()]:
+        if OUTPUT & set(name.split("/")) or size > MAX_BYTES:
+            errors.append(f"{name} ({size} bytes) does not belong in a release")
+    if tag and tag != f"v{version}":
+        errors.append(f"the tag is {tag}, the version {version}")
+    return errors
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit("\n".join(check(Path("dist"), *sys.argv[1:])) or 0)

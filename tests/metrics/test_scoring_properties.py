@@ -4,7 +4,7 @@ Properties checked (float64, ``max_examples=50``):
 
 * CRPS (Gaussian closed form and fair ensemble estimator) is non-negative;
 * CRPS is location-scale equivariant: ``CRPS(a + b F, a + b y) = b CRPS(F, y)``;
-* ``crps_gaussian`` is proper: the expected score under ``N(mu0, sigma0)``,
+* the Normal CRPS is proper: the expected score under ``N(mu0, sigma0)``,
   computed by Gauss-Hermite quadrature, is minimised by the true distribution
   over a small grid of mis-specified forecasts;
 * the interval score is non-negative;
@@ -22,13 +22,10 @@ pytest.importorskip("hypothesis")
 
 from hypothesis import given, settings  # noqa: E402
 from hypothesis import strategies as hst  # noqa: E402
+from torch.distributions import Normal  # noqa: E402
 
-from torchregress.metrics import (  # noqa: E402
-    crps_from_samples,
-    crps_gaussian,
-    interval_score,
-    pinball_loss,
-)
+from torchregress.distributions import Empirical  # noqa: E402
+from torchregress.metrics import crps, interval_score, pinball  # noqa: E402
 
 SETTINGS = settings(max_examples=50, deadline=None)
 
@@ -38,6 +35,23 @@ positive = hst.floats(min_value=1e-2, max_value=1e2, allow_nan=False, allow_infi
 
 def _t(x) -> torch.Tensor:
     return torch.as_tensor(np.asarray(x, dtype=np.float64))
+
+
+def _out(score: torch.Tensor):
+    return float(score) if score.dim() == 0 else score
+
+
+def crps_gaussian(mean, y, std, reduction="mean"):
+    return _out(crps(Normal(mean, std), y, reduction=reduction))
+
+
+def crps_from_samples(samples, y, reduction="mean"):
+    return _out(crps(Empirical(samples), y, reduction=reduction))
+
+
+def pinball_loss(tau, q, y):
+    # A one-draw Empirical has q as every quantile.
+    return pinball(Empirical(q.unsqueeze(0)), y, levels=[tau], reduction="none")
 
 
 @SETTINGS
@@ -130,7 +144,9 @@ def test_interval_score_non_negative(lower, data, alpha):
     width = data.draw(hst.lists(hst.floats(min_value=0.0, max_value=1e3), min_size=n, max_size=n))
     y = data.draw(hst.lists(finite, min_size=n, max_size=n))
     lo = np.asarray(lower)
-    score = interval_score(_t(lo), _t(lo + np.asarray(width)), _t(y), alpha=alpha, reduction="none")
+    score = interval_score(
+        (_t(lo), _t(lo + np.asarray(width))), _t(y), alpha=alpha, reduction="none"
+    )
     assert bool((torch.as_tensor(score) >= 0).all())
 
 

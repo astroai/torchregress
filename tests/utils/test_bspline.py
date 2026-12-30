@@ -79,6 +79,18 @@ def test_bin_integrals_are_exact_and_additive(basis: BSplineDensityBasis) -> Non
     assert torch.allclose(fine[1] + fine[2], T[1], atol=1e-12)
 
 
+def test_bin_integrals_follow_the_dtype_of_the_edges(basis: BSplineDensityBasis) -> None:
+    ones = torch.ones(basis.n_basis)
+    edges = torch.linspace(0.0, 3.0, 7)
+    T = basis.bin_integrals(edges)
+    assert T.dtype == torch.float32
+    T.mul_(2.0)  # changes the caller's copy, not a cached table
+    torch.testing.assert_close(basis.bin_integrals(edges).sum(0), ones)
+    assert basis.bin_integrals([0.0, 1.5, 3.0]).dtype == torch.float64
+    T = basis.bin_integrals([0.0, 1.5, 3.0], dtype=torch.float32, device="cpu")
+    torch.testing.assert_close(T.sum(0), ones)
+
+
 def test_bin_integrals_outside_support_are_zero(basis: BSplineDensityBasis) -> None:
     T = basis.bin_integrals(torch.tensor([-1.0, 0.0, 3.0, 4.0], dtype=torch.float64))
     assert torch.all(T[0] == 0) and torch.all(T[2] == 0)
@@ -183,3 +195,15 @@ def test_cumulative_moment_accepts_cuda_x_with_cpu_breakpoints(basis: BSplineDen
     w1 = basis.absolute_deviation(z)
     assert w1.device.type == "cuda"
     assert torch.isfinite(w1).all()
+
+
+def test_basis_is_free_of_units_and_of_branches_on_values() -> None:
+    x = torch.randn(1000, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    near = BSplineDensityBasis.from_quantiles(x, 5, -4.0, 4.0)
+    for c in (2.0**-56, 2.0**37):
+        far = BSplineDensityBasis.from_quantiles(c * x, 5, -4.0 * c, 4.0 * c)
+        torch.testing.assert_close(far.breakpoints / c, near.breakpoints)
+    ends = torch.tensor([-4.0, 0.3, 4.0], dtype=torch.float64)  # the last one is inside
+    each = torch.func.vmap(near.evaluate)(ends)
+    torch.testing.assert_close(each, near.evaluate(ends))
+    assert bool((each.sum(-1) > 0).all())

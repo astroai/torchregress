@@ -1,214 +1,73 @@
-"""Ordinal regression losses for ordered discrete targets."""
+"""Ordered classes 0, 1, ..., K - 1."""
 
 from __future__ import annotations
-
-from typing import Any
 
 import torch
 import torch.nn.functional as F
 from torch import Tensor
+from torch.distributions import Categorical
 
-from ..utils.ordinal import class_probs_to_levels, labels_to_levels, normalize_class_probs
-from ..utils.validation import validate_weights
+from ..utils.numerics import traced
 from .base import BaseLoss
-from .loss_registry import register_regression_loss
+
+__all__ = ["CumulativeLinkLoss"]
 
 
-def _validate_classification_inputs(
-    y_pred: Tensor,
-    target: Tensor,
-    mask: Tensor | None = None,
-) -> tuple[Tensor, Tensor]:
-    if y_pred.dim() < 2:
-        raise ValueError("y_pred must have at least 2 dimensions")
-
-    expected_target_shape = (y_pred.shape[0], *y_pred.shape[2:])
-    if target.shape != expected_target_shape:
-        raise ValueError(f"target shape {tuple(target.shape)} must match {expected_target_shape}")
-
-    if mask is not None and mask.shape != target.shape:
-        raise ValueError(f"mask shape {tuple(mask.shape)} must match target shape")
-
-    target_i = target.long()
-    if torch.any(target_i < 0) or torch.any(target_i >= y_pred.shape[1]):
-        raise ValueError("target contains class indices outside valid range")
-    return y_pred, target_i
-
-
-def _is_soft_class_target(y_pred: Tensor, target: Tensor) -> bool:
-    return target.dim() == y_pred.dim() and target.shape == y_pred.shape
-
-
-def _validate_soft_class_target(
-    y_pred: Tensor,
-    target_probs: Tensor,
-    mask: Tensor | None = None,
-) -> Tensor:
-    if target_probs.shape != y_pred.shape:
-        raise ValueError(
-            "soft target shape "
-            f"{tuple(target_probs.shape)} must match logits shape {tuple(y_pred.shape)}"
-        )
-    expected_mask_shape = (y_pred.shape[0], *y_pred.shape[2:])
-    if mask is not None and mask.shape != expected_mask_shape:
-        raise ValueError(
-            f"mask shape {tuple(mask.shape)} must match target shape {expected_mask_shape}"
-        )
-    target_probs = target_probs.to(dtype=y_pred.dtype, device=y_pred.device)
-    return normalize_class_probs(target_probs, class_dim=1)
-
-
-def _soft_ordinal_target_shape(logits: Tensor) -> tuple[int, ...]:
-    return (logits.shape[0], logits.shape[-1] + 1, *logits.shape[1:-1])
-
-
-@register_regression_loss("ordinal_cross_entropy")
-class OrdinalCrossEntropyLoss(BaseLoss):
-    """Cross-entropy loss for ordinal targets represented as class indices or soft bin PMFs."""
-
-    def __init__(
-        self,
-        reduction: str = "mean",
-        class_weight: Tensor | None = None,
-        label_smoothing: float = 0.0,
-    ) -> None:
-        super().__init__(reduction=reduction)
-        if class_weight is not None and class_weight.dim() != 1:
-            raise ValueError("class_weight must be a 1D tensor")
-        self.class_weight = class_weight.detach().float() if class_weight is not None else None
-        self.label_smoothing = float(label_smoothing)
-
-    def forward(
-        self,
-        y_pred: Tensor,
-        target: Tensor,
-        mask: Tensor | None = None,
-        weights: Tensor | None = None,
-        **kwargs: Any,
-    ) -> Tensor:
-        if weights is not None:
-            weights = validate_weights(weights, y_pred.shape[0])
-
-        class_weight = self.class_weight
-        if class_weight is not None:
-            class_weight = class_weight.to(device=y_pred.device, dtype=y_pred.dtype)
-            if class_weight.numel() != y_pred.shape[1]:
-                raise ValueError(
-                    f"class_weight length {class_weight.numel()} must match "
-                    f"num_classes {y_pred.shape[1]}"
-                )
-
-        if _is_soft_class_target(y_pred, target):
-            target_probs = _validate_soft_class_target(y_pred, target, mask)
-            if self.label_smoothing > 0.0:
-                n_classes = y_pred.shape[1]
-                uniform = torch.full_like(target_probs, 1.0 / float(n_classes))
-                target_probs = (1.0 - self.label_smoothing) * target_probs + (
-                    self.label_smoothing * uniform
-                )
-            log_probs = F.log_softmax(y_pred, dim=1)
-            if class_weight is not None:
-                weight_view = class_weight.view(1, -1, *([1] * (y_pred.dim() - 2)))
-                loss = -(target_probs * log_probs * weight_view).sum(dim=1)
-            else:
-                loss = -(target_probs * log_probs).sum(dim=1)
-        else:
-            y_pred, target_i = _validate_classification_inputs(y_pred, target, mask)
-            loss = F.cross_entropy(
-                y_pred,
-                target_i,
-                reduction="none",
-                weight=class_weight,
-                label_smoothing=self.label_smoothing,
-            )
-        return self._reduce(loss, mask=mask, weights=weights)
-
-
-@register_regression_loss("cumulative_link")
 class CumulativeLinkLoss(BaseLoss):
-    """Ordinal loss over cumulative logits ``P(y > k)`` for ``k=0..K-2``.
+    r"""Loss for ordered classes, through the probabilities :math:`P(y > k)` of lying above each.
 
-    Accepts either hard ordinal labels or soft per-class PMF targets.
+    For classes :math:`y \in \{0, \dots, K-1\}` the network outputs :math:`K - 1` logits
+    :math:`z_k`, and :math:`\sigma(z_k)` is the probability that the class exceeds :math:`k`:
+
+    .. math::
+
+        \ell = -\frac{1}{K-1} \sum_{k=0}^{K-2} \bigl[ \mathbb 1\{y > k\} \log \sigma(z_k)
+            + \mathbb 1\{y \le k\} \log(1 - \sigma(z_k)) \bigr].
+
+    Errors by several classes cost more than errors by one, which cross-entropy on class
+    logits ignores. A head with one shared slope (``CORALHead``) keeps the exceedance
+    probabilities in order; with free logits, :meth:`distribution` puts them in order.
+
+    Args:
+        reduction: ``"mean"``, ``"sum"`` or ``"none"``.
+
+    Shapes:
+        ``y_pred`` is ``[..., K - 1]`` and ``target`` ``[...]``, holding class indices.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.losses import CumulativeLinkLoss
+        >>> loss_fn = CumulativeLinkLoss()
+        >>> logits = torch.tensor([[2.0, -1.0], [0.0, -3.0]])  # 3 classes
+        >>> loss_fn(logits, torch.tensor([1, 0]))
+        tensor(0.2955)
+        >>> loss_fn.distribution(logits).probs
+        tensor([[0.1192, 0.6119, 0.2689],
+                [0.5000, 0.4526, 0.0474]])
+
+    Reference:
+        Cao, Mirjalili & Raschka (2020), "Rank consistent ordinal regression for neural
+        networks with application to age estimation", Pattern Recognition Letters 140,
+        325-331, arXiv:1901.07884.
     """
 
-    def __init__(
-        self,
-        reduction: str = "mean",
-        level_weights: Tensor | None = None,
-        pos_weight: Tensor | None = None,
-    ) -> None:
-        super().__init__(reduction=reduction)
-        self.level_weights = level_weights.detach().float() if level_weights is not None else None
-        self.pos_weight = pos_weight.detach().float() if pos_weight is not None else None
+    proper = True
+    _parameter_axes = 1
 
-    def forward(
-        self,
-        y_pred: Tensor,
-        target: Tensor,
-        mask: Tensor | None = None,
-        weights: Tensor | None = None,
-        **kwargs: Any,
-    ) -> Tensor:
-        if y_pred.dim() < 2:
-            raise ValueError("y_pred must have at least 2 dimensions")
-
-        logits = y_pred.movedim(1, -1)
-        expected_target_shape = logits.shape[:-1]
-        num_classes = logits.shape[-1] + 1
-        if target.dim() == y_pred.dim():
-            soft_expected_shape = _soft_ordinal_target_shape(logits)
-            if target.shape != soft_expected_shape:
-                raise ValueError(
-                    f"soft target shape {tuple(target.shape)} must match {soft_expected_shape}"
-                )
-            if mask is not None and mask.shape != expected_target_shape:
-                raise ValueError(f"mask shape {tuple(mask.shape)} must match target shape")
-            levels = class_probs_to_levels(
-                target.to(dtype=y_pred.dtype, device=y_pred.device),
-                class_dim=1,
-            ).movedim(1, -1)
-        else:
-            if target.shape != expected_target_shape:
-                raise ValueError(
-                    f"target shape {tuple(target.shape)} must match {expected_target_shape}"
-                )
-            if mask is not None and mask.shape != target.shape:
-                raise ValueError(f"mask shape {tuple(mask.shape)} must match target shape")
-            target_i = target.long()
-            levels = labels_to_levels(target_i, num_classes=num_classes).to(dtype=y_pred.dtype)
-
-        if weights is not None:
-            weights = validate_weights(weights, logits.shape[0])
-
-        pos_weight = self.pos_weight
-        if pos_weight is not None:
-            pos_weight = pos_weight.to(device=y_pred.device, dtype=y_pred.dtype)
-            if pos_weight.numel() not in {1, logits.shape[-1]}:
-                raise ValueError(
-                    f"pos_weight length {pos_weight.numel()} must be 1 or {logits.shape[-1]}"
-                )
-
-        per_level = F.binary_cross_entropy_with_logits(
-            logits,
-            levels,
-            reduction="none",
-            pos_weight=pos_weight,
+    def elementwise(self, y_pred: Tensor, target: Tensor) -> Tensor:
+        levels = y_pred.shape[-1]
+        if not traced():
+            index = (target >= 0) & (target <= levels) & (target == target.round())
+            if not bool(index.all()):  # nor is NaN one
+                raise ValueError(f"targets must be class indices 0 to {levels} for {levels} logits")
+        above = target.unsqueeze(-1) > torch.arange(levels, device=target.device)
+        return F.binary_cross_entropy_with_logits(y_pred, above.to(y_pred), reduction="none").mean(
+            -1
         )
 
-        level_weights = self.level_weights
-        if level_weights is not None:
-            level_weights = level_weights.to(device=y_pred.device, dtype=y_pred.dtype)
-            if level_weights.numel() != logits.shape[-1]:
-                raise ValueError(
-                    f"level_weights length {level_weights.numel()} must match {logits.shape[-1]}"
-                )
-            per_level = per_level * level_weights.view((1,) * (per_level.dim() - 1) + (-1,))
-
-        loss = per_level.mean(dim=-1)
-        return self._reduce(loss, mask=mask, weights=weights)
-
-
-__all__ = [
-    "OrdinalCrossEntropyLoss",
-    "CumulativeLinkLoss",
-]
+    def distribution(self, y_pred: Tensor) -> Categorical:
+        """The predicted class probabilities."""
+        exceed = torch.sigmoid(self._outputs(y_pred)).cummin(-1).values
+        ends = exceed.new_ones(exceed.shape[:-1] + (1,))
+        probs = torch.cat([ends, exceed], -1) - torch.cat([exceed, 0.0 * ends], -1)
+        return Categorical(probs=probs, validate_args=False)

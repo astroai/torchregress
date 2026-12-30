@@ -1,397 +1,84 @@
 # AGENTS.md
 
-This file provides merged guidance to coding agents (Claude, Gemini, Codex) when working in this repository.
+Notes for coding agents. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: it has the commands, the conventions of the
+API, and how to add a loss, a test or a page of the docs. This file adds what an agent gets wrong without it.
 
-## Project Overview
+torchregress (lower case) is a PyTorch library for regression: losses, predictive distributions, scores, conformal
+prediction, calibration and inference.
 
-**torchregress** (lowercase) is a PyTorch library providing regression losses, metrics, and utilities with a focus on uncertainty estimation, robust regression, and missing data support.
+## What goes where
 
-**Naming Convention:** The library name is "torchregress" (all lowercase).
+| Repository | Holds |
+|:--|:--|
+| **torchregress**, this one, public | the library, its docs and its tests |
+| **torchregress-harness**, private | comparisons with other software, dataset loaders (`trdata`), the agent-usability suite |
+| **torchregress-research**, private | papers, their experiments and unpublished methods (`trlab/`) |
 
-**Release scope:** `0.3.0` shipped on 2026-11-04 (one public name per behavior, no compatibility aliases). `0.4.0` shipped on 2026-12-05. Work on `main` targets `0.5` (lean API: `torchregress.conformal`, `torchregress.experimental`, no new methods). Keep one public name per behavior and do not add compatibility shims. See `ROADMAP.md`.
+- **Unreleased research stays private.** Method code for a paper without a posted preprint lives in `trlab/`, never
+  here, not even under `torchregress.experimental`. It moves to `torchregress.experimental` when the preprint is
+  posted, or when others have published the method.
+- The README and the docs do not link to the private repositories, and do not name unpublished work.
+- The library is not about astronomy: no FITS, no qp, no survey formats. It has to be easy for astronomers, so
+  recipes in the docs show them with other packages.
 
-## Sibling repositories
+## Judging a method
 
-| Repo | Path (typical) | Scope |
-|------|----------------|-------|
-| **torchregress** (this repo) | `~/src/astroai/torchregress` | Library, docs, general examples, CI |
-| **torchregress-research** | `~/src/sfabbro/torchregress-research` | NeurIPS manuscripts, SAGE/SPT benchmarks |
-| **torchregress-harness** | `~/src/astroai/torchregress-harness` | External-software parity harness |
+By its soundness in theory for what the code does, then by its use: citations, and whether later work finds that it
+helps. A sound and established method belongs in the library, a published but young one in
+`torchregress.experimental`, and the rest is dropped. A method that is worse than the plain loss in a fair check does
+not stay because it has a paper. Write from the paper: code under the GPL or a non-commercial licence cannot be copied
+into this MIT library.
 
-Do not add paper manuscripts or NeurIPS benchmark scripts to this repo. Do not add SAGE/SPT
-parity suites to **torchregress-harness** (they belong in **torchregress-research**).
+## Layout of `src/torchregress`
 
-### Unreleased research stays private
+| Package | Holds |
+|:--|:--|
+| `distributions/` | families, the seven operators, `quantile`, `interval`, `to_table`; `pytree.py` registers every distribution |
+| `losses/`, `metrics/`, `models/` | what trains, what scores, and the networks that some losses need |
+| `conformal/`, `calibration/`, `ensemble/`, `test_time/` | steps after training; `estimators.py` is the scikit-learn interface |
+| `joint/` | several targets: `JointPredictive`, copulas, regions, recalibration, `JointRegressor` |
+| `inference/`, `algorithms/` | estimates of parameters; IRLS, SIMEX, regression calibration |
+| `experimental/` | younger methods, one module each |
+| `utils/`, `viz/` | bases, shared helpers; plots (needs matplotlib) |
 
-This repository is public; torchregress-research and torchregress-harness are private.
-Method code for a paper that has no posted preprint yet lives in the private research
-repo (`trlab/`), never here, not even under `torchregress.experimental`. It moves to
-`torchregress.experimental` when the preprint is posted (or the method is already
-published by others). Dataset downloaders live in the harness (`trdata`), not here.
+A new family of distributions needs `_register(...)` in its module, or `vmap`, `tree_map` and the operators do not see
+its parameters.
 
-## Development Commands
+## Easy to miss
 
-This project uses [pixi](https://pixi.sh) as the package manager. `pyproject.toml` is package metadata for PyPI/`pip`; local and CI work goes through pixi.
+- Breaking changes are welcome before 1.0, but **no aliases, shims or deprecation warnings**. Every name that goes
+  gets a line in the changelog that says what replaces it.
+- Imports are direct. No `try: import x` with a flag: a missing package fails at the import.
+- Whatever a user hands in goes through `to_tensor` of `utils/numerics.py` once: it reads tensors, arrays, lists,
+  frames and series, read-only ones too (`as_float` and `as_like` build on it). Its type is `ArrayLike`; `Tensor` in
+  a signature means a tensor, as for what a network returns.
+- A docstring opens with a plain sentence that says what the thing is, then has the formula, and names every argument
+  under `Args:`. The reference is made of them, and the tests check that no argument is left out.
+- An estimate from a formula with a rounding risk (weighted quantiles, cumulative sums) is computed in float64.
+- `utils/numerics.py` has the helpers that every module shares: `to_f64` and `work_dtype` (Apple GPUs have no double
+  precision), `full_precision` (a function that must not run in half precision) and `seeded` (a block with its own
+  random numbers, which gives the caller's state back on every device).
+- Check the claim before writing it. Numbers in the docs come from the code of the page, and "state of the art" does
+  not appear in them.
+- **Check every arXiv id and DOI** against its title and authors. An audit in December 2026 found about 30 that
+  pointed at other papers, or at none.
+- `docs/api/` is generated: `python scripts/gen_api_pages.py`. `docs/benchmarks/` is generated in the harness.
+- `docs/assets/` holds figures that `tools/render_figures.py` writes, with the printed outputs of the pages, and
+  pictures of `tools/draw_pictures.py`; run the first for the pages you changed.
 
-### Setup
+## Before you push
 
-Uses Python **3.13** by default (see `.python-version`). Supported: 3.12–3.14.
+Run `pixi run ci`. For a small local change this is enough:
 
 ```bash
-pixi install
-```
-
-**Extras & features reference:**
-
-| Tag | Kind | Contents |
-|---|---|---|
-| *(none)* | core | torch, numpy, torchmetrics, scipy |
-| `test` | extra / pixi feature | pytest, pytest-cov, polars, pyarrow, PyYAML, scikit-learn, pandas |
-| `docs` | extra / pixi feature | zensical |
-| `viz` | extra | matplotlib |
-| `flows` | extra | zuko |
-| `all` | extra | test + docs + viz + flows |
-| `dev` | pixi feature | ruff, ty |
-
-Default pixi environment includes `dev` + `test` + `docs` (and pulls matplotlib/zuko for CI).
-
-### Testing
-```bash
-pixi run test
-pixi run pytest tests/losses/test_gaussian.py
-pixi run pytest tests/losses/test_gaussian.py::TestGaussianLosses::test_gaussian_nll_loss
-```
-
-### Code Quality
-```bash
-pixi run format
 pixi run lint
 pixi run typecheck
+pixi run pytest <the tests of what you changed>
 ```
 
-### CI parity before push (recommended)
-
-GitHub Actions on `main` is **two-stage**: **`pre-commit run --all-files`**, then **`lint-test`** via pixi (`lint`, `typecheck`, `test`, `docs`, benchmark smoke). See `.github/workflows/ci.yml`. Match the full gate locally:
-
-```bash
-./scripts/ci_local.sh
-# or
-pixi run ci
-```
-
-### Pre-commit / pre-push hooks
-
-```bash
-pixi run pre-commit install
-pixi run pre-commit install --hook-type pre-push
-```
-
-Or with a system/pre-commit install: `pre-commit install` / `pre-commit install --hook-type pre-push`.
-
-### Documentation
-```bash
-pixi run docs
-pixi run zensical serve
-```
-
-## Documentation Quality Standards
-
-All documentation must stay **synchronized with the codebase**. When modifying code, update the corresponding docs.
-
-### Code-Documentation Sync
-
-- Every **exported class/function** in `__init__.py` must appear in the relevant docs page.
-- Never document classes or features that don't exist in code ("phantom classes").
-- API usage in examples must match actual call signatures — verify with source.
-- When adding/removing exports, update both the specific loss/method page **and** the overview `index.md`.
-
-### Content Requirements
-
-- **Mathematical rigor**: include LaTeX formulas for every loss/metric with the optimisation objective or scoring rule definition.
-- **Reference tables**: use `| # | Reference |` / `|:-:|:----------|` header format. Include at least the seminal paper for each method.
-- **Citations**: check that every arXiv id or DOI resolves to the title, authors and venue
-  you cite. A December 2026 audit found about 30 that pointed at unrelated papers or at
-  works that do not exist.
-- **Comparison tables**: every category page should include a "when to use which" comparison table.
-- **Complete examples**: each page should have a self-contained, runnable code example (not just API snippets).
-- **Cross-links**: link to related pages (→ See [page](path)), API reference (`[`Class`](../api/module.md#anchor)`), and examples.
-- **Decision aids**: use mermaid flowcharts for method selection where appropriate.
-- **Admonitions**: use `!!! tip`, `!!! warning`, `!!! info` for practical advice, gotchas, and context.
-
-### Formatting Rules
-
-- Reference tables must have a proper markdown header row (not `...` or bare rows).
-- LaTeX: use `$$...$$` for display math, `$...$` for inline math. Verify formulas render correctly.
-- Build must pass `zensical build` with zero errors before commit.
-- Run `pixi run python tools/audit_docs_quality.py` before docs changes land (see
-  `reports/docs_quality_audit.json` and CONTRIBUTING.md “Math and document structure”).
-- Target audience: both ML practitioners and statisticians. Be rigorous but accessible.
-
-### Build & Publish
-
-PyPI releases are automated from annotated git tags via GitHub Actions. See
-[`docs/RELEASING.md`](docs/RELEASING.md) for the full maintainer runbook.
-
-```bash
-# Prepare a release locally (bump, CI checks, build, commit, tag)
-./scripts/release/prepare_release.sh patch
-
-# Push to trigger publish
-git push origin main
-git push origin vX.Y.Z
-```
-
-## Architecture
-
-### Core Design Pattern
-
-All losses inherit from a three-tier base class hierarchy in `torchregress/losses/base.py`:
-
-1. **BaseLoss**: Root class providing reduction strategies (`mean`, `sum`, `none`) and mask/weight support
-2. **RegressionLoss**: For point prediction losses (MSE, Huber, etc.)
-3. **DistributionLoss**: For probabilistic losses that output distribution parameters (Gaussian NLL, MDN, etc.)
-
-### Loss Function Convention
-
-All loss functions follow PyTorch conventions:
-- Parameter order: `forward(y_pred, target, mask=None, weights=None, **kwargs)`
-- Support for missing data via boolean `mask` parameter (False = missing)
-- Support for sample weighting via `weights` parameter
-- Reductions handled by `BaseLoss._reduce()` (unified zero-fill mask/weight policy)
-
-### Module Organization
-
-```
-torchregress/
-├── losses/          # Loss functions (gaussian, robust, quantile, ConformalLoss, etc.)
-├── metrics/         # Evaluation metrics (point, interval, distribution, OOD, etc.)
-├── calibration/     # Post-hoc transforms, calibration metrics, shift calibrator
-├── ensemble/        # Ensemble models (DeepEnsemble, BatchEnsemble, etc.)
-├── algorithms/      # Training algorithms (IRLS, SIMEX, RC, etc.)
-├── test_time/       # Test-time adaptation (label shift, transport, subspace)
-├── joint/           # Joint multi-target predictives, JointRegressor, regions, recalibration, diagnostics
-├── conformal/       # Conformal predictors (split, CQR, CV+, local, level-set, multivariate)
-├── inference/       # Likelihood-ratio, Neyman (LF2I, WALDO), orthogonal and prediction-powered inference
-├── experimental/    # Research track for released papers; no deprecation promise
-├── models/          # Network heads and density models (tabular MLP, flows, MCD, copula spline)
-├── estimators.py    # Model-agnostic sklearn-style uncertainty wrappers (experimental)
-├── comparison.py    # Reproducible comparison-example helpers and summary JSON
-├── prediction.py    # Predictive batch containers
-├── utils/           # Shared helpers (gaussian_output, validation, tensor_ops, reduction)
-└── losses/base.py   # WeightedLossWrapper and weighted point/Gaussian wrappers
-```
-
-### Joint predictive distributions
-
-`torchregress.joint` represents a batch of `n` joint predictives over `d` targets
-(`JointPredictive`). Layouts: draws are `[n, S, d]` (batch first); `log_prob` maps
-`[n, d] -> [n]` and `[n, S, d] -> [n, S]`. The `metrics` sample scores take
-`[S, n, d]`, so pass `samples.movedim(1, 0)`. A boolean `[n, d]` mask (`True` =
-observed) integrates missing targets out; this differs from the reduction masks
-of `MultivariateGaussianLoss` / `LowRankGaussianLoss`. New joint functionality
-reuses the library primitives: conformal thresholds from the `conformal.predictors`
-quantile helpers (`finite_sample_quantile` and the weighted helper), scores and
-HPD levels from `metrics`, masked Gaussian densities from
-`known_covariance_gaussian_nll`; private helpers shared inside the package live
-in `joint/_common.py`.
-
-### Key Abstractions
-
-**Weighted loss wrappers** (`torchregress.losses.base`): `WeightedLossWrapper`, `WeightedMSELoss`, `GaussianNLLLoss`, and related subclasses add mask and sample-weight support around native PyTorch losses.
-
-**Ensemble Models** (`torchregress/ensemble/`):
-- `BaseEnsembleModel`: Multiple independently trained models (deep ensembles)
-- `HeteroscedasticEnsembleModel`: Ensembles with aleatoric uncertainty
-- `BatchEnsembleLinear`: Efficient batch ensemble layers
-
-**IRLS Algorithm** (`torchregress/algorithms/irls.py`): Iteratively Reweighted Least Squares for robust regression.
-
-### Distribution Parameters
-
-Models that output distributions typically return tuples or concatenated tensors:
-- **Gaussian (diagonal)**: `(mean, log_variance)` or concatenated `[mean, log_var]`
-- **Gaussian (full covariance)**: `mean` plus `covariance_matrices` passed separately via `MultivariateGaussianLoss`
-- **Gaussian (low-rank)**: `mean` plus `cov_factor` and `cov_diag` passed to `LowRankGaussianLoss`
-- **MDN**: Raw output containing mixture weights, means, and log-variances
-- **Quantile**: Multiple quantile predictions concatenated `[q1, q2, ..., qn]`
-
-Use `create_gaussian_nll()` to pick the appropriate Gaussian loss based on covariance type.
-For low-rank heads, `low_rank_output_dim()` and `split_low_rank_gaussian_output()` describe the output layout.
-
-### Error-in-Variables (EIV) Losses
-
-EIV losses treat `y_pred` as noisy inputs (`x_obs`) and require a model reference inside the loss:
-- `FunctionalEIVLoss`, `StructuralEIVLoss`, `OrthogonalDistanceRegressionLoss`, `EnsembleEIVLoss`
-- Call pattern: `loss_fn(x_obs, y_obs, mask=...)` (not `loss_fn(model(x), y)`).
-
-### Uncertainty Decomposition
-
-Detailed semantics belong in docs, not in agent instructions. Keep
-`_method_catalog.py` conservative and aligned with
-`docs/guide/uncertainty-decomposition.md`: conformal coverage, predictive
-spread, ensemble disagreement, and epistemic/aleatoric decomposition are
-different contracts. Single-model quantile/MDN/flow losses are not epistemic
-decomposition APIs; ensembles of those heads can expose epistemic disagreement,
-and full variance decomposition requires per-member variance or distributional
-spread plus member disagreement.
-
-## Configuration
-
-**pyproject.toml settings**:
-- Python >= 3.12 and < 3.16 required (3.13 recommended; CI tests 3.12, 3.13, and 3.14)
-- Ruff: enforces E (pycodestyle), F (pyflakes), I (isort); also used for formatting
-- MyPy: strict typing for `torchregress.*`; examples/tools/docs are excluded or ignored
-
-**Test configuration**:
-- Tests in `tests/` directory
-- Pattern: `test_*.py` files with `test_*` functions
-- Warnings for deprecation and user warnings are ignored
-
-## Working with Loss Functions
-
-When adding new loss functions:
-1. Inherit from `RegressionLoss` (point predictions) or `DistributionLoss` (probabilistic)
-2. Implement `forward(y_pred, target, mask=None, weights=None)`
-3. Use `self._validate_inputs()` to check shapes
-4. Use `self._reduce_with_mask()` or `self._reduce()` for reduction
-5. Add to `torchregress/losses/__init__.py` exports
-6. Add tests following patterns in `tests/`
-
-## Dependencies
-
-Core dependencies:
-- torch >= 2.14.1
-- numpy >= 2.5.4
-- torchmetrics >= 1.9
-- scipy >= 1.18.1
-
-(matplotlib >= 3.11.2 is the `viz` extra; floors track the newest conda-forge releases
-in `pixi.lock` and were raised for 0.3.0.)
-
-Optional (feature-specific) dependencies:
-- **zuko >= 1.6** (normalizing flows; core dependency)
-- **pandas, scikit-learn, polars, pyarrow** (data handling, in the `test` extra)
-- **zensical** (docs tooling, in the `docs` extra)
-
-### Import Policy
-
-All imports must be direct/unconditional. NO conditional imports like:
-```python
-# ❌ WRONG - Do not use try/except for optional dependencies
-try:
-    import some_module
-    AVAILABLE = True
-except ImportError:
-    AVAILABLE = False
-```
-
-If a module is not installed, the import will fail immediately - this is the desired behavior. Users must install required dependencies for the features they use.
-
-## Adoption Standards
-
-The repository follows a capability-first documentation standard.
-
-### Method Framing Policy
-
-- Use **task-first** method framing in docs/examples.
-- Treat `SWAG`, `BNN`, and `MDN` as peer methods in selection matrices.
-- Do not label a method family as experimental by default.
-- Assign maturity only from evidence: API stability, tests, docs/examples, and runtime behavior.
-- Keep Bayesian methods available without making Bayesian concepts mandatory for onboarding.
-
-### Claim Discipline
-
-Any capability claim should map to at least one method that is:
-
-- implemented
-- tested
-- documented
-- represented in examples/comparison artifacts
-
-If one is missing, downgrade/remove the claim until evidence exists.
-
-## Hard-Problem Coverage Expectations
-
-When auditing or extending methods/examples, include:
-
-- noisy labels
-- noisy features / EIV
-- uncertainty quantification (epistemic, aleatoric, total)
-- non-Gaussian targets
-- multi-target regression
-- multimodal outputs
-- imbalance / rare-target regression
-- calibration quality
-- OOD robustness / detection support
-- robust outlier handling
-
-## Comparative Example Standards
-
-Comparison examples are decision artifacts, not API demos.
-
-- Use fixed seeds and shared splits.
-- Keep model capacity and training budgets comparable across methods.
-- Report explicit tradeoffs: error, calibration/coverage, robustness, and runtime.
-- Include caveats/failure modes in example notes.
-- Emit machine-readable artifacts through `torchregress.comparison.write_comparison_summary_json(...)`.
-
-## Native PyTorch Leverage Policy
-
-Default to wrapping/using native primitives unless custom logic adds clear value.
-
-- Prefer `torch.nn`, `torchmetrics`, `torch.distributions`, `torch.linalg`, AMP/compile APIs.
-- Keep custom code where required for:
-  - masks/weights/reduction semantics
-  - EIV objectives
-  - multimodal/task-specific outputs
-  - uncertainty decomposition/reporting contracts
-- Maintain parity and divergence evidence in:
-  - `reports/native_pytorch_leverage_matrix_2026-02-26.json`
-  - `tests/test_native_leverage_matrix_contracts.py`
-  - `tests/test_native_parity.py`
-
-Each matrix row must carry `coverage_evidence` with:
-
-- `parity_tests`
-- `known_divergences`
-
-## Method catalog and docs refresh
-
-When adding or changing exported methods, update `src/torchregress/_method_catalog.py` (private) and regenerate docs artifacts:
-
-```bash
-pixi run python tools/render_method_catalog.py \
-  --markdown-out docs/reports/method_catalog_generated.md \
-  --json-out reports/method_catalog_latest.json \
-  --update-method-matrix docs/guide/method-selection.md \
-  --comparative-evidence-md-out docs/reports/comparative_evidence_matrix.md \
-  --comparative-evidence-json-out reports/comparative_evidence_matrix_latest.json
-pixi run python -m tools.render_realdata_recommendation_guide \
-  --doc docs/reports/real_data_recommendation_guide.md \
-  --comparative-json reports/comparative_evidence_matrix_latest.json
-```
-
-Optional scheduled refresh: `.github/workflows/docs-refresh.yml` (manual or weekly).
-
-## Agent PR hygiene and lint gates
-
-- Do **not** open PRs that only fix a single unused import or whitespace in isolation. Use **one** repo-wide Ruff pass or attach cleanup to a substantive change.
-- Optional: `pre-commit install` and `pre-commit install --hook-type pre-push` when configured in this repo.
-
-### Mandatory pre-push gate (save GitHub Actions minutes)
-
-**Do not `git push`** until local checks pass (automated agents: **blocking**). CI is expensive here; avoid burning minutes on **F401**, **Black** drift, or **SyntaxError**.
-
-**Preferred (matches GitHub Actions):** `./scripts/ci_local.sh`
-
-**Minimal** when you need a faster loop (small, localized edits only — widen if anything fails in CI):
-
-1. `python -m compileall -q src/torchregress tests tools`
-2. `pixi run lint`
-3. `pixi run typecheck`
-4. `pixi run test` (or a **narrow** file/`::test` path that covers your change)
-
-If you have the pre-push hook installed, `git push` already runs `./scripts/ci_local.sh` — keep it that way for routine work.
+Where to test (seb, 2026-12-24): CANFAR or narval first, the maintainer's Mac if really needed, GitHub last. A push to
+main starts no GitHub test; the CI runs on a pull request or by hand (`workflow_dispatch`). Do not open a pull request
+only for an unused import or white space.
 
 ## Env hygiene
 

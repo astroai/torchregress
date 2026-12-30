@@ -1,203 +1,481 @@
-/* ===========================================================================
-   torchregress — custom CSS polish
-   Loaded after Zensical theme. Uses only stable, theme-agnostic selectors
-   so it works under the "modern" theme in both light and dark modes.
-   =========================================================================== */
+/* ── torchregress docs ──────────────────────────────────────────
+   Same type family as torchfits (Space Grotesk, Source Sans 3, IBM Plex Mono)
+   on a shared navy base, with teal as torchregress' own accent.
+   ─────────────────────────────────────────────────────────────── */
+
+@import url("https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap");
 
 :root {
+  --tr-navy: #0b1f3a;
+  --tr-navy-mid: #14345c;
+  --tr-teal: #0f9d8f;
+  --tr-teal-bright: #2dd4bf;
+  --tr-ink: #132238;
+  --tr-muted: #5a6b7d;
+  --tr-paper: #f4f7fb;
+  --tr-line: rgba(11, 31, 58, 0.12);
   --tr-radius: 0.4rem;
-  --tr-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.06);
-  --tr-shadow-2: 0 4px 16px rgba(0, 0, 0, 0.10);
-  --tr-border: rgba(0, 0, 0, 0.10);
+  --md-text-font: "Source Sans 3", "Segoe UI", sans-serif;
+  --md-code-font: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+[data-md-color-primary="custom"] {
+  --md-primary-fg-color: #0b1f3a;
+  --md-primary-fg-color--light: #14345c;
+  --md-primary-fg-color--dark: #07152a;
+  --md-primary-bg-color: #ffffff;
+  --md-primary-bg-color--light: rgba(255, 255, 255, 0.7);
+}
+
+[data-md-color-accent="custom"] {
+  --md-accent-fg-color: #0f9d8f;
+  --md-accent-fg-color--transparent: rgba(15, 157, 143, 0.12);
+  --md-accent-bg-color: #ffffff;
+}
+
+[data-md-color-scheme="default"] {
+  --md-typeset-a-color: #0b7d72;
 }
 
 [data-md-color-scheme="slate"] {
-  --tr-border: rgba(255, 255, 255, 0.10);
+  --tr-paper: #0d1520;
+  --tr-ink: #e8eef6;
+  --tr-muted: #9aabbd;
+  --tr-line: rgba(232, 238, 246, 0.14);
+  --md-default-bg-color: #0c1624;
+  --md-typeset-a-color: #2dd4bf;
+  --md-accent-fg-color: #2dd4bf;
 }
 
-/* Wider content area for code-heavy pages */
-.md-content__inner {
-  max-width: 52rem;
+[data-md-color-scheme="slate"][data-md-color-primary="custom"] {
+  --md-primary-fg-color: #0a1830;
 }
 
-.md-content article p,
-.md-content article li {
+body,
+.md-typeset {
+  font-family: var(--md-text-font);
+}
+
+.md-typeset {
+  font-size: 0.82rem;
   line-height: 1.65;
 }
 
-.md-content h1,
-.md-content h2,
-.md-content h3,
-.md-content h4 {
-  line-height: 1.25;
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3,
+.md-typeset h4,
+.md-header__topic,
+.tr-hero__headline {
+  font-family: "Space Grotesk", var(--md-text-font);
+  letter-spacing: -0.02em;
+}
+
+.md-typeset h1 {
+  font-weight: 700;
+  color: var(--tr-ink);
+}
+
+.md-typeset h2 {
+  font-weight: 600;
+  border-bottom: 2px solid color-mix(in srgb, var(--tr-teal) 40%, transparent);
+  padding-bottom: 0.3rem;
+}
+
+.md-typeset h3 {
   font-weight: 600;
 }
 
-.md-content h2 {
-  margin-top: 2.5em;
-  padding-top: 0.5em;
-  border-top: 1px solid var(--tr-border);
-}
-
-/* ---------------------------------------------------------------------------
-   Tables — clean, scannable
-   --------------------------------------------------------------------------- */
-.md-typeset table:not([class]) {
-  font-size: 0.78rem;
-  line-height: 1.5;
-  border: 1px solid var(--tr-border);
-  border-radius: var(--tr-radius);
-  overflow: hidden;
-  box-shadow: var(--tr-shadow-1);
-}
-
-.md-typeset table:not([class]) th {
-  background: #3f51b5;
-  color: #ffffff;
-  font-weight: 600;
-  text-transform: none;
-  letter-spacing: 0;
-  padding: 0.65em 0.8em;
-}
-
-.md-typeset table:not([class]) td {
-  padding: 0.55em 0.8em;
-  border-top: 1px solid var(--tr-border);
-}
-
-.md-typeset table:not([class]) tr:hover td,
-.md-typeset table:not([class]) tr:focus-within td {
-  background: rgba(255, 193, 7, 0.10);
-}
-
-[data-md-color-scheme="slate"] .md-typeset table:not([class]) th {
-  background: #5c6bc0;
-}
-
-/* ---------------------------------------------------------------------------
-   Code blocks — better contrast, subtle borders
-   --------------------------------------------------------------------------- */
-.md-typeset code {
-  border-radius: 0.25rem;
-  padding: 0.1em 0.35em;
-  font-size: 0.86em;
+/* A line of 84 characters fits beside both sidebars from 1,280 pixels on */
+.md-grid {
+  max-width: 66rem;
 }
 
 .md-typeset pre > code {
+  font-size: 0.68rem;
   border-radius: var(--tr-radius);
-  border: 1px solid var(--tr-border);
-  box-shadow: var(--tr-shadow-1);
 }
 
-/* ---------------------------------------------------------------------------
-   Admonitions — softer, more refined
-   --------------------------------------------------------------------------- */
-.md-typeset .admonition,
-.md-typeset details {
-  border-radius: var(--tr-radius);
-  border-left-width: 0.3rem;
-  box-shadow: var(--tr-shadow-1);
-  margin: 1.25em 0;
+/* A short expression such as `[n, 1]` stays on one line */
+@media (min-width: 45em) {
+  .md-typeset :is(p, li, td) > code,
+  .md-typeset :is(p, li, td) > a > code {
+    white-space: nowrap;
+  }
 }
 
-.md-typeset .admonition-title,
-.md-typeset summary {
-  font-weight: 600;
-}
-
-/* ---------------------------------------------------------------------------
-   Method selection matrices — emphasised first column
-   --------------------------------------------------------------------------- */
-.md-typeset table:not([class]) th:first-child {
-  width: 28%;
-  min-width: 12rem;
-}
-
-/* ---------------------------------------------------------------------------
-   Hero / lead paragraph
-   --------------------------------------------------------------------------- */
-.md-content article > p:first-of-type {
-  font-size: 1.05rem;
-  color: var(--md-default-fg-color--light, rgba(0, 0, 0, 0.65));
-}
-
-[data-md-color-scheme="slate"] .md-content article > p:first-of-type {
-  color: rgba(255, 255, 255, 0.75);
-}
-
-/* ---------------------------------------------------------------------------
-   Inline code in headings — slightly muted
-   --------------------------------------------------------------------------- */
 .md-typeset h1 code,
 .md-typeset h2 code,
-.md-typeset h3 code,
-.md-typeset h4 code {
-  font-size: 0.85em;
-  color: #ff8f00;
+.md-typeset h3 code {
+  color: var(--md-accent-fg-color);
+  font-size: 0.88em;
 }
 
-/* ---------------------------------------------------------------------------
-   Grid cards (homepage) — refined spacing and hover
-   --------------------------------------------------------------------------- */
-.md-typeset .grid.cards > ul > li,
-.md-typeset .grid > .card {
-  border-radius: var(--tr-radius);
-  border: 1px solid var(--tr-border);
-  box-shadow: var(--tr-shadow-1);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+.md-header__button.md-logo img,
+.md-header__button.md-logo svg {
+  height: 1.6rem;
+  width: auto;
 }
 
-.md-typeset .grid.cards > ul > li:hover,
-.md-typeset .grid.cards > ul > li:focus-within,
-.md-typeset .grid > .card:hover,
-.md-typeset .grid > .card:focus-within {
-  border-color: #ffc107;
-  box-shadow: var(--tr-shadow-2);
-  transform: translateY(-1px);
+.md-footer {
+  font-size: 0.8rem;
 }
 
-/* ---------------------------------------------------------------------------
-   Mermaid diagrams — match palette
-   --------------------------------------------------------------------------- */
-.mermaid {
-  text-align: center;
-  margin: 1.5rem 0;
+/* Edge docs channel banner (overrides/main.html announce block) */
+.md-banner {
+  background: linear-gradient(90deg, #c9f3ec, #9fe6da);
+  color: var(--tr-ink);
 }
-
-/* ---------------------------------------------------------------------------
-   MathJax block equations — better spacing
-   --------------------------------------------------------------------------- */
-mjx-container[display="true"] {
-  margin: 1.25em 0 !important;
-}
-
-/* ---------------------------------------------------------------------------
-   Inline reference markers like [1] — subtle, doesn't compete with text
-   --------------------------------------------------------------------------- */
-.md-typeset sup {
-  font-size: 0.7em;
-}
-
-/* ---------------------------------------------------------------------------
-   Search — better contrast for highlighted matches
-   --------------------------------------------------------------------------- */
-.md-search-result mark {
-  background: rgba(255, 193, 7, 0.35);
-  color: inherit;
+.md-banner a {
+  color: var(--tr-navy-mid);
   font-weight: 600;
-  padding: 0 0.1em;
 }
 
-/* ---------------------------------------------------------------------------
-   Compact tables (pages with `compact_tables: true`, e.g. benchmarks):
-   wide result tables scroll sideways instead of wrapping every cell
-   --------------------------------------------------------------------------- */
+/* ── Tables ─────────────────────────────────────────────────── */
+
+.md-typeset table:not([class]) {
+  font-size: 0.78rem;
+  border: 1px solid var(--tr-line);
+  border-radius: var(--tr-radius);
+  overflow: hidden;
+}
+
+.md-typeset table:not([class]) th {
+  background: var(--tr-navy);
+  color: #ffffff;
+  font-family: "Space Grotesk", var(--md-text-font);
+  font-weight: 600;
+}
+
+[data-md-color-scheme="slate"] .md-typeset table:not([class]) th {
+  background: var(--tr-navy-mid);
+}
+
+.md-typeset table:not([class]) tr:hover td {
+  background: var(--md-accent-fg-color--transparent);
+}
+
+/* Pages with `compact_tables: true` (generated benchmark pages) */
 .tr-compact-tables table:not([class]) {
   font-size: 0.68rem;
 }
-
 .tr-compact-tables table:not([class]) th,
 .tr-compact-tables table:not([class]) td {
   white-space: nowrap;
   padding: 0.45em 0.7em;
+}
+
+/* ── Cards ──────────────────────────────────────────────────── */
+
+.md-typeset .grid.cards > ul > li,
+.md-typeset .grid > .card {
+  border-radius: var(--tr-radius);
+  border: 1px solid var(--tr-line);
+  background: var(--tr-paper);
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.md-typeset .grid.cards > ul > li:hover,
+.md-typeset .grid > .card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--tr-teal) 60%, var(--tr-line));
+}
+
+.md-typeset .grid.cards .lg {
+  color: var(--md-accent-fg-color);
+}
+
+/* Home page: a small drawing on each card */
+.md-typeset .tr-shots img {
+  display: block;
+  width: 100%;
+}
+
+/* Example gallery: thumbnail cards */
+.md-typeset .tr-gallery img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: contain;
+  border-radius: 0.3rem;
+  margin-bottom: 0.5rem;
+  background: #fff;
+}
+
+/* ── Landing hero ───────────────────────────────────────────── */
+
+.tr-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  margin: 0;
+  padding: clamp(1.75rem, 4vw, 2.75rem) 1.25rem clamp(2rem, 4vw, 3rem);
+  color: var(--tr-ink);
+  background: linear-gradient(180deg, #f7fafc 0%, #e8f1f7 60%, #dcebf2 100%);
+  border-bottom: 1px solid var(--tr-line);
+}
+
+[data-md-color-scheme="slate"] .tr-hero {
+  background: linear-gradient(180deg, #0c1624 0%, #0e1d30 60%, #10243a 100%);
+}
+
+.tr-hero__fan {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 70%;
+  z-index: -1;
+  background: url("../assets/images/hero-fan-light.svg") center bottom / cover no-repeat;
+  opacity: 0.55;
+  mask-image: linear-gradient(180deg, transparent 0%, #000 45%);
+}
+
+[data-md-color-scheme="slate"] .tr-hero__fan {
+  background-image: url("../assets/images/hero-fan-dark.svg");
+  opacity: 0.45;
+}
+
+.tr-hero__inner {
+  max-width: 52rem;
+  margin: 0 auto;
+  text-align: center;
+  animation: tr-rise 0.6s ease-out;
+}
+
+.tr-hero__headline {
+  margin: 0 0 0.55rem;
+  font-size: clamp(1.75rem, 3.6vw, 2.5rem);
+  font-weight: 700;
+  line-height: 1.12;
+  color: var(--tr-navy);
+}
+
+[data-md-color-scheme="slate"] .tr-hero__headline {
+  color: #f0f5fb;
+}
+
+.tr-hero__lede {
+  margin: 0 auto 1.35rem;
+  max-width: 36rem;
+  font-size: clamp(1.02rem, 1.8vw, 1.18rem);
+  line-height: 1.45;
+  color: var(--tr-muted);
+}
+
+.tr-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  justify-content: center;
+  margin-bottom: 1.5rem;
+}
+
+.tr-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 1.1rem;
+  border-radius: 0.35rem;
+  font-family: "Space Grotesk", var(--md-text-font);
+  font-weight: 600;
+  font-size: 0.95rem;
+  text-decoration: none !important;
+  transition: transform 0.18s ease, background 0.18s ease;
+}
+
+.tr-btn:hover {
+  transform: translateY(-1px);
+}
+
+.tr-btn--primary {
+  background: var(--tr-teal);
+  color: #ffffff !important;
+}
+
+.tr-btn--primary:hover {
+  background: #12b3a3;
+}
+
+.tr-btn--ghost {
+  background: rgba(255, 255, 255, 0.6);
+  color: var(--tr-navy) !important;
+  border: 1px solid rgba(11, 31, 58, 0.2);
+}
+
+[data-md-color-scheme="slate"] .tr-btn--ghost {
+  background: rgba(255, 255, 255, 0.06);
+  color: #e8eef6 !important;
+  border-color: rgba(232, 238, 246, 0.25);
+}
+
+.tr-hero__code {
+  display: block;
+  width: min(38rem, 100%);
+  margin: 0 auto;
+  text-align: left;
+}
+
+.tr-hero__code pre {
+  margin: 0;
+  box-shadow: 0 18px 40px rgba(11, 31, 58, 0.18);
+}
+
+@keyframes tr-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tr-hero__inner,
+  .tr-btn {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Home page: no sidebars, no duplicate title, centred column */
+.md-container:has(.tr-hero) > .md-main .md-sidebar {
+  display: none;
+}
+
+.md-container:has(.tr-hero) > .md-main .md-main__inner {
+  margin-top: 0;
+}
+
+.md-container:has(.tr-hero) > .md-main .md-content {
+  max-width: 54rem;
+  margin-inline: auto;
+}
+
+.tr-below > h1:first-child {
+  display: none;
+}
+
+.md-content:has(.tr-hero) .md-content__button {
+  display: none;
+}
+
+.tr-hero__actions > p {
+  display: contents;
+}
+
+/* ── API reference (mkdocstrings) ───────────────────────────── */
+
+.md-typeset .doc-heading {
+  font-family: var(--md-code-font);
+  font-size: 0.9rem;
+}
+
+/* One entry per name, separated by a line; methods inside an entry are indented */
+.md-typeset h2.doc-heading {
+  margin-top: 2.2em;
+  padding-top: 0.6em;
+  border-top: 1px solid var(--tr-line);
+}
+
+.md-typeset .doc-children {
+  padding-left: 1rem;
+}
+
+.md-typeset td > .autorefs > code {
+  white-space: nowrap;
+}
+
+.md-typeset .doc-signature,
+.md-typeset .doc-signature code {
+  font-size: 0.76rem;
+}
+
+.md-typeset .doc-contents {
+  padding-left: 0.2rem;
+}
+
+.md-typeset .doc-section-title {
+  font-family: "Space Grotesk", var(--md-text-font);
+  font-weight: 600;
+}
+
+.md-typeset .doc-symbol {
+  border-radius: 0.2rem;
+}
+
+.md-typeset .doc-symbol-class {
+  color: var(--tr-teal);
+  background-color: var(--md-accent-fg-color--transparent);
+}
+
+/* ── What the code above prints ─────────────────────────────── */
+
+.md-typeset .language-python.highlight:has(+ .language-text.highlight),
+.md-typeset .language-python.highlight:has(+ .language-text.highlight) pre {
+  margin-bottom: 0;
+}
+
+.md-typeset .language-python.highlight + .language-text.highlight {
+  margin-top: 0.4em;
+  border-left: 0.15rem solid var(--tr-teal);
+}
+
+.md-typeset .language-python.highlight + .language-text.highlight pre {
+  margin-top: 0;
+}
+
+.md-typeset .language-python.highlight + .language-text.highlight code {
+  background-color: transparent;
+}
+
+/* Figures are drawn on white */
+.md-typeset img[src*="assets/"] {
+  border-radius: 0.3rem;
+}
+
+/* ── Math ───────────────────────────────────────────────────── */
+
+.md-typeset div.arithmatex > span {
+  display: block;
+  width: auto;
+}
+
+@media (min-width: 45em) {
+  .md-typeset div.arithmatex > span {
+    padding: 0;
+  }
+}
+
+/* On a phone the number of an equation follows it, and does not cover its end */
+@media (max-width: 44.98em) {
+  .md-typeset .katex-display > .katex > .katex-html > .katex-tag {
+    position: static;
+    margin-left: 1.5em;
+  }
+}
+
+.md-typeset .katex-display {
+  margin: 0.6em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.2em 0;
+}
+
+.md-typeset .katex {
+  font-size: 1.05em;
+}
+
+/* Anchor-only paragraphs (<a id="eq-..."></a>) take no space */
+.md-typeset p:has(> a[id]:only-child:empty) {
+  margin: 0;
+  height: 0;
+}
+
+.md-typeset a[id^="eq-"] {
+  display: block;
+  position: relative;
+  top: -4.5rem;
+  visibility: hidden;
 }

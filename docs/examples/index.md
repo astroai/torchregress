@@ -1,317 +1,217 @@
+---
+icon: lucide/images
+---
+
 # Examples
 
-> ← [User Guide](../guide/index.md) | [Reports](../reports/index.md) →
-
-This section contains practical examples of using torchregress for various regression tasks. The examples are designed to demonstrate key features and use cases of the library.
-
-## Start Here (Task-First)
-
-If you are choosing a method for a hard regression problem (outliers, multimodal targets,
-calibration, OOD robustness, noisy features, imbalance), start with the
-[Task-First Method Selection Matrix](../guide/method-selection.md) and then come
-back to this page for runnable examples. For budget/latency/coverage constraints, use
-[Choosing Methods by Constraint](../guide/choosing-by-constraint.md) before selecting an example.
-Use the [Comparative Evidence Matrix](../reports/comparative_evidence_matrix.md) to see which hard
-tasks currently have decision-grade comparisons vs demo-only examples.
-
-## Getting Started
-
-**New to torchregress?** Start with the [Concepts Guide](../getting-started/concepts.md) to learn key concepts, then use the [Task-First Method Selection Matrix](../guide/method-selection.md) to pick a method family.
-
-## Example Reading Guide (Audit Priority)
-
-Use the comparison examples first when making implementation decisions:
-
-- `examples/comprehensive_comparison.py`: robust losses + uncertainty + ensemble behavior on multiple scenarios
-- `examples/loss_comparison.py --suite comprehensive`: controlled robust-loss comparisons
-- `examples/imbalanced_regression.py`: tail performance vs calibration tradeoffs
-- `examples/conformal_regression_example.py --mode sweep`: coverage vs interval width tradeoffs
-- `examples/ood_selective_prediction_comparison.py`: OOD vs selective-prediction tradeoffs (AURC, rejection policy, OOD gap)
-  across a deep ensemble, heteroscedastic ensemble, MC dropout, `SWAG`, and `BNN`; `--dataset diabetes` runs a real-data covariate-shift split
-- `examples/eiv_method_comparison.py`: EIV method tradeoffs (analytic/MC/ODR/ensemble variants); `--dataset diabetes` runs on Diabetes with synthetic measurement-error injection
-- `examples/multimodal_method_comparison.py`: Gaussian vs MDN vs optional flow on multimodal multi-target data; `--dataset diabetes` uses real Diabetes features + synthetic multimodal targets
-- `examples/joint_regression_comparison.py`: every `JointRegressor` head (Gaussian, mixture, flow, Sklar, energy, stacked default) against the true conditional density of a three-target problem, with joint region coverage and volume
-- `examples/contrastive_flow_parameter_estimation.py --mode compare`: shared-budget synthetic comparison for Gaussian summary density vs plain flow vs contrastive flow vs NRE vs NPE
-- `examples/noisy_label_comparison.py`: robust + probabilistic methods under label corruption with calibration metrics (`--dataset synthetic|diabetes`)
-- `examples/ordinal_regression_comparison.py`: ordered-target comparison (`OrdinalCrossEntropy`, `CumulativeLink`); `--dataset diabetes` uses train-quantile binning of Diabetes targets
-- `examples/ordinal_uncertain_ground_truth_comparison.py`: ordered-bin ambiguous-label comparison with soft plausibility targets and soft pseudo labels
-- `examples/censored_regression_comparison.py`: censored/interval-censored comparison (`CensoredGaussianNLL`, `CensoredQuantile`, `AFT`); `--dataset diabetes` runs on Diabetes with shared synthetic censoring overlays
-- `examples/constraints_calibration_comparison.py`: constrained heads + post-hoc calibration transforms comparison
-- `examples/transformed_target_regression_comparison.py`: skewed-target transform comparison (`MSE`, `LogTransform`, `BoxCox`, `Sqrt`)
-- `examples/semi_supervised_regression_comparison.py`: masked-label semi-supervised regression with pseudo labels and teacher consistency
-- `examples/ppi_calibrated_mean.py`: raw vs affinely calibrated prediction-powered mean inference (arXiv:2604.21260)
-- `examples/ppi_mean_plus_split_conformal.py`: PPI-style mean inference plus `SplitConformal` predictive bands with a labeled split (see `docs/methods/inference.md`)
-- `examples/uncertain_gt_density_conformal_comparison.py`: uncertain-label losses + density/prevalence/MC conformal comparison (`--dataset synthetic|diabetes`)
-- `examples/causal_dr_uplift_comparison.py`: doubly-robust ATE/CATE comparison with overlap diagnostics; `--dataset diabetes` uses real Diabetes covariates
-- [External comparison guide](external-comparison-vs-mapie-botorch-sklego.md): MAPIE, crepes, torchcp, BoTorch and scikit-learn comparisons; results on the [Benchmarks](../benchmarks/index.md) pages.
-- `examples/gaussian_full_covariance_regression.py` and `examples/gaussian_low_rank_regression.py`: correlated multi-target Gaussian heads (full and low-rank covariance), checked against the true noise model, with a conformal ellipsoid for all targets together
-- `examples/normalizing_flows_multitarget.py`: multi-target multimodal modeling (single-method deep dive)
-- `examples/contrastive_flow_parameter_estimation.py --mode demo`: nuisance-aware parameter scans with `ContrastiveFlowLoss`
-
-When comparing methods, prefer examples that document:
-
-- fixed seeds / shared splits
-- comparable training budgets
-- common metrics (accuracy, calibration, runtime)
-- explicit failure modes / caveats
-
-## Basic Examples
-
-### [Basic Usage](basic_usage.md)
-
-This tutorial covers the fundamental usage patterns of torchregress:
-
-- Setting up simple regression models
-- Choosing and applying loss functions
-- Evaluating models with appropriate metrics
-- Basic visualization of results
-
-```python
-import torch
-import torchregress as tr
-
-# Example of basic torchregress usage
-X_train, y_train = load_data()
-model = MyRegressionModel()
-loss_fn = tr.losses.WeightedHuberLoss()
-
-# Train model
-# ...
-
-# Evaluate
-predictions = model(X_test)
-rmse = tr.metrics.rmse(predictions, y_test)
-```
-
-### [Loss Comparison](loss_comparison.md)
-
-This example compares different loss functions on the same dataset (`examples/loss_comparison.py`; `--suite basic` for a linear model with seven losses, `--suite comprehensive` for an MLP with ten losses and point/CRPS/ECE metrics):
-
-- Comparing traditional vs. robust losses
-- Analyzing how different losses handle outliers
-- Visualizing the effect of loss choice on predictions
-- Determining which loss is best for different data characteristics
-
-```python
-import torchregress as tr
-
-# Dictionary of loss functions to compare
-losses = {
-    "MSE": tr.losses.WeightedMSELoss(),
-    "MAE": tr.losses.WeightedL1Loss(),
-    "Huber": tr.losses.WeightedHuberLoss(),
-    "Barron": tr.losses.BarronLoss(alpha=1.0, scale=1.0),
-    "LogCosh": tr.losses.LogCoshLoss(),
-}
-
-# Compare losses and visualize results
-# ...
-```
-
-### [Comprehensive Comparison](https://github.com/astroai/torchregress/blob/main/examples/comprehensive_comparison.py) 🆕
-
-**All-in-one comparison** demonstrating the three main capabilities of torchregress:
-
-- **Robust Regression** - Handling outliers (MSE vs. Huber vs. Cauchy)
-- **Uncertainty Estimation** - Quantifying confidence (Gaussian NLL, ensembles)
-- **Ensemble Methods** - Combining models (Deep Ensemble, Heteroscedastic Ensemble)
-
-Three challenging scenarios:
-1. Clean data (baseline comparison)
-2. Data with outliers (robust losses)
-3. Heteroscedastic data (uncertainty decomposition)
-
-```python
-# Compare robust losses on outlier data
-losses = {
-    "MSE": WeightedMSELoss(),      # Sensitive to outliers
-    "Huber": WeightedHuberLoss(delta=1.0),  # Balanced
-    "Barron": BarronLoss(alpha=1.0, scale=1.0),  # Smooth adaptive family
-    "Cauchy": CauchyLoss(scale=0.5) # Very robust
-}
-```
-
-## Advanced Examples
-
-### [OT shift conformal demo](ot_shift_conformal_demo.md)
-
-- Synthetic calibration vs shifted target scores; prints CDF-gap diagnostic, weighted split-conformal threshold, and mean prediction-set size on random candidate score matrices.
-- Script: [`examples/ot_shift_conformal_demo.py`](https://github.com/astroai/torchregress/blob/main/examples/ot_shift_conformal_demo.py).
-
-### [Bayesian linear head (test-time) demo](test_time_bayesian_linear_head.md)
-
-- `--mode exactness`: synthetic linear targets on fixed features; compares batch `BayesianLinearHead.fit` to two-step `RecursiveBayesianHead.partial_fit` with `forgetting_factor=1`, reports posterior error vs a known weight vector, and prints rough held-out Gaussian interval coverage.
-- `--mode adapter`: thin `SupportsPredictiveBatch` wrapper exposing `predict_distribution(...)` around `BayesianLinearHead.predictive_batch`; prints `PredictiveBatch` diagnostics.
-- Script: [`examples/test_time_bayesian_linear_head_demo.py`](https://github.com/astroai/torchregress/blob/main/examples/test_time_bayesian_linear_head_demo.py).
-
-### [Gaussian Wasserstein bound demo](gaussian_wasserstein_bound.md)
-
-- `--mode loss`: one-step mean + full-covariance supervision with [`GaussianWassersteinBoundLoss`](../losses/gaussian_wasserstein.md); prints loss and gradient norms.
-- `--mode hybrid`: tiny scalar head; neighbourhood covariance pseudo-labels + diagonal Wasserstein-bound pretrain, then Gaussian NLL fine-tune; prints NLL before/after the second phase.
-- Script: [`examples/gaussian_wasserstein_bound_demo.py`](https://github.com/astroai/torchregress/blob/main/examples/gaussian_wasserstein_bound_demo.py).
-
-### [Beta-NLL heteroscedastic demo](heteroscedastic_beta_nll.md)
-
-- Small Gaussian-head MLP on synthetic heteroscedastic noise (scale grows with $|x|$).
-- Trains with [`GaussianNLLLoss`](../api/losses.md) vs [`BetaNLLLoss`](../api/losses.md) from the **same** initial weights; reports validation RMSE and validation Gaussian NLL.
-- Script: [`examples/heteroscedastic_beta_nll_demo.py`](https://github.com/astroai/torchregress/blob/main/examples/heteroscedastic_beta_nll_demo.py).
-
-### [Ensemble Methods](ensemble_methods.md) 🆕
-
-**Complete guide to uncertainty quantification with ensembles:**
-
-- **Deep Ensemble** - Epistemic uncertainty from model disagreement
-- **Heteroscedastic Ensemble** - Both epistemic and aleatoric uncertainty
-- **Batch Ensemble** - Efficient alternative for limited compute
-- **Uncertainty Decomposition** - Separating model vs. data uncertainty
-
-Includes decision trees, comparison tables, and complete working example ([`ensemble_tutorial.py`](https://github.com/astroai/torchregress/blob/main/examples/ensemble_tutorial.py)).
-
-```python
-# Train a heteroscedastic ensemble (n_models members), then decompose
-ensemble_models = train_heteroscedastic_ensemble(n_models=5)
-epistemic, aleatoric = ensemble_variance_decomposition(means, log_vars)
-```
-
-→ See [`uncertainty_decomposition`](../api/metrics.md) and [Ensemble API](../api/ensemble.md).
-
-### [Ordinal Regression Comparison](ordinal_regression_comparison.md)
-
-- Shared-budget comparison on a synthetic latent-score task or (`--dataset diabetes`) real Diabetes covariates/targets with train-quantile binning.
-- Compares class-logit cross-entropy against the cumulative-link objective.
-- Reports ordinal accuracy, class-index MAE, QWK, and runtime.
-
-### [Ordinal Uncertain Ground Truth Comparison](ordinal_uncertain_ground_truth_comparison.md)
-
-- Ordered-bin regression-as-classification comparison for ambiguous labels represented as soft class probabilities.
-- Compares hard sampled labels, soft plausibility targets, soft pseudo labels, and a cumulative-link soft-target variant.
-- Reports ordinal accuracy, class-index MAE, QWK, true-class NLL, plausibility cross-entropy, pseudo-label acceptance, and runtime.
-
-### [Censored Regression Comparison](censored_regression_comparison.md)
-
-- Shared-budget comparison for right/left and interval-censored targets.
-- Compares Gaussian NLL, quantile, and AFT censored losses.
-- Reports true-target MAE, observed MAE, concordance index, censoring rate, and runtime.
-- `--dataset diabetes` runs the same comparison on real Diabetes covariates/targets with synthetic censoring overlays.
-
-### [Constraints + Calibration Comparison](constraints_calibration_comparison.md)
-
-- Demonstrates output-head constraints and post-hoc calibration transforms in one workflow.
-- Compares raw outputs against calibrated + constrained outputs.
-- Reports MAE, NLL, PIT chi-square, crossing-rate, bound-violation, and runtime.
-
-### [Transformed-Target Regression Comparison](transformed_target_regression_comparison.md)
-
-- Shared-budget benchmark for skewed positive targets with multiplicative noise.
-- Compares `MSE` against `TransformedTargetLoss` with log, Box-Cox and square-root transforms.
-- Reports MSE, MAE, R2, MAPE, upper-tail MAE, and runtime.
-
-### [Semi-Supervised Regression Comparison](semi_supervised_regression_comparison.md)
-
-- Real-data proxy benchmark on Diabetes with train-label masking.
-- Compares `SupervisedMSE`, `PseudoLabelConsistencyLoss`, and `PseudoLabelNLL`.
-- Reports MSE, MAE, R2, pseudo-label acceptance/confidence, and runtime.
-
-### [Uncertain-GT + Density Conformal Comparison](uncertain_gt_density_conformal_comparison.md)
-
-- Shared-budget comparison for uncertain ground-truth supervision and density-aware conformal intervals.
-- Compares `SplitConformal`, `DensityConformal`, `PrevalenceAdjustedCP`, and `MonteCarloConformal`.
-- Reports coverage/width plus uncertain-GT objective values (`NoisyTargetNLL`, `ConsistencyLoss`, `PseudoLabelNLL`).
-- `--dataset diabetes` runs the same comparison on real Diabetes covariates/targets with feature-dependent annotation noise and a fitted MLP predictor.
-
-### [Causal DR Uplift Comparison](causal_dr_uplift_comparison.md)
-
-- Shared-budget comparison for doubly-robust causal regression (`dr_ate`, `dr_cate`).
-- Includes synthetic uplift and selection-bias scenarios.
-- `--dataset diabetes` uses Diabetes features/baseline outcomes with confounded treatment assignment and known effect construction.
-- Reports ATE error, CI quality, overlap-rate, and effective sample size diagnostics.
-
-### [Conformal Regression](conformal_regression_example.md)
-
-- Using conformal prediction to obtain prediction intervals with guaranteed coverage ([`SplitConformal`](../api/losses.md), [`CQR`](../api/losses.md)).
-- `--mode tour` walks through every predictor, `--mode sweep` compares coverage-vs-width tradeoffs across $\alpha$, and `--mode mondrian` shows group-conditional (Mondrian) calibration.
-
-### [Count and Zero-Inflated Regression](count_regression.md)
-
-- `examples/count_regression_demo.py --family poisson`: Poisson deviance, likelihood ratio, zero-inflated Poisson and negative binomial losses on ZIP count data.
-- `--family tweedie`: `TweedieLoss` and `CompoundPoissonLoss` on compound Poisson-Gamma (zero-inflated continuous) data.
-
-### [Evidential Regression](evidential_regression.md)
-
-- Decomposing uncertainty into aleatoric and epistemic components ([`EvidentialRegressionLoss`](../api/losses.md)).
-
-### [Imbalanced Regression](imbalanced_regression.md)
-
-- Handling imbalanced datasets in regression tasks.
-
-### [Balanced MSE / Bin-Reweighted MSE](balanced_mse.md)
-
-- Skewed targets: [`BalancedMSELoss`](../losses/imbalanced.md) and [`BinReweightedMSELoss`](../losses/imbalanced.md) vs plain MSE; script [`examples/balanced_mse_demo.py`](https://github.com/astroai/torchregress/blob/main/examples/balanced_mse_demo.py).
-- Includes calibration-validation guidance because aggressive reweighting can distort uncertainty.
-
-### [Noisy Labels Regression](noisy_labels_regression.md)
-
-- Training models on data with noisy labels.
-
-### [Noisy Label Comparison](noisy_label_comparison.md)
-
-- Shared-budget comparison of robust/probabilistic methods under label corruption.
-- Includes split-conformal coverage/width metrics plus native interval metrics for Gaussian/quantile heads.
-- `--dataset diabetes` runs it on the Diabetes dataset with synthetic label corruption for real-data evidence breadth.
-
-### [Normalizing Flows](normalizing_flows_multitarget.md)
-
-- Using normalizing flows for multi-target regression.
-- Multi-target/multimodal demo; compare with Gaussian and MDN baselines separately for decision-grade selection.
-
-### [Full-Covariance Gaussian Regression](gaussian_full_covariance_regression.md)
-
-- A full covariance per row through a Cholesky head (`MultivariateGaussianLoss`).
-- `as_joint` gives the joint predictive: learned versus true covariance, held-out log score, and a 90% conformal ellipsoid for both targets.
-
-### [Low-Rank Gaussian Regression](gaussian_low_rank_regression.md)
-
-- A low-rank-plus-diagonal covariance (`LowRankGaussianLoss`) whose output size grows linearly with the number of targets.
-- Same checks as the full-covariance example, for three targets with a rank-2 factor.
-
-### [Joint Regression Comparison](joint_regression_comparison.md)
-
-- Every head of `JointRegressor` and the stacked default on one problem with a known conditional density.
-- NLL gap to the oracle, energy and variogram scores, coverage and volume of the 90% region for the whole vector, runtime.
-- Shows what per-target predictions lose when targets are correlated.
-
-### [Multimodal Method Comparison](multimodal_method_comparison.md)
-
-- Shared-budget comparison of `GaussianNLL`, `MDN`, and optional flow models on multimodal multi-target data.
-- Includes common point metrics, NLL, calibration error, energy score, and runtime.
-- `--dataset diabetes` runs on Diabetes features with synthetic multimodal multi-target outputs, adding real-covariate evidence breadth.
-
-### [OOD / Selective Prediction Comparison](ood_selective_prediction_comparison.md)
-
-- Shared-budget comparison of uncertainty methods for risk-coverage and OOD signal behavior.
-- Includes AURC, rejection-policy risk/coverage, split-conformal interval metrics, and OOD uncertainty-gap summaries.
-- `--dataset diabetes` runs it on Diabetes with a deterministic covariate-shift OOD split for real-data evidence breadth.
-
-### [EIV Method Comparison](eiv_method_comparison.md)
-
-- Shared-budget comparison of EIV variants (`FunctionalEIV`, `StructuralEIV`, `ODR`, `EnsembleEIV`).
-- Includes clean-vs-observed test MSE and runtime tradeoffs.
-- `--dataset diabetes` runs on Diabetes with synthetic feature/label measurement error, adding real-data evidence breadth.
-
-## Running the Examples
-
-All examples can be run directly from the repository:
+Figures with the code that draws them, most of them on real data. Open one, copy its code into a
+notebook, or into a script that ends with `plt.show()`, and change the data. Each runs in a few
+seconds on a laptop, after
 
 ```bash
-# Clone the repository
-git clone https://github.com/astroai/torchregress.git
-cd torchregress
-
-# Install dependencies (dev + all extras)
-pixi install
-
-# Run a specific example
-pixi run python examples/basic_usage.py
+pip install "torchregress[viz]" scikit-learn statsmodels
 ```
 
-For questions or issues with the examples, please [open an issue](https://github.com/astroai/torchregress/issues) in the repository.
+<!-- generated below: tools/render_figures.py -->
+
+## Predict
+
+A distribution for every row: of an amount, a count, two targets or a whole path.
+
+<div class="grid cards tr-gallery" markdown>
+
+-   [![Predict a mean and a spread](../assets/gallery/gaussian-head.png)](gaussian-head.md)
+
+    :lucide-waves: **[Predict a mean and a spread](gaussian-head.md)**
+
+    A point prediction says nothing about how far off it may be; a Gaussian head predicts the spread too.
+
+-   [![Repair the quantiles of any model](../assets/gallery/conformalized-quantiles.png)](conformalized-quantiles.md)
+
+    :lucide-chart-no-axes-column: **[Repair the quantiles of any model](conformalized-quantiles.md)**
+
+    Quantile regression gives intervals whose width follows the data, but they hold too few new rows. Conformalized quantile regression (CQR) moves both ends by one calibrated amount.
+
+-   [![When two answers are right](../assets/gallery/mixture-density.png)](mixture-density.md)
+
+    :lucide-git-fork: **[When two answers are right](mixture-density.md)**
+
+    To hit a target, a ball can fly low or high. The mean of the two angles hits nothing; a mixture density network gives both.
+
+-   [![Draw a map from 300 points](../assets/gallery/map-from-points.png)](map-from-points.md)
+
+    :lucide-map: **[Draw a map from 300 points](map-from-points.md)**
+
+    The height is measured at 300 places. What is the land between them, and how sure is that? A Gaussian process gives a distribution for every place.
+
+-   [![Predict two blood values together](../assets/gallery/joint-targets.png)](joint-targets.md)
+
+    :lucide-scatter-chart: **[Predict two blood values together](joint-targets.md)**
+
+    LDL is a part of the total cholesterol, so the two move together and one can never exceed the other. A joint prediction knows it; two separate intervals do not.
+
+-   [![Forecast a whole year, not twelve months](../assets/gallery/whole-path.png)](whole-path.md)
+
+    :lucide-route: **[Forecast a whole year, not twelve months](whole-path.md)**
+
+    Twelve good monthly forecasts do not tell how the year will be: a warm June goes with a warm July. A copula ties the months together.
+
+-   [![Read an angle from an image](../assets/gallery/rotated-digits.png)](rotated-digits.md)
+
+    :lucide-image: **[Read an angle from an image](rotated-digits.md)**
+
+    How far is this digit turned? A convolutional network answers with an angle and a spread, and the spread grows when the image gets noisy.
+
+</div>
+
+## Compose
+
+Whole models from small pieces: laws, instruments, constraints, ensembles, repairs.
+
+<div class="grid cards tr-gallery" markdown>
+
+-   [![Seven operators in one picture](../assets/gallery/operators.png)](operators.md)
+
+    :lucide-blocks: **[Seven operators in one picture](operators.md)**
+
+    A prediction is a distribution, and seven functions make new distributions from old ones.
+
+-   [![See through noise and limits](../assets/gallery/measurement-model.png)](measurement-model.md)
+
+    :lucide-telescope: **[See through noise and limits](measurement-model.md)**
+
+    The labels of an instrument carry its errors and stop at its detection limit; two operators put both into the likelihood, and the network learns what lies behind.
+
+-   [![Learn from two instruments at once](../assets/gallery/two-instruments.png)](two-instruments.md)
+
+    :lucide-combine: **[Learn from two instruments at once](two-instruments.md)**
+
+    One instrument reads true values, but few of them; the other gives many, on a scale of its own that nobody calibrated. One prediction can explain both.
+
+-   [![Find the year when a river changed](../assets/gallery/change-point.png)](change-point.md)
+
+    :lucide-milestone: **[Find the year when a river changed](change-point.md)**
+
+    A change of regime is a mixture of two laws whose weights move with time, and its date is one more parameter to fit.
+
+-   [![Put in what you know](../assets/gallery/known-laws.png)](known-laws.md)
+
+    :lucide-scale: **[Put in what you know](known-laws.md)**
+
+    With few rows, what you know about the answer is worth as much as the data: a range goes in as a transform, a trend as a penalty.
+
+-   [![From raw networks to intervals you can report](../assets/gallery/repair-chain.png)](repair-chain.md)
+
+    :lucide-link: **[From raw networks to intervals you can report](repair-chain.md)**
+
+    An ensemble, a temperature, a conformal step and a change of units: each takes a prediction and returns one, so the whole repair is a chain of calls.
+
+-   [![Pool models of different kinds](../assets/gallery/pool-models.png)](pool-models.md)
+
+    :lucide-layers: **[Pool models of different kinds](pool-models.md)**
+
+    A line, boosted trees and the most similar cases err in different ways; a mixture of their predictions, weighted by a few held-out rows, does better than the best of them.
+
+-   [![Let the score choose a law for counts](../assets/gallery/doctor-visits.png)](doctor-visits.md)
+
+    :lucide-stethoscope: **[Let the score choose a law for counts](doctor-visits.md)**
+
+    In a year, one person in three sees no doctor and a few go forty times. Which law is that? Build the candidates in a line each, and let the held-out score decide.
+
+</div>
+
+## Trust
+
+Check what a model promises, and repair it.
+
+<div class="grid cards tr-gallery" markdown>
+
+-   [![Intervals with guaranteed coverage](../assets/gallery/split-conformal.png)](split-conformal.md)
+
+    :lucide-brackets: **[Intervals with guaranteed coverage](split-conformal.md)**
+
+    Take any point predictor and 100 rows that it has not seen: split conformal turns them into intervals that hold the share of new rows that you ask for.
+
+-   [![Read a PIT histogram](../assets/gallery/pit-diagnostics.png)](pit-diagnostics.md)
+
+    :lucide-chart-column: **[Read a PIT histogram](pit-diagnostics.md)**
+
+    The PIT value of a target is the predicted probability of a lower one. Over calibrated predictions these values are uniform, so a histogram shows at a glance what is wrong.
+
+-   [![Repair a model that is too sure](../assets/gallery/recalibration.png)](recalibration.md)
+
+    :lucide-gauge: **[Repair a model that is too sure](recalibration.md)**
+
+    Boosted trees know their training rows too well, so the error on these rows is a poor guess of the error on new ones. A hundred held-out rows repair it.
+
+-   [![Know when the model is guessing](../assets/gallery/deep-ensemble.png)](deep-ensemble.md)
+
+    :lucide-dices: **[Know when the model is guessing](deep-ensemble.md)**
+
+    One network is as sure of itself far from its training data as near it. Train five from different starts, and they disagree where they are guessing.
+
+-   [![Is one law better, or only luckier?](../assets/gallery/compare-models.png)](compare-models.md)
+
+    :lucide-trophy: **[Is one law better, or only luckier?](compare-models.md)**
+
+    A proper score such as the log score ranks predictions; resampling whole years tells which differences would last.
+
+-   [![Leave the hardest cases to a person](../assets/gallery/selective-prediction.png)](selective-prediction.md)
+
+    :lucide-filter: **[Leave the hardest cases to a person](selective-prediction.md)**
+
+    If a model may pass some patients on to a doctor, it should pass on those it is least sure about. Is its spread a good guide?
+
+</div>
+
+## Difficult data
+
+Bad labels, limits, other people, other times.
+
+<div class="grid cards tr-gallery" markdown>
+
+-   [![Some labels are in the wrong unit](../assets/gallery/robust-losses.png)](robust-losses.md)
+
+    :lucide-shield: **[Some labels are in the wrong unit](robust-losses.md)**
+
+    A tenth of the labs send their result in mmol/L instead of mg/dL, and nobody notices. A robust loss follows the majority; squared error meets every label halfway.
+
+-   [![Learn from patients who are still alive](../assets/gallery/censored-targets.png)](censored-targets.md)
+
+    :lucide-heart-pulse: **[Learn from patients who are still alive](censored-targets.md)**
+
+    At the end of a study some patients live on: their survival time is only known to be longer. `censor` learns from them what they do say.
+
+-   [![Intervals for patients of another kind](../assets/gallery/covariate-shift.png)](covariate-shift.md)
+
+    :lucide-move-right: **[Intervals for patients of another kind](covariate-shift.md)**
+
+    When the new patients differ from those used for calibration, conformal intervals lose their coverage. Weights restore it.
+
+-   [![Intervals that follow a time series](../assets/gallery/time-series.png)](time-series.md)
+
+    :lucide-activity: **[Intervals that follow a time series](time-series.md)**
+
+    Rows that calibrated an interval years ago stop standing for the new ones when the world changes. One line per new label keeps the coverage.
+
+</div>
+
+## Conclude
+
+Averages and effects with honest intervals.
+
+<div class="grid cards tr-gallery" markdown>
+
+-   [![Estimate a mean from few labels](../assets/gallery/prediction-powered-mean.png)](prediction-powered-mean.md)
+
+    :lucide-sigma: **[Estimate a mean from few labels](prediction-powered-mean.md)**
+
+    A label is expensive, a prediction is cheap. With a few labels and many predictions, the confidence interval of the mean gets narrower, and stays valid even if the model is wrong.
+
+-   [![Estimate the effect of a treatment](../assets/gallery/causal-effect.png)](causal-effect.md)
+
+    :lucide-split: **[Estimate the effect of a treatment](causal-effect.md)**
+
+    When sicker patients are treated more often, the treated do worse than the others even if the treatment helps. A doubly robust estimate removes the difference between the two groups.
+
+</div>

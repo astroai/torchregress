@@ -1,708 +1,363 @@
-"""
-Robust loss functions for regression.
+"""Losses that bound the pull of outliers, and two that focus on the worst rows or groups."""
 
-This module provides implementations of loss functions that are
-robust against outliers, such as:
-- Pseudo-Huber loss: Differentiable approximation to Huber loss
-- Log-Cosh loss: Smooth approximation of Huber loss
-- Various other robust alternatives to standard regression losses
+from __future__ import annotations
 
-Note: For standard Huber loss with masking and weights, use WeightedHuberLoss
-from the base module instead.
-"""
-
+import copy
 import math
-from typing import Any, Optional, cast
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
+from torch import Tensor
 
-from ..utils.validation import validate_positive, validate_range, validate_weights
-from .base import RegressionLoss
-from .loss_registry import register_regression_loss
-from .utils_robust import huber_elementwise, log_cosh, tukey_biweight
+from ..utils.numerics import as_like
+from ..utils.reduction import by_row, effective_weights
+from ..utils.validation import validate_positive
+from .base import BaseLoss, WeightedMSELoss
 
-_BARRON_ALPHA_EPS = 1e-6
-_BARRON_SCALE_EPS = 1e-8
-# Width of the |alpha| window around 0 where the analytic Taylor series of the
-# Cauchy-like limit is used instead of the generic expression (which is 0/0 there).
-_BARRON_TAYLOR_TOL = 1e-2
-# Floor on |alpha - 2| used by the generic expression.  d(rho)/d(alpha) diverges
-# logarithmically as alpha -> 2 (both one-sided derivatives go to +infinity);
-# inflating |alpha - 2| by this floor turns the divergence into a large-but-finite
-# gradient while leaving loss values unchanged to <1e-4 outside |alpha - 2| < 1e-3.
-# ponytail: exact rho is not C^1 at alpha = 2, so any finite gradient requires
-# regularizing the curvature at some scale; 1e-4 keeps the distortion negligible.
-_BARRON_CURVATURE_FLOOR = 1e-4
-# Anchors of log Z(alpha) = log integral(exp(-rho(u, alpha))) du, the partition
-# function of the density associated with the Barron loss.  Closed forms exist at
-# alpha in {0, 1, 2}: pi*sqrt(2), 2*e*K_1(1) (modified Bessel function of the
-# second kind, order 1, at 1), sqrt(2*pi).
-_BARRON_LOG_PARTITION_ANCHORS = (
-    math.log(math.pi * math.sqrt(2.0)),
-    math.log(2.0 * math.e * 0.6019072301972346),
-    0.5 * math.log(2.0 * math.pi),
-)
+__all__ = ["CVaRLoss", "GroupDROLoss", "RobustLoss", "TukeyBiweightLoss"]
 
 
-def _barron_elementwise(
-    residuals: torch.Tensor,
-    alpha: torch.Tensor | float,
-    scale: torch.Tensor | float,
-    eps: float = _BARRON_SCALE_EPS,
-) -> torch.Tensor:
+def barron_rho(residual: Tensor, alpha: Tensor | float, scale: Tensor | float) -> Tensor:
+    r"""Barron's :math:`\rho(r; \alpha, c)`, smooth in :math:`\alpha` through 0 and 2."""
+    alpha = as_like(alpha, residual)
+    # |alpha - 2| rounded off below 1e-4, which keeps the gradient at alpha = 2 finite.
+    beta = torch.sqrt((alpha - 2.0).square() + 1e-8)
+    lam = torch.log1p((residual / scale).square() / beta)
+    u = alpha * lam / 2.0
+    near_zero = (beta / 2.0) * lam * (1.0 + u / 2.0 + u * u / 6.0)
+    safe = torch.where(alpha.abs() > 1e-2, alpha, 1.0)
+    return torch.where(alpha.abs() > 1e-2, (beta / safe) * torch.expm1(u), near_zero)
+
+
+def _log_partition(alpha: Tensor) -> Tensor:
+    r""":math:`\log Z(\alpha) = \log \int e^{-\rho(r; \alpha, 1)}\,dr`, to about 1e-6.
+
+    The trapezoid rule on :math:`r = \sinh t` converges exponentially for this integrand.
     """
-    Barron's general robust loss ``rho(r / c, alpha)``.
-
-    The expression is differentiable with respect to ``alpha`` everywhere,
-    including the singular points ``alpha = 0`` and ``alpha = 2``:
-
-    - Around ``alpha = 0`` the generic expression ``(beta/alpha)*expm1(u)`` is a
-      0/0 limit; the analytic Taylor series of the Cauchy-like limit
-      ``(beta/2) * lam * (1 + u/2 + u^2/6)`` (with ``lam = log1p(z^2/beta)``,
-      ``u = alpha * lam / 2``, error O(u^3)) is used in a small window.  Both
-      sides of the window carry gradient with respect to ``alpha``.
-    - At ``alpha = 2`` the true loss is not C^1 in ``alpha`` (logarithmically
-      divergent slope), so ``|alpha - 2|`` is inflated by
-      ``_BARRON_CURVATURE_FLOOR``, which yields finite, nonzero gradients while
-      preserving values to machine precision at the point itself.
-
-    Reference:
-        Barron, J. T. "A General and Adaptive Robust Loss Function." CVPR, 2019.
-    """
-    alpha_tensor = torch.as_tensor(alpha, dtype=residuals.dtype, device=residuals.device)
-    scale_tensor = torch.as_tensor(scale, dtype=residuals.dtype, device=residuals.device).clamp(
-        min=eps
-    )
-
-    squared_scaled = (residuals / scale_tensor) ** 2
-
-    # Smooth replacement for |alpha - 2|: identical outside ~1e-3 of the point,
-    # bounded away from zero so the exponent/log below never see beta = 0.
-    beta = torch.sqrt((alpha_tensor - 2.0) ** 2 + _BARRON_CURVATURE_FLOOR**2)
-    lam = torch.log1p(squared_scaled / beta)
-    u = alpha_tensor * lam / 2.0
-
-    # Exact analytic series around the regular point alpha = 0; reduces exactly to
-    # log1p(0.5 * z^2) there.
-    cauchy_limit = (beta / 2.0) * lam * (1.0 + u / 2.0 + u * u / 6.0)
-
-    # Generic branch, rewritten with expm1 for numerical stability; equivalent to
-    # (beta / alpha) * ((z^2 / beta + 1) ** (alpha / 2) - 1).
-    alpha_safe = torch.where(
-        alpha_tensor >= 0,
-        alpha_tensor.clamp(min=_BARRON_ALPHA_EPS),
-        alpha_tensor.clamp(max=-_BARRON_ALPHA_EPS),
-    )
-    generic = (beta / alpha_safe) * torch.expm1(u)
-
-    return torch.where(alpha_tensor.abs() <= _BARRON_TAYLOR_TOL, cauchy_limit, generic)
+    t = torch.linspace(0.0, 40.0, 129, dtype=alpha.dtype, device=alpha.device)
+    log_cosh = F.softplus(2.0 * t) - t - math.log(2.0)
+    width = torch.full_like(t, 2.0 * 40.0 / 128)
+    width[0] = width[0] / 2.0
+    return torch.logsumexp(log_cosh + width.log() - barron_rho(torch.sinh(t), alpha, 1.0), 0)
 
 
-def _log_barron_partition(alpha: torch.Tensor | float) -> torch.Tensor:
-    """
-    ``log Z(alpha)`` where ``Z(alpha) = integral exp(-rho(u, alpha)) du`` is the
-    partition function of the density induced by the Barron loss (Barron, 2019,
-    Eq. 17 normalization).  Adding ``log Z`` makes losses comparable across
-    shapes; together with ``log(scale)`` it makes the objective scale-consistent.
+class RobustLoss(BaseLoss):
+    r"""One robust loss from squared error to Cauchy and beyond (Barron 2019).
 
-    Closed forms exist at ``alpha in {0, 1, 2}``; elsewhere this returns the
-    quadratic interpolation of ``log Z`` through those exact anchors.
-    ponytail: for alpha < 0 the integral diverges, so the polynomial extension
-    below 0 is an approximation ceiling, not a normalizer.
-    """
-    log_z0, log_z1, log_z2 = _BARRON_LOG_PARTITION_ANCHORS
-    alpha_tensor = torch.as_tensor(alpha)
-    return (
-        log_z0 * (alpha_tensor - 1.0) * (alpha_tensor - 2.0) / 2.0
-        - log_z1 * alpha_tensor * (alpha_tensor - 2.0)
-        + log_z2 * alpha_tensor * (alpha_tensor - 1.0) / 2.0
-    )
+    For a residual :math:`r = \hat y - y`, a shape :math:`\alpha` and a scale :math:`c`,
 
+    .. math::
 
-@register_regression_loss("pseudo_huber")
-class PseudoHuberLoss(RegressionLoss):
-    """
-    Pseudo-Huber Loss: a smooth approximation to the Huber loss.
+        \rho(r; \alpha, c) = \begin{cases}
+        \tfrac12 (r/c)^2 & \alpha = 2 \\
+        \log\!\left(1 + \tfrac12 (r/c)^2\right) & \alpha = 0 \\
+        \dfrac{|\alpha - 2|}{\alpha} \left[ \left( \dfrac{(r/c)^2}{|\alpha - 2|} + 1
+        \right)^{\alpha/2} - 1 \right] & \text{otherwise.}
+        \end{cases}
 
-    L(y, f(x)) = delta^2 * (sqrt(1 + ((y - f(x))/delta)^2) - 1)
+    The smaller :math:`\alpha`, the less an outlier pulls:
+
+    ============  ==============================================================
+    ``alpha``     loss
+    ============  ==============================================================
+    2             squared error
+    1             pseudo-Huber :math:`\sqrt{1 + (r/c)^2} - 1` (also called Charbonnier)
+    0             Cauchy, :math:`\log(1 + r^2 / 2c^2)`
+    -2            Geman-McClure
+    ============  ==============================================================
+
+    With ``adaptive=True`` the shape :math:`\alpha \in (0, 2)` and the scale are trained with
+    the model, by the negative log likelihood of the density that belongs to the loss,
+
+    .. math::
+
+        \ell = \rho(r; \alpha, c) + \log c + \log Z(\alpha),
+        \qquad Z(\alpha) = \int e^{-\rho(r; \alpha, 1)}\,dr ,
+
+    so the tails of the data choose the robustness. Give the optimiser
+    ``loss_fn.parameters()`` as well. No density exists for :math:`\alpha < 0`.
 
     Args:
-        delta: Controls the smoothness. Default: 1.0
-        reduction: 'none' | 'mean' | 'sum'. Default: 'mean'
+        alpha: Shape :math:`\alpha`, or its starting value in ``(0, 2)`` when adaptive.
+        scale: Scale :math:`c > 0`, the residual size where the loss leaves the quadratic
+            regime, or its starting value when adaptive.
+        adaptive: Train the shape and the scale.
+        reduction: ``"mean"``, ``"sum"`` or ``"none"``.
 
     Example:
-        >>> loss_fn = PseudoHuberLoss(delta=1.0)
-        >>> y_pred = torch.tensor([0.0, 1.0, 2.0])
-        >>> target = torch.tensor([0.0, 2.0, 1.0])
-        >>> loss_fn(y_pred, target)
-        tensor(0.6213)  # Smoother than standard Huber loss
-    """
+        >>> import torch
+        >>> from torchregress.losses import RobustLoss
+        >>> r = torch.tensor([0.1, 1.0, 100.0])
+        >>> for alpha in (2.0, 1.0, 0.0):
+        ...     print(RobustLoss(alpha, reduction="none")(r, torch.zeros(3)))
+        tensor([5.0000e-03, 5.0000e-01, 5.0000e+03])
+        tensor([4.9876e-03, 4.1421e-01, 9.9005e+01])
+        tensor([4.9875e-03, 4.0547e-01, 8.5174e+00])
+        >>> loss_fn = RobustLoss(adaptive=True)
+        >>> round(loss_fn.alpha.item(), 3), round(loss_fn.scale.item(), 3)
+        (1.0, 1.0)
 
-    def __init__(self, delta: float = 1.0, reduction: str = "mean") -> None:
-        super().__init__(reduction=reduction)
-        self.delta = validate_positive(delta, "delta")
-
-    def forward(
-        self,
-        y_pred: torch.Tensor,
-        target: torch.Tensor,
-        mask: Optional[torch.Tensor] = None,
-        weights: Optional[torch.Tensor] = None,
-        **kwargs: Any,
-    ) -> torch.Tensor:
-        """
-        Calculate Pseudo-Huber loss.
-
-        Args:
-            y_pred: Predicted values [batch_size, ...]
-            target: Target values [batch_size, ...]
-            mask: Optional boolean mask [batch_size, ...]
-            weights: Optional weights [batch_size, ...]
-
-        Returns:
-            Pseudo-Huber loss value
-        """
-        self._validate_inputs(y_pred, target, mask)
-
-        # Calculate scaled difference
-        scaled_diff = (target - y_pred) / self.delta
-
-        # Calculate pseudo-huber
-        loss = self.delta**2 * (torch.sqrt(1.0 + scaled_diff**2) - 1.0)
-
-        # Apply reduction with mask and weights
-        return self._reduce(loss, mask, weights)
-
-
-@register_regression_loss("barron")
-class BarronLoss(RegressionLoss):
-    """
-    Barron's general robust loss.
-
-    This is a continuous family that interpolates between quadratic,
-    Cauchy-like, and redescending robust penalties through the shape
-    parameter ``alpha``.
-
-    Args:
-        alpha: Robustness shape parameter. ``alpha=2`` recovers quadratic loss,
-            ``alpha=0`` gives a Cauchy-like penalty, and smaller values become
-            increasingly outlier-robust.
-        scale: Positive scale parameter controlling the transition point.
-        reduction: 'none' | 'mean' | 'sum'. Default: 'mean'
-
-    References
-    ----------
-    .. [1] Barron, J. T. (2019). A General and Adaptive Robust Loss Function.
-       In *CVPR 2019*. https://arxiv.org/abs/1701.03077
-    """
-
-    def __init__(self, alpha: float = 1.0, scale: float = 1.0, reduction: str = "mean") -> None:
-        super().__init__(reduction=reduction)
-        if not math.isfinite(alpha):
-            raise ValueError(f"alpha must be finite, got {alpha}")
-        self.alpha = alpha
-        self.scale = validate_positive(scale, "scale")
-
-    def forward(
-        self,
-        y_pred: torch.Tensor,
-        target: torch.Tensor,
-        mask: Optional[torch.Tensor] = None,
-        weights: Optional[torch.Tensor] = None,
-        **kwargs: Any,
-    ) -> torch.Tensor:
-        """Calculate Barron's robust loss."""
-        self._validate_inputs(y_pred, target, mask)
-        residuals = target - y_pred
-        loss = _barron_elementwise(residuals, self.alpha, self.scale)
-        return self._reduce(loss, mask, weights)
-
-
-@register_regression_loss("adaptive_robust")
-class AdaptiveRobustLoss(RegressionLoss):
-    """
-    Trainable Barron-style robust loss.
-
-    ``alpha`` and ``scale`` are stored as constrained parameters so they can be
-    optimized jointly with the model by adding ``loss_fn.parameters()`` to the
-    optimizer parameter list.
-
-    The objective is the normalized Barron loss (Barron, 2019, Eq. 17):
-    ``rho(r/c, alpha) + log(c) + log Z(alpha)``.  Without the normalization
-    terms the unnormalized ``rho(r/c, alpha) -> 0`` as ``c -> inf`` and joint
-    optimization lets the scale diverge; with them the objective is
-    scale-consistent (e.g. at ``alpha = 2`` the optimal scale is the residual
-    RMS).
-
-    Args:
-        alpha_init: Initial shape parameter.
-        scale_init: Initial positive scale parameter.
-        alpha_min: Lower bound for the learned alpha.
-        alpha_max: Upper bound for the learned alpha.
-        learn_alpha: Whether to optimize alpha.
-        learn_scale: Whether to optimize scale.
-        reduction: 'none' | 'mean' | 'sum'. Default: 'mean'
-
-    References
-    ----------
-    .. [1] Barron, J. T. (2019). A General and Adaptive Robust Loss Function.
-       In *CVPR 2019*. https://arxiv.org/abs/1701.03077
+    Reference:
+        Barron (2019), "A General and Adaptive Robust Loss Function", CVPR,
+        arXiv:1701.03077.
     """
 
     def __init__(
         self,
-        alpha_init: float = 1.0,
-        scale_init: float = 1.0,
-        alpha_min: float = -8.0,
-        alpha_max: float = 2.0,
-        learn_alpha: bool = True,
-        learn_scale: bool = True,
+        alpha: float = 1.0,
+        scale: float = 1.0,
+        adaptive: bool = False,
         reduction: str = "mean",
     ) -> None:
-        super().__init__(reduction=reduction)
-        if not math.isfinite(alpha_init):
-            raise ValueError(f"alpha_init must be finite, got {alpha_init}")
-        if not math.isfinite(alpha_min) or not math.isfinite(alpha_max):
-            raise ValueError("alpha_min and alpha_max must be finite")
-        if alpha_min >= alpha_max:
-            raise ValueError("alpha_min must be strictly less than alpha_max")
-        validate_range(alpha_init, alpha_min, alpha_max, "alpha_init")
-        validate_positive(scale_init, "scale_init")
-
-        self.alpha_min = alpha_min
-        self.alpha_max = alpha_max
-
-        alpha_prob = (alpha_init - alpha_min) / (alpha_max - alpha_min)
-        alpha_prob = min(max(alpha_prob, _BARRON_ALPHA_EPS), 1.0 - _BARRON_ALPHA_EPS)
-        raw_scale = scale_init - _BARRON_SCALE_EPS
-        scale_raw = raw_scale + math.log(-math.expm1(-raw_scale))
-
-        self._alpha_logits = nn.Parameter(
-            torch.tensor(math.log(alpha_prob) - math.log1p(-alpha_prob), dtype=torch.float32),
-            requires_grad=learn_alpha,
-        )
-        self._scale_raw = nn.Parameter(
-            torch.tensor(scale_raw, dtype=torch.float32),
-            requires_grad=learn_scale,
-        )
+        super().__init__(reduction)
+        validate_positive(scale, "scale")
+        self.adaptive = adaptive
+        if not math.isfinite(alpha) or (adaptive and not 0.0 < alpha < 2.0):
+            raise ValueError(f"alpha must be finite, and in (0, 2) when adaptive, got {alpha}")
+        if adaptive:
+            self._alpha_logit = nn.Parameter(torch.tensor(math.log(alpha / (2.0 - alpha))))
+            self._log_scale = nn.Parameter(torch.tensor(math.log(scale)))
+        else:
+            self._alpha, self._scale = float(alpha), float(scale)
 
     @property
-    def alpha(self) -> torch.Tensor:
-        alpha_prob = torch.sigmoid(self._alpha_logits)
-        return self.alpha_min + (self.alpha_max - self.alpha_min) * alpha_prob
+    def alpha(self) -> float | Tensor:
+        """The shape: a tensor when trained."""
+        return 2.0 * torch.sigmoid(self._alpha_logit) if self.adaptive else self._alpha
 
     @property
-    def scale(self) -> torch.Tensor:
-        return torch.nn.functional.softplus(self._scale_raw) + _BARRON_SCALE_EPS
+    def scale(self) -> float | Tensor:
+        """The scale: a tensor when trained."""
+        return self._log_scale.exp() if self.adaptive else self._scale
 
-    def forward(
-        self,
-        y_pred: torch.Tensor,
-        target: torch.Tensor,
-        mask: Optional[torch.Tensor] = None,
-        weights: Optional[torch.Tensor] = None,
-        **kwargs: Any,
-    ) -> torch.Tensor:
-        """Calculate the normalized adaptive robust loss with the current learned parameters."""
-        self._validate_inputs(y_pred, target, mask)
-        residuals = target - y_pred
-        alpha = self.alpha.to(dtype=residuals.dtype, device=residuals.device)
-        scale = self.scale.to(dtype=residuals.dtype, device=residuals.device)
-        loss = _barron_elementwise(residuals, alpha, scale)
-        # Barron (2019) Eq. 17: log(scale) + log Z(alpha) makes the objective
-        # scale-consistent so joint optimization cannot drive c -> inf.
-        loss = loss + torch.log(scale) + _log_barron_partition(alpha)
-        return self._reduce(loss, mask, weights)
-
-    def extra_repr(self) -> str:
-        return (
-            f"alpha={self.alpha.detach().item():.4f}, "
-            f"scale={self.scale.detach().item():.4f}, "
-            f"alpha_range=({self.alpha_min}, {self.alpha_max})"
-        )
+    def elementwise(self, y_pred: Tensor, target: Tensor) -> Tensor:
+        alpha, scale = as_like(self.alpha, y_pred), as_like(self.scale, y_pred)
+        rho = barron_rho(y_pred - target, alpha, scale)
+        return rho + scale.log() + _log_partition(alpha) if self.adaptive else rho
 
 
-@register_regression_loss("log_cosh")
-class LogCoshLoss(RegressionLoss):
-    """
-    Log-Cosh Loss: A smooth approximation of Huber loss.
+class TukeyBiweightLoss(BaseLoss):
+    r"""Tukey's biweight: residuals beyond :math:`c` stop pulling altogether.
 
-    L(y, f(x)) = log(cosh(y - f(x)))
+    .. math::
+
+        \ell = \begin{cases} \frac{c^2}{6}\left[1 - \left(1 - (r/c)^2\right)^3\right]
+        & |r| \le c \\ \frac{c^2}{6} & |r| > c \end{cases}
+
+    The loss is not convex and rows with :math:`|r| > c` get no gradient, so start from a
+    model trained with a convex loss.
 
     Args:
-        scale: Scaling factor to control smoothness. Default: 1.0
-        reduction: 'none' | 'mean' | 'sum'. Default: 'mean'
+        c: Cut-off :math:`c`; 4.685 times the noise scale keeps 95% efficiency under
+            Gaussian noise.
+        reduction: ``"mean"``, ``"sum"`` or ``"none"``.
 
     Example:
-        >>> loss_fn = LogCoshLoss()
-        >>> y_pred = torch.tensor([0.0, 1.0, 2.0])
-        >>> target = torch.tensor([0.0, 2.0, 1.0])
-        >>> loss_fn(y_pred, target)
-        tensor(0.3266)  # Smooth but approaches |x| for large values
-    """
+        >>> import torch
+        >>> from torchregress.losses import TukeyBiweightLoss
+        >>> TukeyBiweightLoss(reduction="none")(torch.tensor([0.5, 10.0, 99.0]), torch.zeros(3))
+        tensor([0.1236, 3.6582, 3.6582])
 
-    def __init__(self, scale: float = 1.0, reduction: str = "mean") -> None:
-        super().__init__(reduction=reduction)
-        self.scale = validate_positive(scale, "scale")
-
-    def forward(
-        self,
-        y_pred: torch.Tensor,
-        target: torch.Tensor,
-        mask: Optional[torch.Tensor] = None,
-        weights: Optional[torch.Tensor] = None,
-        **kwargs: Any,
-    ) -> torch.Tensor:
-        """
-        Calculate Log-Cosh loss.
-
-        Args:
-            y_pred: Predicted values [batch_size, ...]
-            target: Target values [batch_size, ...]
-            mask: Optional boolean mask [batch_size, ...]
-            weights: Optional weights [batch_size, ...]
-
-        Returns:
-            Log-Cosh loss value
-        """
-        self._validate_inputs(y_pred, target, mask)
-
-        # Calculate scaled difference and apply log-cosh
-        diff = self.scale * (target - y_pred)
-
-        # Use a stable formula for log-cosh
-        abs_diff = torch.abs(diff)
-        loss = abs_diff + torch.log1p(torch.exp(-2.0 * abs_diff)) - math.log(2.0)
-
-        # Apply reduction with mask and weights
-        return self._reduce(loss, mask, weights)
-
-
-@register_regression_loss("charbonnier")
-class CharbonnierLoss(RegressionLoss):
-    """
-    Charbonnier Loss: A smooth alternative to L1 loss.
-
-    L(y, f(x)) = sqrt((y - f(x))^2 + eps^2)
-
-    Args:
-        eps: Small constant for numerical stability. Default: 1e-3
-        reduction: 'none' | 'mean' | 'sum'. Default: 'mean'
-
-    Example:
-        >>> loss_fn = CharbonnierLoss(eps=1e-3)
-        >>> y_pred = torch.tensor([0.0, 1.0, 2.0])
-        >>> target = torch.tensor([0.0, 2.0, 1.0])
-        >>> loss_fn(y_pred, target)
-        tensor(0.6667)  # Similar to L1 but differentiable at zero
-    """
-
-    def __init__(self, eps: float = 1e-3, reduction: str = "mean") -> None:
-        super().__init__(reduction=reduction)
-        self.eps = validate_positive(eps, "eps")
-
-    def forward(
-        self,
-        y_pred: torch.Tensor,
-        target: torch.Tensor,
-        mask: Optional[torch.Tensor] = None,
-        weights: Optional[torch.Tensor] = None,
-        **kwargs: Any,
-    ) -> torch.Tensor:
-        """
-        Calculate Charbonnier loss.
-
-        Args:
-            y_pred: Predicted values [batch_size, ...]
-            target: Target values [batch_size, ...]
-            mask: Optional boolean mask [batch_size, ...]
-            weights: Optional weights [batch_size, ...]
-
-        Returns:
-            Charbonnier loss value
-        """
-        self._validate_inputs(y_pred, target, mask)
-
-        # Calculate squared difference and apply charbonnier formula
-        squared_diff = (target - y_pred) ** 2
-        loss = torch.sqrt(squared_diff + self.eps**2)
-
-        # Apply reduction with mask and weights
-        return self._reduce(loss, mask, weights)
-
-
-@register_regression_loss("tukey_biweight")
-class TukeyBiweightLoss(RegressionLoss):
-    """
-    Tukey's biweight (bisquare) loss for robust regression.
-
-    This loss completely ignores errors beyond a certain threshold, making it
-    highly robust against outliers, but non-convex.
-
-    L(y, f(x)) = c^2/6 * (1 - (1 - (r/c)^2)^3)  if |r| <= c
-                 c^2/6                          otherwise
-
-    where r = y - f(x) and c is the tuning constant.
-
-    Args:
-        c: Tuning constant (typical value 4.685)
-        reduction: 'none' | 'mean' | 'sum'
-
-    Example:
-        >>> loss_fn = TukeyBiweightLoss(c=4.685)
-        >>> y_pred = torch.tensor([0.0, 2.0, 10.0])
-        >>> target = torch.tensor([0.0, 0.0, 0.0])
-        >>> loss_fn(y_pred, target)
-        tensor(1.8287)  # The large error is effectively capped
-
-    References
-    ----------
-    .. [1] Beaton, A. E., & Tukey, J. W. (1974). The Fitting of Power Series,
-       Meaning Polynomials, Illustrated on Band-Spectroscopic Data.
-       In *Technometrics*, 16(2), 147-185.
-       https://doi.org/10.1080/00401706.1974.10489171
+    Reference:
+        Beaton & Tukey (1974), "The Fitting of Power Series, Meaning Polynomials,
+        Illustrated on Band-Spectroscopic Data", Technometrics 16, 147-185.
     """
 
     def __init__(self, c: float = 4.685, reduction: str = "mean") -> None:
-        super().__init__(reduction=reduction)
-        self.c = validate_positive(c, "c")
-        self.c_squared_over_6 = c**2 / 6.0
+        super().__init__(reduction)
+        self.c = float(validate_positive(c, "c"))
 
-    def forward(
-        self,
-        y_pred: torch.Tensor,
-        target: torch.Tensor,
-        mask: Optional[torch.Tensor] = None,
-        weights: Optional[torch.Tensor] = None,
-        **kwargs: Any,
-    ) -> torch.Tensor:
-        """
-        Calculate Tukey's biweight loss.
-
-        Args:
-            y_pred: Predicted values [batch_size, ...]
-            target: Target values [batch_size, ...]
-            mask: Optional boolean mask [batch_size, ...]
-            weights: Optional weights [batch_size, ...]
-
-        Returns:
-            Tukey's biweight loss
-        """
-        self._validate_inputs(y_pred, target, mask)
-
-        # Tukey biweight:
-        #   L(r) = c²/6 * (1 - (1 - (r/c)²)³)              for |r| <= c
-        #        = c²/6                                    for |r| >  c
-        # Use ``torch.where`` (single fused kernel) rather than masked
-        # assignment: the latter allocates a full ``ones_like`` tensor and
-        # then writes to it from a CPU/GPU sync, which is unnecessary work
-        # and breaks some autograd paths.
-        residuals = target - y_pred
-        abs_residuals = torch.abs(residuals)
-        within = abs_residuals <= self.c
-        squared_scaled = (residuals / self.c) ** 2
-        inlier = self.c_squared_over_6 * (1.0 - (1.0 - squared_scaled) ** 3)
-        loss = torch.where(within, inlier, torch.full_like(residuals, self.c_squared_over_6))
-
-        return self._reduce(loss, mask, weights)
+    def elementwise(self, y_pred: Tensor, target: Tensor) -> Tensor:
+        u = ((y_pred - target) / self.c).square().clamp_max(1.0)
+        return self.c**2 / 6.0 * u * (3.0 - u * (3.0 - u))  # 1 - (1 - u)^3 without cancellation
 
 
-@register_regression_loss("cauchy")
-class CauchyLoss(RegressionLoss):
-    """
-    Cauchy loss for robust regression.
+def _unreduced(base_loss: BaseLoss | None) -> BaseLoss:
+    """A copy of the loss that shares its parameters and returns one value per entry."""
+    loss = copy.copy(base_loss or WeightedMSELoss())
+    loss.reduction = "none"
+    return loss
 
-    This loss uses the negative log of the Cauchy distribution density.
-    It is very robust to outliers but non-convex.
 
-    L(y, f(x)) = log(1 + (r/c)^2)
+def _row_losses(
+    loss: BaseLoss,
+    y_pred: Tensor,
+    target: Tensor,
+    mask: Tensor | None,
+    weights: Tensor | None,
+) -> tuple[Tensor, Tensor]:
+    """The loss of each row, averaged over its observed targets, and the weight of the row: 0 if
+    it has none. A joint loss gives one value for the observed targets of a row."""
+    rows = loss(y_pred, target, mask=mask)
+    if rows.dim() > 1:
+        count = effective_weights(rows, mask).flatten(1).sum(-1)
+        rows = rows.flatten(1).sum(-1) / count.clamp_min(1.0)
+    return rows, effective_weights(rows, *by_row(rows, mask, weights))
 
-    where r = y - f(x) and c is the scale parameter.
+
+class CVaRLoss(BaseLoss):
+    r"""Conditional value at risk: the mean loss of the worst fraction of the rows.
+
+    With row losses :math:`\ell_i` of weight :math:`w_i`,
+
+    .. math::
+
+        \operatorname{CVaR}_\alpha
+            = \min_{t} \; t + \frac{1}{\alpha \sum_i w_i} \sum_i w_i\,(\ell_i - t)_+ ,
+
+    which averages the largest losses until they hold a share :math:`\alpha` of the weight.
+    It trains for the hard rows instead of the average one; :math:`\alpha = 1` is the plain
+    mean.
 
     Args:
-        c: Scale parameter
-        reduction: 'none' | 'mean' | 'sum'
+        alpha: Fraction :math:`\alpha \in (0, 1]` of the rows to average.
+        base_loss: Any loss of this package or callable of it; its value per row (averaged
+            over the targets of a row) is ranked. Default: :class:`WeightedMSELoss`.
+        reduction: ``"mean"`` for the CVaR, ``"sum"`` for the weighted sum of the worst
+            losses, ``"none"`` for the loss of each row.
 
     Example:
-        >>> loss_fn = CauchyLoss(c=1.0)
-        >>> y_pred = torch.tensor([0.0, 1.0, 10.0])
-        >>> target = torch.tensor([0.0, 0.0, 0.0])
-        >>> loss_fn(y_pred, target)
-        tensor(1.7009)  # Large outliers have limited impact
+        >>> import torch
+        >>> from torchregress.losses import CVaRLoss, WeightedL1Loss
+        >>> r = torch.arange(10.0)
+        >>> CVaRLoss(0.2, WeightedL1Loss())(r, torch.zeros(10))  # the mean of 8 and 9
+        tensor(8.5000)
+
+    Reference:
+        Rockafellar & Uryasev (2000), "Optimization of conditional value-at-risk",
+        Journal of Risk 2, 21-41.
     """
 
     def __init__(
-        self,
-        c: Optional[float] = None,
-        scale: Optional[float] = None,
-        reduction: str = "mean",
+        self, alpha: float = 0.1, base_loss: BaseLoss | None = None, reduction: str = "mean"
     ) -> None:
-        super().__init__(reduction=reduction)
-        if c is not None and scale is not None:
-            raise ValueError("Provide either c or scale for CauchyLoss, not both.")
-        if scale is not None:
-            c = scale
-        if c is None:
-            c = 1.0
-        self.c = validate_positive(c, "c")
+        super().__init__(reduction)
+        if not 0.0 < alpha <= 1.0:
+            raise ValueError(f"alpha must be in (0, 1], got {alpha}")
+        self.alpha = float(alpha)
+        self.base_loss = _unreduced(base_loss)
 
     def forward(
         self,
-        y_pred: torch.Tensor,
-        target: torch.Tensor,
-        mask: Optional[torch.Tensor] = None,
-        weights: Optional[torch.Tensor] = None,
-        **kwargs: Any,
-    ) -> torch.Tensor:
-        """
-        Calculate Cauchy loss.
+        y_pred: Tensor,
+        target: Tensor,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
+    ) -> Tensor:
+        rows, w = _row_losses(self.base_loss, y_pred, target, mask, weights)
+        if self.reduction == "none":
+            return rows * w
+        order = rows.detach().argsort(descending=True)
+        rows, w = rows[order], w[order]
+        budget = self.alpha * w.sum()
+        taken = torch.minimum(w, (budget - (w.cumsum(0) - w)).clamp_min(0.0))
+        total = (taken * rows).sum()
+        if self.reduction == "sum":
+            return total
+        return total / budget.clamp_min(torch.finfo(budget.dtype).tiny)  # 0 if no row has weight
 
-        Args:
-            y_pred: Predicted values [batch_size, ...]
-            target: Target values [batch_size, ...]
-            mask: Optional boolean mask [batch_size, ...]
-            weights: Optional weights [batch_size, ...]
-
-        Returns:
-            Cauchy loss
-        """
-        self._validate_inputs(y_pred, target, mask)
-
-        # Calculate residuals
-        residuals = target - y_pred
-
-        # Calculate Cauchy loss
-        scaled_residuals = residuals / self.c
-        loss = torch.log(1.0 + scaled_residuals**2)
-
-        # Apply reduction with mask and weights
-        return self._reduce(loss, mask, weights)
+    def extra_repr(self) -> str:
+        return f"alpha={self.alpha}, {super().extra_repr()}"
 
 
-@register_regression_loss("cvar")
-class CVaRLoss(RegressionLoss):
-    """
-    Conditional Value at Risk (CVaR) loss for tail-focused regression.
+class GroupDROLoss(BaseLoss):
+    r"""Group distributionally robust loss: train for the worst group instead of the average row.
 
-    CVaR focuses on the worst-performing samples by averaging the top
-    alpha fraction of per-sample losses. It can be combined with robust
-    base losses (e.g., Huber) to stabilize training under noisy labels.
+    With the mean loss :math:`L_g` of the rows of group :math:`g` in the batch,
+
+    .. math::
+
+        \mathcal{L} = \sum_g q_g L_g, \qquad
+        q_g \leftarrow \frac{q_g\, e^{\eta L_g}}{\sum_h q_h\, e^{\eta L_h}} .
+
+    The group weights :math:`q` follow the groups that do badly, one step at every call in
+    training mode, so that the model approaches
+    :math:`\min_\theta \max_g L_g(\theta)`. A group can be a survey, a detector, or a range of
+    the target: ``group=torch.bucketize(y, inner_edges)``.
+
+    Unlike :class:`CVaRLoss`, which follows the worst single rows and so also their noise,
+    the mean over a group averages the noise out. A group with noisier targets still gets
+    more weight, since its loss cannot fall below the noise. A network that can fit every row
+    fits every group, and the weights then change nothing: use weight decay or stop early
+    (Sagawa et al.).
 
     Args:
-        alpha: Fraction of worst losses to average (0 < alpha <= 1).
-        base_loss: Base loss to apply before CVaR ("mse", "mae", "huber",
-            "log_cosh", "cauchy", "tukey").
-        delta: Huber threshold for base_loss="huber".
-        c: Scale for base_loss in {"cauchy", "tukey"}.
-        scale: Scale for base_loss="log_cosh".
-        reduction: 'none' | 'mean' | 'sum'. For 'mean'/'sum', applies CVaR.
+        n_groups: Number of groups.
+        step_size: Step :math:`\eta` of the group weights, in units of one over the loss.
+        base_loss: Any loss of this package; its value per row, averaged over the targets of
+            the row, is what a group averages. Default: :class:`WeightedMSELoss`.
+        reduction: ``"mean"`` for :math:`\mathcal L`, ``"sum"`` for :math:`\mathcal L` times
+            the total weight of the batch, ``"none"`` for the loss of each row.
 
-    References
-    ----------
-    .. [1] Rockafellar, R. T., & Uryasev, S. (2000). Optimization of Conditional Value-at-Risk.
-       In *Journal of Risk*, 2(3), 21-41.
-       https://doi.org/10.21314/JOR.2000.038
+    Shapes:
+        ``group`` is ``[N]``, integers from 0 to ``n_groups - 1``. A group that is not in the
+        batch adds nothing to the loss and keeps its weight up to the normalisation, so draw
+        batches in which every group is common.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.losses import GroupDROLoss
+        >>> loss_fn = GroupDROLoss(n_groups=2, step_size=0.5)
+        >>> y_pred, y = torch.zeros(4), torch.tensor([0.0, 1.0, 2.0, 2.0])
+        >>> loss_fn(y_pred, y, group=torch.tensor([0, 0, 1, 1]))
+        tensor(3.4818)
+        >>> loss_fn.group_weights  # the second group does worse
+        tensor([0.1480, 0.8520])
+
+    Reference:
+        Sagawa et al. (2020), "Distributionally Robust Neural Networks for Group Shifts: On
+        the Importance of Regularization for Worst-Case Generalization", ICLR,
+        arXiv:1911.08731.
     """
+
+    log_q: Tensor
 
     def __init__(
         self,
-        alpha: float = 0.1,
-        base_loss: str = "mse",
-        delta: float = 1.0,
-        c: float = 1.0,
-        scale: float = 1.0,
+        n_groups: int,
+        step_size: float = 0.01,
+        base_loss: BaseLoss | None = None,
         reduction: str = "mean",
     ) -> None:
-        super().__init__(reduction=reduction)
-        self.alpha = validate_range(alpha, 0.0, 1.0, "alpha")
-        if self.alpha <= 0:
-            raise ValueError("alpha must be in (0, 1].")
-        self.base_loss = base_loss.lower()
-        # ``float(...)``: validate_positive passes tensors through, but these
-        # constants feed scalar-only helpers (huber/log_cosh/tukey).
-        self.delta = float(validate_positive(delta, "delta"))
-        self.c = float(validate_positive(c, "c"))
-        self.scale = float(validate_positive(scale, "scale"))
+        super().__init__(reduction)
+        if n_groups < 1:
+            raise ValueError(f"n_groups must be at least 1, got {n_groups}")
+        self.step_size = float(validate_positive(step_size, "step_size"))
+        self.base_loss = _unreduced(base_loss)
+        self.register_buffer("log_q", torch.full((n_groups,), -math.log(n_groups)))
 
-        supported = {"mse", "mae", "huber", "log_cosh", "cauchy", "tukey"}
-        if self.base_loss not in supported:
-            raise ValueError(f"base_loss must be one of {sorted(supported)}, got {self.base_loss}")
-
-    def _compute_elementwise_loss(
-        self, residuals: torch.Tensor, abs_residuals: torch.Tensor
-    ) -> torch.Tensor:
-        if self.base_loss == "mse":
-            return residuals**2
-        if self.base_loss == "mae":
-            return abs_residuals
-        if self.base_loss == "huber":
-            # A11: shared robust helpers (were local copies)
-            return huber_elementwise(residuals, self.delta)
-        if self.base_loss == "log_cosh":
-            return log_cosh(residuals, self.scale)
-        if self.base_loss == "cauchy":
-            scaled = residuals / self.c
-            return torch.log1p(scaled**2)
-
-        return tukey_biweight(residuals, self.c)
+    @property
+    def group_weights(self) -> Tensor:
+        """The weights :math:`q` of the groups, which sum to one."""
+        return self.log_q.exp()
 
     def forward(
         self,
-        y_pred: torch.Tensor,
-        target: torch.Tensor,
-        mask: Optional[torch.Tensor] = None,
-        weights: Optional[torch.Tensor] = None,
-        **kwargs: Any,
-    ) -> torch.Tensor:
-        """
-        Calculate CVaR loss.
-        """
-        self._validate_inputs(y_pred, target, mask)
-
-        residuals = target - y_pred
-        abs_residuals = torch.abs(residuals)
-        elem_loss = self._compute_elementwise_loss(residuals, abs_residuals)
-
-        # Average over the non-batch dims. For 1-D [B] inputs there are none
-        # (and ``dims=()`` would make torch reduce over ALL dims), so each
-        # element already is its sample's loss.
-        dims = tuple(range(1, elem_loss.dim()))
-        if mask is not None:
-            if mask.dtype != torch.bool:
-                mask = mask > 0
-            masked = torch.where(mask, elem_loss, torch.zeros_like(elem_loss))
-            if dims:
-                valid = mask.to(elem_loss.dtype).sum(dim=dims).clamp(min=1)
-                per_sample = masked.sum(dim=dims) / valid
-            else:
-                per_sample = masked
-        else:
-            per_sample = elem_loss.mean(dim=dims) if dims else elem_loss
-
-        if weights is not None:
-            weights = validate_weights(weights, per_sample.shape[0])
-            weights = cast(torch.Tensor, weights)
-            per_sample = per_sample * weights
-
-        if self.reduction == "none":
-            return per_sample
-
-        # CVaR selects the worst α fraction of *samples*; per_sample must
-        # already be 1‑D (one scalar loss per batch element).  Use the
-        # explicit batch dimension rather than .numel() so that a future
-        # refactoring that accidentally preserves multi-dimensional shape
-        # is caught by the guard below instead of silently producing
-        # wrong top‑k indices.
-        if per_sample.dim() != 1:
-            raise RuntimeError(
-                "Internal error: CVaRLoss per-sample loss tensor has shape "
-                f"{tuple(per_sample.shape)}; expected 1‑D [batch_size]. "
-                "This indicates a bug in the per-sample aggregation above."
+        y_pred: Tensor,
+        target: Tensor,
+        mask: Tensor | None = None,
+        weights: Tensor | None = None,
+        *,
+        group: Tensor,
+    ) -> Tensor:
+        rows, w = _row_losses(self.base_loss, y_pred, target, mask, weights)
+        if group.shape != rows.shape or group.is_floating_point():
+            raise ValueError(
+                f"group must hold one integer per row, shape {tuple(rows.shape)}, got "
+                f"{group.dtype} of shape {tuple(group.shape)}"
             )
-        batch_size = per_sample.shape[0]
-        k = max(1, int(math.ceil(self.alpha * batch_size)))
-        topk = torch.topk(per_sample, k=k, largest=True).values
-        if self.reduction == "sum":
-            return torch.sum(topk)
-        return torch.mean(topk)
+        if self.reduction == "none":
+            return rows * w
+        group = torch.where(w > 0, group.to(rows.device), 0)  # a masked row may hold any group
+        mass = rows.new_zeros(len(self.log_q)).index_add(0, group, w)
+        total = rows.new_zeros(len(self.log_q)).index_add(0, group, w * rows)
+        mean = total / torch.where(mass > 0, mass, 1.0)
+        if self.training:
+            log_q = self.log_q + self.step_size * mean.detach().to(self.log_q)
+            self.log_q.copy_(log_q - log_q.logsumexp(0))
+        objective = (self.group_weights.to(mean) * mean).sum()
+        return objective * w.sum() if self.reduction == "sum" else objective
+
+    def extra_repr(self) -> str:
+        return f"n_groups={len(self.log_q)}, step_size={self.step_size}, {super().extra_repr()}"

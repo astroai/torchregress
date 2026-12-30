@@ -1,82 +1,52 @@
-# Conformal API
-
-Conformal predictors live in `torchregress.conformal`; the training wrapper
-`ConformalLoss` stays in [`torchregress.losses`](losses.md). This page
-lists every conformal loss, calibrator, and predictor, plus the test-time
-adapters in `torchregress.test_time.ot_conformal`. For background and the
-unified coverage theorem, see [Conformal prediction](../methods/conformal/index.md).
-
+---
+icon: lucide/brackets
 ---
 
-## Method matrix
+# Conformal prediction {#torchregress.conformal}
 
-| Symbol | Strategy | When to use |
-|:-------|:---------|:------------|
-| `SplitConformal` | Residual-based | Baseline; homoscedastic noise; fast |
-| `CQR` | Conformalized Quantile Regression | Heteroscedastic, skewed noise; adaptive width |
-| `UACQR` | Width-normalized CQR | Same as CQR; penalized by width |
-| `DensityConformal` | Density-weighted residuals | Imbalanced or long-tail data |
-| `MonteCarloConformal` | MC-sample normalized | Bayesian models, ensembles |
-| `LocalConformal` | Local feature-space coverage | Coverage guaranteed in feature subgroups |
-| `LocalConformalMAD` | Local + MAD scaling | Robust to outliers in calibration scores |
-| `CTI` | Density level-set | Multimodal, complex distributions |
-| `DistributionalConformal` | Distributional coverage | When full predictive CDF is available |
-| `LevelSetConformalPredictor` | Level-set predictor | Construct smallest intervals from CDF |
-| `MultiTargetConformal` | Multi-target coverage | Joint coverage on `[B, D]` targets |
-| `MultivariateScoreConformal` | Scalar multivariate score (Mahalanobis or Gaussian NLL) | Joint ellipsoidal region for `[B, D]` targets from a predictive `(mu, Sigma)`; weighted under shift Raw-tensor counterpart of `joint.JointConformal` + `MahalanobisScore` (same threshold rule; see [joint regression](../guide/joint-regression.md#2-i-have-x-call-y)). |
-| `PrevalenceAdjustedCP` | Group-prevalence-adjusted | Subgroup prior shift |
-| `R2CConformal` | Regression-as-classification | Multimodal / binned targets |
-| `SLSConformal` | Super-level set conformal | Density-based / SLS regression |
-| `CVPlus` | Out-of-fold residuals | Cross-validation ensembles. Leave-one-out (`K = n`) is the jackknife+ case. |
-| `EnsembleBatchCP` | Out-of-bag residuals | Bootstrap-based ensemble predictors (EnbPI) |
-| `ConformalLoss(method=…)` | Unified CQR/UACQR/split training wrapper | One-call training of supported methods |
+::: torchregress.conformal
+    options:
+      show_root_heading: false
+      show_root_toc_entry: false
+      members: false
 
----
+| Name | What it is |
+|:--|:--|
+| [`CQR`][torchregress.conformal.CQR] | Conformalized quantile regression: the interval of the model, widened or narrowed. |
+| [`CTI`][torchregress.conformal.CTI] | Conformal thresholded intervals: density level sets, the smallest prediction sets. |
+| [`CVPlus`][torchregress.conformal.CVPlus] | CV+ and jackknife+: conformal intervals from the models of a cross-validation. |
+| [`DistributionalConformal`][torchregress.conformal.DistributionalConformal] | Distributional conformal prediction: the central interval at a calibrated level. |
+| [`SplitConformal`][torchregress.conformal.SplitConformal] | Split conformal prediction: intervals around point predictions, or around a mean. |
+| [`finite_sample_quantile`][torchregress.conformal.finite_sample_quantile] | The threshold of split conformal prediction, for a score of your own. |
 
-## Calibrators (post-hoc)
+::: torchregress.conformal.CQR
+    options:
+      heading_level: 2
+      show_bases: false
+      inherited_members: [__call__, fit, update]
 
-| Symbol | Description |
-|:-------|:------------|
-| `ConformalPredictor` | Base post-hoc calibrator: `calibrate(y_pred, target)` then `predict_interval(y_pred)`. |
-| `MultiTargetConformal` | Multi-target version. Returns per-target coverage. |
+::: torchregress.conformal.CTI
+    options:
+      heading_level: 2
+      show_bases: false
+      inherited_members: [__call__, fit, update]
 
----
+::: torchregress.conformal.CVPlus
+    options:
+      heading_level: 2
 
-## Test-time shift-aware conformal
+::: torchregress.conformal.DistributionalConformal
+    options:
+      heading_level: 2
+      show_bases: false
+      inherited_members: [__call__, fit, update]
 
-In `torchregress.test_time.ot_conformal`:
+::: torchregress.conformal.SplitConformal
+    options:
+      heading_level: 2
+      show_bases: false
+      inherited_members: [__call__, fit, update]
 
-| Symbol | Description |
-|:-------|:------------|
-| `ScoreCDFReweighter` | Estimates sample weights `w(x) = p_target(x) / p_source(x)` via optimal transport. |
-| `OptimalTransportCoverageGap` | Computes empirical coverage gap between source and target before/after reweighting. |
-| `WeightedSplitConformalAdapter` | Weighted split conformal with per-test-point `w(x)`. Maintains coverage under covariate shift. |
-| `weighted_split_classification_predictive_batch` | Classification-style adaptation; useful for ordinal / binned heads. |
-
-**References:** Tibshirani et al., "Conformal Prediction Under Covariate Shift" (NeurIPS 2019).
-
----
-
-## Quick example
-
-```python
-from torchregress.losses import ConformalLoss
-from torchregress.conformal import CQR
-
-# CQR as a training wrapper (alpha = miscoverage; 1-alpha = target coverage)
-loss_fn = ConformalLoss(method="cqr", alpha=0.1)
-loss = loss_fn(y_pred, y_true)
-
-# Or use CQR directly as a post-hoc calibrator
-cp = CQR(alpha=0.1)
-cp.calibrate(y_pred_cal, y_cal)
-lower, upper = cp.predict_interval(y_pred_test)
-```
-
-## Next steps
-
-- [Joint Multi-Target Regression](../guide/joint-regression.md) — joint conformal regions for any joint predictive (`torchregress.joint`)
-- [Conformal overview](../methods/conformal/index.md) — unified coverage theorem, full method details
-- [Conformal predictors](../methods/conformal/predictors.md) — score formulas, parameter tables, best practices
-- [Distributional conformal](../methods/conformal/distributional.md) — CDF/density-based methods
-- [Test-time shift](../methods/test-time/ot-shift-conformal.md) — shift-aware conformal
+::: torchregress.conformal.finite_sample_quantile
+    options:
+      heading_level: 2

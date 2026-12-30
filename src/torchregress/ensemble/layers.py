@@ -1,104 +1,203 @@
-"""
-Custom neural network layers for ensemble models.
+r"""Layers that hold many networks in one: BatchEnsemble and variational weights."""
 
-This module provides specialized layer implementations that are used
-in ensemble models, such as BatchEnsemble and Packed-Ensembles layers.
-
-Reference: Laurent et al., "Packed-Ensembles for Efficient Uncertainty
-Estimation", ICLR 2023 (arXiv:2210.09184).
-"""
+from __future__ import annotations
 
 import math
-from typing import Any, Optional
+from functools import partial
+from typing import Any, cast
 
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
+from torch import Tensor, nn
+from torch.distributions import Normal, kl_divergence
+
+__all__ = ["BatchEnsembleLinear", "VariationalLinear"]
 
 
 class BatchEnsembleLinear(nn.Module):
-    """
-    BatchEnsemble linear layer implementation.
+    r"""One linear layer for ``n_members`` networks, which share its weight matrix.
 
-    This implements the BatchEnsemble technique from:
-    "BatchEnsemble: An Alternative Approach to Efficient Ensemble and Lifelong Learning"
+    Member :math:`m` scales the inputs and the outputs by vectors of its own (Wen et al.
+    2020), so that sixteen members cost little more memory than one network:
 
-    Instead of maintaining M copies of a model, BatchEnsemble uses rank-1 perturbations
-    to create M virtual models that share parameters.
+    .. math::
+        y_m = \bigl(W (x \circ r_m)\bigr) \circ s_m + b_m
+
+    An input ``[N, in_features]`` goes to every member, an input ``[N, M, in_features]`` holds
+    one row per member; the output is ``[N, M, out_features]``. Fit every member to the
+    targets, and predict with their mixture.
 
     Args:
-        in_features: Size of input features
-        out_features: Size of output features
-        ensemble_size: Number of ensemble members
-        bias: Whether to use bias
-        device: Device to use
-        dtype: Data type
+        in_features: Size of the inputs.
+        out_features: Size of the outputs.
+        n_members: Number of members :math:`M`.
+        bias: Learn an offset :math:`b_m` per member.
+        device: Device of the parameters.
+        dtype: Data type of the parameters.
+
+    Example:
+        >>> import torch
+        >>> from torch import nn
+        >>> from torchregress.distributions import mixture
+        >>> from torchregress.ensemble import BatchEnsembleLinear
+        >>> from torchregress.losses import GaussianNLLLoss
+        >>> net = nn.Sequential(BatchEnsembleLinear(3, 32), nn.ReLU(), BatchEnsembleLinear(32, 2))
+        >>> loss_fn = GaussianNLLLoss()
+        >>> x, y = torch.randn(8, 3), torch.randn(8, 1)
+        >>> out = net(x)  # [rows, members, mean and spread]
+        >>> loss = loss_fn(out, y.unsqueeze(1).expand(-1, 16, -1))  # every member fits y
+        >>> mixture(loss_fn.distribution(out), dim=1).batch_shape
+        torch.Size([8, 1])
+
+    References:
+        Wen, Tran & Ba (2020). BatchEnsemble: An Alternative Approach to Efficient Ensemble
+        and Lifelong Learning. *ICLR*. https://arxiv.org/abs/2002.06715
     """
 
     def __init__(
         self,
         in_features: int,
         out_features: int,
-        ensemble_size: int = 4,
+        n_members: int = 16,
         bias: bool = True,
-        device: Optional[torch.device | str] = None,
-        dtype: Optional[torch.dtype] = None,
+        device: Any = None,
+        dtype: torch.dtype | None = None,
     ) -> None:
-        factory_kwargs: dict[str, Any] = {"device": device, "dtype": dtype}
         super().__init__()
+        kw: dict[str, Any] = {"device": device, "dtype": dtype}
         self.in_features = in_features
         self.out_features = out_features
-        self.ensemble_size = ensemble_size
-
-        # Main weight matrix - shared across ensemble
-        self.weight = nn.Parameter(torch.empty((out_features, in_features), **factory_kwargs))
-
-        # Fast weight vectors for ensemble (rank-1 perturbation)
-        self.r_vectors = nn.Parameter(torch.empty((ensemble_size, in_features), **factory_kwargs))
-        self.s_vectors = nn.Parameter(torch.empty((ensemble_size, out_features), **factory_kwargs))
-
-        if bias:
-            self.bias = nn.Parameter(torch.empty(out_features, **factory_kwargs))
-        else:
-            self.register_parameter("bias", None)
-
+        self.n_members = n_members
+        self.weight = nn.Parameter(torch.empty(out_features, in_features, **kw))
+        self.input_scale = nn.Parameter(torch.empty(n_members, in_features, **kw))
+        self.output_scale = nn.Parameter(torch.empty(n_members, out_features, **kw))
+        self.bias = nn.Parameter(torch.empty(n_members, out_features, **kw)) if bias else None
         self.reset_parameters()
 
     def reset_parameters(self) -> None:
-        """Initialize parameters using Kaiming uniform."""
+        """Weights and offsets as in ``nn.Linear``, and random signs for the scales."""
         nn.init.kaiming_uniform_(self.weight, a=math.sqrt(5))
-
-        # Initialize r and s vectors with random signs
-        nn.init.normal_(self.r_vectors, mean=1.0, std=0.1)
-        nn.init.normal_(self.s_vectors, mean=1.0, std=0.1)
-
+        with torch.no_grad():
+            for scale in (self.input_scale, self.output_scale):
+                scale.bernoulli_(0.5).mul_(2.0).sub_(1.0)
         if self.bias is not None:
-            fan_in, _ = nn.init._calculate_fan_in_and_fan_out(self.weight)
-            bound = 1 / math.sqrt(fan_in) if fan_in > 0 else 0
+            bound = 1.0 / math.sqrt(max(self.in_features, 1))
             nn.init.uniform_(self.bias, -bound, bound)
 
-    def forward(self, input: torch.Tensor) -> torch.Tensor:
-        if input.dim() == 2:
-            input = input.unsqueeze(1).expand(-1, self.ensemble_size, -1)
-        elif input.dim() != 3:
-            raise ValueError(f"Input must be 2D or 3D, got {input.dim()}D")
-        if input.shape[1] != self.ensemble_size:
+    def forward(self, x: Tensor) -> Tensor:
+        """Outputs of every member, ``[N, M, out_features]``."""
+        if x.dim() == 2:
+            x = x.unsqueeze(1)
+        elif x.dim() != 3 or x.shape[1] != self.n_members:
             raise ValueError(
-                f"Input ensemble dimension size {input.shape[1]} doesn't match "
-                f"expected ensemble size {self.ensemble_size}"
+                f"expected inputs [N, {self.in_features}] or "
+                f"[N, {self.n_members}, {self.in_features}], got {list(x.shape)}"
             )
-        batch_size = input.shape[0]
-        r_input = input * self.r_vectors.unsqueeze(0)
-        r_input = r_input.reshape(-1, self.in_features)
-        output = F.linear(r_input, self.weight, None)
-        output = output.view(batch_size, self.ensemble_size, self.out_features)
-        output = output * self.s_vectors.unsqueeze(0)
-        if self.bias is not None:
-            output = output + self.bias
-        return output
+        out = F.linear(x * self.input_scale, self.weight) * self.output_scale
+        return out if self.bias is None else out + self.bias
 
     def extra_repr(self) -> str:
-        """String representation of the module."""
-        return "in_features={}, out_features={}, ensemble_size={}, bias={}".format(
-            self.in_features, self.out_features, self.ensemble_size, self.bias is not None
+        return (
+            f"in_features={self.in_features}, out_features={self.out_features}, "
+            f"n_members={self.n_members}, bias={self.bias is not None}"
+        )
+
+
+class VariationalLinear(nn.Module):
+    r"""Linear layer with a Gaussian posterior over each weight (Bayes by backprop).
+
+    The weights have the posterior :math:`q(w) = \mathcal N(\mu, \sigma^2)`, learned with the
+    network, and the prior :math:`p(w) = \mathcal N(0, \sigma_p^2)`. Every call draws new
+    weights: it samples the outputs, whose law given ``x`` is Gaussian (the local
+    reparameterization trick), which gives less noisy gradients than sampling the weights.
+    Train on the evidence lower bound, for ``n`` training rows:
+
+    .. math::
+        \mathcal L = \frac{1}{|B|} \sum_{i \in B} -\log p(y_i \mid x_i, w)
+        + \frac1n \sum_{\text{layers}} \mathrm{KL}(q \,\|\, p)
+
+    and predict with :func:`~torchregress.ensemble.posterior_predictive`.
+
+    Args:
+        in_features: Size of the inputs.
+        out_features: Size of the outputs.
+        bias: Learn an offset, with a posterior of its own.
+        prior_std: Standard deviation :math:`\sigma_p` of the prior.
+        device: Device of the parameters.
+        dtype: Data type of the parameters.
+
+    Example:
+        >>> import torch
+        >>> from torch import nn
+        >>> from torchregress.ensemble import VariationalLinear, posterior_predictive
+        >>> from torchregress.losses import GaussianNLLLoss
+        >>> net = nn.Sequential(VariationalLinear(3, 32), nn.ReLU(), VariationalLinear(32, 2))
+        >>> loss_fn = GaussianNLLLoss()
+        >>> x, y = torch.randn(8, 3), torch.randn(8, 1)
+        >>> kl = sum(m.kl_divergence() for m in net.modules() if isinstance(m, VariationalLinear))
+        >>> loss = loss_fn(net(x), y) + kl / len(x)
+        >>> posterior_predictive(net, x, loss_fn.distribution, n_samples=20).mean.shape
+        torch.Size([8, 1])
+
+    References:
+        Blundell, Cornebise, Kavukcuoglu & Wierstra (2015). Weight Uncertainty in Neural
+        Networks. *ICML*. https://arxiv.org/abs/1505.05424
+
+        Kingma, Salimans & Welling (2015). Variational Dropout and the Local
+        Reparameterization Trick. *NeurIPS*. https://arxiv.org/abs/1506.02557
+    """
+
+    def __init__(
+        self,
+        in_features: int,
+        out_features: int,
+        bias: bool = True,
+        *,
+        prior_std: float = 1.0,
+        device: Any = None,
+        dtype: torch.dtype | None = None,
+    ) -> None:
+        super().__init__()
+        if not prior_std > 0:
+            raise ValueError(f"prior_std must be positive, got {prior_std}")
+        kw: dict[str, Any] = {"device": device, "dtype": dtype}
+        self.in_features = in_features
+        self.out_features = out_features
+        self.prior_std = float(prior_std)
+        self.weight_mu = nn.Parameter(torch.empty(out_features, in_features, **kw))
+        self.weight_log_sigma = nn.Parameter(torch.empty(out_features, in_features, **kw))
+        self.bias_mu = nn.Parameter(torch.empty(out_features, **kw)) if bias else None
+        self.bias_log_sigma = nn.Parameter(torch.empty(out_features, **kw)) if bias else None
+        self.reset_parameters()
+
+    def reset_parameters(self) -> None:
+        """Glorot means, zero offsets, and posterior standard deviations of 0.05."""
+        nn.init.xavier_normal_(self.weight_mu)
+        nn.init.constant_(self.weight_log_sigma, -3.0)
+        if self.bias_mu is not None and self.bias_log_sigma is not None:
+            nn.init.zeros_(self.bias_mu)
+            nn.init.constant_(self.bias_log_sigma, -3.0)
+
+    def forward(self, x: Tensor) -> Tensor:
+        """Outputs under one draw of the weights per row, ``[..., out_features]``."""
+        mean = F.linear(x, self.weight_mu, self.bias_mu)
+        bias = None if self.bias_log_sigma is None else (2.0 * self.bias_log_sigma).exp()
+        variance = F.linear(x.square(), (2.0 * self.weight_log_sigma).exp(), bias)
+        std = variance.clamp_min(torch.finfo(variance.dtype).tiny).sqrt()
+        return mean + std * torch.randn_like(mean)
+
+    def kl_divergence(self) -> Tensor:
+        r""":math:`\mathrm{KL}(q \,\|\, p)`, summed over the weights of the layer."""
+        law = partial(Normal, validate_args=False)
+        prior = law(self.weight_mu.new_zeros(()), self.prior_std)
+        total = kl_divergence(law(self.weight_mu, self.weight_log_sigma.exp()), prior).sum()
+        if self.bias_mu is not None and self.bias_log_sigma is not None:
+            posterior = law(self.bias_mu, self.bias_log_sigma.exp())
+            total = total + kl_divergence(posterior, prior).sum()
+        return cast(Tensor, total)
+
+    def extra_repr(self) -> str:
+        return (
+            f"in_features={self.in_features}, out_features={self.out_features}, "
+            f"bias={self.bias_mu is not None}, prior_std={self.prior_std}"
         )

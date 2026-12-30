@@ -1,4 +1,4 @@
-"""Batched IRLS for many independent small regression problems."""
+"""Robust fits of many independent small problems at once."""
 
 from __future__ import annotations
 
@@ -9,28 +9,35 @@ from enum import IntEnum
 from types import MappingProxyType
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
+from torch.distributions import Distribution
 
+from ..distributions.operators import _covariance
 from ..losses.student_t import effective_precision, student_t_nll
-from .irls_fit import (
-    RobustWeightName,
-    WeightFunction,
-    _robust_objective,
-    _student_t_nu,
-    robust_weights,
-)
+from ..utils.numerics import as_float, full_precision, read, row_blocks
+from .irls import RobustWeightName, WeightFunction, _parameters, _robust_rho, robust_weights
+from .normal_equations import solve_normal_equations
+
+__all__ = [
+    "BatchedIRLSFitConfig",
+    "BatchedIRLSFitResult",
+    "BatchedIRLSProblem",
+    "BatchedIRLSStep",
+    "IRLSRowStatus",
+    "batched_iteratively_reweighted_fit",
+]
 
 _RUNNING = -1
 
 
 class IRLSRowStatus(IntEnum):
-    """Per-row outcome of :func:`batched_iteratively_reweighted_fit` (``int8`` codes).
+    """Outcome of a row in :func:`batched_iteratively_reweighted_fit` (``int8`` codes).
 
-    Correspondence with :data:`IRLSTermination` of :func:`iteratively_reweighted_fit`:
-    ``CONVERGED`` is ``"converged"``, ``MAX_ITERATIONS`` is ``"max_iterations"``,
-    ``EMPTY`` is ``"empty"``, ``FAILED`` covers ``"breakdown"`` (a singular or
-    failed solve) and ``"non_finite"``; ``STALLED`` (no damped step accepted) has
-    no single-problem counterpart.
+    Example:
+        >>> from torchregress.algorithms import IRLSRowStatus
+        >>> IRLSRowStatus(0).name
+        'CONVERGED'
     """
 
     CONVERGED = 0
@@ -38,38 +45,38 @@ class IRLSRowStatus(IntEnum):
     MAX_ITERATIONS = 1
     """``max_iter`` reached before convergence."""
     STALLED = 2
-    """No decrease of the weighted objective at any damping: no progress possible."""
+    """No damping lowered the weighted objective."""
     FAILED = 3
     """Non-finite data, step, weights or objective, a singular solve, or too few
-    observations. Row outputs are ``NaN``."""
+    observations. The outputs of the row are ``NaN``."""
     EMPTY = 4
-    """No observation with positive precision. Row outputs are ``NaN``."""
+    """No observation with positive precision. The outputs of the row are ``NaN``."""
 
 
 @dataclass(frozen=True)
 class BatchedIRLSStep:
-    """What a caller's weighted solve returns for the rows it was given.
+    """What ``BatchedIRLSProblem.solve`` returns for the ``b`` rows that it was given.
 
     Attributes:
-        theta: ``[b, n]`` parameters after the full (undamped) step at the
-            supplied weights.
-        standard_errors: ``[b, n]`` parameter standard errors at those weights
-            (e.g. from the weighted normal matrix); the convergence test divides
-            the step by them. ``inf`` marks a parameter with no information.
-            These are the conditional errors of the weighted least-squares solve,
-            not asymptotic ``t_ν`` errors (see :class:`BatchedIRLSFitResult`).
-        failed: optional ``[b]`` boolean mask of rows the solver could not solve
-            (e.g. a singular normal matrix); they are marked ``FAILED``.
-        predicted_objective: optional ``[b]`` value of the solver's local model
-            (e.g. Gauss--Newton) of the weighted objective ``q`` at ``theta``. With
-            a damped solve it lets a row whose step no damping accepts be declared
-            converged when the predicted decrease is non-negative (up to
-            round-off) and the decrease still reachable is below the float
-            resolution of ``q``.
-        ridge_used: optional ``[b]`` boolean mask of rows whose solve was
-            regularised (e.g. :attr:`NormalEquationsSolution.ridge_used`: a
-            rank-deficient normal matrix). Accumulated per row into
-            :attr:`BatchedIRLSFitResult.ridge_used` so callers can fail closed.
+        theta: ``[b, n]`` parameters after the full (undamped) step.
+        standard_errors: ``[b, n]`` errors of the weighted least-squares solve; the convergence
+            test divides the step by them. ``inf`` marks a parameter without information.
+        failed: Optional ``[b]`` mask of the rows that could not be solved.
+        predicted_objective: Optional ``[b]`` value at ``theta`` that the local (Gauss-Newton)
+            model predicts for the weighted objective. It lets a row at the float resolution of
+            its objective count as converged instead of stalled.
+        ridge_used: Optional ``[b]`` mask of the rows whose solve was regularised, reported in
+            the result.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.algorithms import BatchedIRLSStep, solve_normal_equations
+        >>> def solve(theta, w, target, rows):  # a constant per row
+        ...     sol = solve_normal_equations(w.sum(1)[:, None, None], (w * target).sum(1, True))
+        ...     return BatchedIRLSStep(sol.solution, sol.standard_errors)
+        ...
+        >>> solve(None, torch.ones(3, 4), torch.ones(3, 4), None).theta.shape
+        torch.Size([3, 1])
     """
 
     theta: Tensor
@@ -81,45 +88,40 @@ class BatchedIRLSStep:
 
 @dataclass(frozen=True)
 class BatchedIRLSProblem:
-    """Caller-owned model and weighted solve of a batch of independent rows.
+    """Model and weighted solve of a batch of independent rows.
 
-    Every callback receives ``rows``: ``None`` when it is called on the whole
-    batch in order, otherwise the ``int64`` global indices of the rows it gets
-    (finished rows are dropped from later iterations). Tensors passed in hold
-    only those rows; ``weights`` and ``target`` are the controller's working
-    buffers, valid for the duration of the call only (they are compacted and
-    overwritten in place later): do not keep or modify them. Any object with
-    these attributes is accepted in place of this dataclass.
+    :meth:`gauss_newton` builds one from any differentiable model. Write your own ``solve`` for
+    linear models, bounds, or a Jacobian that you know in closed form.
 
-    Contract on ``rows``: every callback of one iteration (``solve``, the
-    weight refresh's ``predict`` and ``penalty``) receives the identical object,
-    and the object is reused across iterations until rows finish; the callbacks
-    of one decrease test or one damping attempt (on a subset of the rows) also
-    share one object. Per-row gathers of the caller's operator (basis, design,
-    calibration polynomials) can thus be cached on ``rows is last_rows``.
+    Every function receives ``rows``: ``None`` for the whole batch in order, else the ``int64``
+    indices of the rows that it gets, since finished rows drop out. ``weights`` and ``target``
+    are working buffers: do not keep or change them. All calls of one iteration share the same
+    ``rows`` object, until rows finish, so what you gather per row can be cached on
+    ``rows is last_rows``. Any object with these attributes will do.
 
     Attributes:
         predict: ``predict(theta, rows) -> model`` ``[b, N]``.
-        solve: ``solve(theta, weights, target, rows) -> BatchedIRLSStep``. The full
-            step of ``min_θ Σ_i w_i (y_i − m_i(θ))² + 2·penalty(θ)`` at the given
-            weights ``[b, N]`` (zero on masked or zero-precision entries, where
-            ``target`` is zero too). Bounds, priors and linearisations live here
-            (see :func:`solve_normal_equations`).
-        damped_solve: optional ``damped_solve(theta, weights, target, rows,
-            damping) -> theta`` ``[b, n]``: a damped step (e.g. Levenberg--Marquardt
-            ``N + λ diag N``) for the per-row ``damping`` ``λ`` ``[b]``. When given,
-            a full step is accepted only if it lowers the weighted objective;
-            otherwise ``λ`` grows ×10 until a damped step does, and a damped step
-            never counts towards convergence.
-        penalty: optional ``penalty(theta, rows) -> [b]`` (e.g. a Gaussian prior
-            ``½ Σ c²/σ²``) in negative-log-likelihood units, added to the reported
-            objective and, doubled, to the weighted objective. Its curvature
-            belongs in ``solve``.
-        exact_solve: ``solve`` returns the exact minimiser at the given weights
-            (linear least squares, NNLS). With weights that do not depend on the
-            residuals one solve then converges: its result is taken as it is,
-            without the decrease test of ``damped_solve`` (the start may be
-            infeasible and fit better than any feasible point).
+        solve: ``solve(theta, weights, target, rows) -> BatchedIRLSStep``: the full step for
+            ``min_θ Σ_i w_i (y_i − m_i(θ))² + 2·penalty(θ)``. Entries out of the likelihood have
+            zero weight and zero target.
+        damped_solve: Optional ``damped_solve(theta, weights, target, rows, damping) -> theta``:
+            the step with damping ``[b]``, such as ``N + λ diag N``. A full step then has to
+            lower the weighted objective; otherwise ``λ`` grows by factors of 10 until a damped
+            step does.
+        penalty: Optional ``penalty(theta, rows) -> [b]`` in units of negative log-likelihood,
+            such as the ``½ Σ θ²/σ²`` of a Gaussian prior. Its curvature belongs in ``solve``.
+        exact_solve: ``solve`` returns the exact minimiser at the given weights. With weights
+            that do not depend on the residuals, its first result is final.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.algorithms import BatchedIRLSProblem
+        >>> t = torch.linspace(0, 1, 40)
+        >>> decay = BatchedIRLSProblem.gauss_newton(
+        ...     lambda theta, rows: theta[:, :1] * torch.exp(-theta[:, 1:] * t)
+        ... )
+        >>> decay.predict(torch.ones(3, 2), None).shape
+        torch.Size([3, 40])
     """
 
     predict: Callable[[Tensor, Tensor | None], Tensor]
@@ -128,30 +130,160 @@ class BatchedIRLSProblem:
     penalty: Callable[[Tensor, Tensor | None], Tensor] | None = None
     exact_solve: bool = False
 
+    @classmethod
+    def gauss_newton(
+        cls,
+        predict: Callable[[Tensor, Tensor | None], Tensor],
+        prior: Distribution | None = None,
+    ) -> BatchedIRLSProblem:
+        r"""Problem of a differentiable model: Gauss-Newton steps with its Jacobian.
+
+        With the Jacobian :math:`J` of the model at :math:`\theta`, the residuals :math:`r`, the
+        weights :math:`W` and a prior :math:`\mathcal N(\mu, P^{-1})`, the step solves
+
+        .. math::
+
+            (J^\top W J + P)\, \delta = J^\top W r + P (\mu - \theta),
+
+        and the damped step adds :math:`\lambda` times the diagonal to the matrix on the left
+        (Levenberg-Marquardt). The Jacobian takes one forward-mode pass per parameter.
+
+        This inverts a network that maps labels to what is measured: train ``decoder(labels)``
+        on the measurements with any loss, then fit the labels of new, noisy rows. Unlike a
+        network from the measurements to the labels, the fit uses the noise of each row, and
+        is not pulled towards the mean of the training labels.
+
+        Args:
+            predict: ``predict(theta, rows)`` ``[b, N]`` from the parameters ``[b, n]``; each
+                row may depend on its own parameters only.
+            prior: Gaussian prior of the parameters, over an event ``[n]``, common to all rows
+                or one for each.
+
+        Example:
+            >>> import torch
+            >>> from torchregress.algorithms import (
+            ...     BatchedIRLSProblem,
+            ...     batched_iteratively_reweighted_fit,
+            ... )
+            >>> _ = torch.manual_seed(0)
+            >>> t = torch.linspace(0, 1, 40, dtype=torch.float64)
+            >>> def decay(theta, rows):
+            ...     return theta[:, :1] * torch.exp(-theta[:, 1:] * t)
+            ...
+            >>> truth = torch.tensor([[1.0, 2.0], [3.0, 0.5]], dtype=torch.float64)
+            >>> y = decay(truth, None) + 0.01 * torch.randn(2, 40, dtype=torch.float64)
+            >>> fit = batched_iteratively_reweighted_fit(
+            ...     BatchedIRLSProblem.gauss_newton(decay),
+            ...     torch.ones_like(truth),
+            ...     y,
+            ...     torch.full_like(y, 1e4),
+            ... )
+            >>> fit.theta.round(decimals=1)
+            tensor([[1.0000, 2.0000],
+                    [3.0000, 0.5000]], dtype=torch.float64)
+
+        Reference:
+            Osborne (1991), "Statistical Calibration: A Review", International Statistical
+            Review 59, 309-336, doi:10.2307/1403690.
+        """
+        centre, precision = None, None
+        if prior is not None:
+            covariance = _covariance(prior) if len(prior.event_shape) == 1 else None
+            if covariance is None:
+                raise TypeError(
+                    "prior must be a Gaussian over the parameters, such as "
+                    f"MultivariateNormal(mean, covariance), got {type(prior).__name__}"
+                )
+            centre, precision = prior.mean, torch.linalg.inv(covariance)
+
+        def offset(theta: Tensor, rows: Tensor | None) -> tuple[Tensor, Tensor]:
+            assert centre is not None and precision is not None
+            mu, p = centre, precision
+            if mu.dim() == 2:
+                mu, p = _take(mu, rows), _take(p, rows)
+            shift = mu.to(theta) - theta
+            return p.to(theta), shift
+
+        def penalty(theta: Tensor, rows: Tensor | None) -> Tensor:
+            p, shift = offset(theta, rows)
+            return 0.5 * (shift * (p @ shift.unsqueeze(-1)).squeeze(-1)).sum(-1)
+
+        def frozen(theta: Tensor, rows: Tensor | None) -> Tensor:
+            with torch.no_grad():
+                return predict(theta, rows)
+
+        def system(
+            theta: Tensor, weights: Tensor, target: Tensor, rows: Tensor | None
+        ) -> tuple[Tensor, Tensor, Tensor]:
+            """Normal matrix, right-hand side of the step, and the objective at ``theta``."""
+
+            def along(direction: Tensor) -> tuple[Tensor, Tensor]:
+                tangent = direction.expand_as(theta)
+                return torch.func.jvp(lambda t: predict(t, rows), (theta,), (tangent,))
+
+            with torch.no_grad():
+                model, slopes = torch.func.vmap(along)(torch.eye(theta.shape[1]).to(theta))
+            root = weights.sqrt()
+            seen = root > 0.0
+            r = root * torch.where(seen, target - model[0], 0.0)
+            jac = (root * torch.where(seen, slopes, 0.0)).movedim(0, -1)  # [b, N, n]
+            normal, rhs = jac.mT @ jac, (jac.mT @ r.unsqueeze(-1)).squeeze(-1)
+            objective = r.square().sum(-1)
+            if prior is not None:
+                p, shift = offset(theta, rows)
+                normal = normal + p
+                rhs = rhs + (p @ shift.unsqueeze(-1)).squeeze(-1)
+                objective = objective + 2.0 * penalty(theta, rows)
+            return normal, rhs, objective
+
+        def solve(
+            theta: Tensor, weights: Tensor, target: Tensor, rows: Tensor | None
+        ) -> BatchedIRLSStep:
+            normal, rhs, objective = system(theta, weights, target, rows)
+            sol = solve_normal_equations(normal, rhs)
+            step = sol.solution
+            change = (step * ((normal @ step.unsqueeze(-1)).squeeze(-1) - 2.0 * rhs)).sum(-1)
+            return BatchedIRLSStep(
+                theta=theta + step,
+                standard_errors=sol.standard_errors,
+                failed=sol.singular,
+                predicted_objective=objective + change,
+                ridge_used=sol.ridge_used,
+            )
+
+        def damped_solve(
+            theta: Tensor, weights: Tensor, target: Tensor, rows: Tensor | None, damping: Tensor
+        ) -> Tensor:
+            normal, rhs, _ = system(theta, weights, target, rows)
+            extra = damping.unsqueeze(-1) * normal.diagonal(dim1=-2, dim2=-1)
+            return theta + solve_normal_equations(normal + extra.diag_embed(), rhs).solution
+
+        return cls(frozen, solve, damped_solve, None if prior is None else penalty)
+
 
 @dataclass(frozen=True)
 class BatchedIRLSFitConfig:
     """Settings of :func:`batched_iteratively_reweighted_fit`.
 
     Attributes:
-        weight: robust family (``"student_t"`` by default; any
-            :func:`robust_weights` name or a callable of the standardized residual).
-        weight_params: family parameters (empty by default; ``"student_t"`` uses
-            ``nu=5`` unless given, and ``nu=math.inf`` is the Gaussian).
-        eta: fractional model error ``η ≥ 0`` of the variance ``1/λ + η² m̄²``
-            (:func:`effective_precision`), ``m̄`` the previous iterate's model.
-        max_iter: iteration cap per row.
-        step_tol: convergence threshold on ``max_k |Δθ_k| / se_k``, the largest
-            full-step change in standard-error units. Unlike the relative-norm
-            :attr:`IRLSFitConfig.parameter_tol`, it is scale-free per parameter.
-        min_iter: iterations required before a row may converge when the weights
-            depend on the residuals (the first solve uses the starting weights).
-        min_observations: observations with positive precision a row needs to be
-            fitted; ``None`` means one more than the number of parameters.
-        max_damping: damped solves tried per iteration before a row stalls.
-        damping_start: initial damping ``λ``; divided by 10 after every accepted
-            step (down to ``damping_min``).
-        damping_min: floor of ``λ``.
+        weight: Family of :func:`robust_weights`, or a function of the standardised residual.
+        weight_params: Its parameters; ``{"nu": math.inf}`` gives the Gaussian likelihood.
+        eta: Fractional error ``η`` of the model, added to the variance as ``η² m²`` with the
+            model ``m`` of the previous iteration (:func:`effective_precision`).
+        max_iter: Largest number of iterations.
+        step_tol: A row has converged when its full step changes no parameter by more than this
+            many standard errors.
+        min_iter: Iterations before a row may converge, when the weights depend on the residuals.
+        min_observations: Observations with positive precision that a row needs; ``None`` for
+            one more than the number of parameters.
+        max_damping: Damped solves per iteration before a row stalls.
+        damping_start: First damping ``λ``; divided by 10 after every accepted step.
+        damping_min: Smallest ``λ``.
+
+    Example:
+        >>> from torchregress.algorithms import BatchedIRLSFitConfig
+        >>> BatchedIRLSFitConfig(weight="student_t", weight_params={"nu": 3.0}).max_iter
+        50
     """
 
     weight: RobustWeightName | WeightFunction = "student_t"
@@ -183,37 +315,42 @@ class BatchedIRLSFitConfig:
 
 @dataclass(frozen=True)
 class BatchedIRLSFitResult:
-    """Per-row result of :func:`batched_iteratively_reweighted_fit`.
+    """Result of :func:`batched_iteratively_reweighted_fit`, one row per problem.
 
-    Rows that are ``FAILED`` or ``EMPTY`` carry ``NaN`` in every floating output.
+    Rows that are ``FAILED`` or ``EMPTY`` hold ``NaN`` in every floating output.
 
     Attributes:
         theta: ``[B, n]`` parameters.
-        standard_errors: ``[B, n]`` from the last weighted solve of the row: the
-            conditional errors of that weighted least-squares problem, which set
-            the convergence scale. They are *not* asymptotic ``t_ν`` errors: the
-            Student-t IRLS weights average 1 under ``t_ν`` noise, so their normal
-            matrix estimates the Gaussian information and these errors are too
-            small by about ``√((ν+3)/(ν+1))`` under ``t_ν`` noise. For asymptotic
-            errors invert ``student_t_efficiency(ν, noise) · Jᵀ diag(λ_eff) J``
-            (the normal matrix of ``effective_precision`` without the IRLS
-            weights), or use a sandwich estimate.
-        model: ``[B, N]`` model at ``theta`` (values off the likelihood are
-            returned as ``predict`` gives them and not checked).
-        weights: ``[B, N]`` IRLS weights ``λ_eff ψ(u)/u`` at ``theta`` (zero off the
-            likelihood: masked or zero-precision entries).
-        effective_precision: ``[B, N]`` ``λ_eff = 1/(1/λ + η² m²)`` at ``theta``
-            (zero off the likelihood).
-        objective: ``[B]`` exact Student-t (Gaussian at ``ν = ∞``) negative
-            log-likelihood at ``λ_eff``, constants included, plus ``penalty``; for
-            other families ``Σ ρ(u) + penalty``.
-        penalty: ``[B]`` the caller's penalty at ``theta`` (zeros without one).
-        status: ``[B]`` ``int8`` :class:`IRLSRowStatus` codes.
+        standard_errors: ``[B, n]`` errors from the curvature of the objective at ``theta``:
+            those of ``problem.solve`` with the weights ``c λ_eff``, where ``c`` is the mean of
+            ``ψ'(u)`` over the observations of the row. They hold when the precisions are right.
+        model: ``[B, N]`` model at ``theta``.
+        weights: ``[B, N]`` weights ``λ_eff ψ(u)/u``, zero for entries out of the likelihood.
+        effective_precision: ``[B, N]`` precision ``λ_eff = 1/(1/λ + η² m²)``.
+        objective: ``[B]`` Student-t negative log-likelihood, constants included, plus the
+            penalty; ``Σ ρ(u)`` plus the penalty for other families.
+        penalty: ``[B]`` penalty at ``theta``.
+        status: ``[B]`` :class:`IRLSRowStatus` codes, also as the masks ``converged``,
+            ``failed`` and ``stalled``.
         iterations: ``[B]`` weighted solves of the row.
         n_observations: ``[B]`` observations with positive precision.
-        ridge_used: ``[B]`` rows for which any ``solve`` reported
-            :attr:`BatchedIRLSStep.ridge_used` (a regularised, possibly
-            non-identified fit: its ``theta`` and errors are ridge-limited).
+        ridge_used: ``[B]`` rows for which a solve was regularised: some of their parameters
+            may not be identified.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.algorithms import (
+        ...     BatchedIRLSProblem,
+        ...     batched_iteratively_reweighted_fit,
+        ... )
+        >>> t = torch.linspace(0, 1, 40, dtype=torch.float64)
+        >>> line = BatchedIRLSProblem.gauss_newton(lambda theta, rows: theta * t)
+        >>> y = torch.tensor([[1.0], [2.0]], dtype=torch.float64) * t
+        >>> fit = batched_iteratively_reweighted_fit(
+        ...     line, torch.zeros(2, 1, dtype=torch.float64), y, torch.ones_like(y)
+        ... )
+        >>> fit.converged, fit.theta.squeeze(1)
+        (tensor([True, True]), tensor([1., 2.], dtype=torch.float64))
     """
 
     theta: Tensor
@@ -268,81 +405,99 @@ class _Family:
             weights = torch.mul(prec_eff, self.nu + 1.0, out=out).div_(z2.add_(self.nu))
         return weights.masked_fill_(unused, 0.0)
 
+    def curvature(self, residual: Tensor, prec_eff: Tensor, use: Tensor) -> Tensor:
+        """Mean of ``ψ'(u)`` over the observations of each row, at least 0.1."""
+        u, h = (residual.square() * prec_eff).sqrt(), 1e-3
+        above, below = (
+            (v * robust_weights(v, self.weight, self.params)).masked_fill_(~use, 0.0).sum(-1)
+            for v in (u + h, u - h)
+        )
+        return ((above - below) / (2.0 * h * use.sum(-1).clamp_min(1))).clamp_min(0.1)
+
     def objective(self, residual: Tensor, prec_eff: Tensor, use: Tensor) -> Tensor:
         if self.nu is not None:
             return student_t_nll(residual, prec_eff, self.nu, mask=use)
         z = (residual.square() * prec_eff).sqrt()
-        rho = _robust_objective(z, self.weight, self.params)
+        rho = _robust_rho(z, self.weight, self.params)
         return torch.where(use, rho, torch.zeros_like(rho)).sum(-1)
 
 
+@full_precision
 def batched_iteratively_reweighted_fit(
     problem: BatchedIRLSProblem,
-    initial_theta: Tensor,
-    target: Tensor,
-    precision: Tensor,
-    mask: Tensor | None = None,
+    initial_theta: ArrayLike,
+    target: ArrayLike,
+    precision: ArrayLike,
+    mask: ArrayLike | None = None,
     config: BatchedIRLSFitConfig | None = None,
     *,
-    initial_weights: Tensor | None = None,
+    initial_weights: ArrayLike | None = None,
 ) -> BatchedIRLSFitResult:
-    r"""Fit many independent rows by IRLS under a Student-t (or other robust) likelihood.
+    r"""Fit many independent rows under a Student-t or another robust likelihood.
 
-    Row ``b`` has observations ``y_{bi}`` with known precisions ``λ_{bi}``, a model
-    ``m_b(θ_b)`` and parameters ``θ_b``. With ``λ_eff = 1/(1/λ + η² m̄²)`` and
-    ``u = (y − m)√λ_eff`` each iteration solves, for every unfinished row,
+    Row :math:`b` has observations :math:`y_{bi}` with known precisions :math:`\lambda_{bi}`
+    and a model :math:`m_b(\theta_b)`. With
+    :math:`\lambda^{\mathrm{eff}} = 1 / (1/\lambda + \eta^2 m^2)` and
+    :math:`u = (y - m) \sqrt{\lambda^{\mathrm{eff}}}`, each iteration solves
 
     .. math::
 
-        \theta^{(t+1)} = \arg\min_\theta \sum_i w_i^{(t)} (y_i - m_i(\theta))^2
-        + 2\,\mathrm{penalty}(\theta),
-        \qquad w_i^{(t)} = \lambda_{\mathrm{eff},i}\,\frac{\psi(u_i^{(t)})}{u_i^{(t)}},
+        \theta \leftarrow \arg\min_\theta \sum_i w_i\, (y_i - m_i(\theta))^2
+        + 2\, \mathrm{penalty}(\theta), \qquad
+        w_i = \lambda^{\mathrm{eff}}_i\, \frac{\psi(u_i)}{u_i},
 
-    through the caller's ``problem.solve`` (and ``damped_solve``), then refreshes
-    the weights. For ``weight="student_t"`` the weights are
-    ``λ_eff (ν+1)/(ν + u²)`` and, at ``η = 0``, every accepted step lowers the
-    exact ``t_ν`` NLL (the weighted objective majorises it). For ``η > 0``, ``m̄``
-    is frozen at the previous iterate: a fixed-point iteration in ``m̄``.
+    through ``problem.solve``, and refreshes the weights. For ``weight="student_t"`` the factor
+    is :math:`(\nu + 1) / (\nu + u^2)`, and at :math:`\eta = 0` every accepted step lowers the
+    exact Student-t likelihood. Finished rows leave the batch.
 
-    **Convergence** is certified per row on the *full* (undamped) step at the
-    current weights: ``max_k |Δθ_k| / se_k < step_tol``, after at least ``min_iter``
-    iterations when the weights depend on the residuals. A damped or rejected
-    step never counts. A row whose step no damping accepts stops as ``STALLED``,
-    unless the solver's ``predicted_objective`` shows that the decrease still
-    reachable is below the float resolution of the objective (then it is
-    converged, if ``min_iter`` allows). Finished rows leave the active set, so
-    a batch costs ``Σ_b iterations_b`` row solves, and there is no per-row
-    Python loop: one host synchronisation per controller iteration (with a
-    ``damped_solve``, plus one for the decrease test and one per damping
-    attempt), excluding the caller's solve (the non-negative path of
-    :func:`solve_normal_equations` adds about one per active-set step).
-
-    **Fail closed.** Rows with non-finite target or precision on an observed
-    entry, a non-finite start, fewer than ``min_observations`` usable
-    observations, a failed or non-finite solve, or non-finite weights or
-    objective are ``FAILED``; rows without usable observations are ``EMPTY``.
-    Their outputs are ``NaN``, never zeros that look like a fit.
+    A row has converged when a full step moves no parameter by more than ``step_tol`` standard
+    errors; a damped step never counts. Rows with non-finite data or solves, or with too few
+    observations, are marked ``FAILED`` and return ``NaN``, never zeros that look like a fit.
 
     Args:
-        problem: the caller's model and weighted solve (:class:`BatchedIRLSProblem`).
+        problem: Model and weighted solve, from :meth:`BatchedIRLSProblem.gauss_newton` or
+            your own.
         initial_theta: ``[B, n]`` starting parameters.
-        target: ``[B, N]`` observations ``y``.
-        precision: ``[B, N]`` known base precisions ``λ ≥ 0`` (inverse variances,
-            as :attr:`IRLSFitConfig.base_precision`; not the effective precision
-            :func:`iteratively_reweighted_fit` passes to its weighted fit);
-            zero-precision entries leave the likelihood.
-        mask: optional ``[B, N]`` boolean (``True`` = observed). Masked entries
-            may hold any value, ``NaN`` included.
+        target: ``[B, N]`` observations.
+        precision: ``[B, N]`` known inverse variances; zero takes an entry out of the
+            likelihood.
+        mask: Optional ``[B, N]``, ``True`` for observed entries. The others may hold anything.
         config: :class:`BatchedIRLSFitConfig`.
-        initial_weights: optional ``[B, N]`` warm-start IRLS weights (e.g. a
-            previous fit of a nearby problem). A row whose weights are not
-            finite, non-negative and positive exactly where ``λ`` is positive
-            starts from ``λ``; ignored when the weights are fixed.
+        initial_weights: Optional ``[B, N]`` weights to start from, such as those of a similar
+            fit. A row whose weights are not usable starts from ``precision``.
 
-    Returns:
-        :class:`BatchedIRLSFitResult`.
+    Example:
+        >>> import torch
+        >>> from torchregress.algorithms import (
+        ...     BatchedIRLSProblem,
+        ...     BatchedIRLSStep,
+        ...     batched_iteratively_reweighted_fit,
+        ...     solve_normal_equations,
+        ... )
+        >>> _ = torch.manual_seed(0)
+        >>> t = torch.linspace(0, 1, 40, dtype=torch.float64)
+        >>> A = torch.stack([torch.ones_like(t), t], -1)  # three straight lines
+        >>> truth = torch.tensor([1.0, 2.0], dtype=torch.float64)
+        >>> y = (A @ truth) + 0.05 * torch.randn(3, 40, dtype=torch.float64)
+        >>> y[:, 0] += 5.0  # one outlier in each
+        >>> def solve(theta, w, target, rows):  # weighted least squares per row
+        ...     normal = torch.einsum("bi,ij,ik->bjk", w, A, A)
+        ...     sol = solve_normal_equations(normal, (w * target) @ A)
+        ...     return BatchedIRLSStep(sol.solution, sol.standard_errors)
+        ...
+        >>> problem = BatchedIRLSProblem(lambda theta, rows: theta @ A.T, solve)
+        >>> start = torch.zeros(3, 2, dtype=torch.float64)
+        >>> fit = batched_iteratively_reweighted_fit(
+        ...     problem, start, y, torch.full_like(y, 400.0)
+        ... )
+        >>> fit.theta.round(decimals=1)
+        tensor([[1.0000, 2.0000],
+                [1.0000, 2.1000],
+                [1.0000, 2.0000]], dtype=torch.float64)
     """
     cfg = config or BatchedIRLSFitConfig()
+    initial_theta, target, precision = map(as_float, (initial_theta, target, precision))
+    mask, initial_weights = read(mask), read(initial_weights)
     _validate(initial_theta, target, precision, mask, initial_weights)
     dtype, device = target.dtype, target.device
     batch, n_par = initial_theta.shape
@@ -354,7 +509,7 @@ def batched_iteratively_reweighted_fit(
     # The controller keeps working copies of the rows still running only (target,
     # precision, unused entries and weights): about 3.1 [b, N] buffers, plus up
     # to 2 temporaries in the weight refresh. The result is re-derived from the
-    # caller's tensors in row chunks.
+    # caller's tensors in blocks of rows.
     theta = initial_theta.detach().clone()
     use, bad = _likelihood(target, precision, mask)
     invalid = bad.any(-1) | ~torch.isfinite(theta).all(-1)
@@ -517,7 +672,7 @@ def _likelihood(target: Tensor, precision: Tensor, mask: Tensor | None) -> tuple
 
 
 def _family(cfg: BatchedIRLSFitConfig) -> _Family:
-    nu = _student_t_nu(cfg.weight_params) if cfg.weight == "student_t" else None
+    nu = _parameters("student_t", cfg.weight_params)["nu"] if cfg.weight == "student_t" else None
     return _Family(cfg.weight, cfg.weight_params, cfg.eta, nu)
 
 
@@ -539,8 +694,6 @@ def _validate(
     mask: Tensor | None,
     initial_weights: Tensor | None,
 ) -> None:
-    if not target.is_floating_point():
-        raise TypeError("target must be floating point")
     if target.ndim != 2:
         raise ValueError("target must have shape [B, N]")
     if theta.ndim != 2 or theta.shape[0] != target.shape[0] or theta.shape[1] < 1:
@@ -701,11 +854,6 @@ def _accept_or_damp(
     return new, stuck, sub_tol, lam
 
 
-#: Rows evaluated at a time by the final result: bounds its temporaries to
-#: ``O(_RESULT_CHUNK · N)`` whatever the batch size.
-_RESULT_CHUNK = 2048
-
-
 def _result(
     problem: BatchedIRLSProblem,
     family: _Family,
@@ -719,7 +867,7 @@ def _result(
     n_obs: Tensor,
     ridge_used: Tensor,
 ) -> BatchedIRLSFitResult:
-    """Evaluate every row at its final parameters, in row chunks of the inputs."""
+    """Evaluate every row at its final parameters, in blocks of rows."""
     batch = theta.shape[0]
     dtype, device = target.dtype, target.device
     fitted = (status != IRLSRowStatus.FAILED) & (status != IRLSRowStatus.EMPTY)
@@ -730,30 +878,42 @@ def _result(
     objective = torch.empty(batch, dtype=dtype, device=device)
     penalty = torch.empty_like(objective)
     model_ok = torch.empty(batch, dtype=torch.bool, device=device)
-    for lo in range(0, batch, _RESULT_CHUNK):
-        hi = min(lo + _RESULT_CHUNK, batch)
-        rows = None if (lo == 0 and hi == batch) else torch.arange(lo, hi, device=device)
-        target_c, precision_c = target[lo:hi], precision[lo:hi]
-        use_c, _ = _likelihood(target_c, precision_c, None if mask is None else mask[lo:hi])
+    blocks = row_blocks(batch, target.shape[1])
+    for b in blocks:
+        rows = None if len(blocks) == 1 else torch.arange(b.start, b.stop, device=device)
+        target_c, precision_c = target[b], precision[b]
+        use_c, _ = _likelihood(target_c, precision_c, None if mask is None else mask[b])
         unused_c = ~use_c
         y_c = torch.where(use_c, target_c, 0.0).detach()
         prec_c = torch.where(use_c, precision_c, 0.0).detach()
-        model_c = problem.predict(theta_safe[lo:hi], rows).detach()
+        model_c = problem.predict(theta_safe[b], rows).detach()
         _check_model(model_c, y_c)
-        model[lo:hi] = model_c
+        model[b] = model_c
         # Only the model on the likelihood is checked: values off it (masked or
         # zero-precision entries) are never used, so they may be non-finite.
-        model_ok[lo:hi] = torch.isfinite(model_c.masked_fill(unused_c, 0.0).sum(-1))
+        model_ok[b] = torch.isfinite(model_c.masked_fill(unused_c, 0.0).sum(-1))
         residual = y_c - model_c
         prec_eff = effective_precision(prec_c, model_c, family.eta)
         if prec_eff is not prec_c:  # η > 0
             prec_eff.masked_fill_(unused_c, 0.0)
-        prec_out[lo:hi] = prec_eff
-        pen = _penalty(problem, theta_safe[lo:hi], rows)
-        penalty[lo:hi] = pen
-        objective[lo:hi] = family.objective(residual, prec_eff, use_c) + pen
-        family.weights_at(residual, prec_eff, unused_c, out=weights[lo:hi])
-        del model_c, residual, prec_eff, prec_c, y_c, use_c, unused_c
+        prec_out[b] = prec_eff
+        pen = _penalty(problem, theta_safe[b], rows)
+        penalty[b] = pen
+        objective[b] = family.objective(residual, prec_eff, use_c) + pen
+        curvature = None if family.nu == math.inf else family.curvature(residual, prec_eff, use_c)
+        family.weights_at(residual, prec_eff, unused_c, out=weights[b])
+        del model_c, residual, prec_c, use_c, unused_c
+        if curvature is not None and (some := fitted[b].nonzero().squeeze(-1)).numel() > 0:
+            # The weights ψ(u)/u of the last solve overstate what the data say: the information
+            # of a robust likelihood has ψ'(u) in their place.
+            whole = some.numel() == b.stop - b.start
+            here, at = (None, rows) if whole else (some, some + b.start)
+            prec_eff = _take(prec_eff.mul_(curvature[:, None]), here)
+            start = _take(theta_safe[b], here)
+            _, se, ok = _checked_step(problem.solve(start, prec_eff, _take(y_c, here), at), start)
+            last = _take(standard_errors[b], here)
+            _put(standard_errors[b], here, torch.where(ok[:, None], se, last))
+        del prec_eff, y_c
     finite = (
         torch.isfinite(objective)
         & model_ok

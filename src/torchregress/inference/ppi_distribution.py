@@ -1,54 +1,21 @@
-r"""Prediction-powered inference for population distributions of a scalar label.
-
-The estimand is a vector of population functionals :math:`\theta = \mathbb E_T[h(Y)]`
-over a *target* population :math:`T` with analysis weights, for a feature map
-:math:`h` (histogram masses, CDF values, spline coefficients, a mean, any
-kernel integral; see :mod:`torchregress.utils.bases`).  A model gives each target row
-a predictive distribution :math:`q(y \mid x)`; :math:`m(x) = \mathbb E_q[h(Y) \mid x]`
-is the per-row prediction (:func:`grid_expectation`).  A small *gold* sample has true
-labels.  The estimating equation is :math:`\psi(\theta; y) = h(y) - \theta`, solved
-with :class:`~torchregress.inference.EstimatingEquationPPI`:
-
-.. math::
-
-    \hat\theta = \Lambda\,\bar m_T + \overline{\,b\,[h(Y) - \Lambda m(X)]\,}_{\mathcal G},
-
-with Hájek weights :math:`b` on the gold rows, block resampling and a diagonal
-:math:`\Lambda` (``lam="auto_diag"``: coordinate-wise PPI++).
-
-The gold weights :math:`b` carry the sampling design:
-
-* **Probability sample of the target** (a labelled subsample drawn with known
-  inclusion probabilities :math:`\pi_i`): :math:`b_i = a_i / \pi_i`.  This is the
-  generalised-regression (GREG / model-assisted) estimator of survey sampling
-  (Särndal, Swensson & Wretman 1992), with the prediction as auxiliary variable.
-* **Covariate shift** (gold drawn from a different population, :math:`p_G(y \mid x) =
-  p_T(y \mid x)`): :math:`b_i = a_i\,r(x_i)` with :math:`r = p_T / p_G`, giving the
-  augmented inverse-probability-weighted (doubly robust) estimator: it is consistent
-  if either :math:`r` or the prediction is correct (Robins, Rotnitzky & Zhao 1994).
-  :func:`cross_fit_density_ratio` estimates :math:`r` out of fold.
-
-For a partition-of-unity basis (histogram, linear hats) the features sum to one, so
-the last coordinate is implied by the others and is dropped from the free
-parameters; its estimate and covariance are restored in
-:class:`DistributionEstimate`.  :meth:`DistributionEstimate.constrained` projects the
-estimate onto the simplex or onto monotone CDFs as a point summary; the confidence
-region comes from :meth:`DistributionPPI.region`.
-"""
+"""Prediction-powered inference for the distribution of a scalar label."""
 
 from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Literal, Protocol, Union
+from typing import Literal, Protocol
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
 
-from torchregress.constraints.projections import project_monotone_cdf, project_simplex
-
-from .ppi_ee import EstimatingEquationPPI, Lam, PPIEstimate, PPIRegion
+from ..test_time.density_ratio import DensityRatio
+from ..utils.numerics import to_f64, to_tensor
+from ..utils.validation import refuse_missing
+from ._projections import project_monotone_cdf, project_simplex
+from .ppi_ee import EstimatingEquationPPI, Lam, PPIEstimate, PPIRegion, _ratio
 
 _DTYPE = torch.float64
 
@@ -57,36 +24,13 @@ class _FeatureMap(Protocol):
     def evaluate(self, y: Tensor) -> Tensor: ...
 
 
-Features = Union[_FeatureMap, Callable[[Tensor], Tensor]]
+Features = _FeatureMap | Callable[[Tensor], Tensor]
 
 
 def _apply(features: Features, y: Tensor) -> Tensor:
     fn = features.evaluate if hasattr(features, "evaluate") else features
-    out = fn(y)  # type: ignore[operator]
-    out = torch.as_tensor(out)
-    if out.dim() == y.dim():
-        out = out.unsqueeze(-1)
-    return out.to(_DTYPE)
-
-
-def grid_expectation(
-    prob: Tensor, grid: Tensor, features: Features, *, atol: float = 1e-6
-) -> Tensor:
-    """``E_q[h(Y)]`` per row for gridded predictive masses ``prob`` ``[N, G]`` on ``grid`` ``[G]``.
-
-    Rows of ``prob`` are probability masses at the grid points (non-negative, summing
-    to one within ``atol``).  Returns ``[N, Q]``.  For a density, pass masses
-    (density times quadrature weight), not density values.
-    """
-    prob = torch.as_tensor(prob).to(_DTYPE)
-    grid = torch.as_tensor(grid, device=prob.device).to(_DTYPE).reshape(-1)
-    if prob.dim() != 2 or prob.shape[1] != grid.numel():
-        raise ValueError("prob must be [N, G] with G = len(grid)")
-    if bool((prob < 0).any()) or not bool(torch.isfinite(prob).all()):
-        raise ValueError("prob must be finite and non-negative")
-    if float((prob.sum(1) - 1.0).abs().max()) > atol:
-        raise ValueError("each row of prob must sum to one")
-    return prob @ _apply(features, grid)
+    out = to_f64(fn(y))  # type: ignore[operator]
+    return out.unsqueeze(-1) if out.dim() == y.dim() else out
 
 
 # ---------------------------------------------------------------------------
@@ -94,140 +38,70 @@ def grid_expectation(
 # ---------------------------------------------------------------------------
 
 
-def _logistic_irls(
-    x: Tensor, y: Tensor, w: Tensor, *, l2: float, max_iter: int, tol: float
-) -> Tensor:
-    """Weighted ridge-logistic regression with intercept by Newton's method; returns ``beta``."""
-    n, d = x.shape
-    xa = torch.cat([torch.ones(n, 1, dtype=_DTYPE, device=x.device), x], dim=1)
-    beta = torch.zeros(d + 1, dtype=_DTYPE, device=x.device)
-    pen = torch.full((d + 1,), float(l2), dtype=_DTYPE, device=x.device)
-    pen[0] = 0.0
-    wsum = w.sum()
-
-    def loss(b: Tensor) -> float:
-        z = xa @ b
-        return float(
-            (w * (torch.nn.functional.softplus(z) - y * z)).sum() / wsum + 0.5 * (pen * b * b).sum()
-        )
-
-    current = loss(beta)
-    for _ in range(max_iter):
-        p = torch.sigmoid(xa @ beta)
-        grad = xa.T @ (w * (p - y)) / wsum + pen * beta
-        ridge = torch.diag(pen).to(device=xa.device, dtype=xa.dtype)
-        hess = (xa * (w * p * (1 - p)).unsqueeze(-1)).T @ xa / wsum + ridge
-        step = torch.linalg.lstsq(hess, grad.unsqueeze(-1)).solution.squeeze(-1)
-        t = 1.0
-        for _ in range(40):
-            cand = beta - t * step
-            new = loss(cand)
-            if new <= current + 1e-4 * t * float(grad @ (-step)) or t < 1e-10:
-                break
-            t *= 0.5
-        beta, previous, current = cand, current, new
-        # Complete separation drives the log-loss to zero; quasi-separation sends a
-        # standardised coefficient to infinity.  Either way the MLE does not exist.
-        if (
-            current - 0.5 * float((pen * beta * beta).sum()) < 1e-10
-            or float(beta.abs().max()) > 1e3
-        ):
-            break
-        if float(grad.abs().max()) <= tol or abs(previous - current) <= tol * max(
-            1.0, abs(current)
-        ):
-            return beta
-    raise RuntimeError(
-        "logistic density-ratio fit did not converge (separable samples?); "
-        "the target and gold covariates may not overlap, or pass l2 > 0"
-    )
-
-
 def cross_fit_density_ratio(
-    x_gold: Tensor,
-    x_target: Tensor,
-    gold_folds: Tensor,
-    target_folds: Tensor,
+    x_gold: ArrayLike,
+    x_target: ArrayLike,
+    gold_folds: ArrayLike,
+    target_folds: ArrayLike,
     *,
-    target_weights: Tensor | None = None,
-    gold_weights: Tensor | None = None,
-    l2: float = 0.0,
-    max_iter: int = 100,
-    tol: float = 1e-10,
+    target_weights: ArrayLike | None = None,
+    gold_weights: ArrayLike | None = None,
+    l2: float = 1e-3,
 ) -> Tensor:
-    r"""Out-of-fold density ratio :math:`r(x) = p_T(x) / p_G(x)` at the gold rows.
+    r"""Out-of-fold density ratio :math:`r(x) = p_T(x) / p_G(x)` ``[n]`` at the gold rows.
 
-    Estimated by probabilistic classification.
+    Each fold gets the ratio of a :class:`~torchregress.test_time.DensityRatio` fitted on the
+    gold and target rows of the other folds: a logistic regression, so :math:`\log r` is linear
+    in the features you pass, with the ridge penalty ``l2``. Use folds that share the block
+    labels of the PPI step (:func:`block_folds`). With ``l2=0``, samples that a plane separates
+    raise an error.
 
-    For each fold a weighted logistic regression separates target rows (label 1,
-    weights ``target_weights``) from gold rows (label 0, weights ``gold_weights``)
-    outside the fold; a gold row in the fold gets the classifier odds times the
-    ratio of training masses, which is :math:`p_T(x)/p_G(x)` when the classifier is
-    well specified (Qin 1998; Bickel, Brückner & Scheffer 2009).  Features are
-    standardised on each training fold (an exact reparametrisation).  Use folds that
-    share the block labels of the PPI step (:func:`block_folds`).
+    Args:
+        x_gold: Features of the labelled (gold) rows, ``[n]`` or ``[n, P]``, such as ``[x, x ** 2]``
+            for a Gaussian shift.
+        x_target: The same features of the target rows, ``[N]`` or ``[N, P]``.
+        gold_folds: Fold of each gold row, integers from 0, ``[n]``.
+        target_folds: Fold of each target row, ``[N]``.
+        target_weights: Weight of each target row, for a target population of its own.
+        gold_weights: Weight of each gold row.
+        l2: Ridge penalty on the slopes of :math:`\log r`.
 
-    A logistic ratio is log-linear in ``x``: pass richer features (polynomials,
-    embeddings) for a more flexible ratio.  Separable samples (no overlap) raise
-    instead of returning unbounded weights.
+    Examples:
+        >>> import torch
+        >>> from torchregress.inference import block_folds, cross_fit_density_ratio
+        >>> _ = torch.manual_seed(0)
+        >>> x_gold, x_tgt = torch.randn(200, 1), torch.randn(400, 1) + 0.5
+        >>> r = cross_fit_density_ratio(
+        ...     x_gold, x_tgt, block_folds(torch.arange(200), 2), block_folds(torch.arange(400), 2)
+        ... )
+        >>> r.shape, bool((r > 0).all())
+        (torch.Size([200]), True)
     """
-    xg = torch.as_tensor(x_gold).to(_DTYPE)
-    xt = torch.as_tensor(x_target, device=xg.device).to(_DTYPE)
-    if xg.dim() == 1:
-        xg = xg.unsqueeze(-1)
-    if xt.dim() == 1:
-        xt = xt.unsqueeze(-1)
-    if xg.shape[1] != xt.shape[1]:
-        raise ValueError("x_gold and x_target must have the same number of columns")
-    fg = torch.as_tensor(gold_folds, device=xg.device).reshape(-1)
-    ft = torch.as_tensor(target_folds, device=xg.device).reshape(-1)
-    if fg.numel() != xg.shape[0] or ft.numel() != xt.shape[0]:
-        raise ValueError("one fold label per row is required")
-    wt = (
-        torch.ones(xt.shape[0], dtype=_DTYPE, device=xg.device)
-        if target_weights is None
-        else torch.as_tensor(target_weights, device=xg.device).to(_DTYPE).reshape(-1)
-    )
-    wg = (
-        torch.ones(xg.shape[0], dtype=_DTYPE, device=xg.device)
-        if gold_weights is None
-        else torch.as_tensor(gold_weights, device=xg.device).to(_DTYPE).reshape(-1)
-    )
-    if wt.numel() != xt.shape[0] or wg.numel() != xg.shape[0]:
-        raise ValueError("one weight per row is required")
-    if bool((wt < 0).any() | (wg < 0).any()):
-        raise ValueError("weights must be non-negative")
-    ratio = torch.empty(xg.shape[0], dtype=_DTYPE, device=xg.device)
-    for f in torch.unique(fg).tolist():
-        test = fg == f
-        tr_g, tr_t = ~test, ft != f
-        mass_g, mass_t = wg[tr_g].sum(), wt[tr_t].sum()
-        if float(mass_g) <= 0 or float(mass_t) <= 0:
-            raise ValueError(f"fold {f} leaves no gold or no target training mass")
-        x = torch.cat([xt[tr_t], xg[tr_g]])
-        mu = x.mean(0)
-        sd = x.std(0)
-        if bool((sd <= 0).any()):
-            raise ValueError("a feature is constant on a training fold")
-        x = (x - mu) / sd
-        y = torch.cat(
-            [torch.ones(int(tr_t.sum()), dtype=_DTYPE), torch.zeros(int(tr_g.sum()), dtype=_DTYPE)]
-        ).to(x.device)
-        # Balance the classes so the intercept is O(1); the prior ratio is restored below.
-        w = torch.cat([wt[tr_t] / mass_t, wg[tr_g] / mass_g])
-        beta = _logistic_irls(x, y, w, l2=l2, max_iter=max_iter, tol=tol)
-        z = (
-            torch.cat(
-                [
-                    torch.ones(int(test.sum()), 1, dtype=_DTYPE, device=x.device),
-                    (xg[test] - mu) / sd,
-                ],
-                dim=1,
-            )
-            @ beta
+    xg = to_f64(x_gold)
+    xt = to_f64(x_target).to(xg.device)
+    fg, wg = _per_row(gold_folds, gold_weights, xg, "gold")
+    ft, wt = _per_row(target_folds, target_weights, xt, "target")
+    ratio = xg.new_empty(len(xg))
+    for fold in torch.unique(fg):
+        test, train_t = fg == fold, ft != fold
+        model = DensityRatio(l2).fit(
+            xg[~test], xt[train_t], source_weights=wg[~test], target_weights=wt[train_t]
         )
-        ratio[test] = torch.exp(z)  # odds of balanced classes = p_T(x) / p_G(x)
+        ratio[test] = model(xg[test])
     return ratio
+
+
+def _per_row(
+    folds: ArrayLike, weights: ArrayLike | None, x: Tensor, name: str
+) -> tuple[Tensor, Tensor]:
+    """Fold labels and weights, one per row of ``x``."""
+    f = to_tensor(folds, device=x.device).reshape(-1)
+    w = torch.ones(len(x), dtype=_DTYPE, device=x.device)
+    if weights is not None:
+        w = to_f64(weights).to(x.device).reshape(-1)
+    if len(f) != len(x) or len(w) != len(x):
+        raise ValueError(f"{name} needs one fold label and one weight per row")
+    return f, w
 
 
 # ---------------------------------------------------------------------------
@@ -237,11 +111,11 @@ def cross_fit_density_ratio(
 
 @dataclass(frozen=True)
 class DistributionEstimate:
-    """PPI estimate of ``E_T[h(Y)]``.
+    """Estimated distribution of an outcome, as the averages of a set of features, with errors.
 
     Attributes:
         theta: Estimate ``[Q]`` (with the implied last coordinate for sum-to-one bases).
-        cov: Sandwich covariance ``[Q, Q]`` (singular along ``sum`` for sum-to-one bases).
+        cov: Covariance ``[Q, Q]`` (singular along ``sum`` for sum-to-one bases).
         se: ``sqrt(diag(cov))``.
         variance_ratio: ``Var(PPI) / Var(gold only)`` per coordinate ``[Q]``.
         sum_to_one: Whether the last coordinate was implied.
@@ -249,6 +123,20 @@ class DistributionEstimate:
             Where it is small (an empty bin) the gold term carries no information
             and ``se`` can be near zero: the variance is then not trustworthy.
         ppi: The underlying :class:`PPIEstimate` over the free coordinates.
+
+    Examples:
+        >>> import torch
+        >>> from torchregress.inference import DistributionPPI
+        >>> from torchregress.utils import HistogramBasis
+        >>> _ = torch.manual_seed(0)
+        >>> y = torch.rand(300)
+        >>> pred_lab = (y + 0.05 * torch.randn(300)).clamp(0, 1)
+        >>> pred_unl = torch.rand(3000)
+        >>> basis = HistogramBasis(torch.linspace(0, 1, 5))
+        >>> ppi = DistributionPPI(basis, y, basis.evaluate(pred_lab), basis.evaluate(pred_unl))
+        >>> est = ppi.fit()
+        >>> type(est).__name__, est.sum_to_one
+        ('DistributionEstimate', True)
     """
 
     theta: Tensor
@@ -265,47 +153,54 @@ class DistributionEstimate:
         *,
         metric: Literal["mahalanobis", "euclidean"] = "mahalanobis",
     ) -> Tensor:
-        """Project ``theta`` onto the simplex (masses) or monotone CDFs, as a point summary.
+        """The nearest possible distribution to ``theta``, as a point summary.
 
-        ``"mahalanobis"`` uses the (pseudo-)inverse of ``cov``, the generalised
-        least-squares projection; it raises if ``cov`` is degenerate inside the
-        feasible directions (for example an empty bin), where ``"euclidean"`` still works.
+        Args:
+            kind: ``"simplex"`` for masses, which are at least 0 and sum to 1, or
+                ``"monotone"`` for values of a CDF, which increase.
+            metric: ``"mahalanobis"`` weights the distance with the inverse of ``cov``, the
+                generalised least-squares projection. It raises an error if ``cov`` is degenerate,
+                as with an empty bin at ``lam=0``, where ``"euclidean"`` still works.
         """
-        metric_m: Tensor | None = None
-        if metric == "mahalanobis":
-            q = self.theta.numel()
-            if kind == "simplex" and self.sum_to_one:
-                basis = _sum_zero_basis(q, self.cov.device)
-                inner = basis.T @ self.cov @ basis
-                evals = torch.linalg.eigvalsh(inner)
-                if float(evals.min()) <= 1e-12 * float(evals.max().clamp_min(1e-300)):
-                    raise ValueError(
-                        "covariance is degenerate on the simplex; use metric='euclidean'"
-                    )
-                metric_m = basis @ torch.linalg.inv(inner) @ basis.T
-            else:
-                evals = torch.linalg.eigvalsh(self.cov)
-                if float(evals.min()) <= 1e-12 * float(evals.max().clamp_min(1e-300)):
-                    raise ValueError("covariance is singular; use metric='euclidean'")
-                metric_m = torch.linalg.inv(self.cov)
-        elif metric != "euclidean":
+        if metric not in ("mahalanobis", "euclidean"):
             raise ValueError("metric must be 'mahalanobis' or 'euclidean'")
+        cov = self.cov if metric == "mahalanobis" else None
         if kind == "simplex":
-            return project_simplex(self.theta, metric_m)
+            return project_simplex(self.theta, cov, whole=self.sum_to_one)
         if kind == "monotone":
-            return project_monotone_cdf(self.theta, metric_m)
+            return project_monotone_cdf(self.theta, cov)
         raise ValueError("kind must be 'simplex' or 'monotone'")
 
 
-def _sum_zero_basis(q: int, device: torch.device) -> Tensor:
-    """Orthonormal basis ``[Q, Q-1]`` of ``{v : sum(v) = 0}``."""
-    a = torch.eye(q, q - 1, dtype=_DTYPE, device=device)
-    a[-1, :] = -1.0
-    return torch.linalg.qr(a).Q
+def _off_the_means(theta: Tensor, features: Tensor) -> Tensor:
+    """``theta`` leaves out the last mean if the features sum to one."""
+    return features[:, : theta.shape[-1]] - theta
 
 
 class DistributionPPI:
-    """Prediction-powered estimate of ``E_T[h(Y)]`` with block resampling (see module docs).
+    r"""Prediction-powered estimate of the distribution of a label in a population.
+
+    The estimand is :math:`\theta = \mathbb E_T[h(Y)]` over the target population :math:`T`: masses
+    of a histogram, values of a CDF or coefficients of a spline, as the features :math:`h` say.
+    A model predicts :math:`m(x) = \mathbb E[h(Y) \mid x]`: the sum of its masses times
+    :math:`h` on a grid, or the mean of :math:`h` over its draws. With the gold rows' weights
+    :math:`b`, this is :class:`EstimatingEquationPPI` for :math:`\psi = h(y) - \theta`:
+
+    .. math::
+        \hat\theta = \Lambda\,\bar m_T + \frac{\sum_i b_i\,[h(y_i) - \Lambda m(x_i)]}{\sum_i b_i},
+
+    with a diagonal :math:`\Lambda`, one power per feature. The weights of the gold rows are
+
+    * :math:`b_i = a_i / \pi_i` for a sample of the target drawn with probability :math:`\pi_i`
+      (the regression estimator of survey sampling);
+    * :math:`b_i = a_i\, p_T(x_i) / p_G(x_i)` for labels from another population :math:`G` with the
+      same :math:`p(y \mid x)` (:func:`cross_fit_density_ratio`). The estimate is then right when
+      the ratio is, and with ``lam=1`` also when only the prediction is (Robins, Rotnitzky and
+      Zhao, 1994). Any other ``lam``, the default included, keeps :math:`1 - \Lambda` times the
+      difference between the weighted gold rows and the target.
+
+    Features that sum to one (a histogram) leave their last coordinate out of the equation, and
+    the estimate restores it.
 
     Args:
         features: Feature map ``h`` (a basis from :mod:`torchregress.utils.bases`, or a
@@ -318,39 +213,57 @@ class DistributionPPI:
             ``a * r(x)`` under covariate shift).
         unlabeled_weights: Target analysis weights ``a`` ``[N]``.
         labeled_blocks, unlabeled_blocks: Shared integer block labels.
-        lam: As in :class:`EstimatingEquationPPI`; default ``"auto_diag"``.
+        lam: As in :class:`EstimatingEquationPPI`; default ``"auto_diag"``. Use ``1`` where the
+            weights are estimated.
         sum_to_one: Drop the implied last coordinate.  Default: the feature map's
             ``partition_of_unity`` attribute (``False`` for a plain callable).  When
             set, every feature row (true and predicted) must sum to one within
             ``atol``, so labels outside the basis support fail.
         atol: Tolerance of that check.
+
+    Examples:
+        >>> import torch
+        >>> from torchregress.inference import DistributionPPI
+        >>> from torchregress.utils import HistogramBasis
+        >>> _ = torch.manual_seed(0)
+        >>> y = torch.rand(300)
+        >>> pred_lab = (y + 0.05 * torch.randn(300)).clamp(0, 1)
+        >>> pred_unl = torch.rand(3000)
+        >>> basis = HistogramBasis(torch.linspace(0, 1, 5))
+        >>> ppi = DistributionPPI(basis, y, basis.evaluate(pred_lab), basis.evaluate(pred_unl))
+        >>> est = ppi.fit()
+        >>> est.theta.shape, round(float(est.theta.sum()), 4)
+        (torch.Size([4]), 1.0)
     """
 
     def __init__(
         self,
         features: Features | None,
-        labels: Tensor,
-        labeled_pred: Tensor,
-        unlabeled_pred: Tensor,
+        labels: ArrayLike,
+        labeled_pred: ArrayLike,
+        unlabeled_pred: ArrayLike,
         *,
-        labeled_weights: Tensor | None = None,
-        unlabeled_weights: Tensor | None = None,
-        labeled_blocks: Tensor | None = None,
-        unlabeled_blocks: Tensor | None = None,
+        labeled_weights: ArrayLike | None = None,
+        unlabeled_weights: ArrayLike | None = None,
+        labeled_blocks: ArrayLike | None = None,
+        unlabeled_blocks: ArrayLike | None = None,
         lam: Lam | Literal["auto", "auto_diag"] = "auto_diag",
         sum_to_one: bool | None = None,
         atol: float = 1e-6,
     ) -> None:
-        labels = torch.as_tensor(labels)
-        h_gold = labels.to(_DTYPE) if features is None else _apply(features, labels.reshape(-1))
+        labels = to_tensor(labels)
+        refuse_missing("DistributionPPI", "labels", labels)
+        h_gold = to_f64(labels) if features is None else _apply(features, labels.reshape(-1))
         if h_gold.dim() == 1:
             h_gold = h_gold.unsqueeze(-1)
-        pred_g = torch.as_tensor(labeled_pred, device=h_gold.device).to(_DTYPE)
-        pred_u = torch.as_tensor(unlabeled_pred, device=h_gold.device).to(_DTYPE)
+        pred_g = to_f64(labeled_pred).to(h_gold.device)
+        pred_u = to_f64(unlabeled_pred).to(h_gold.device)
         if pred_g.dim() == 1:
             pred_g = pred_g.unsqueeze(-1)
         if pred_u.dim() == 1:
             pred_u = pred_u.unsqueeze(-1)
+        refuse_missing("DistributionPPI", "labeled_pred", pred_g)
+        refuse_missing("DistributionPPI", "unlabeled_pred", pred_u)
         q = h_gold.shape[1]
         if pred_g.shape != h_gold.shape or pred_u.dim() != 2 or pred_u.shape[1] != q:
             raise ValueError(
@@ -366,10 +279,10 @@ class DistributionPPI:
                 ("labeled_pred", pred_g),
                 ("unlabeled_pred", pred_u),
             ):
-                dev = float((t.sum(1) - 1.0).abs().max())
-                if dev > atol:
+                off = (t.sum(1) - 1.0).abs()
+                if bool((off > atol).any()):
                     raise ValueError(
-                        f"{name} features do not sum to one (max deviation {dev:.3g}); "
+                        f"{name} features do not sum to one (max deviation {off.max():.3g}); "
                         "labels or predictions fall outside the basis support"
                     )
         self.q = q
@@ -377,13 +290,10 @@ class DistributionPPI:
         self.p = q - 1 if self.sum_to_one else q
         p = self.p
 
-        def score(theta: Tensor, batch: Tensor) -> Tensor:
-            return batch[:, :p] - theta
-
         if isinstance(lam, Tensor) and self.sum_to_one and lam.numel() == q:
             lam = lam[:p]
         self.ee = EstimatingEquationPPI(
-            score,
+            _off_the_means,
             h_gold,
             pred_g,
             pred_u,
@@ -406,20 +316,21 @@ class DistributionPPI:
                 -torch.ones(1, self.p, dtype=_DTYPE, device=theta.device),
             ]
         )
-        return torch.cat([theta, (1.0 - theta.sum()).reshape(1)]), jac @ cov @ jac.T
+        full = jac @ cov @ jac.T
+        if full[-1, -1] <= 1e-12 * cov.abs().sum():  # rounding errors of the others
+            full[-1] = full[:, -1] = 0.0
+        return torch.cat([theta, (1.0 - theta.sum()).reshape(1)]), full
 
     def fit(self, *, method: Literal["solve", "one_step"] = "solve") -> DistributionEstimate:
         """Solve the (linear) estimating equation; see :meth:`EstimatingEquationPPI.fit`."""
         est = self.ee.fit(self._theta0, method=method)
         theta, cov = self._embed(est.theta, est.cov)
         _, cov_gold = self._embed(est.theta, est.cov_gold)
-        gold = torch.diagonal(cov_gold)
-        ratio = torch.diagonal(cov) / torch.where(gold > 0, gold, torch.ones_like(gold))
         return DistributionEstimate(
             theta=theta,
             cov=cov,
             se=torch.sqrt(torch.diagonal(cov).clamp_min(0)),
-            variance_ratio=ratio,
+            variance_ratio=_ratio(cov, cov_gold),
             sum_to_one=self.sum_to_one,
             gold_support=self._support,
             ppi=est,
@@ -428,7 +339,7 @@ class DistributionPPI:
     def region(
         self,
         estimate: DistributionEstimate,
-        grid: Tensor,
+        grid: ArrayLike,
         *,
         interest: Sequence[int],
         alpha: float = 0.05,
@@ -438,8 +349,9 @@ class DistributionPPI:
     ) -> PPIRegion:
         """Score-test region over ``grid`` for the ``interest`` coordinates (others profiled).
 
-        For a sum-to-one basis the implied last coordinate cannot be an interest
-        coordinate; reorder the basis if it is the one of interest.
+        The arguments are those of :meth:`EstimatingEquationPPI.region`. For a sum-to-one basis
+        the implied last coordinate cannot be an interest coordinate; reorder the basis if it is
+        the one of interest.
         """
         interest_t = tuple(int(i) for i in interest)
         if any(i < 0 or i >= self.p for i in interest_t):
@@ -461,5 +373,4 @@ __all__ = [
     "DistributionEstimate",
     "DistributionPPI",
     "cross_fit_density_ratio",
-    "grid_expectation",
 ]

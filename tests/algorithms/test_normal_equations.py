@@ -83,6 +83,22 @@ def test_ridge_fallback_and_singular_rows_fail_closed() -> None:
     torch.testing.assert_close(out.solution[0, 0], out.solution[0, 2])
 
 
+@pytest.mark.parametrize("bounded", [False, True])
+@pytest.mark.parametrize("dtype", [torch.float64, torch.float32])
+def test_twin_columns_share_their_coefficient(dtype: torch.dtype, bounded: bool) -> None:
+    # In single precision a ridge of 1e-8 is lost in the rounding of the diagonal.
+    design = torch.randn(20, 50, 3, generator=torch.Generator().manual_seed(0), dtype=dtype)
+    design[..., 2] = design[..., 1]
+    truth = design.new_tensor([1.0, 2.0, 3.0])
+    normal, rhs = design.mT @ design, (design.mT @ (design @ truth)[..., None])[..., 0]
+    nonnegative = torch.tensor([False, True, True]) if bounded else None
+    out = solve_normal_equations(normal, rhs, nonnegative=nonnegative, start=torch.ones_like(rhs))
+    assert not out.singular.any()
+    pair = out.solution[:, 1:].sum(1)
+    torch.testing.assert_close(out.solution[:, 0], torch.ones_like(pair), atol=2e-3, rtol=0.0)
+    torch.testing.assert_close(pair, torch.full_like(pair, 5.0), atol=4e-3, rtol=0.0)
+
+
 @pytest.mark.parametrize("seed", range(4))
 def test_nonnegative_matches_scipy_nnls(seed: int) -> None:
     design, target, weights, (normal, rhs) = _least_squares_batch(10, 25, 7, seed=seed)
@@ -475,6 +491,7 @@ def test_standard_errors_reuse_equals_a_fresh_final_factorisation(
     kwargs: dict[str, Any] = {
         "nonnegative": mask,
         "start": torch.ones_like(rhs),
+        "ridge": 1e-8,
         "rank_tol": rank_tol,
     }
     out = solve_normal_equations(normal, rhs, **kwargs)
@@ -540,7 +557,7 @@ def test_rows_whose_free_set_changed_after_their_last_factor_are_refactorised(
     normal, rhs = _stale_batch(single)
     mask = torch.ones(4, dtype=torch.bool)
     active_set = module._active_set
-    out = solve_normal_equations(normal, rhs, nonnegative=mask)
+    out = solve_normal_equations(normal, rhs, nonnegative=mask, ridge=1e-8)
     # Whether a row's active set cycles until the step budget is BLAS-dependent:
     # this float32 design exhausts the budget on some CPUs and converges on
     # others. A converged row must meet the KKT conditions; a row that stops
@@ -560,7 +577,7 @@ def test_rows_whose_free_set_changed_after_their_last_factor_are_refactorised(
         return (*head, torch.zeros_like(fresh))
 
     monkeypatch.setattr(module, "_active_set", all_stale)
-    _assert_identical(solve_normal_equations(normal, rhs, nonnegative=mask), out)
+    _assert_identical(solve_normal_equations(normal, rhs, nonnegative=mask, ridge=1e-8), out)
     monkeypatch.undo()
 
     # The standard errors are those of a fresh factorisation of the final free block.
@@ -602,9 +619,9 @@ def test_nonnegative_solve_backpropagates_when_rows_finish_at_different_steps(
 def test_rows_singular_even_with_the_ridge_fail_closed_on_the_gathered_path(
     nonnegative: torch.Tensor | None,
 ) -> None:
-    # Row 1 has two identical columns. In float32 the relative ridge is lost in
-    # round-off (1 + 1e-8 == 1), so the ridged factorisation fails too, with a
-    # zero pivot. Rows 0 and 2 are regular.
+    # Row 1 has two identical columns. In float32 a relative ridge of 1e-8 is
+    # lost in round-off (1 + 1e-8 == 1), so the ridged factorisation fails too,
+    # with a zero pivot. Rows 0 and 2 are regular.
     normal = torch.tensor(
         [
             [[4.0, 1.0, 0.0], [1.0, 3.0, 1.0], [0.0, 1.0, 2.0]],
@@ -615,7 +632,7 @@ def test_rows_singular_even_with_the_ridge_fail_closed_on_the_gathered_path(
     )
     rhs = torch.tensor([[1.0, -1.0, 0.5], [1.0, 1.0, 1.0], [0.5, 1.0, -0.5]], dtype=torch.float32)
     start = torch.ones_like(rhs)  # frees the duplicated pair in the first step
-    out = solve_normal_equations(normal, rhs, nonnegative=nonnegative, start=start)
+    out = solve_normal_equations(normal, rhs, nonnegative=nonnegative, start=start, ridge=1e-8)
     assert out.singular.tolist() == [False, True, False]
     assert out.ridge_used[1]
     assert torch.isnan(out.solution[1]).all() and torch.isnan(out.standard_errors[1]).all()

@@ -1,817 +1,390 @@
-"""
-Point prediction metrics for regression evaluation.
+r"""Scores of point predictions, ``metric(pred, y_true, *, mask=None, weights=None)``.
+
+``pred`` is a tensor of the shape of ``y_true`` (``[N]`` and ``[N, 1]`` match, and a single
+prediction counts for every row; nothing else broadcasts), or a distribution, which is scored at
+the point that does best: its mean in the squared scores (:func:`mse`, :func:`rmse`, :func:`r2`)
+and :func:`bias`, its median in :func:`mae`, :func:`nmad`, :func:`outlier_fraction` and
+:func:`concordance_index`.
+
+``mask`` (``True`` = scored) and ``weights`` align on the leading axes, so ``[N]`` weights apply
+to ``[N, D]`` targets, and ``"mean"`` divides by the total effective weight, as in the losses. It
+is NaN if nothing is scored. Every function returns a tensor.
 """
 
-from typing import Any, Dict, Optional, Union, cast
+from __future__ import annotations
 
-import numpy as np
 import torch
-from torchmetrics import (
-    Metric,
-    R2Score,
-)
+from numpy.typing import ArrayLike
+from torch import Tensor
+from torch.distributions import Distribution
+from torch.nn.functional import pad
 
-from torchregress.metrics.utils import (
-    convert_to_tensor,
-    create_metric_result,
-    metric_state_list,
-    metric_state_tensor,
-    prepare_functional_metric,
-    validate_inputs,
-    validate_sample_weight,
-)
-from torchregress.utils.tensor_ops import _MAD_TO_SIGMA, _median
+from torchregress._predictions import rows2d
+from torchregress.utils.numerics import MAD_TO_SIGMA, as_float, median, to_tensor, work_dtype
 
-MetricValue = Union[torch.Tensor, float, np.ndarray]
+from ._common import entry_weights, point_pair, reduce_scores
+
+__all__ = [
+    "bias",
+    "concordance_index",
+    "mae",
+    "mse",
+    "nmad",
+    "outlier_fraction",
+    "r2",
+    "rmse",
+    "tail_mask",
+]
 
 
-def _median_absolute_error(abs_errors: torch.Tensor, multioutput: str) -> torch.Tensor:
-    """MedAE following ``sklearn.metrics.median_absolute_error`` (M-MET-006).
+def _residual(
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
+    relative: bool,
+    mask: ArrayLike | None,
+    middle: bool = True,
+) -> Tensor:
+    """``pred - y_true``, divided by ``1 + y_true`` when ``relative``."""
+    pred, true = point_pair(pred, y_true, mask, middle=middle)
+    return (pred - true) / (1.0 + true) if relative else pred - true
 
-    Multi-output inputs ``[N, D, ...]`` take the median per output; with
-    ``multioutput="uniform_average"`` the per-output medians are averaged.
+
+def bias(
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
+    /,
+    *,
+    relative: bool = False,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
+) -> Tensor:
+    r"""Mean residual :math:`\overline{\hat y - y}`.
+
+    Args:
+        pred: Point predictions, or a distribution, which is scored at its mean.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        relative: Divide the residuals by :math:`1 + y`.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+        weights: Weight of each row or of each target, zero or more.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.metrics import bias
+        >>> bias(torch.tensor([1.0, 2.0]), torch.tensor([0.5, 1.5]))
+        tensor(0.5000)
     """
-    if abs_errors.ndim > 1 and abs_errors.shape[1] > 1:
-        per_output = _median(abs_errors.reshape(abs_errors.shape[0], -1), dim=0)
-        if multioutput == "raw_values":
-            return per_output
-        return per_output.mean()
-    return _median(abs_errors)
-
-
-def _trimmed_mean(values: torch.Tensor, proportion: float) -> torch.Tensor:
-    """Symmetric trimmed mean, identical to ``scipy.stats.trim_mean`` (M-MET-008).
-
-    ``int(n * proportion)`` values are cut from *each* end of the sorted data.
-    """
-    ordered = torch.sort(values.reshape(-1)).values
-    n = ordered.numel()
-    cut = int(n * proportion)
-    # TR-MET-20: keep at least one element in the trim window for tiny n.
-    return torch.mean(ordered[cut : max(n - cut, cut + 1)])
-
-
-class MedianAbsoluteError(Metric):
-    """
-    Median absolute error regression loss.
-
-    Robust to outliers. Matches ``sklearn.metrics.median_absolute_error``: the
-    median averages the two middle values for even counts, and multi-output
-    targets average the per-output medians (``multioutput="uniform_average"``)
-    or return them (``"raw_values"``).
-    """
-
-    is_differentiable = False
-    higher_is_better = False
-    full_state_update = False
-
-    def __init__(self, multioutput: str = "uniform_average", **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-        self.multioutput = multioutput
-        self.add_state("errors", default=[], dist_reduce_fx="cat")
-
-    def update(self, y_pred: torch.Tensor, y_true: torch.Tensor) -> None:
-        """Update state with predictions and targets."""
-        y_pred = convert_to_tensor(y_pred)
-        y_true = convert_to_tensor(y_true)
-        validate_inputs(y_pred, y_true)
-
-        abs_errors = torch.abs(y_pred - y_true)
-        metric_state_list[torch.Tensor](self.errors).append(abs_errors)
-
-    def compute(self) -> torch.Tensor:
-        """Compute median absolute error."""
-        errors = torch.cat(metric_state_list[torch.Tensor](self.errors))
-        return _median_absolute_error(errors, self.multioutput)
-
-
-class NormalizedRMSE(Metric):
-    """
-    Normalized Root Mean Square Error.
-    """
-
-    is_differentiable = False
-    higher_is_better = False
-    full_state_update = False
-
-    def __init__(self, normalization: str = "std", **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-        self.normalization = normalization
-        self.add_state("y_pred", default=[], dist_reduce_fx="cat")
-        self.add_state("y_true", default=[], dist_reduce_fx="cat")
-
-    def update(self, y_pred: torch.Tensor, y_true: torch.Tensor) -> None:
-        """Update state with predictions and targets."""
-        metric_state_list[torch.Tensor](self.y_pred).append(convert_to_tensor(y_pred))
-        metric_state_list[torch.Tensor](self.y_true).append(convert_to_tensor(y_true))
-
-    def compute(self) -> torch.Tensor:
-        """Compute normalized RMSE."""
-        y_pred = torch.cat(metric_state_list[torch.Tensor](self.y_pred))
-        y_true = torch.cat(metric_state_list[torch.Tensor](self.y_true))
-        validate_inputs(y_pred, y_true)
-
-        rmse = torch.sqrt(torch.mean((y_pred - y_true) ** 2))
-
-        if self.normalization == "std":
-            norm_factor = torch.std(y_true)
-        elif self.normalization == "range":
-            norm_factor = torch.max(y_true) - torch.min(y_true)
-        elif self.normalization == "mean":
-            norm_factor = torch.mean(torch.abs(y_true))
-        elif self.normalization == "iqr":
-            q75 = torch.quantile(y_true, 0.75)
-            q25 = torch.quantile(y_true, 0.25)
-            norm_factor = q75 - q25
-        else:
-            raise ValueError(f"Unknown normalization method: {self.normalization}")
-
-        if norm_factor < 1e-8:
-            return torch.tensor(float("inf"), device=y_true.device, dtype=y_true.dtype)
-
-        return rmse / norm_factor
-
-
-class HuberMetric(Metric):
-    """
-    Huber loss metric - a robust loss function that's less sensitive to outliers.
-    """
-
-    is_differentiable = True
-    higher_is_better = False
-    full_state_update = False
-
-    def __init__(self, delta: float = 1.0, **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-        self.delta = delta
-        self.add_state("loss", default=torch.tensor(0.0), dist_reduce_fx="sum")
-        self.add_state("total", default=torch.tensor(0), dist_reduce_fx="sum")
-
-    def update(self, y_pred: torch.Tensor, y_true: torch.Tensor) -> None:
-        """Update state with predictions and targets."""
-        y_pred = convert_to_tensor(y_pred)
-        y_true = convert_to_tensor(y_true)
-        validate_inputs(y_pred, y_true)
-
-        abs_error = torch.abs(y_true - y_pred)
-        delta_t = torch.tensor(self.delta, device=abs_error.device, dtype=abs_error.dtype)
-        quadratic = torch.min(abs_error, delta_t)
-        linear = abs_error - quadratic
-        loss = 0.5 * quadratic**2 + self.delta * linear
-
-        metric_state_tensor(self.loss).add_(torch.sum(loss))
-        metric_state_tensor(self.total).add_(torch.as_tensor(y_true.numel(), device=y_true.device))
-
-    def compute(self) -> torch.Tensor:
-        """Compute Huber loss."""
-        return metric_state_tensor(self.loss) / metric_state_tensor(self.total)
-
-
-class TrimmedMeanSquaredError(Metric):
-    """
-    Trimmed Mean Squared Error - robust to outliers.
-
-    Cuts ``int(n * proportion)`` squared errors from each end of the sorted
-    sample, as ``scipy.stats.trim_mean``.
-    """
-
-    is_differentiable = False
-    higher_is_better = False
-    full_state_update = False
-
-    def __init__(self, proportion: float = 0.1, **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-        if not 0 <= proportion < 0.5:
-            raise ValueError("Proportion must be between 0 and 0.5")
-        self.proportion = proportion
-        self.add_state("errors", default=[], dist_reduce_fx="cat")
-
-    def update(self, y_pred: torch.Tensor, y_true: torch.Tensor) -> None:
-        """Update state with predictions and targets."""
-        y_pred = convert_to_tensor(y_pred)
-        y_true = convert_to_tensor(y_true)
-        validate_inputs(y_pred, y_true)
-
-        squared_errors = (y_true - y_pred) ** 2
-        metric_state_list[torch.Tensor](self.errors).append(squared_errors.view(-1))
-
-    def compute(self) -> torch.Tensor:
-        """Compute trimmed mean squared error."""
-        errors = torch.cat(metric_state_list[torch.Tensor](self.errors))
-        return _trimmed_mean(errors, self.proportion)
-
-
-class MedianAbsoluteDeviation(Metric):
-    """
-    Median Absolute Deviation - highly robust to outliers.
-
-    ``scale * median(|e - median(e)|)`` with ``e = y_true - y_pred``; equals
-    ``scale * scipy.stats.median_abs_deviation(e)`` (even counts average the
-    two middle values).
-    """
-
-    is_differentiable = False
-    higher_is_better = False
-    full_state_update = False
-
-    def __init__(self, scale: float = 1.482602218505602, **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-        self.scale = scale
-        self.add_state("errors", default=[], dist_reduce_fx="cat")
-
-    def update(self, y_pred: torch.Tensor, y_true: torch.Tensor) -> None:
-        """Update state with predictions and targets."""
-        y_pred = convert_to_tensor(y_pred)
-        y_true = convert_to_tensor(y_true)
-        validate_inputs(y_pred, y_true)
-
-        errors = y_true - y_pred
-        metric_state_list[torch.Tensor](self.errors).append(errors.view(-1))
-
-    def compute(self) -> torch.Tensor:
-        """Compute median absolute deviation."""
-        errors = torch.cat(metric_state_list[torch.Tensor](self.errors))
-        return self.scale * _median(torch.abs(errors - _median(errors)))
-
-
-class OutlierFraction(Metric):
-    """
-    Calculate the fraction of outliers in predictions.
-    """
-
-    is_differentiable = False
-    higher_is_better = False
-    full_state_update = False
-
-    def __init__(self, threshold: float = 0.15, mode: str = "relative", **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-        self.threshold = threshold
-        self.mode = mode
-        self.add_state("outliers", default=torch.tensor(0), dist_reduce_fx="sum")
-        self.add_state("total", default=torch.tensor(0), dist_reduce_fx="sum")
-        # TR-COR-09: global target moments so the absolute-mode scale is
-        # batch-independent instead of being recomputed from each local batch.
-        self.add_state("sum_y", default=torch.tensor(0.0), dist_reduce_fx="sum")
-        self.add_state("sum_y_sq", default=torch.tensor(0.0), dist_reduce_fx="sum")
-        self.add_state("count", default=torch.tensor(0), dist_reduce_fx="sum")
-        self.add_state("abs_errors", default=[], dist_reduce_fx="cat")
-
-    def update(self, y_pred: torch.Tensor, y_true: torch.Tensor) -> None:
-        """Update state with predictions and targets."""
-        y_pred = convert_to_tensor(y_pred)
-        y_true = convert_to_tensor(y_true)
-        validate_inputs(y_pred, y_true)
-
-        abs_error = torch.abs(y_true - y_pred).reshape(-1)
-
-        if self.mode.lower() == "relative":
-            # Shifted relative error: |y - y_pred| / (1 + y).  Numerically stable
-            # for non-negative targets that may be exactly zero (counts, prices,
-            # populations) and naturally down-weights large-y samples.
-            scaled_error = abs_error / (1.0 + y_true.reshape(-1))
-            outliers = scaled_error > self.threshold
-            metric_state_tensor(self.outliers).add_(torch.sum(outliers))
-        else:
-            # Absolute mode defers classification to compute(): the scale is the
-            # GLOBAL std over every target seen so far, only known once all
-            # batches have been accumulated.
-            metric_state_list[torch.Tensor](self.abs_errors).append(abs_error)
-
-        flat_true = y_true.reshape(-1)
-        metric_state_tensor(self.sum_y).add_(torch.sum(flat_true))
-        metric_state_tensor(self.sum_y_sq).add_(torch.sum(flat_true**2))
-        metric_state_tensor(self.count).add_(
-            torch.as_tensor(flat_true.numel(), device=flat_true.device)
-        )
-        metric_state_tensor(self.total).add_(torch.as_tensor(y_true.numel(), device=y_true.device))
-
-    def compute(self) -> torch.Tensor:
-        """Compute outlier fraction."""
-        total = metric_state_tensor(self.total)
-        errors = metric_state_list[torch.Tensor](self.abs_errors)
-        if not errors:
-            return metric_state_tensor(self.outliers) / total
-
-        # Unbiased global variance from accumulated moments (matches torch.std
-        # computed on the concatenated targets).
-        # ponytail: E[y^2] - E[y]^2 loses precision for |mean| >> std; streaming
-        # Welford would be more stable but diverges from the moment-based fix
-        # mandated by TR-COR-09.
-        n = metric_state_tensor(self.count)
-        mean = metric_state_tensor(self.sum_y) / n
-        var = (metric_state_tensor(self.sum_y_sq) - n * mean**2) / (n - 1)
-        if n < 2 or var <= 0:
-            # Zero-variance targets: no meaningful scale — define outliers empty.
-            return torch.zeros((), device=total.device, dtype=metric_state_tensor(self.sum_y).dtype)
-        std = torch.sqrt(var)
-        outlier_count = torch.sum(torch.cat(errors) > self.threshold * std.to(errors[0].device))
-        return outlier_count / total
-
-
-class NormalizedMedianAbsoluteDeviation(Metric):
-    """
-    Calculate the Normalized Median Absolute Deviation.
-
-    ``1.482602218505602 * median(|d - median(d)|)`` with ``d = y_pred - y_true`` (divided by
-    ``1 + y_true`` when ``normalization="relative"``); even counts average the
-    two middle values.
-    """
-
-    is_differentiable = False
-    higher_is_better = False
-    full_state_update = False
-
-    def __init__(self, normalization: str = "median", **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-        self.normalization = normalization
-        self.add_state("diffs", default=[], dist_reduce_fx="cat")
-
-    def update(self, y_pred: torch.Tensor, y_true: torch.Tensor) -> None:
-        """Update state with predictions and targets."""
-        y_pred = convert_to_tensor(y_pred)
-        y_true = convert_to_tensor(y_true)
-        validate_inputs(y_pred, y_true)
-
-        diff = y_pred - y_true
-        if self.normalization == "relative":
-            diff = diff / (1.0 + y_true)
-        metric_state_list[torch.Tensor](self.diffs).append(diff.view(-1))
-
-    def compute(self) -> torch.Tensor:
-        """Compute normalized median absolute deviation."""
-        diffs = torch.cat(metric_state_list[torch.Tensor](self.diffs))
-        return _MAD_TO_SIGMA * _median(torch.abs(diffs - _median(diffs)))
-
-
-def _per_sample_mean(values: torch.Tensor) -> torch.Tensor:
-    if values.dim() > 1:
-        return values.reshape(values.shape[0], -1).mean(dim=1)
-    return values.reshape(-1)
-
-
-def _apply_sample_weight(
-    values: torch.Tensor, sample_weight: Optional[Union[torch.Tensor, np.ndarray]]
-) -> torch.Tensor:
-    if sample_weight is None:
-        return values
-
-    weights = convert_to_tensor(sample_weight).to(device=values.device, dtype=values.dtype)
-    if weights.dim() > 1 and weights.shape[1] > 1:
-        weights = weights.mean(dim=1)
-    weights = validate_sample_weight(weights, values.shape[0])
-    # TR-MET-11: normalize to sum=n so downstream mean(v*w) == sum(w*v)/sum(w).
-    w_sum = weights.sum().clamp_min(1.0e-12)
-    weights = weights * (weights.numel() / w_sum)
-    return values * weights
-
-
-def _reduce(values: torch.Tensor, reduction: str) -> torch.Tensor:
-    if reduction == "none":
-        return values
-    if reduction == "sum":
-        return torch.sum(values)
-    if reduction == "mean":
-        return torch.mean(values)
-    raise ValueError(f"Unknown reduction: {reduction}")
-
-
-def mean_squared_error(
-    y_pred: Union[torch.Tensor, np.ndarray],
-    y_true: Union[torch.Tensor, np.ndarray],
-    sample_weight: Optional[Union[torch.Tensor, np.ndarray]] = None,
+    e = _residual(pred, y_true, relative, mask, middle=False)
+    return reduce_scores(e, mask=mask, weights=weights)
+
+
+def mse(
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
+    /,
+    *,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
     reduction: str = "mean",
-    as_numpy: bool = False,
-) -> MetricValue:
-    """Compute Mean Squared Error (MSE).
+) -> Tensor:
+    r"""Mean squared error, :math:`\overline{(\hat y - y)^2}`.
 
-    Thin wrapper around :func:`torchmetrics.functional.mean_squared_error` for
-    the default ``reduction='mean'`` path; only diverges for sample-weighted or
-    non-mean reductions, which torchmetrics does not support directly.
+    Args:
+        pred: Point predictions, or a distribution, which is scored at its mean.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+        weights: Weight of each row or of each target, zero or more.
+        reduction: ``"mean"``, ``"sum"``, or ``"none"`` for one score per target.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.metrics import mse
+        >>> mse(torch.tensor([1.0, 2.0]), torch.tensor([1.0, 4.0]))
+        tensor(2.)
     """
-    y_pred_t = convert_to_tensor(y_pred)
-    y_true_t = convert_to_tensor(y_true)
-    validate_inputs(y_pred_t, y_true_t)
-
-    if sample_weight is None and reduction == "mean":
-        from torchmetrics.functional import mean_squared_error as _tm_mse
-
-        result = _tm_mse(y_pred_t, y_true_t)
-        if as_numpy or isinstance(y_pred, np.ndarray) or isinstance(y_true, np.ndarray):
-            return cast(MetricValue, create_metric_result(result, as_numpy=True))
-        return cast(MetricValue, create_metric_result(result, as_numpy=False))
-
-    squared_error = (y_pred_t - y_true_t) ** 2
-    per_sample = _per_sample_mean(squared_error)
-    per_sample = _apply_sample_weight(per_sample, sample_weight)
-    result = _reduce(per_sample, reduction)
-
-    if as_numpy or isinstance(y_pred, np.ndarray) or isinstance(y_true, np.ndarray):
-        return cast(MetricValue, create_metric_result(result, as_numpy=True))
-    return cast(MetricValue, create_metric_result(result, as_numpy=False))
+    pred, true = point_pair(pred, y_true, mask)
+    return reduce_scores((pred - true).square(), mask=mask, weights=weights, reduction=reduction)
 
 
 def rmse(
-    y_pred: Union[torch.Tensor, np.ndarray],
-    y_true: Union[torch.Tensor, np.ndarray],
-    sample_weight: Optional[Union[torch.Tensor, np.ndarray]] = None,
-    reduction: str = "mean",
-    as_numpy: bool = False,
-) -> Union[torch.Tensor, float, np.ndarray]:
-    """Compute Root Mean Squared Error (RMSE).
-
-    Uses :func:`torchmetrics.functional.mean_squared_error` (``squared=False``)
-    for the default unweighted mean path; falls back to a hand-rolled sqrt for
-    sample-weighted / non-mean reductions.
-
-    For 2-D targets this is ``sqrt`` of the MSE over *all* elements, not the
-    mean of per-output RMSEs (``sklearn.metrics.root_mean_squared_error``
-    with ``multioutput="uniform_average"``).
-    """
-    y_pred_t = convert_to_tensor(y_pred)
-    y_true_t = convert_to_tensor(y_true)
-    validate_inputs(y_pred_t, y_true_t)
-
-    if sample_weight is None and reduction == "mean":
-        from torchmetrics.functional import mean_squared_error as _tm_mse
-
-        # Functional form keeps the input dtype (the module state is float32).
-        result = _tm_mse(y_pred_t, y_true_t, squared=False)
-        if as_numpy or isinstance(y_pred, np.ndarray) or isinstance(y_true, np.ndarray):
-            return cast(MetricValue, create_metric_result(result, as_numpy=True))
-        return cast(MetricValue, create_metric_result(result, as_numpy=False))
-
-    squared_error = (y_pred_t - y_true_t) ** 2
-    per_sample = _per_sample_mean(squared_error)
-    per_sample = _apply_sample_weight(per_sample, sample_weight)
-
-    if reduction == "none":
-        result = torch.sqrt(per_sample)
-    elif reduction == "sum":
-        result = torch.sqrt(torch.sum(per_sample))
-    elif reduction == "mean":
-        result = torch.sqrt(torch.mean(per_sample))
-    else:
-        raise ValueError(f"Unknown reduction: {reduction}")
-
-    if as_numpy or isinstance(y_pred, np.ndarray) or isinstance(y_true, np.ndarray):
-        return cast(MetricValue, create_metric_result(result, as_numpy=True))
-    return cast(MetricValue, create_metric_result(result, as_numpy=False))
-
-
-def mean_absolute_error(
-    y_pred: Union[torch.Tensor, np.ndarray],
-    y_true: Union[torch.Tensor, np.ndarray],
-    sample_weight: Optional[Union[torch.Tensor, np.ndarray]] = None,
-    reduction: str = "mean",
-    as_numpy: bool = False,
-) -> MetricValue:
-    """Compute Mean Absolute Error (MAE).
-
-    Thin wrapper around :func:`torchmetrics.functional.mean_absolute_error`
-    for the default ``reduction='mean'`` path; falls back to a hand-rolled
-    reduction for sample-weighted or non-mean reductions.
-    """
-    y_pred_t = convert_to_tensor(y_pred)
-    y_true_t = convert_to_tensor(y_true)
-    validate_inputs(y_pred_t, y_true_t)
-
-    if sample_weight is None and reduction == "mean":
-        from torchmetrics.functional import mean_absolute_error as _tm_mae
-
-        result = _tm_mae(y_pred_t, y_true_t)
-        if as_numpy or isinstance(y_pred, np.ndarray) or isinstance(y_true, np.ndarray):
-            return cast(MetricValue, create_metric_result(result, as_numpy=True))
-        return cast(MetricValue, create_metric_result(result, as_numpy=False))
-
-    abs_error = torch.abs(y_pred_t - y_true_t)
-    per_sample = _per_sample_mean(abs_error)
-    per_sample = _apply_sample_weight(per_sample, sample_weight)
-    result = _reduce(per_sample, reduction)
-
-    if as_numpy or isinstance(y_pred, np.ndarray) or isinstance(y_true, np.ndarray):
-        return cast(MetricValue, create_metric_result(result, as_numpy=True))
-    return cast(MetricValue, create_metric_result(result, as_numpy=False))
-
-
-def attenuation_factor(
-    y_pred: Union[torch.Tensor, np.ndarray],
-    y_true: Union[torch.Tensor, np.ndarray],
-    sample_weight: Optional[Union[torch.Tensor, np.ndarray]] = None,
-    as_numpy: bool = False,
-) -> Union[torch.Tensor, float, np.ndarray]:
-    """Estimate the attenuation factor as slope(prediction | truth).
-
-    This returns the least-squares slope from the regression of ``y_pred`` on
-    ``y_true`` with an intercept. Values near ``1`` indicate no attenuation,
-    while values below ``1`` indicate compressed predictive dynamic range.
-    """
-    y_pred_t = convert_to_tensor(y_pred).reshape(-1)
-    y_true_t = convert_to_tensor(y_true).reshape(-1)
-    validate_inputs(y_pred_t, y_true_t)
-
-    if sample_weight is None:
-        w = torch.ones_like(y_true_t)
-    else:
-        w = convert_to_tensor(sample_weight).reshape(-1).to(y_true_t.dtype)
-        if w.shape != y_true_t.shape:
-            raise ValueError(
-                f"sample_weight shape {tuple(w.shape)} must match inputs {tuple(y_true_t.shape)}"
-            )
-        if not torch.isfinite(w).all():
-            raise ValueError("sample_weight contains NaN or Inf values")
-        w = w.clamp_min(0.0)
-
-    w_sum = w.sum().clamp_min(1.0e-12)
-    x_bar = (w * y_true_t).sum() / w_sum
-    y_bar = (w * y_pred_t).sum() / w_sum
-    x_centered = y_true_t - x_bar
-    y_centered = y_pred_t - y_bar
-    denom = (w * x_centered.pow(2)).sum().clamp_min(1.0e-12)
-    slope = (w * x_centered * y_centered).sum() / denom
-
-    if as_numpy or isinstance(y_pred, np.ndarray) or isinstance(y_true, np.ndarray):
-        return cast(MetricValue, create_metric_result(slope, as_numpy=True))
-    return cast(MetricValue, create_metric_result(slope, as_numpy=False))
-
-
-def huber_loss(
-    y_pred: Union[torch.Tensor, np.ndarray],
-    y_true: Union[torch.Tensor, np.ndarray],
-    delta: float = 1.0,
-    sample_weight: Optional[Union[torch.Tensor, np.ndarray]] = None,
-    reduction: str = "mean",
-    as_numpy: bool = False,
-) -> Union[torch.Tensor, float, np.ndarray]:
-    """Compute Huber loss."""
-    y_pred_t = convert_to_tensor(y_pred)
-    y_true_t = convert_to_tensor(y_true)
-    validate_inputs(y_pred_t, y_true_t)
-
-    abs_error = torch.abs(y_true_t - y_pred_t)
-    delta_t = torch.tensor(delta, device=abs_error.device, dtype=abs_error.dtype)
-    quadratic = torch.minimum(abs_error, delta_t)
-    linear = abs_error - quadratic
-    loss = 0.5 * quadratic**2 + delta_t * linear
-
-    per_sample = _per_sample_mean(loss)
-    per_sample = _apply_sample_weight(per_sample, sample_weight)
-    result = _reduce(per_sample, reduction)
-
-    if as_numpy or isinstance(y_pred, np.ndarray) or isinstance(y_true, np.ndarray):
-        return cast(MetricValue, create_metric_result(result, as_numpy=True))
-    return cast(MetricValue, create_metric_result(result, as_numpy=False))
-
-
-def median_absolute_error(
-    y_pred: Union[torch.Tensor, np.ndarray],
-    y_true: Union[torch.Tensor, np.ndarray],
-    multioutput: str = "uniform_average",
-    as_numpy: bool = False,
-) -> MetricValue:
-    """Compute Median Absolute Error.
-
-    Matches ``sklearn.metrics.median_absolute_error``: even counts average the
-    two middle values; multi-output inputs ``[N, D]`` average the per-output
-    medians (``multioutput="uniform_average"``) or return them
-    (``"raw_values"``).
-    """
-    y_pred_t = convert_to_tensor(y_pred)
-    y_true_t = convert_to_tensor(y_true)
-    validate_inputs(y_pred_t, y_true_t)
-
-    result = _median_absolute_error(torch.abs(y_pred_t - y_true_t), multioutput)
-
-    if as_numpy or isinstance(y_pred, np.ndarray) or isinstance(y_true, np.ndarray):
-        return cast(MetricValue, create_metric_result(result, as_numpy=True))
-    return cast(MetricValue, create_metric_result(result, as_numpy=False))
-
-
-def trimmed_mean_squared_error(
-    y_pred: Union[torch.Tensor, np.ndarray],
-    y_true: Union[torch.Tensor, np.ndarray],
-    proportion: float = 0.1,
-    as_numpy: bool = False,
-) -> MetricValue:
-    """Compute Trimmed Mean Squared Error.
-
-    Cuts ``int(n * proportion)`` squared errors from each end of the sorted
-    sample, identical to ``scipy.stats.trim_mean(err**2, proportion)``.
-    """
-    if not 0 <= proportion < 0.5:
-        raise ValueError("Proportion must be between 0 and 0.5")
-
-    y_pred_t = convert_to_tensor(y_pred)
-    y_true_t = convert_to_tensor(y_true)
-    validate_inputs(y_pred_t, y_true_t)
-
-    result = _trimmed_mean((y_true_t - y_pred_t) ** 2, proportion)
-
-    if as_numpy or isinstance(y_pred, np.ndarray) or isinstance(y_true, np.ndarray):
-        return cast(MetricValue, create_metric_result(result, as_numpy=True))
-    return cast(MetricValue, create_metric_result(result, as_numpy=False))
-
-
-def median_absolute_deviation(
-    y_pred: Union[torch.Tensor, np.ndarray],
-    y_true: Union[torch.Tensor, np.ndarray],
-    scale: float = 1.482602218505602,
-    as_numpy: bool = False,
-) -> MetricValue:
-    """Compute Median Absolute Deviation (MAD).
-
-    ``scale * median(|e - median(e)|)``, equal to
-    ``scale * scipy.stats.median_abs_deviation(e)`` (even counts average the
-    two middle values).
-    """
-    y_pred_t = convert_to_tensor(y_pred)
-    y_true_t = convert_to_tensor(y_true)
-    validate_inputs(y_pred_t, y_true_t)
-
-    errors = (y_true_t - y_pred_t).reshape(-1)
-    result = scale * _median(torch.abs(errors - _median(errors)))
-
-    if as_numpy or isinstance(y_pred, np.ndarray) or isinstance(y_true, np.ndarray):
-        return cast(MetricValue, create_metric_result(result, as_numpy=True))
-    return cast(MetricValue, create_metric_result(result, as_numpy=False))
-
-
-def normalized_rmse(
-    y_pred: Union[torch.Tensor, np.ndarray],
-    y_true: Union[torch.Tensor, np.ndarray],
-    normalization: str = "std",
-    as_numpy: bool = False,
-) -> MetricValue:
-    """Compute Normalized RMSE."""
-    y_pred_t = convert_to_tensor(y_pred)
-    y_true_t = convert_to_tensor(y_true)
-    validate_inputs(y_pred_t, y_true_t)
-
-    rmse = torch.sqrt(torch.mean((y_pred_t - y_true_t) ** 2))
-    y_true_flat = y_true_t.reshape(-1)
-
-    if normalization == "std":
-        norm_factor = torch.std(y_true_flat)
-    elif normalization == "range":
-        norm_factor = torch.max(y_true_flat) - torch.min(y_true_flat)
-    elif normalization == "mean":
-        norm_factor = torch.mean(torch.abs(y_true_flat))
-    elif normalization == "iqr":
-        q75 = torch.quantile(y_true_flat, 0.75)
-        q25 = torch.quantile(y_true_flat, 0.25)
-        norm_factor = q75 - q25
-    else:
-        raise ValueError(f"Unknown normalization method: {normalization}")
-
-    if norm_factor < 1e-8:
-        result = torch.tensor(float("inf"), device=y_true_t.device, dtype=y_true_t.dtype)
-    else:
-        result = rmse / norm_factor
-
-    if as_numpy or isinstance(y_pred, np.ndarray) or isinstance(y_true, np.ndarray):
-        return cast(MetricValue, create_metric_result(result, as_numpy=True))
-    return cast(MetricValue, create_metric_result(result, as_numpy=False))
-
-
-def _tail_mask(
-    y_true: torch.Tensor,
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
+    /,
     *,
-    quantile: float,
-    tail: str,
-) -> torch.Tensor:
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
+) -> Tensor:
+    r"""Root mean squared error, :math:`\sqrt{\overline{(\hat y - y)^2}}`.
+
+    Several targets are pooled: this is not the mean of the per-target RMSEs.
+
+    Args:
+        pred: Point predictions, or a distribution, which is scored at its mean.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+        weights: Weight of each row or of each target, zero or more.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.metrics import rmse
+        >>> rmse(torch.tensor([1.0, 2.0, 3.0]), torch.tensor([1.0, 2.0, 5.0]))
+        tensor(1.1547)
+    """
+    return mse(pred, y_true, mask=mask, weights=weights).sqrt()
+
+
+def mae(
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
+    /,
+    *,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
+    reduction: str = "mean",
+) -> Tensor:
+    r"""Mean absolute error, :math:`\overline{|\hat y - y|}`.
+
+    Args:
+        pred: Point predictions, or a distribution, which is scored at its median.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+        weights: Weight of each row or of each target, zero or more.
+        reduction: ``"mean"``, ``"sum"``, or ``"none"`` for one score per target.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.metrics import mae
+        >>> mae(torch.tensor([1.0, 2.0, 4.0]), torch.tensor([1.0, 3.0, 2.0]))
+        tensor(1.)
+    """
+    pred, true = point_pair(pred, y_true, mask, middle=True)
+    return reduce_scores((pred - true).abs(), mask=mask, weights=weights, reduction=reduction)
+
+
+def r2(
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
+    /,
+    *,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
+) -> Tensor:
+    r"""Coefficient of determination :math:`1 - \sum (y - \hat y)^2 / \sum (y - \bar y)^2`.
+
+    Several targets average their own R² (scikit-learn's ``uniform_average``), of those with a row
+    that counts. The prediction comes first, unlike in scikit-learn. A constant target gives 1 when
+    it is predicted exactly and 0 otherwise.
+
+    Args:
+        pred: Point predictions, or a distribution, which is scored at its mean.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+        weights: Weight of each row or of each target, zero or more.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.metrics import r2
+        >>> y = torch.tensor([1.0, 2.0, 3.0, 4.0])
+        >>> r2(y, y), r2(torch.full((4,), 2.5), y)
+        (tensor(1.), tensor(0.))
+    """
+    pred, true = point_pair(pred, y_true, mask)
+    pred, true, w = (rows2d(t) for t in (pred, true, entry_weights(true, mask, weights)))
+    count = w.sum(0)
+    mean = (w * true).sum(0) / torch.where(count > 0, count, 1.0)
+    residual, total = ((w * (true - at).square()).sum(0) for at in (pred, mean))
+    varies = total > count * (4.0 * torch.finfo(mean.dtype).eps * mean).square()  # beyond rounding
+    score = 1.0 - residual / torch.where(varies, total, 1.0)
+    score = torch.where(varies, score, (residual == 0).to(score.dtype))
+    return torch.where(count > 0, score, 0.0).sum() / (count > 0).sum()
+
+
+def nmad(
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
+    /,
+    *,
+    relative: bool = False,
+    mask: ArrayLike | None = None,
+) -> Tensor:
+    r"""Normalised median absolute deviation of the residuals, a robust standard deviation.
+
+    .. math:: 1.4826 \cdot \operatorname{med} |e - \operatorname{med}(e)|,\quad e = \hat y - y
+
+    Medians average the two middle values, as in NumPy and SciPy. With ``relative=True`` it is
+    the :math:`\sigma_\mathrm{NMAD}` of photometric redshifts.
+
+    Args:
+        pred: Point predictions, or a distribution, which is scored at its median.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        relative: Divide the residuals by :math:`1 + y`.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.metrics import nmad
+        >>> nmad(torch.tensor([0.0, 1.0, 2.0, 30.0]), torch.zeros(4))  # unmoved by the outlier
+        tensor(1.4826)
+    """
+    e = _residual(pred, y_true, relative, mask).reshape(-1)
+    if mask is not None:
+        e = e[entry_weights(as_float(y_true), mask).reshape(-1) > 0]
+    return MAD_TO_SIGMA * median((e - median(e)).abs())
+
+
+def outlier_fraction(
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
+    /,
+    *,
+    threshold: float,
+    relative: bool = False,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
+) -> Tensor:
+    r"""Fraction of residuals with :math:`|\hat y - y|` above ``threshold``.
+
+    Photometric redshifts are usually quoted with ``threshold=0.15, relative=True``.
+
+    Args:
+        pred: Point predictions, or a distribution, which is scored at its median.
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        threshold: Largest residual that is not an outlier.
+        relative: Divide the residuals by :math:`1 + y`.
+        mask: True where a target counts, ``[N]`` or in the shape of ``y_true``; the others may be
+            NaN.
+        weights: Weight of each row or of each target, zero or more.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.metrics import outlier_fraction
+        >>> outlier_fraction(torch.tensor([0.0, 0.1, 2.0, 0.2]), torch.zeros(4), threshold=0.5)
+        tensor(0.2500)
+    """
+    e = _residual(pred, y_true, relative, mask)
+    return reduce_scores((e.abs() > threshold).to(e.dtype), mask=mask, weights=weights)
+
+
+def tail_mask(y_true: ArrayLike, /, *, quantile: float = 0.9, tail: str = "upper") -> Tensor:
+    """Rows whose target lies in a tail of the target distribution, a ``mask`` for any metric.
+
+    Several targets ``[N, D]`` are masked each in its own tail.
+
+    Args:
+        y_true: Targets, ``[N]`` or ``[N, D]``.
+        quantile: Level at which the tail begins, in ``(0, 1)``.
+        tail: ``"upper"`` for the targets at or above that quantile, ``"lower"`` for those at or
+            below the ``1 - quantile`` quantile, ``"both"`` for the ``1 - quantile`` share farthest
+            from the median.
+
+    Example:
+        >>> import torch
+        >>> from torchregress.metrics import mae, tail_mask
+        >>> y = torch.arange(10.0)
+        >>> pred = torch.where(y > 7, y - 2.0, y)  # wrong for the largest targets only
+        >>> mae(pred, y), mae(pred, y, mask=tail_mask(y, quantile=0.8))
+        (tensor(0.4000), tensor(2.))
+    """
     if not 0.0 < quantile < 1.0:
-        raise ValueError("quantile must be in (0, 1)")
-    if tail not in {"upper", "lower", "both"}:
-        raise ValueError("tail must be one of {'upper', 'lower', 'both'}")
-
-    y_sample = _per_sample_mean(y_true)
+        raise ValueError(f"quantile must lie in (0, 1), got {quantile}")
+    y = as_float(y_true)
     if tail == "upper":
-        threshold = torch.quantile(y_sample, quantile)
-        return y_sample >= threshold
+        return y >= torch.quantile(y, quantile, dim=0)
     if tail == "lower":
-        threshold = torch.quantile(y_sample, 1.0 - quantile)
-        return y_sample <= threshold
-
-    median = torch.quantile(y_sample, 0.5)
-    abs_dev = torch.abs(y_sample - median)
-    threshold = torch.quantile(abs_dev, quantile)
-    return abs_dev >= threshold
+        return y <= torch.quantile(y, 1.0 - quantile, dim=0)
+    if tail == "both":
+        gap = (y - torch.quantile(y, 0.5, dim=0)).abs()
+        return gap >= torch.quantile(gap, quantile, dim=0)
+    raise ValueError(f"tail must be 'upper', 'lower' or 'both', got {tail!r}")
 
 
-def tail_mae(
-    y_pred: Union[torch.Tensor, np.ndarray],
-    y_true: Union[torch.Tensor, np.ndarray],
+def concordance_index(
+    pred: Distribution | ArrayLike,
+    y_true: ArrayLike,
+    /,
     *,
-    quantile: float = 0.9,
-    tail: str = "upper",
-    as_numpy: bool = False,
-) -> MetricValue:
-    """Compute MAE on target-tail samples."""
-    y_pred_t = convert_to_tensor(y_pred)
-    y_true_t = convert_to_tensor(y_true)
-    validate_inputs(y_pred_t, y_true_t)
+    censoring: ArrayLike | None = None,
+    mask: ArrayLike | None = None,
+    weights: ArrayLike | None = None,
+) -> Tensor:
+    r"""Harrell's concordance index: the share of comparable pairs ranked correctly.
 
-    mask = _tail_mask(y_true_t, quantile=quantile, tail=tail)
-    pred_sample = _per_sample_mean(y_pred_t)
-    true_sample = _per_sample_mean(y_true_t)
-    if mask.sum() == 0:
-        result = torch.tensor(float("nan"), device=y_true_t.device, dtype=y_true_t.dtype)
-    else:
-        result = torch.mean(torch.abs(pred_sample[mask] - true_sample[mask]))
+    A pair counts when the data fix its order: :math:`y_i < y_j`, with row ``i`` observed or
+    left-censored and row ``j`` observed or right-censored. If one of them is censored,
+    :math:`y_i = y_j` counts too. Tied predictions count one half. NaN when no pair is comparable.
 
-    if as_numpy or isinstance(y_pred, np.ndarray) or isinstance(y_true, np.ndarray):
-        return cast(MetricValue, create_metric_result(result, as_numpy=True))
-    return cast(MetricValue, create_metric_result(result, as_numpy=False))
+    Args:
+        pred: Point predictions, or a distribution, which is scored at its median.
+        y_true: Targets, ``[N]``: times, or limits on them where censored.
+        censoring: Code of each row: 0 observed, 1 right-censored (the truth is at least
+            ``y_true``), -1 left-censored (at most ``y_true``). Default: all observed.
+        mask: ``True`` for the rows that count.
+        weights: Weight of each row. A pair has the product of both.
 
-
-def tail_rmse(
-    y_pred: Union[torch.Tensor, np.ndarray],
-    y_true: Union[torch.Tensor, np.ndarray],
-    *,
-    quantile: float = 0.9,
-    tail: str = "upper",
-    as_numpy: bool = False,
-) -> MetricValue:
-    """Compute RMSE on target-tail samples."""
-    y_pred_t = convert_to_tensor(y_pred)
-    y_true_t = convert_to_tensor(y_true)
-    validate_inputs(y_pred_t, y_true_t)
-
-    mask = _tail_mask(y_true_t, quantile=quantile, tail=tail)
-    pred_sample = _per_sample_mean(y_pred_t)
-    true_sample = _per_sample_mean(y_true_t)
-    if mask.sum() == 0:
-        result = torch.tensor(float("nan"), device=y_true_t.device, dtype=y_true_t.dtype)
-    else:
-        result = torch.sqrt(torch.mean((pred_sample[mask] - true_sample[mask]) ** 2))
-
-    if as_numpy or isinstance(y_pred, np.ndarray) or isinstance(y_true, np.ndarray):
-        return cast(MetricValue, create_metric_result(result, as_numpy=True))
-    return cast(MetricValue, create_metric_result(result, as_numpy=False))
-
-
-def regression_metrics_report(
-    y_pred: Union[torch.Tensor, np.ndarray],
-    y_true: Union[torch.Tensor, np.ndarray],
-    sample_weight: Optional[Union[torch.Tensor, np.ndarray]] = None,
-    as_numpy: bool = False,
-) -> Dict[str, MetricValue]:
-    """Generate a comprehensive regression metrics report."""
-    y_pred_t = convert_to_tensor(y_pred)
-    y_true_t = convert_to_tensor(y_true)
-    validate_inputs(y_pred_t, y_true_t)
-
-    squared_error = (y_pred_t - y_true_t) ** 2
-    abs_error = torch.abs(y_pred_t - y_true_t)
-
-    per_sample_mse = _apply_sample_weight(_per_sample_mean(squared_error), sample_weight)
-    per_sample_mae = _apply_sample_weight(_per_sample_mean(abs_error), sample_weight)
-
-    mse = torch.mean(per_sample_mse)
-    rmse = torch.sqrt(mse)
-    mae = torch.mean(per_sample_mae)
-
-    r2 = prepare_functional_metric(R2Score(), y_pred_t, y_true_t)(y_pred_t, y_true_t)
-    huber = huber_loss(y_pred_t, y_true_t, reduction="mean")
-    mad = median_absolute_deviation(y_pred_t, y_true_t)
-
-    nmad_metric = prepare_functional_metric(NormalizedMedianAbsoluteDeviation(), y_pred_t, y_true_t)
-    nmad_metric.update(y_pred_t, y_true_t)  # ty: ignore[invalid-argument-type]  # torchmetrics update/compute overrides confuse ty's union resolution
-    nmad = nmad_metric.compute()  # ty: ignore[missing-argument]
-
-    outlier_metric = prepare_functional_metric(OutlierFraction(), y_pred_t, y_true_t)
-    outlier_metric.update(y_pred_t, y_true_t)  # ty: ignore[invalid-argument-type]  # torchmetrics update/compute overrides confuse ty's union resolution
-    outlier_fraction = outlier_metric.compute()  # ty: ignore[missing-argument]
-
-    result = {
-        "mse": mse,
-        "rmse": rmse,
-        "mae": mae,
-        "r2": r2,
-        "huber_loss": huber,
-        "mad": mad,
-        "nmad": nmad,
-        "outlier_fraction": outlier_fraction,
-    }
-
-    if as_numpy or isinstance(y_pred, np.ndarray) or isinstance(y_true, np.ndarray):
-        return cast(
-            Dict[str, MetricValue],
-            create_metric_result(result, as_numpy=True),
-        )
-    return cast(
-        Dict[str, MetricValue],
-        create_metric_result(result, as_numpy=False),
-    )
+    Example:
+        >>> import torch
+        >>> from torchregress.metrics import concordance_index
+        >>> times = torch.tensor([1.0, 2.0, 3.0, 4.0])
+        >>> concordance_index(times, times, censoring=torch.tensor([0, 0, 1, 0]))
+        tensor(1.)
+    """
+    pred, true = point_pair(pred, y_true, mask, middle=True)
+    w = entry_weights(true, mask, weights).to(work_dtype(true.device))
+    pred, true, w = (t.reshape(-1) for t in (pred, true, w))
+    code = torch.zeros_like(true) if censoring is None else to_tensor(censoring).reshape(-1)
+    code = code.to(true.device)
+    if code.shape != true.shape:
+        raise ValueError("censoring needs one code per row")
+    surplus: Tensor | float = 0.0  # pairs in the right order without those in the wrong one
+    total = w.new_zeros(())
+    for sign in (1.0, -1.0):
+        # In the order of the targets, and against the predictions where those are equal: no
+        # pair of equal targets stands in the right order then.
+        order = _sorted_rows(true, code, -sign * pred)
+        t, c, p, size = (v[order] for v in (true, code, sign * pred, w))
+        first, second = torch.where(c <= 0, size, 0.0), torch.where(c >= 0, size, 0.0)
+        surplus = surplus + sign * _pairs_upward(p, first, second)
+        if sign > 0:
+            place = torch.arange(len(t), device=t.device)
+            other = pad((t[1:] != t[:-1]) | (c[1:] != c[:-1]), (1, 0))
+            start = torch.where(other, place, 0).cummax(0).values
+            total = ((first.cumsum(0) - first)[start] * second).sum()
+    return (0.5 + 0.5 * surplus / total).to(pred.dtype)
 
 
-def r2_score(
-    y_pred: Union[torch.Tensor, np.ndarray],
-    y_true: Union[torch.Tensor, np.ndarray],
-    as_numpy: bool = False,
-) -> MetricValue:
-    """Functional R² score wrapper around ``torchmetrics.R2Score``."""
-    y_pred_t = convert_to_tensor(y_pred)
-    y_true_t = convert_to_tensor(y_true)
-    validate_inputs(y_pred_t, y_true_t)
-    result = prepare_functional_metric(R2Score(), y_pred_t, y_true_t)(y_pred_t, y_true_t)
-    return cast(MetricValue, create_metric_result(result, as_numpy=as_numpy))
+def _sorted_rows(*keys: Tensor) -> Tensor:
+    """The order of the rows by the first key, by the second where that is equal, and so on."""
+    order = keys[-1].argsort(stable=True)
+    for key in keys[-2::-1]:
+        order = order[key[order].argsort(stable=True)]
+    return order
+
+
+def _pairs_upward(values: Tensor, first: Tensor, second: Tensor) -> Tensor:
+    """The sum of ``first[i] * second[j]`` over the pairs ``i < j`` with ``values[i] < values[j]``.
+
+    The ranks of such a pair have the same highest bits, up to one that is 0 in that of ``i`` and 1
+    in that of ``j``. Each step takes one bit: the rows whose higher bits agree stand together, in
+    their old order, so sums from the left count the pairs that part there.
+    """
+    n = len(values)
+    place = torch.arange(n, device=values.device)
+    # Of equal values the later one has the lower rank, so that they do not count.
+    order = n - 1 - values.flip(0).argsort(stable=True)
+    rank = torch.zeros_like(place).scatter(0, order, place)
+    total = first.new_zeros(())
+    for bit in reversed(range((n - 1).bit_length())):
+        high = (rank >> bit) % 2 == 1
+        start = (rank >> (bit + 1)) << (bit + 1)
+        low = torch.where(high, 0.0, first)
+        before, ones = low.cumsum(0) - low, high.cumsum(0) - high.long()
+        ones = ones - ones[start]
+        total = total + (torch.where(high, second, 0.0) * (before - before[start])).sum()
+        to = torch.where(high, start + (1 << bit) + ones, place - ones)
+        rank, first, second = (torch.zeros_like(t).scatter(0, to, t) for t in (rank, first, second))
+    return total

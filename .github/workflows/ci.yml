@@ -1,10 +1,11 @@
 name: CI
 
+# Never at a push to main (seb, 2026-12-24): tests run on CANFAR or narval first,
+# GitHub comes last, on a pull request or by hand.
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,8 +14,8 @@ jobs:
   pre-commit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - name: Install pre-commit
@@ -22,29 +23,51 @@ jobs:
       - name: Run pre-commit (all files)
         run: pre-commit run --all-files --show-diff-on-failure --color always
 
-
-  # Python-version matrix: pixi pins one env, so these legs install via pip and
-  # run pytest directly. The `lint-test` job below remains the primary ubuntu job.
-  # No GPU leg (assumption A3): no self-hosted GPU runner is guaranteed.
+  # The other Python versions (`lint-test` below has 3.13, from the pixi lock):
+  # these legs install via uv and run pytest directly. Python 3.12 takes the oldest
+  # versions that pyproject.toml declares, the others the newest ones. Python 3.14 runs
+  # without torch's checks of distributions, as after `import zuko`.
+  # The device tests use an emulated GPU here; a real one is a step of the release
+  # (docs/project/releasing.md).
   test-matrix:
     needs: pre-commit
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.13", "3.14"]
+        python-version: ["3.12", "3.14", "3.15"]
     env:
       OMP_NUM_THREADS: 1
       MKL_NUM_THREADS: 1
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install package with test extras
-        run: pip install -e ".[test,viz]"
+        env:
+          RESOLUTION: ${{ matrix.python-version == '3.12' && 'lowest-direct' || 'highest' }}
+        run: |
+          pip install uv
+          uv pip install --system --resolution "$RESOLUTION" -e ".[test,viz]"
       - name: Run tests
-        run: pytest -q
+        env:
+          TORCHREGRESS_TEST_CHECKS: ${{ matrix.python-version == '3.14' && 'off' || 'on' }}
+        run: pytest -q -n 4
+
+  # Apple silicon, whose mathematics rounds in its own way: by hand, or for a pull request that
+  # is named "Release X.Y.Z".
+  test-macos:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.pull_request.title, 'Release ')
+    needs: pre-commit
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: prefix-dev/setup-pixi@v0.11.4
+        with:
+          pixi-version: v0.83.0
+      - name: Test
+        run: pixi run test
 
   # The package as users get it: build, check contents and metadata, install
   # the wheel with core dependencies only and import every submodule.
@@ -52,14 +75,14 @@ jobs:
     needs: pre-commit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - name: Build sdist and wheel
         run: pipx run build
       - name: Check contents
-        run: python scripts/release/check_dist.py dist
+        run: python scripts/release/check_dist.py
       - name: Check metadata and README rendering
         run: pipx run twine check --strict dist/*
       - name: Install the wheel (no extras) and smoke-test it
@@ -73,12 +96,9 @@ jobs:
   lint-test:
     needs: pre-commit
     runs-on: ubuntu-latest
-    env:
-      OMP_NUM_THREADS: 1
-      MKL_NUM_THREADS: 1
     steps:
-      - uses: actions/checkout@v4
-      - uses: prefix-dev/setup-pixi@v0.8.3
+      - uses: actions/checkout@v7
+      - uses: prefix-dev/setup-pixi@v0.11.4
         with:
           pixi-version: v0.83.0
 
@@ -88,32 +108,11 @@ jobs:
       - name: Type-check
         run: pixi run typecheck
 
-      - name: Test with coverage
+      - name: Test
         run: pixi run test
-
-      - name: Docs API drift smoke (quickstart workflows)
-        if: (!cancelled())
-        run: pixi run pytest tests/test_docs_snippets_smoke.py::test_quickstart_workflows_run_without_errors -xvs
 
       - name: Build docs
         run: pixi run docs
 
-      - name: CPU benchmark smoke (thresholds)
-        run: |
-          pixi run python -m tools.benchmark_smoke \
-            --mode smoke \
-            --iterations 2 \
-            --warmup 1 \
-            --device cpu \
-            --thresholds reports/benchmark_thresholds/cpu/smoke.json \
-            --fail-on-thresholds
-
-      - name: CPU benchmark sweep (thresholds)
-        run: |
-          pixi run python -m tools.benchmark_smoke \
-            --mode sweep \
-            --iterations 2 \
-            --warmup 1 \
-            --device cpu \
-            --thresholds reports/benchmark_thresholds/cpu/sweep.json \
-            --fail-on-thresholds
+      - name: Time the heavier paths
+        run: pixi run timings

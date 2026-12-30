@@ -15,8 +15,8 @@ This module covers that case.
   row's own label, :math:`\pi(x_i, y_i)`, into gold weights :math:`b_i = a_i /
   \pi(x_i, y_i)`.  With the right :math:`\pi` the Hájek gold term estimates the
   parent-sample average, so the rectified estimate is again unbiased for any
-  predictor.  :func:`latent_selection_probability` evaluates a selection head of
-  :mod:`torchregress.experimental.latent` at the gold labels.
+  predictor.  The ``selection`` that a :class:`~torchregress.experimental.latent.LabelSource`
+  has learned gives it as ``torch.sigmoid(selection(y))``.
 * :math:`\pi` is never known exactly.  Under the marginal sensitivity model (Tan 2006)
   the true probability has odds within a factor :math:`\Gamma \ge 1` of a nominal
   one, so each gold weight lies in a box (:func:`gold_weight_box`).
@@ -26,10 +26,8 @@ This module covers that case.
   estimate; reporting the :math:`\Gamma` at which a conclusion breaks is honest
   whatever :math:`\pi` is.
 
-Sharp bounds
-------------
-For a linear score :math:`h(y) - \theta` with diagonal power tuning :math:`\lambda`,
-each coordinate of the estimate is a constant plus a Hájek ratio,
+**Sharp bounds.** For a linear score :math:`h(y) - \theta` with diagonal power tuning
+:math:`\lambda`, each coordinate of the estimate is a constant plus a Hájek ratio,
 
 .. math::
 
@@ -59,47 +57,40 @@ covariance of an estimate with fitted :math:`\pi` ignores the uncertainty of
 :math:`\pi`; fit :math:`\pi` on folds that exclude the scored blocks and read the
 sensitivity band alongside.
 
-References
-----------
-.. [1] Tan, Z. (2006). A distributional approach for causal inference using
-   propensity scores. *JASA* 101, 1619.
-.. [2] Zhao, Q., Small, D. S. & Bhattacharya, B. B. (2019). Sensitivity analysis for
-   inverse probability weighting estimators via the percentile bootstrap. *JRSS-B*
-   81, 735. arXiv:1711.11286.
-.. [3] Little, R. J. A. & Rubin, D. B. (2019). *Statistical Analysis with Missing
-   Data*, 3rd ed., ch. 15 (selection models).
+References:
+    - Tan, Z. (2006). A distributional approach for causal inference using propensity scores.
+      *JASA* 101, 1619-1637. https://doi.org/10.1198/016214506000000023
+    - Zhao, Q., Small, D. S., & Bhattacharya, B. B. (2019). Sensitivity analysis for inverse
+      probability weighting estimators via the percentile bootstrap. *JRSS B* 81, 735-761.
+      https://arxiv.org/abs/1711.11286
+    - Little, R. J. A., & Rubin, D. B. (2019). *Statistical Analysis with Missing Data*, 3rd ed.,
+      ch. 15 (selection models).
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 import torch
 from torch import Tensor
 
-from torchregress.experimental.drift.budget import selection_weight_box
 from torchregress.inference.ppi_distribution import DistributionEstimate, DistributionPPI
-
-if TYPE_CHECKING:
-    from torchregress.experimental.latent import SelectionHead
+from torchregress.utils.numerics import row_blocks, to_tensor
 
 _DTYPE = torch.float64
-_CHUNK_ELEMENTS = 2**22
 
 __all__ = [
     "SelectionSensitivity",
     "gold_weight_box",
     "hajek_bounds",
-    "latent_selection_probability",
     "ppi_selection_bounds",
     "selection_gold_weights",
 ]
 
 
 def _probability(pi: Tensor, name: str = "selection_probability") -> Tensor:
-    pi = torch.as_tensor(pi).to(_DTYPE).reshape(-1)
+    pi = to_tensor(pi, dtype=_DTYPE).reshape(-1)
     if not bool(torch.isfinite(pi).all()) or bool(((pi <= 0) | (pi > 1)).any()):
         raise ValueError(f"{name} must lie in (0, 1]")
     return pi
@@ -108,7 +99,7 @@ def _probability(pi: Tensor, name: str = "selection_probability") -> Tensor:
 def _analysis(a: Tensor | None, n: int, like: Tensor) -> Tensor:
     if a is None:
         return torch.ones(n, dtype=_DTYPE, device=like.device)
-    a = torch.as_tensor(a, device=like.device).to(_DTYPE).reshape(-1)
+    a = to_tensor(a, dtype=_DTYPE, device=like.device).reshape(-1)
     if a.numel() != n:
         raise ValueError(f"analysis_weights must have {n} entries, got {a.numel()}")
     if not bool(torch.isfinite(a).all()) or bool((a < 0).any()):
@@ -144,43 +135,6 @@ def selection_gold_weights(
     return _analysis(analysis_weights, pi.numel(), pi) / pi
 
 
-def latent_selection_probability(
-    head: SelectionHead,
-    labels: Tensor,
-    context: Tensor | None = None,
-) -> Tensor:
-    """Evaluate a :mod:`torchregress.experimental.latent` selection head at the gold labels.
-
-    The head models ``pi(x, y)`` as a function of the *true* label.  Gold labels are
-    used in its place, which is accurate when they are precise compared with the
-    scale on which ``pi`` changes.
-
-    Args:
-        head: A fitted :class:`~torchregress.experimental.latent.SelectionHead`.
-        labels: Gold labels ``[n]`` or ``[n, D]``.
-        context: The head's context ``[n, C]`` (or ``None``).
-
-    Returns:
-        ``[n]`` float64 probabilities, detached.
-    """
-    y = torch.as_tensor(labels)
-    if y.dim() == 1:
-        y = y.unsqueeze(-1)
-    if y.dim() != 2:
-        raise ValueError("labels must be [n] or [n, D]")
-    param = next(iter(head.parameters()), None)
-    if param is not None:
-        dtype = param.dtype
-    else:  # a parameter-free head (KnownSelection) keeps the labels' precision
-        dtype = y.dtype if y.is_floating_point() else torch.get_default_dtype()
-    device = param.device if param is not None else y.device
-    latent = y.to(device=device, dtype=dtype).unsqueeze(1)
-    ctx = None if context is None else torch.as_tensor(context).to(device=device, dtype=dtype)
-    with torch.no_grad():
-        log_pi, _ = head.log_probs(latent, ctx)
-    return log_pi.squeeze(1).exp().to(_DTYPE)
-
-
 def gold_weight_box(
     nominal_probability: Tensor,
     gamma: float,
@@ -190,9 +144,7 @@ def gold_weight_box(
 
     The true selection probability has odds within a factor ``gamma`` of the nominal
     one, so the inverse-probability weight ``1 / pi`` lies in
-    ``[1 + (1/pi0 - 1)/gamma, 1 + gamma (1/pi0 - 1)]``
-    (:func:`~torchregress.experimental.drift.selection_weight_box` with
-    ``target="population"``), times the analysis weight.
+    ``[1 + (1/pi0 - 1)/gamma, 1 + gamma (1/pi0 - 1)]``, times the analysis weight.
 
     Args:
         nominal_probability: Nominal ``pi0`` at each gold row, in ``(0, 1]``.  It may
@@ -205,14 +157,17 @@ def gold_weight_box(
         ``(lower, upper)`` float64 ``[n]`` tensors.
     """
     pi0 = _probability(nominal_probability, "nominal_probability")
-    lo, hi = selection_weight_box(pi0, gamma, target="population")
+    gamma = float(gamma)
+    if not 1.0 <= gamma < math.inf:
+        raise ValueError(f"gamma must be finite and >= 1, got {gamma}")
+    odds = 1.0 / pi0 - 1.0
     a = _analysis(analysis_weights, pi0.numel(), pi0)
-    return a * lo, a * hi
+    return a * (1.0 + odds / gamma), a * (1.0 + odds * gamma)
 
 
 def _check_box(lower: Tensor, upper: Tensor, n: int) -> tuple[Tensor, Tensor]:
-    lower = torch.as_tensor(lower).to(_DTYPE).reshape(-1)
-    upper = torch.as_tensor(upper).to(_DTYPE).reshape(-1)
+    lower = to_tensor(lower, dtype=_DTYPE).reshape(-1)
+    upper = to_tensor(upper, dtype=_DTYPE).reshape(-1)
     if lower.numel() != n or upper.numel() != n:
         raise ValueError(f"weight box must have {n} entries per side")
     finite = torch.isfinite(lower).all() & torch.isfinite(upper).all()
@@ -252,7 +207,7 @@ def hajek_bounds(residuals: Tensor, lower: Tensor, upper: Tensor) -> tuple[Tenso
     Returns:
         ``(min, max)``, each ``[]`` or ``[Q]``.
     """
-    r = torch.as_tensor(residuals).to(_DTYPE)
+    r = to_tensor(residuals, dtype=_DTYPE)
     squeeze = r.dim() == 1
     if squeeze:
         r = r.unsqueeze(-1)
@@ -336,9 +291,9 @@ def ppi_selection_bounds(
     if n_boot < 0:
         raise ValueError("n_boot must be >= 0")
     ee = ppi.ee
-    h = torch.as_tensor(ee.labeled).to(_DTYPE)
-    mg = torch.as_tensor(ee.labeled_pred).to(_DTYPE)
-    mu = torch.as_tensor(ee.unlabeled_pred).to(_DTYPE)
+    h = to_tensor(ee.labeled, dtype=_DTYPE)
+    mg = to_tensor(ee.labeled_pred, dtype=_DTYPE)
+    mu = to_tensor(ee.unlabeled_pred, dtype=_DTYPE)
     dev = h.device
     p = ppi.p
     lam = _lam_vector(estimate.ppi.lam, p).to(dev)
@@ -354,12 +309,8 @@ def ppi_selection_bounds(
         const_cols = torch.cat([const_cols, -const_cols.sum(1, keepdim=True)], 1)
     q = resid.shape[1]
 
-    def const(mult: Tensor | None) -> Tensor:
-        w = a if mult is None else a * mult
-        return (w[:, None] * const_cols).sum(0) / w.sum()
-
     lo_ratio, hi_ratio = hajek_bounds(resid, lower, upper)
-    c0 = const(None)
+    c0 = (a @ const_cols) / a.sum()
     b = ee.b.to(dev)
     nominal = c0 + (b[:, None] * resid).sum(0) / b.sum()
     lo_pt, hi_pt = c0 + lo_ratio, c0 + hi_ratio
@@ -374,20 +325,19 @@ def ppi_selection_bounds(
         order_dn = torch.argsort(-resid.T, dim=-1, descending=True)
         r_up = torch.gather(resid.T, -1, order_up)
         r_dn = torch.gather(-resid.T, -1, order_dn)
-        chunk = max(1, _CHUNK_ELEMENTS // max(ee.n + 1, 1))
+        # Sums of the unlabelled rows of each block: [K, q] and [K].
+        const_sum = a.new_zeros(k, q).index_add_(0, u_block, a[:, None] * const_cols)
+        a_sum = a.new_zeros(k).index_add_(0, u_block, a)
         los, his = [], []
-        done = 0
-        while done < n_boot:
-            m = min(chunk, n_boot - done)
+        for block in row_blocks(n_boot, k + ee.n):
+            m = block.stop - block.start
             draws = torch.randint(0, k, (m, k), generator=gen)
             counts = torch.zeros(m, k, dtype=_DTYPE).scatter_add_(
                 1, draws, torch.ones(m, k, dtype=_DTYPE)
             )
             counts = counts.to(dev)
             mult_g = counts[:, g_block]  # [m, n]
-            mult_u = counts[:, u_block]  # [m, N]
-            wu = a * mult_u
-            c_b = (wu @ const_cols) / wu.sum(1, keepdim=True).clamp_min(1e-300)  # [m, q]
+            c_b = (counts @ const_sum) / (counts @ a_sum).clamp_min(1e-300)[:, None]  # [m, q]
             lo_b = torch.empty(m, q, dtype=_DTYPE, device=dev)
             hi_b = torch.empty(m, q, dtype=_DTYPE, device=dev)
             for c in range(q):
@@ -401,7 +351,6 @@ def ppi_selection_bounds(
                 )
             los.append(c_b + lo_b)
             his.append(c_b + hi_b)
-            done += m
         lo_all, hi_all = torch.cat(los), torch.cat(his)
         bad = torch.isnan(lo_all).any(1) | torch.isnan(hi_all).any(1)
         n_bad = int(bad.sum())

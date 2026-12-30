@@ -8,12 +8,10 @@ import math
 import pytest
 import torch
 
-from torchregress.experimental.latent import KnownSelection, LogisticSelection
 from torchregress.experimental.ppi_selection import (
     SelectionSensitivity,
     gold_weight_box,
     hajek_bounds,
-    latent_selection_probability,
     ppi_selection_bounds,
     selection_gold_weights,
 )
@@ -181,23 +179,6 @@ def test_scalar_mean_and_implied_coordinate_consistency():
     assert torch.allclose(s1.estimate, he.theta, atol=1e-10)
     assert float(s1.estimate.sum()) == pytest.approx(1.0)
     assert math.isnan(float(s1.lam[-1]))
-
-
-def test_latent_selection_probability_matches_the_head():
-    head = LogisticSelection(latent_dim=1, context_dim=1).double()
-    with torch.no_grad():
-        head.net.weight.copy_(torch.tensor([[-1.5, 0.7]], dtype=DT))
-        head.net.bias.fill_(0.2)
-    y = torch.tensor([0.0, 1.0, 2.0], dtype=DT)
-    c = torch.tensor([[1.0], [0.0], [-1.0]], dtype=DT)
-    got = latent_selection_probability(head, y, c)
-    want = torch.sigmoid(0.2 - 1.5 * y + 0.7 * c[:, 0])
-    assert torch.allclose(got, want)
-    # a parameter-free head keeps float64 labels in float64
-    known = KnownSelection(lambda lat, ctx: 0.2 - 1.5 * lat[..., 0] + 0.7 * ctx)
-    got = latent_selection_probability(known, y, c)
-    assert got.dtype == DT
-    torch.testing.assert_close(got, want, rtol=0, atol=1e-15)
 
 
 def test_validation():

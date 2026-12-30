@@ -7,7 +7,7 @@ import pytest
 import torch
 from torchmetrics.functional.image import structural_similarity_index_measure as tm_ssim
 
-from torchregress.losses import StructuralSimilarity1dLoss, structural_similarity_1d
+from torchregress.losses import structural_similarity_1d
 
 
 def _pair(rows: int = 3, n: int = 64, dtype: torch.dtype = torch.float64, seed: int = 0):
@@ -419,47 +419,9 @@ class TestGradients:
         s32 = structural_similarity_1d(x.float(), y.float(), reduction="none")
         assert s32.dtype == torch.float32
         torch.testing.assert_close(s32.double(), s64, atol=1e-5, rtol=0)
-
-
-class TestLossClass:
-    def test_loss_is_one_minus_ssim_with_reductions(self) -> None:
-        x, y = _pair()
-        rows = structural_similarity_1d(x, y, reduction="none")
-        torch.testing.assert_close(StructuralSimilarity1dLoss(reduction="none")(x, y), 1 - rows)
-        torch.testing.assert_close(StructuralSimilarity1dLoss()(x, y), (1 - rows).mean())
-        torch.testing.assert_close(
-            StructuralSimilarity1dLoss(reduction="sum")(x, y), (1 - rows).sum()
-        )
-
-    def test_fully_masked_row_contributes_zero(self) -> None:
-        x, y = _pair()
-        mask = torch.ones_like(x, dtype=torch.bool)
-        mask[2] = False
-        loss_fn = StructuralSimilarity1dLoss(data_range=5.0, reduction="none")
-        per_row = loss_fn(x, y, mask=mask)
-        assert per_row[2] == 0
-        rows = structural_similarity_1d(x, y, data_range=5.0, mask=mask, reduction="none")
-        torch.testing.assert_close(per_row[:2], 1 - rows[:2])
-        mean = StructuralSimilarity1dLoss(data_range=5.0)(x, y, mask=mask)
-        torch.testing.assert_close(mean, (1 - rows[:2]).mean())
-
-    def test_training_step_reduces_loss(self) -> None:
-        x, y = _pair()
-        pred = (y + 0.5 * torch.randn_like(y)).requires_grad_(True)
-        loss_fn = StructuralSimilarity1dLoss(data_range=5.0)
-        opt = torch.optim.SGD([pred], lr=5.0)
-        start = loss_fn(pred, y).item()
-        for _ in range(20):
-            opt.zero_grad()
-            loss_fn(pred, y).backward()
-            opt.step()
-        assert loss_fn(pred, y).item() < start
-
-    def test_invalid_constructor_arguments(self) -> None:
-        with pytest.raises(ValueError):
-            StructuralSimilarity1dLoss(kernel_size=10)
-        with pytest.raises(ValueError):
-            StructuralSimilarity1dLoss(data_range=0.0)
+        with torch.autocast("cpu", dtype=torch.bfloat16):
+            amp = structural_similarity_1d(x.float(), y.float(), reduction="none")
+        assert torch.equal(amp, s32)
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA not available")

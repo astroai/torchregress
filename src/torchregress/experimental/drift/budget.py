@@ -15,10 +15,12 @@ conformal threshold.
    conformal at ``beta = g^{-1}(1 - alpha)`` (Cauchois et al. 2024).
 3. A weight box ``l_i <= w_i <= u_i`` replaces exact weights when the weights
    are only known to lie in an interval: selection that depends on ``y`` (the
-   marginal sensitivity model, Jin, Ren and Candès 2023; see
-   :func:`selection_weight_box`) or estimated density ratios with confidence
-   bounds (Jonkers and Ziegel 2026).  The worst case over the box is one sort
-   and two prefix sums, and it composes with any budget.
+   marginal sensitivity model, Jin, Ren and Candès 2023: with a propensity
+   ``e(x)`` of being labelled whose odds may be off by a factor ``gamma``, the
+   unlabelled rows have ``w = (1/e - 1) / gamma`` to ``(1/e - 1) * gamma``) or
+   estimated density ratios with confidence bounds (Jonkers and Ziegel 2026).
+   The worst case over the box is one sort and two prefix sums, and it
+   composes with any budget.
 
 Every output is a threshold or a band; ``+inf`` means the requested coverage
 cannot be certified at this sample size, budget and test weight.
@@ -36,32 +38,31 @@ over ``y`` at every ``x`` (the density-ratio class of DeRobertis and Hartigan
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Dict, Literal, Optional, Sequence, Tuple, Union, cast
+from typing import Any, Literal, cast
 
 import torch
 from scipy.special import betaincinv
 from torch import Tensor
 
-from torchregress.conformal.predictors import (
-    _LEVEL_RTOL,
-    _weight_diagnostics,
-    _weighted_conformal_threshold,
-)
+from torchregress._parameters import Shown
+from torchregress._rows import not_fitted
+from torchregress.conformal._outputs import rounding
+from torchregress.conformal._thresholds import _ROUND_OFF, finite_sample_quantile
+from torchregress.utils.numerics import as_float, as_like, to_f64, to_tensor
 
 __all__ = [
-    "BudgetFamily",
     "DriftBudget",
     "DriftRobustConformal",
     "DriftStatement",
-    "selection_weight_box",
 ]
 
 BudgetFamily = Literal["none", "kl", "chi2", "tv", "odds_tilt", "levy_prokhorov"]
-_FAMILIES: Tuple[str, ...] = ("none", "kl", "chi2", "tv", "odds_tilt", "levy_prokhorov")
+_FAMILIES: tuple[str, ...] = ("none", "kl", "chi2", "tv", "odds_tilt", "levy_prokhorov")
 _BISECTION_STEPS = 120
 
-WeightBox = Tuple[Tensor, Tensor]
+WeightBox = tuple[Tensor, Tensor]
 
 
 # ---------------------------------------------------------------------------
@@ -209,19 +210,30 @@ def _budget_for_level(family: str, beta: Tensor, coverage: float) -> Tensor:
 
 @dataclass(frozen=True)
 class DriftBudget:
-    """A declared family of targets around the source, and its size.
+    r"""A declared family of targets around the source, and its size.
 
-    Build one with the class methods: :meth:`none`, :meth:`kl`, :meth:`chi2`,
-    :meth:`tv`, :meth:`odds_tilt` and :meth:`levy_prokhorov`.
+    Every target :math:`Q` of a family satisfies :math:`Q(A) \ge g(\tilde P(A))` for every
+    event :math:`A`, where :math:`\tilde P = Q_X \times P_{Y \mid X}` is the source relation on
+    the target inputs. A conformal set of source level :math:`\beta = g^{-1}(1 - \alpha)` then
+    keeps :math:`1 - \alpha` on all of them (Cauchois et al. 2024). The class methods build the
+    families:
 
-    For the KL, chi-square and TV families the ball is on the joint law of the
-    target against ``Q_X x P_{Y|X}`` (the source ``p(y | x)`` on the target
-    inputs), so it bounds the drift of ``p(y | x)`` averaged over the target
-    inputs: ``E_{Q_X} D(Q_{Y|X=x} || P_{Y|X=x}) <= rho``.  Unweighted, the
-    inputs are unchanged and the same ball covers any joint change of that
-    size.  The odds tilt bounds the drift at every ``x``.  The Lévy–Prokhorov
-    family bounds the law of the score: scores move by at most ``local``,
-    except a fraction ``mass`` that may move anywhere.
+    - :meth:`kl`: the KL divergence of :math:`p(y \mid x)`, averaged over the target inputs, is
+      at most :math:`\rho` nats; :math:`g(\beta)` is the smallest :math:`z` with
+      :math:`\mathrm{KL}(z \,\|\, \beta) \le \rho`.
+    - :meth:`chi2`: the averaged Pearson divergence is at most :math:`\rho`;
+      :math:`g(\beta) = \beta - \sqrt{\rho\, \beta (1 - \beta)}`.
+    - :meth:`tv`: the total variation is at most :math:`\epsilon`;
+      :math:`g(\beta) = \beta - \epsilon`.
+    - :meth:`odds_tilt`: at every :math:`x` the density ratio varies by at most a factor
+      :math:`\Lambda`; :math:`g(\beta) = \beta / (\beta + \Lambda (1 - \beta))`.
+    - :meth:`levy_prokhorov`: the scores move by at most ``local``, except a fraction
+      :math:`m` (``mass``) that may move anywhere; :math:`g(\beta) = \beta - m`, and the
+      threshold grows by ``local``.
+    - :meth:`none`: no drift.
+
+    Without weights the inputs count as unchanged, and the first three cover any joint change of
+    that size.
 
     Attributes:
         family: One of ``"none"``, ``"kl"``, ``"chi2"``, ``"tv"``,
@@ -260,32 +272,32 @@ class DriftBudget:
 
     # -- constructors -----------------------------------------------------
     @classmethod
-    def none(cls) -> "DriftBudget":
+    def none(cls) -> DriftBudget:
         """No drift of ``p(y | x)``: plain split or weighted conformal."""
         return cls("none", 0.0)
 
     @classmethod
-    def kl(cls, rho: float) -> "DriftBudget":
+    def kl(cls, rho: float) -> DriftBudget:
         """Averaged KL ball, ``E_{Q_X} KL(Q_{Y|X} || P_{Y|X}) <= rho`` (nats)."""
         return cls("kl", rho)
 
     @classmethod
-    def chi2(cls, rho: float) -> "DriftBudget":
+    def chi2(cls, rho: float) -> DriftBudget:
         """Averaged Pearson chi-square ball, ``f(t) = (t - 1)^2``."""
         return cls("chi2", rho)
 
     @classmethod
-    def tv(cls, eps: float) -> "DriftBudget":
+    def tv(cls, eps: float) -> DriftBudget:
         """Total-variation ball of radius ``eps`` (half the L1 distance)."""
         return cls("tv", eps)
 
     @classmethod
-    def odds_tilt(cls, lam: float) -> "DriftBudget":
+    def odds_tilt(cls, lam: float) -> DriftBudget:
         """At every ``x``, ``dQ_{Y|X}/dP_{Y|X}`` varies by at most a factor ``lam``."""
         return cls("odds_tilt", lam)
 
     @classmethod
-    def levy_prokhorov(cls, *, local: float, mass: float) -> "DriftBudget":
+    def levy_prokhorov(cls, *, local: float, mass: float) -> DriftBudget:
         """Scores move by at most ``local``; a fraction ``mass`` moves anywhere."""
         return cls("levy_prokhorov", mass, local)
 
@@ -301,13 +313,13 @@ class DriftBudget:
         """Amount added to the threshold (the Lévy–Prokhorov local radius)."""
         return self.local
 
-    def with_value(self, value: float) -> "DriftBudget":
+    def with_value(self, value: float) -> DriftBudget:
         """Same family (and local radius) with another size."""
         if self.family == "none":
             raise ValueError("the 'none' budget has no size to change")
         return DriftBudget(self.family, value, self.local)
 
-    def worst_case_coverage(self, beta: Union[float, Tensor]) -> Union[float, Tensor]:
+    def worst_case_coverage(self, beta: float | Tensor) -> float | Tensor:
         """Coverage kept under every target in the family, ``g(beta)``.
 
         For the Lévy–Prokhorov family this is the coverage of the threshold
@@ -367,55 +379,6 @@ class DriftBudget:
 
 
 # ---------------------------------------------------------------------------
-# Selection weight box
-# ---------------------------------------------------------------------------
-
-
-def selection_weight_box(
-    propensity: Tensor,
-    gamma: float,
-    *,
-    target: Literal["unlabeled", "population"] = "unlabeled",
-) -> WeightBox:
-    """Weight box for labelling that may depend on ``y``, under the marginal sensitivity model.
-
-    With nominal labelling propensity ``e(x) = P(labelled | x)``, the marginal
-    sensitivity model with parameter ``gamma`` (Tan 2006) lets the true
-    propensity ``e(x, y)`` have odds within a factor ``gamma`` of ``e(x)``'s.
-    The weight that turns labelled rows into the target then lies in a box
-    (Jin, Ren and Candès 2023):
-
-    - ``target="unlabeled"`` (the rows without labels), ``w = (1 - e)/e``:
-      ``[(1/e - 1)/gamma, gamma (1/e - 1)]``;
-    - ``target="population"`` (all rows), ``w = 1/e``:
-      ``[1 + (1/e - 1)/gamma, 1 + gamma (1/e - 1)]``.
-
-    Pass the result as ``weight_box`` (calibration rows) or
-    ``test_weight_box`` (test rows) of :class:`DriftRobustConformal`.
-
-    Args:
-        propensity: Nominal labelling propensities in ``(0, 1]``.
-        gamma: Sensitivity parameter, at least 1 (1 = labelling ignores ``y``).
-        target: Which population the predictions are for.
-
-    Returns:
-        ``(lower, upper)`` float64 tensors shaped like ``propensity``.
-    """
-    gamma = float(gamma)
-    if not gamma >= 1.0 or math.isinf(gamma):
-        raise ValueError(f"gamma must be finite and >= 1, got {gamma}")
-    e = propensity.to(torch.float64)
-    if bool(((e <= 0) | (e > 1) | ~torch.isfinite(e)).any()):
-        raise ValueError("propensities must lie in (0, 1]")
-    odds = 1.0 / e - 1.0
-    if target == "unlabeled":
-        return odds / gamma, odds * gamma
-    if target == "population":
-        return 1.0 + odds / gamma, 1.0 + odds * gamma
-    raise ValueError(f"target must be 'unlabeled' or 'population', got {target!r}")
-
-
-# ---------------------------------------------------------------------------
 # Statement
 # ---------------------------------------------------------------------------
 
@@ -424,9 +387,23 @@ def selection_weight_box(
 class DriftStatement:
     """What a calibrated :class:`DriftRobustConformal` guarantees, and under which assumptions.
 
-    Field names follow the certificate fields proposed for local certificates
-    (``requested_coverage``, ``shift_budget``, ``modulus_kind``,
-    ``assumptions``, ``status``) so that one can extend the other.
+    ``str(statement)`` is the guarantee in words.
+
+    Attributes:
+        requested_coverage: The coverage that was asked for, ``1 - alpha``.
+        shift_budget: Size of the :class:`DriftBudget`, its ``value``.
+        modulus_kind: Family of the budget, such as ``"kl"`` or ``"tv"``.
+        local_radius: Local radius of a Lévy–Prokhorov budget, 0 for the others.
+        budget_description: The budget in words.
+        weights: Where the weights of the calibration rows come from, ``"none"`` without any.
+        guarantee: ``"marginal"`` or ``"calibration-conditional"``.
+        calibration_conditional: Probability that a calibration set misses the coverage, for
+            the second kind of guarantee.
+        n_calibration: Number of calibration scores.
+        source_level: Coverage under the source that keeps the requested one under the drift.
+        threshold: Largest score inside a set.
+        assumptions: What the guarantee rests on, one sentence each.
+        status: ``"vacuous"`` when the threshold is infinite.
     """
 
     requested_coverage: float
@@ -436,11 +413,11 @@ class DriftStatement:
     budget_description: str
     weights: str
     guarantee: str
-    calibration_conditional: Optional[float]
+    calibration_conditional: float | None
     n_calibration: int
     source_level: float
     threshold: float
-    assumptions: Tuple[str, ...]
+    assumptions: tuple[str, ...]
     status: str
 
     def __str__(self) -> str:
@@ -466,14 +443,27 @@ class DriftStatement:
 # ---------------------------------------------------------------------------
 
 
-def _as_1d_float64(values: Tensor, name: str, device: torch.device) -> Tensor:
-    out = values.reshape(-1).to(device=device, dtype=torch.float64)
+def _as_1d_float64(values: Any, name: str, device: torch.device) -> Tensor:
+    out = to_f64(values).detach().reshape(-1).to(device)
     if bool((~torch.isfinite(out)).any()) or bool((out < 0).any()):
         raise ValueError(f"{name} must be finite and non-negative")
     return out
 
 
-class DriftRobustConformal:
+def _weight_diagnostics(weights: Tensor | None, n: int) -> dict[str, float]:
+    """Kish effective sample size, largest weight share and TV distance from uniform weights
+    (``weights=None``)."""
+    w = torch.ones(n, dtype=torch.float64) if weights is None else weights.reshape(-1).double()
+    p = w / w.sum()
+    return {
+        "n": float(n),
+        "effective_sample_size": float(w.sum() ** 2 / (w * w).sum()),
+        "max_weight_ratio": float(p.max()),
+        "tv_from_uniform": float(0.5 * (p - 1.0 / n).abs().sum()),
+    }
+
+
+class DriftRobustConformal(Shown):
     """Split or weighted conformal threshold that keeps ``1 - alpha`` under a drift budget.
 
     The source procedure runs at level ``beta = g^{-1}(1 - alpha)``, where
@@ -483,13 +473,14 @@ class DriftRobustConformal:
     sums); with ``calibration_conditional=delta`` (unweighted only) it is the
     order statistic that holds with probability ``1 - delta`` over the
     calibration set (Vovk 2012).  A zero budget reproduces
-    :func:`~torchregress.conformal.predictors.finite_sample_quantile` and the
-    weighted helper bit for bit.
+    :func:`~torchregress.conformal.finite_sample_quantile` bit for bit.
 
     Scores are any nonconformity scores (larger = worse); ``interval``
     assumes absolute residuals, optionally divided by a scale.  Test weights
     are on the same raw scale as the calibration weights (unit scale when
-    unweighted).
+    unweighted).  After a fit with weights, a new row without one gets the
+    largest of them (or of their upper bounds), which is safe for every row
+    that is no rarer among the calibration rows.
 
     Args:
         alpha: Requested miscoverage in ``(0, 1)``.
@@ -502,17 +493,17 @@ class DriftRobustConformal:
         >>> import torch
         >>> from torchregress.experimental.drift import DriftBudget, DriftRobustConformal
         >>> scores = torch.rand(500, generator=torch.Generator().manual_seed(0))
-        >>> cp = DriftRobustConformal(0.1, DriftBudget.kl(0.05)).calibrate(scores)
-        >>> bool(cp.threshold_ > DriftRobustConformal(0.1).calibrate(scores).threshold_)
+        >>> cp = DriftRobustConformal(0.1, DriftBudget.kl(0.05)).fit(scores)
+        >>> bool(cp.threshold_ > DriftRobustConformal(0.1).fit(scores).threshold_)
         True
     """
 
     def __init__(
         self,
         alpha: float,
-        budget: Optional[DriftBudget] = None,
+        budget: DriftBudget | None = None,
         *,
-        calibration_conditional: Optional[float] = None,
+        calibration_conditional: float | None = None,
     ) -> None:
         if not 0.0 < alpha < 1.0:
             raise ValueError(f"alpha must be in (0, 1), got {alpha}")
@@ -525,24 +516,24 @@ class DriftRobustConformal:
         self.calibration_conditional = (
             None if calibration_conditional is None else float(calibration_conditional)
         )
-        self.threshold_: Optional[Tensor] = None
+        self.threshold_: Tensor | None = None
         self.n_calibrated_: int = 0
-        self._scores: Optional[Tensor] = None
-        self._weights: Optional[Tensor] = None
-        self._box: Optional[WeightBox] = None
+        self._scores: Tensor | None = None
+        self._weights: Tensor | None = None
+        self._box: WeightBox | None = None
         self._weights_known = False
         self._box_failure_prob = 0.0
 
     # -- calibration ------------------------------------------------------
-    def calibrate(
+    def fit(
         self,
         scores: Tensor,
-        weights: Optional[Tensor] = None,
+        weights: Tensor | None = None,
         *,
-        weight_box: Optional[WeightBox] = None,
+        weight_box: WeightBox | None = None,
         weights_known: bool = False,
         box_failure_prob: float = 0.0,
-    ) -> "DriftRobustConformal":
+    ) -> DriftRobustConformal:
         """Store calibration scores and their weights (or weight box).
 
         Args:
@@ -563,11 +554,12 @@ class DriftRobustConformal:
         Returns:
             ``self``.
         """
-        flat = scores.reshape(-1).detach()
+        flat = as_float(scores).detach().reshape(-1)
+        self._device = flat.device
+        if flat.device.type == "mps":  # it has no double precision
+            flat = flat.cpu()
         if flat.numel() == 0:
             raise ValueError("Input scores tensor is empty.")
-        if not flat.is_floating_point():
-            flat = flat.to(torch.get_default_dtype())
         if bool(torch.isnan(flat).any()):
             raise ValueError("scores must not contain NaN")
         if weights is not None and weight_box is not None:
@@ -583,7 +575,7 @@ class DriftRobustConformal:
         self._weights = None
         self._box = None
         if weights is not None:
-            w = weights.reshape(-1).detach()
+            w = to_tensor(weights).detach().reshape(-1).to(flat.device)
             if w.numel() != n:
                 raise ValueError(f"scores and weights disagree: {n} vs {int(w.numel())}")
             w64 = _as_1d_float64(w, "weights", flat.device)
@@ -591,8 +583,8 @@ class DriftRobustConformal:
                 raise ValueError("Sum of sample weights must be positive and finite.")
             self._weights = w
         if weight_box is not None:
-            lo = _as_1d_float64(weight_box[0].detach(), "weight_box lower", flat.device)
-            hi = _as_1d_float64(weight_box[1].detach(), "weight_box upper", flat.device)
+            lo = _as_1d_float64(weight_box[0], "weight_box lower", flat.device)
+            hi = _as_1d_float64(weight_box[1], "weight_box upper", flat.device)
             if lo.numel() != n or hi.numel() != n:
                 raise ValueError(f"weight_box bounds must have shape ({n},)")
             if bool((lo > hi).any()):
@@ -609,7 +601,7 @@ class DriftRobustConformal:
 
     def _check_calibrated(self) -> Tensor:
         if self._scores is None:
-            raise RuntimeError("call calibrate() first")
+            raise not_fitted(self, "fit(scores)")
         return self._scores
 
     # -- core -------------------------------------------------------------
@@ -618,22 +610,22 @@ class DriftRobustConformal:
         return budget.effective_alpha(self.alpha) - self._box_failure_prob
 
     def _test_upper(
-        self, test_weights: Optional[Tensor], test_weight_box: Optional[WeightBox]
-    ) -> Optional[Tensor]:
+        self, test_weights: Tensor | None, test_weight_box: WeightBox | None
+    ) -> Tensor | None:
         if test_weights is not None and test_weight_box is not None:
             raise ValueError("pass either test_weights or test_weight_box, not both")
         scores = self._check_calibrated()
         if test_weights is not None:
-            return _as_1d_float64(test_weights.detach(), "test_weights", scores.device)
+            return _as_1d_float64(test_weights, "test_weights", scores.device)
         if test_weight_box is not None:
-            lo = _as_1d_float64(test_weight_box[0].detach(), "test_weight_box lower", scores.device)
-            hi = _as_1d_float64(test_weight_box[1].detach(), "test_weight_box upper", scores.device)
+            lo = _as_1d_float64(test_weight_box[0], "test_weight_box lower", scores.device)
+            hi = _as_1d_float64(test_weight_box[1], "test_weight_box upper", scores.device)
             if lo.shape != hi.shape or bool((lo > hi).any()):
                 raise ValueError("test_weight_box needs matching bounds with lower <= upper")
             return hi
         return None
 
-    def _box_arrays(self, test_upper: Optional[Tensor]) -> Tuple[Tensor, Tensor, Tensor, Tensor]:
+    def _box_arrays(self, test_upper: Tensor | None) -> tuple[Tensor, Tensor, Tensor, Tensor]:
         """Sorted scores, sorted box bounds and test upper bounds, scaled to mean(upper) = 1."""
         scores = self._check_calibrated()
         assert self._box is not None
@@ -648,13 +640,13 @@ class DriftRobustConformal:
             ut = test_upper / scale
         return scores[order], lo_s, hi_s, ut
 
-    def _box_thresholds(self, q: float, test_upper: Optional[Tensor]) -> Tensor:
+    def _box_thresholds(self, q: float, test_upper: Tensor | None) -> Tensor:
         s, lo, hi, ut = self._box_arrays(test_upper)
         a_cum = torch.cumsum(lo, dim=0)
         rev = torch.flip(torch.cumsum(torch.flip(hi, [0]), dim=0), [0])
         b_rest = torch.cat([rev[1:], rev.new_zeros(1)])  # sum of upper over i > k
         lhs = ((1.0 - q) * a_cum - q * b_rest).contiguous()
-        need = q * ut - _LEVEL_RTOL * q * (rev[0] + ut)
+        need = q * ut - _ROUND_OFF * q * (rev[0] + ut)
         idx = torch.searchsorted(lhs, need.contiguous())
         out = torch.full(idx.shape, float("inf"), dtype=s.dtype, device=s.device)
         hit = idx < s.numel()
@@ -670,13 +662,13 @@ class DriftRobustConformal:
             betaincinv(ks.numpy(), (n - ks + 1).numpy(), self.calibration_conditional),
             dtype=torch.float64,
         )
-        need = q - _LEVEL_RTOL * q
+        need = q - _ROUND_OFF * q
         idx = int(torch.searchsorted(lower, torch.tensor([need], dtype=torch.float64))[0])
         if idx >= n:
             return torch.full((1,), float("inf"), dtype=scores.dtype, device=scores.device)
         return torch.sort(scores).values[idx].reshape(1)
 
-    def _thresholds(self, budget: DriftBudget, test_upper: Optional[Tensor]) -> Tensor:
+    def _thresholds(self, budget: DriftBudget, test_upper: Tensor | None) -> Tensor:
         scores = self._check_calibrated()
         m = 1 if test_upper is None else int(test_upper.numel())
         a_eff = self._level_alpha(budget)
@@ -689,12 +681,14 @@ class DriftRobustConformal:
                 raise ValueError("calibration_conditional supports unweighted scores only")
             out = self._pac_threshold(1.0 - a_eff)
         else:
-            thr = _weighted_conformal_threshold(scores, self._weights, a_eff, test_upper)
-            out = thr.reshape(-1).expand(m).clone() if thr.dim() == 0 else thr
-            out = out.to(scores.dtype)
+            own = test_upper
+            if own is None and self._weights is not None:
+                own = self._weights.max()
+            thr = finite_sample_quantile(scores, a_eff, weights=self._weights, test_weights=own)
+            out = thr.reshape(-1).to(scores.dtype)
         if budget.threshold_shift != 0.0:
             out = out + budget.threshold_shift
-        return out
+        return out.to(self._device)
 
     # -- outputs ----------------------------------------------------------
     @property
@@ -704,9 +698,9 @@ class DriftRobustConformal:
 
     def thresholds(
         self,
-        test_weights: Optional[Tensor] = None,
+        test_weights: Tensor | None = None,
         *,
-        test_weight_box: Optional[WeightBox] = None,
+        test_weight_box: WeightBox | None = None,
     ) -> Tensor:
         """Per-test-point thresholds.
 
@@ -718,8 +712,8 @@ class DriftRobustConformal:
 
         Returns:
             ``[m]`` thresholds, ``[1]`` without test weights (then the test
-            weight is the mean calibration weight, or the largest upper bound
-            with a weight box).  ``+inf`` where nothing can be certified.
+            weight is the largest calibration weight, or the largest upper
+            bound with a weight box).  ``+inf`` where nothing can be certified.
         """
         upper = self._test_upper(test_weights, test_weight_box)
         return self._thresholds(self.budget, upper)
@@ -728,10 +722,10 @@ class DriftRobustConformal:
         self,
         y_pred: Tensor,
         *,
-        scale: Optional[Tensor] = None,
-        test_weights: Optional[Tensor] = None,
-        test_weight_box: Optional[WeightBox] = None,
-    ) -> Tuple[Tensor, Tensor]:
+        scale: Tensor | None = None,
+        test_weights: Tensor | None = None,
+        test_weight_box: WeightBox | None = None,
+    ) -> tuple[Tensor, Tensor]:
         """``y_pred -/+ threshold * scale`` for absolute (optionally scaled) residual scores.
 
         Args:
@@ -745,6 +739,7 @@ class DriftRobustConformal:
             ``(lower, upper)`` shaped like ``y_pred``; infinite where the
             threshold is.
         """
+        y_pred = as_float(y_pred)
         thr = self.thresholds(test_weights, test_weight_box=test_weight_box)
         thr = thr.to(device=y_pred.device, dtype=y_pred.dtype)
         if thr.numel() == 1:
@@ -755,13 +750,15 @@ class DriftRobustConformal:
                     f"y_pred has {y_pred.shape[0]} rows but {thr.numel()} test weights"
                 )
             thr = thr.reshape((-1,) + (1,) * (y_pred.dim() - 1))
-        half = thr if scale is None else thr * scale.to(y_pred)
+        half = thr if scale is None else thr * as_like(scale, y_pred)
         half = torch.where(torch.isinf(thr), torch.full_like(half, float("inf")), half)
-        return y_pred - half, y_pred + half
+        lower, upper = y_pred - half, y_pred + half
+        slack = rounding(y_pred, lower, upper)  # a target that ties with the threshold is inside
+        return lower - slack, upper + slack
 
     def _source_envelopes(
-        self, points: Tensor, test_upper: Optional[Tensor], *, left_limit: bool = False
-    ) -> Tuple[Tensor, Tensor]:
+        self, points: Tensor, test_upper: Tensor | None, *, left_limit: bool = False
+    ) -> tuple[Tensor, Tensor]:
         """Source envelopes ``L(r) <= P(S <= r) <= U(r)`` at ``points`` ``[m, r]`` (float64).
 
         ``L(r)`` sums the calibration mass at or below ``r``; ``U(r)`` adds the
@@ -771,7 +768,7 @@ class DriftRobustConformal:
         scores = self._check_calibrated()
         s = torch.sort(scores.to(torch.float64)).values
         n = s.numel()
-        r = points.to(device=s.device, dtype=torch.float64).contiguous()
+        r = to_f64(points).to(s.device).contiguous()
         k = torch.searchsorted(s, r, right=not left_limit)
         if self.calibration_conditional is not None:
             # One-sided Clopper-Pearson bounds on P(S <= r) from k ~ Binom(n, P(S <= r)).
@@ -810,11 +807,7 @@ class DriftRobustConformal:
             w = self._weights.reshape(-1).to(device=s.device, dtype=torch.float64)
         w_mean = w.mean()
         w = w[scores.argsort()] / w_mean
-        wt = (
-            torch.ones(1, 1, dtype=torch.float64, device=s.device)
-            if test_upper is None
-            else (test_upper / w_mean).reshape(-1, 1)
-        )
+        wt = (w.max() if test_upper is None else test_upper / w_mean).reshape(-1, 1)
         cw = torch.cat([w.new_zeros(1), torch.cumsum(w, 0)])
         total = cw[-1] + wt
         return cw[k] / total, (cw[k] + wt) / total
@@ -823,9 +816,9 @@ class DriftRobustConformal:
         self,
         points: Tensor,
         *,
-        test_weights: Optional[Tensor] = None,
-        test_weight_box: Optional[WeightBox] = None,
-    ) -> Tuple[Tensor, Tensor]:
+        test_weights: Tensor | None = None,
+        test_weight_box: WeightBox | None = None,
+    ) -> tuple[Tensor, Tensor]:
         """Lower and upper bands for the target CDF of the test score at ``points``.
 
         Inverting the band at a level ``c`` gives one-sided bounds that hold
@@ -849,6 +842,7 @@ class DriftRobustConformal:
             ``(lower, upper)``, each ``[r]`` (one test point, shared points)
             or ``[m, r]``, in ``[0, 1]``.
         """
+        points = as_float(points)
         if points.dim() not in (1, 2):
             raise ValueError("points must be [r] or [m, r]")
         upper_w = self._test_upper(test_weights, test_weight_box)
@@ -868,9 +862,7 @@ class DriftRobustConformal:
         up = (up + delta_b).clamp(0.0, 1.0)
         low = cast(Tensor, budget.worst_case_coverage(low))
         up = 1.0 - cast(Tensor, budget.worst_case_coverage(1.0 - up))
-        out_dtype = points.dtype if points.is_floating_point() else torch.get_default_dtype()
-        low = low.to(device=points.device, dtype=out_dtype)
-        up = up.to(device=points.device, dtype=out_dtype)
+        low, up = (t.to(points.dtype).to(points.device) for t in (low, up))
         if points.dim() == 1 and upper_w is None:
             return low[0], up[0]
         return low, up
@@ -878,9 +870,9 @@ class DriftRobustConformal:
     def breakdown_budget(
         self,
         *,
-        test_weights: Optional[Tensor] = None,
-        test_weight_box: Optional[WeightBox] = None,
-        score: Optional[Union[float, Tensor]] = None,
+        test_weights: Tensor | None = None,
+        test_weight_box: WeightBox | None = None,
+        score: float | Tensor | None = None,
     ) -> Tensor:
         """Largest budget of this family the calibration data can certify.
 
@@ -920,8 +912,7 @@ class DriftRobustConformal:
                 low, _ = self._source_envelopes(big.reshape(1, 1), upper_w)
                 beta = low.reshape(-1)
         else:
-            t = torch.as_tensor(score, dtype=torch.float64).reshape(-1)
-            t = t - self.budget.threshold_shift
+            t = to_f64(score).reshape(-1) - self.budget.threshold_shift
             if upper_w is not None and t.numel() not in (1, upper_w.numel()):
                 raise ValueError("score must be a scalar or have one value per test weight")
             m = t.numel() if upper_w is None else int(upper_w.numel())
@@ -935,8 +926,8 @@ class DriftRobustConformal:
         self,
         values: Sequence[float],
         *,
-        test_weights: Optional[Tensor] = None,
-        test_weight_box: Optional[WeightBox] = None,
+        test_weights: Tensor | None = None,
+        test_weight_box: WeightBox | None = None,
     ) -> Tensor:
         """Thresholds over a grid of budget sizes of the current family.
 
@@ -949,7 +940,7 @@ class DriftRobustConformal:
         rows = [self._thresholds(self.budget.with_value(float(v)), upper_w) for v in values]
         return torch.stack(rows)
 
-    def weight_diagnostics(self) -> Dict[str, float]:
+    def weight_diagnostics(self) -> dict[str, float]:
         """Describe the calibration weights; this is not a coverage bound.
 
         Kish effective sample size, largest normalised weight and TV distance
@@ -1013,8 +1004,9 @@ class DriftRobustConformal:
             assumptions.append(text + " (Jin, Ren and Candès 2023; Jonkers and Ziegel 2026).")
         if weights != "none":
             assumptions.append(
-                "threshold_ and statement() use the mean calibration weight (or the largest "
-                "upper bound) for the test point; pass test weights for per-point validity."
+                "threshold_ and statement() give the test point the largest calibration weight "
+                "(or upper bound), which is safe for a point that is no rarer among the "
+                "calibration rows; pass test weights for per-point validity."
             )
         family = budget.family
         if family == "none":

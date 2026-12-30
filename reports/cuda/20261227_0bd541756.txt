@@ -1,0 +1,7 @@
+commit  0bd541756df8bb08b29e02b7d62c3691b845e9dc
+date    2026-12-27T08:31:51Z
+python  3.13.18 on Linux-5.14.0-741.37.2.el9_9.x86_64-x86_64-with-glibc2.41
+torch   2.15.0, CUDA 12.9
+GPU     NVIDIA H100 NVL MIG 3g.47gb, 46 GiB
+
+8230 passed, 166 skipped, 8 xfailed, 56 warnings in 414.89s (0:06:54)

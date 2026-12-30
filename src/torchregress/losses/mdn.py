@@ -1,557 +1,199 @@
-"""
-Mixture Density Network (MDN) loss functions.
+"""Mixture density networks: a mixture of Gaussians or Student-t's as predictive density."""
 
-This module provides loss functions for Mixture Density Networks,
-which model outputs as mixtures of Gaussian or multivariate Student-t
-distributions (both evaluated by :class:`~torchregress.losses.StudentTMixture`;
-the Gaussian is its ``df = inf`` case).
-
-Reference: Bishop, C. M. (1994). Mixture Density Networks. Neural Computing
-Research Group Report NCRG/94/004, Aston University.
-"""
+from __future__ import annotations
 
 import math
-from typing import Any
 
 import torch
 import torch.nn.functional as F
-from torch import nn
+from torch import Tensor, nn
+from torch.distributions import MixtureSameFamily
 
+from ..distributions.student_t_mixture import StudentTMixture
+from ..utils.numerics import as_like, traced, work_dtype
+from ..utils.validation import validate_positive
 from .base import DistributionLoss
-from .loss_registry import register_regression_loss
-from .student_t_mixture import StudentTMixture, _work_dtype
+from .gaussian import regressions
 
-TensorTriplet = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
-
-
-def _capturing() -> bool:
-    """Whether a CUDA graph is being captured on the current stream."""
-    return torch.cuda.is_available() and torch.cuda.is_current_stream_capturing()
+__all__ = ["MixtureDensityLoss"]
 
 
-@register_regression_loss("mdn")
 class MixtureDensityLoss(DistributionLoss):
-    """
-    Negative Log-Likelihood loss for Mixture Density Networks.
+    r"""Negative log likelihood of a mixture density network.
 
-    Joint API: ``torchregress.joint.as_joint(loss, y_pred)`` gives its
-    :class:`~torchregress.joint.DistributionJoint`.
+    The network outputs the logits :math:`a_k`, means :math:`\mu_k` and spreads of ``K``
+    components over ``D`` targets:
 
-    Models the output as a mixture of Gaussian (default) or multivariate
-    Student-t distributions with either diagonal or full scale matrices.
+    .. math::
+
+        \ell = -\log \sum_{k=1}^{K} \operatorname{softmax}(a)_k\;
+            t_\nu(y;\, \mu_k, \Sigma_k) ,
+
+    with Gaussian components for ``df = inf``. The mixture describes several modes, skewness
+    and dependence between the targets. A row with missing targets is scored by the exact
+    marginal of the others.
 
     Args:
-        n_components (int): Number of mixture components
-        n_features (int): Number of output features
-        covariance_type (str): Type of covariance matrix ('diagonal' or 'full')
-        full_parameterization (str): For ``covariance_type='full'``, what the lower
-            triangular factor ``T`` built from the network output parameterises:
-            ``'precision'`` (default; precision ``P = T T^T``, as in sbi's MDN) or
-            ``'covariance'`` (``Sigma = T T^T``, the pre-0.3 behaviour).  The
-            precision form makes the log-density linear in ``T`` (no triangular
-            solve), which trains far better in several dimensions: on the
-            16-target scm20d benchmark the covariance form did not even fit the
-            training data (train NLL 0.42 vs -3.45, test 3.32 vs 0.31).  The
-            output layout is the same for both.
-        min_std (float): Floor added to every diagonal scale (softplus + min_std)
-        max_std (float or Tensor, optional): Upper bound on the spread of every
-            component; ``None`` (default) leaves it unbounded.  The network output is
-            otherwise free to give a component of small weight an enormous spread: the
-            likelihood hardly sees it, but its draws are absurd (a draw 16,000 standard
-            deviations out on one test row of a river-flow benchmark).  Diagonal
-            components: every standard deviation is clamped at ``max_std`` (a tensor
-            broadcastable to ``[..., n_components, n_features]`` gives one bound per
-            feature).  Full components (a float): the average variance over the
-            features, ``trace(Sigma_k) / n_features``, is at most ``max_std**2``, so
-            no direction has a standard deviation above
-            ``max_std * sqrt(n_features)``; a component beyond that is shrunk as a
-            whole.  Components within the bound are returned exactly as without it.
-            With Student-t components (finite ``df``) the bound is on the scale matrix,
-            not on the variance (which is larger, or infinite for ``df <= 2``).
-        eps (float): Floor on the mixture variance in ``predict_mean_std``
-        df (float): Degrees of freedom of the components. ``math.inf`` (default) is
-            the Gaussian MDN; a finite ``df > 0`` gives multivariate Student-t
-            components ``t_df(mu_k, Sigma_k)`` (``Sigma_k`` the scale matrix built
-            from the same output layout), which tolerate outliers and heavy tails.
-        learn_df (bool): Learn one shared ``df = df_init * exp(raw_df)`` (``raw_df``
-            a parameter of this module, starting at 0, so the initial ``df`` is exact
-            in any dtype). On the log scale an Adam step changes ``df`` by a fixed
-            fraction, so it moves as readily toward heavy tails as toward the
-            Gaussian limit (reached geometrically, not linearly). Give ``raw_df``
-            its own parameter group at about ``1e-2``: on a linear-head toy it
-            reached ``df ≈ 3.4`` (truth 3) in 1000 steps and ``df ≈ 60`` on
-            Gaussian data, where a linear parametrisation stalled near 10.
-        reduction (str): Specifies the reduction to apply: 'none' | 'mean' | 'sum'
-            Default: 'mean'
+        n_components: Number of components ``K``.
+        n_targets: Number of targets ``D``.
+        covariance_type: ``"diagonal"``: one standard deviation per target. ``"full"``: a
+            linear regression of each target on those after it, for each component, as in
+            :class:`MultivariateGaussianLoss`. The slopes and spreads make a triangular factor
+            of :math:`\Sigma_k^{-1}`, so the log density needs no matrix solve.
+        df: Degrees of freedom :math:`\nu` of the components; finite values tolerate outliers.
+        learn_df: Train one shared :math:`\nu = \texttt{df}\, e^{\rho}` with the network,
+            :math:`\rho` starting at 0. Give the optimiser ``loss_fn.parameters()`` too, at a
+            learning rate of about 0.01.
+        min_std: Smallest standard deviation of a target (diagonal) or of the noise of a
+            regression (full).
+        max_std: Largest spread of a component. Without it, the likelihood hardly sees a
+            component of tiny weight and huge spread, whose draws are absurd. Diagonal: a
+            bound on each standard deviation, one number or a tensor that broadcasts to
+            ``[..., K, D]``. Full: one number, the largest root-mean-square standard deviation
+            over the targets; a wider component shrinks as a whole. Components within the
+            bound do not change.
+        reduction: ``"mean"``, ``"sum"`` or ``"none"``.
 
-    Mathematical Formulation:
-        For a mixture density network with K components, the negative log
-        likelihood is given by:
+    Attributes:
+        n_outputs: Size of the network output: ``K (1 + 2 D)``, or
+            ``K (1 + D + D (D + 1) / 2)`` with full covariance.
 
-        NLL = -log(∑(w_k * p_k(y|μ_k, Σ_k)))
+    Shapes:
+        ``y_pred`` is ``[..., n_outputs]``: the logits, the means component by component, then
+        the spreads before softplus (diagonal), or one lower triangle per component, row by row
+        (full): entry ``(j, k)`` is ``D`` times the slope of target ``k`` on target ``j``, and
+        ``(j, j)`` the :math:`s` of target ``j``, as in :class:`MultivariateGaussianLoss`. Or
+        ``y_pred`` is a ``StudentTMixture`` or ``MixtureSameFamily``. ``target`` is
+        ``[..., D]``, or ``[...]`` when ``D = 1``.
 
-        where w_k are mixture weights, and p_k is the density of the k-th
-        component: N(μ_k, Σ_k) for ``df = inf``, otherwise t_df(μ_k, Σ_k).
-
-    Notes:
-        - The model output is expected to contain all distribution parameters
-          concatenated in a single tensor.
-        - For 'diagonal' covariance: output size = n_components + 2*n_components*n_features
-        - For 'full' covariance: output size = n_components + n_components*n_features +
-          n_components*n_features*(n_features+1)/2
-
-    Examples:
+    Example:
         >>> import torch
-        >>> loss_fn = MixtureDensityLoss(n_components=2, n_features=3, covariance_type='diagonal')
-        >>> # Create model predictions with mixture weights, means, and stds
-        >>> y_pred = torch.randn(10, 2 + 2*2*3)  # Batch of 10, 2 components, 3 features
-        >>> target = torch.randn(10, 3)  # Ground truth values
-        >>> loss = loss_fn(y_pred, target)
-        >>> loss.shape  # mean negative log-likelihood over the batch
+        >>> from torchregress.distributions import interval
+        >>> from torchregress.losses import MixtureDensityLoss
+        >>> loss_fn = MixtureDensityLoss(n_components=3, n_targets=2)
+        >>> output = torch.nn.Linear(8, loss_fn.n_outputs)(torch.randn(16, 8))
+        >>> loss_fn(output, torch.randn(16, 2)).shape
         torch.Size([])
+        >>> low, high = interval(loss_fn.distribution(output), alpha=0.1)
+        >>> low.shape
+        torch.Size([16, 2])
+
+    Reference:
+        Bishop (1994), "Mixture Density Networks", Aston University, NCRG/94/004.
     """
+
+    proper = True
+    accepts = (StudentTMixture, MixtureSameFamily)
+    max_std: float | Tensor | None
 
     def __init__(
         self,
         n_components: int,
-        n_features: int,
+        n_targets: int = 1,
         covariance_type: str = "diagonal",
-        min_std: float = 1e-3,
-        eps: float = 1e-8,
-        reduction: str = "mean",
-        full_parameterization: str = "precision",
+        *,
         df: float = math.inf,
         learn_df: bool = False,
-        max_std: float | torch.Tensor | None = None,
-    ):
-        super().__init__(reduction=reduction)
-        df = float(df)
-        if math.isnan(df) or df <= 0:
-            raise ValueError(f"df must be > 0 (math.inf for Gaussian components), got {df}")
+        min_std: float = 1e-3,
+        max_std: float | Tensor | None = None,
+        reduction: str = "mean",
+    ) -> None:
+        super().__init__(reduction)
+        if covariance_type not in ("diagonal", "full"):
+            raise ValueError(
+                f"covariance_type must be 'diagonal' or 'full', got {covariance_type!r}"
+            )
+        if not df > 0:
+            raise ValueError(f"df must be positive (math.inf for Gaussian components), got {df}")
         if learn_df and math.isinf(df):
-            raise ValueError("learn_df=True needs a finite initial df")
-        self.learn_df = bool(learn_df)
-        self._df = df
-        if self.learn_df:
-            self.raw_df = nn.Parameter(torch.zeros(()))
-        self.n_components = n_components
-        self.n_features = n_features
-        self.covariance_type = covariance_type.lower()
-        self.full_parameterization = full_parameterization.lower()
-        if self.full_parameterization not in ("precision", "covariance"):
-            raise ValueError(
-                "full_parameterization must be 'precision' or 'covariance', got "
-                f"{full_parameterization!r}"
-            )
-        self.min_std = min_std
-        if max_std is not None:
-            bound = torch.as_tensor(max_std)
-            if not bool((bound > min_std).all()) or not bool(torch.isfinite(bound).all()):
-                raise ValueError("max_std must be finite and larger than min_std")
-            if covariance_type.lower() == "full" and bound.numel() != 1:
-                raise ValueError("full components take one max_std for every direction")
-        self.max_std = max_std
-        self.eps = eps
-        self.log_2pi = math.log(2 * math.pi)
+            raise ValueError("learn_df needs a finite starting df")
+        self.n_components, self.n_targets = int(n_components), int(n_targets)
+        self.covariance_type = covariance_type
+        spreads = n_targets if covariance_type == "diagonal" else n_targets * (n_targets + 1) // 2
+        self.n_outputs = self.n_components * (1 + self.n_targets + spreads)
+        self._df = float(df)
+        self.raw_df = nn.Parameter(torch.zeros(())) if learn_df else None
+        self.min_std = float(validate_positive(min_std, "min_std"))
+        bound = None if max_std is None else torch.as_tensor(max_std)
+        if bound is not None and not bool(((bound > min_std) & bound.isfinite()).all()):
+            raise ValueError("max_std must be finite and larger than min_std")
+        if bound is not None and covariance_type == "full" and bound.numel() != 1:
+            raise ValueError("full components take one max_std")
+        if isinstance(max_std, Tensor):
+            self.register_buffer("max_std", max_std, persistent=False)
+        else:
+            self.max_std = max_std
 
-        if self.covariance_type not in ["diagonal", "full"]:
-            raise ValueError(
-                f"Unsupported covariance_type: {covariance_type}. Expected 'diagonal' or 'full'"
-            )
+    @property
+    def df(self) -> float | Tensor:
+        """Degrees of freedom of the components: a tensor when trained."""
+        return self._df if self.raw_df is None else self._df * self.raw_df.exp()
 
-        # Calculate expected output size for validation
-        if self.covariance_type == "diagonal":
-            # n_components (mixture weights) + n_components * n_features (means) +
-            # n_components * n_features (stds)
-            self.expected_output_size = n_components + 2 * n_components * n_features
-        else:  # 'full'
-            # n_components + n_components * n_features (means) +
-            # n_components * n_features * (n_features + 1) / 2 (covs)
-            # We use triangular parameterization for covariance matrices
-            self.expected_output_size = (
-                n_components
-                + n_components * n_features
-                + n_components * n_features * (n_features + 1) // 2
-            )
+    def _components(self, y_pred: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        """Logits ``[..., K]``, means ``[..., K, D]`` and spreads of a network output."""
+        y_pred = self._outputs(y_pred)
+        k, d = self.n_components, self.n_targets
+        logits, means, raw = y_pred.split([k, k * d, y_pred.shape[-1] - k * (1 + d)], dim=-1)
+        raw = raw.unflatten(-1, (k, -1))
+        if self.covariance_type == "full":
+            slopes, std = regressions(raw, d, self.min_std)
+            eye = torch.eye(d, dtype=std.dtype, device=std.device)
+            factor = (eye - slopes) / std.unsqueeze(-2)  # each target on those after it
+            return logits, means.unflatten(-1, (k, d)), self._shrink(factor)
+        std = F.softplus(raw) + self.min_std
+        if self.max_std is not None:
+            std = torch.minimum(std, as_like(self.max_std, std))
+        return logits, means.unflatten(-1, (k, d)), std
 
-    def _extract_distribution_parameters(self, y_pred: torch.Tensor) -> TensorTriplet:
-        """
-        Extract mixture parameters from model predictions.
+    def _shrink(self, factor: Tensor) -> Tensor:
+        r"""Bound the spread of full components, given their precision factors ``[..., K, D, D]``.
 
-        Args:
-            y_pred (torch.Tensor): Model predictions. For diagonal covariance, shape should be
-                   [..., n_components + n_components*n_features + n_components*n_features]
-                   For full covariance, shape depends on the parameterization.
-
-        Returns:
-            tuple: (log_mixture_weights, means, stds or cov_factors)
-        """
-        # Validate output size
-        if y_pred.shape[-1] != self.expected_output_size:
-            raise ValueError(
-                f"Model output size {y_pred.shape[-1]} doesn't match expected size "
-                f"{self.expected_output_size}"
-            )
-
-        batch_shape = y_pred.shape[:-1]
-
-        # Extract mixture weight logits - always the first n_components elements
-        logits = y_pred[..., : self.n_components]
-        # Use log-softmax so extreme logits retain nonzero gradients
-        log_weights = F.log_softmax(logits, dim=-1)
-
-        # Extract means - always after the mixture weights
-        means_start = self.n_components
-        means_end = means_start + self.n_components * self.n_features
-        means = y_pred[..., means_start:means_end].reshape(
-            *batch_shape, self.n_components, self.n_features
-        )
-
-        # Extract covariance parameters - depends on covariance_type
-        if self.covariance_type == "diagonal":
-            # For diagonal, we extract log_stds and convert to stds
-            log_stds_start = means_end
-            log_stds = y_pred[..., log_stds_start:].reshape(
-                *batch_shape, self.n_components, self.n_features
-            )
-
-            # Apply softplus with shift for better numerical stability
-            # This ensures stds are always positive and not too close to zero
-            stds = F.softplus(log_stds) + self.min_std
-            if self.max_std is not None:
-                stds = torch.minimum(stds, self._max_std_like(stds))
-
-            return log_weights, means, stds
-        else:  # 'full'
-            # For full covariance, we extract parameters for lower triangular matrices
-            # using Cholesky decomposition parameterization
-            tril_indices = torch.tril_indices(
-                self.n_features, self.n_features, device=y_pred.device
-            )
-            n_tril_elements = len(tril_indices[0])
-
-            tril_start = means_end
-            tril_values = y_pred[..., tril_start:].reshape(
-                *batch_shape, self.n_components, n_tril_elements
-            )
-
-            # Build the Cholesky factor tensor without performing a second
-            # read-then-in-place-write on the same tensor that already carries
-            # gradient.  The previous implementation did
-            # ``L[..., tril] = tril_values`` and then
-            # ``L[..., diag, diag] = softplus(L[..., diag, diag]) + min_std``,
-            # which mutates ``L`` in-place after it has been registered into
-            # the computation graph by the first scatter; this raises
-            # ``RuntimeError: a leaf Variable that requires grad is being used
-            # in an in-place operation`` during backward for full-covariance
-            # Mixture Density Networks.  The replacement performs the scatter
-            # exactly once on a fresh non-graded leaf (which is safe) and
-            # then constructs the diagonal transformation purely functionally,
-            # combining via ``torch.where`` so no buffer is mutated after the
-            # scatter.  Using ``__setitem__`` here is intentional: the
-            # advanced-indexing semantics for ``L[..., i, j] = tril_values``
-            # differ from ``L.index_put((i, j), tril_values)`` (the latter
-            # interprets ``i`` and ``j`` as two separate dim replacements,
-            # which breaks the broadcast).  ``L_offdiag`` is the only tensor
-            # we ever write to in-place; the diagonal and final ``L_matrices``
-            # are produced functionally.
-            L_offdiag = torch.zeros(
-                *batch_shape,
-                self.n_components,
-                self.n_features,
-                self.n_features,
-                device=y_pred.device,
-                dtype=tril_values.dtype,
-            )
-            i_idx, j_idx = tril_indices[0], tril_indices[1]
-            L_offdiag[..., i_idx, j_idx] = tril_values  # registers grad via tril_values
-
-            # Compute the diagonal transform purely functionally from the raw
-            # diagonal entries of ``tril_values``.  Row ``k`` of the row-major lower
-            # triangle starts at ``k (k + 1) / 2``, so ``(k, k)`` is at ``k (k + 3) / 2``
-            # (arithmetic instead of ``nonzero``, which reads the device).
-            k_diag = torch.arange(self.n_features, device=y_pred.device)
-            diag_in_tril = k_diag * (k_diag + 3) // 2
-            raw_diag = tril_values.index_select(-1, diag_in_tril)  # (*batch, C, F)
-            softplus_diag = F.softplus(raw_diag) + self.min_std  # (*batch, C, F)
-            # Coverage invariants (TOR003): chain .to() on torch.diag_embed
-            # because torch.diag_embed does not accept device=/dtype= kwargs natively.
-            L_diag = torch.diag_embed(softplus_diag, dim1=-2, dim2=-1).to(
-                device=softplus_diag.device, dtype=softplus_diag.dtype
-            )
-
-            diag_mask = torch.eye(
-                self.n_features,
-                dtype=torch.bool,
-                device=y_pred.device,
-            ).expand_as(L_offdiag)
-            L_matrices = torch.where(diag_mask, L_diag, L_offdiag)
-
-            return log_weights, means, self._bound_factor(L_matrices)
-
-    def _max_std_like(self, like: torch.Tensor) -> torch.Tensor:
-        """``max_std`` on the device and dtype of ``like``, copied there once.
-
-        Cached per device and dtype, so a training step does not copy it from the host
-        (which a CUDA graph cannot capture).
-        """
-        key = (id(self.max_std), like.device, like.dtype)
-        cache: dict[tuple[int, torch.device, torch.dtype], torch.Tensor]
-        cache = self.__dict__.setdefault("_max_std_cache", {})
-        if key not in cache:
-            cache.clear()
-            cache[key] = torch.as_tensor(self.max_std).to(like)
-        return cache[key]
-
-    def _bound_factor(self, factor: torch.Tensor) -> torch.Tensor:
-        r"""Apply ``max_std`` to full components ``[..., C, F, F]`` (see the class docstring).
-
-        The total variance of a component, :math:`\operatorname{tr}\Sigma_k`, is the
-        squared Frobenius norm of its covariance factor, or of the inverse of its
-        precision factor.  A component with
-        :math:`\operatorname{tr}\Sigma_k > F\,\texttt{max\_std}^2` is shrunk as a
-        whole to that total (its shape is kept): the covariance factor is multiplied
-        by, or the precision factor divided by,
-        :math:`\texttt{max\_std}\sqrt{F / \operatorname{tr}\Sigma_k}`.  No
-        decomposition is needed, the factor stays triangular, and the gradient flows
-        through the shrinkage.  Components within the bound are returned as they are.
-
-        The norm is taken in float64 (float32 on MPS), where a nearly singular
-        precision factor still has a finite inverse.  A precision factor that is beyond
-        the bound and too ill-conditioned for its own dtype (its norm times that of
-        its inverse above ``0.01 / eps``, or a non-finite norm) cannot be rescued by a
-        scalar: triangular solves with it are noise.  It is replaced by the isotropic
-        component at the bound, ``I / max_std``.
+        The total variance :math:`\operatorname{tr} \Sigma_k` is the squared Frobenius norm of
+        :math:`T_k^{-1}`. Above :math:`D\,\texttt{max\_std}^2`, the factor is scaled up to that
+        total, which keeps its shape and its gradient. A factor too ill-conditioned for its
+        dtype cannot be rescued by a scalar: it becomes the isotropic component at the bound.
         """
         if self.max_std is None:
             return factor
-        bound = float(torch.as_tensor(self.max_std))
-        limit = bound * math.sqrt(factor.shape[-1])
-        precision = self.full_parameterization == "precision"
-        work = _work_dtype(factor.device)
+        work = work_dtype(factor.device)  # a nearly singular factor inverts in float64
+        eye = torch.eye(factor.shape[-1], dtype=factor.dtype, device=factor.device)
+        limit = self.max_std * math.sqrt(factor.shape[-1])
 
-        def total_std(f: torch.Tensor) -> torch.Tensor:
-            f = f.to(work)
-            if precision:
-                eye = torch.eye(f.shape[-1], dtype=f.dtype, device=f.device)
-                f = torch.linalg.solve_triangular(f, eye.expand_as(f), upper=False)
-            return f.square().sum(dim=(-2, -1)).sqrt()
+        def spread(f: Tensor) -> Tensor:
+            inverse = torch.linalg.solve_triangular(f.to(work), eye.to(work), upper=False)
+            return inverse.square().sum((-2, -1)).sqrt()
 
         with torch.no_grad():
-            finite = torch.isfinite(factor).all(dim=-1).all(dim=-1)
-            norm = total_std(factor)
-            bad = finite & ~(norm <= limit)  # a non-finite norm is beyond any bound
-        if not _capturing() and not bool(bad.any()):
+            wide = factor.isfinite().all(-1).all(-1) & ~(spread(factor) <= limit)
+        if not traced() and not bool(wide.any()):
             return factor
-        # Every component at once (no boolean indexing, no host read, so a CUDA graph can
-        # capture it): components within the bound see the identity as a stand-in, which
-        # keeps NaN out of the unselected branch and its gradient, and are returned as is.
-        bad_m = bad[..., None, None]
-        eye = torch.eye(factor.shape[-1], dtype=factor.dtype, device=factor.device)
-        chosen = torch.where(bad_m, factor, eye)
-        spread = total_std(chosen)  # with gradient
-        ratio = (spread / limit).to(factor.dtype)[..., None, None]
-        fixed = chosen * ratio if precision else chosen / ratio
-        if precision:
-            conditioning = (
-                chosen.detach().to(work).square().sum(dim=(-2, -1)).sqrt() * spread.detach()
-            )
-            hopeless = ~torch.isfinite(fixed).all(dim=-1).all(dim=-1) | ~(
-                conditioning <= 0.01 / torch.finfo(factor.dtype).eps
-            )
-            fixed = torch.where(hopeless[..., None, None], eye / bound, fixed)
-        return torch.where(bad_m, fixed, factor)
+        # Without boolean indexing or host reads, so that a CUDA graph can capture it: the
+        # other components see the identity, which keeps NaN out of their gradient.
+        wide = wide[..., None, None]
+        chosen = torch.where(wide, factor, eye)
+        total = spread(chosen)
+        fixed = chosen * (total / limit).to(factor.dtype)[..., None, None]
+        condition = chosen.detach().to(work).square().sum((-2, -1)).sqrt() * total.detach()
+        lost = ~fixed.isfinite().all(-1).all(-1) | ~(
+            condition <= 0.01 / torch.finfo(factor.dtype).eps
+        )
+        isotropic = eye / self.max_std
+        fixed = torch.where(lost[..., None, None], isotropic, fixed)
+        return torch.where(wide, fixed, factor)
 
-    @property
-    def df(self) -> float | torch.Tensor:
-        """Component degrees of freedom (``math.inf``: Gaussian; a tensor when learned)."""
-        if self.learn_df:
-            return self._df * torch.exp(self.raw_df)
-        return self._df
-
-    @property
-    def gaussian_components(self) -> bool:
-        """Whether the components are Gaussian (``df = inf``, not learned)."""
-        return not self.learn_df and math.isinf(self._df)
-
-    def _mixture(self, params: TensorTriplet) -> StudentTMixture:
-        log_weights, means, factor = params
+    def _mixture(self, logits: Tensor, means: Tensor, spreads: Tensor) -> StudentTMixture:
         df = self.df
-        if isinstance(df, torch.Tensor):
-            df = df.to(device=means.device, dtype=means.dtype)
-        if self.covariance_type == "diagonal":
-            return StudentTMixture(log_weights, means, scale_diag=factor, df=df)
-        if self.full_parameterization == "precision":
-            return StudentTMixture(log_weights, means, precision_tril=factor, df=df)
-        return StudentTMixture(log_weights, means, scale_tril=factor, df=df)
+        if isinstance(df, Tensor):
+            df = df.to(means)
+        name = "scale_diag" if self.covariance_type == "diagonal" else "precision_tril"
+        return StudentTMixture(logits, means, df=df, **{name: spreads})
 
-    def distribution(self, y_pred: torch.Tensor) -> StudentTMixture:
-        """The predicted mixture as a :class:`~torchregress.losses.StudentTMixture`.
+    def distribution(self, y_pred: Tensor) -> StudentTMixture:
+        """The predicted mixture, with exact marginals, conditionals and quantiles."""
+        return self._mixture(*self._components(y_pred))
 
-        Gives exact log densities of partially observed targets, marginal CDFs and
-        quantiles, conditioning and linear-observation likelihoods for the head.
-        """
-        return self._mixture(self._extract_distribution_parameters(y_pred))
-
-    def _calculate_nll(
-        self,
-        target: torch.Tensor,
-        params: TensorTriplet,
-        mask: torch.Tensor | None = None,
-    ) -> torch.Tensor:
-        """
-        Calculate negative log likelihood for mixture model.
-
-        Args:
-            target (torch.Tensor): Target values [..., n_features]
-            params (tuple): Tuple of (log_weights, means, stds_or_L)
-            mask (torch.Tensor, optional): Boolean feature mask ``[..., n_features]``
-                (``True`` = observed); the exact marginal density of the observed
-                features is used.
-
-        Returns:
-            torch.Tensor: Negative log likelihood values
-        """
-        return -self._mixture(params).log_prob(target, mask=mask)
-
-    def forward(
-        self,
-        y_pred: torch.Tensor,
-        target: torch.Tensor,
-        mask: torch.Tensor | None = None,
-        weights: torch.Tensor | None = None,
-        **kwargs: Any,
-    ) -> torch.Tensor:
-        """
-        Calculate mixture density negative log-likelihood loss.
-
-        Args:
-            y_pred (torch.Tensor): Model predictions (format depends on covariance_type)
-            target (torch.Tensor): Ground truth values [..., n_features]
-            mask (torch.Tensor, optional): Boolean validity mask, per feature
-                ``[..., n_features]`` or per sample ``[...]``. With a feature mask a
-                partially labelled row contributes the exact marginal NLL of its
-                observed features (the mixture's marginal over the observed
-                coordinates, no imputation); rows with no observed feature are
-                dropped. Masked target entries may hold any value (e.g. NaN).
-            weights (torch.Tensor, optional): Optional sample weights ``[...]``, or
-                per-feature weights ``[..., n_features]`` (averaged over each row's
-                observed features).
-
-        Returns:
-            torch.Tensor: Negative log-likelihood loss
-
-        Raises:
-            ValueError: If target shape doesn't match expected features
-        """
-        # Basic input validation
-        if target.shape[-1] != self.n_features:
-            raise ValueError(
-                f"Expected {self.n_features} features in target, got {target.shape[-1]}"
-            )
-
-        # Extract distribution parameters
-        params = self._extract_distribution_parameters(y_pred)
-
-        feature_mask = sample_mask = None
-        if mask is not None:
-            mask = mask.to(device=target.device, dtype=torch.bool)
-            if mask.shape == target.shape:
-                feature_mask = mask
-                sample_mask = mask.any(dim=-1)
-                if weights is not None and weights.dim() == target.dim():
-                    w = torch.where(mask, weights, torch.zeros_like(weights))
-                    weights = w.sum(-1) / mask.sum(-1).clamp_min(1)
-            else:
-                sample_mask = mask
-        if feature_mask is not None and bool(feature_mask.all()):
-            feature_mask = None  # fully observed: the cheaper unmasked density
-        if feature_mask is None and sample_mask is not None:
-            # Rows excluded by a sample mask may hold non-finite targets.
-            target = torch.where(sample_mask.unsqueeze(-1), target, torch.zeros_like(target))
-
-        # Per-sample NLL (exact marginal over the observed features)
-        nll = self._calculate_nll(target, params, feature_mask)
-
-        # A9: single mask/weight/reduction path shared with every other loss
-        return self._reduce(nll, sample_mask, weights)
-
-    def predict_mean_std(self, y_pred: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """
-        Compute the mean and standard deviation of the mixture distribution.
-
-        Note: This uses the Gaussian approximation which may not be accurate
-        for multimodal mixtures. For proper prediction intervals, use
-        `predict_interval()` instead.
-
-        Args:
-            y_pred: Model predictions [batch, output_size]
-
-        Returns:
-            tuple: (mean, std) each of shape [batch, n_features]
-        """
-        mixture = self.distribution(y_pred)
-        # Law of total variance; Student-t components contribute df/(df-2) Sigma_kk
-        # (infinite for df <= 2).
-        mixture_std = torch.sqrt(mixture.variance.clamp(min=self.eps))
-        return mixture.mean, mixture_std
-
-    def predict_interval(
-        self,
-        y_pred: torch.Tensor,
-        confidence: float = 0.95,
-        n_samples: int | None = None,
-    ) -> tuple[torch.Tensor, torch.Tensor]:
-        """
-        Central prediction interval of each target from the exact mixture marginal.
-
-        The bounds are the ``(1 - confidence)/2`` and ``(1 + confidence)/2``
-        quantiles of each feature's marginal mixture CDF
-        (:meth:`StudentTMixture.marginal_quantile`: exact, deterministic, valid for
-        multimodal mixtures and heavy tails), not Monte Carlo estimates.
-
-        Args:
-            y_pred: Model predictions [batch, output_size]
-            confidence: Confidence level in (0, 1) (default 0.95 for 95% CI)
-            n_samples: Ignored (the quantiles are exact); kept for compatibility
-                with the earlier Monte Carlo implementation.
-
-        Returns:
-            tuple: (lower, upper) each of shape [batch, n_features]
-
-        Example:
-            >>> import torch
-            >>> loss_fn = MixtureDensityLoss(n_components=3, n_features=2)
-            >>> y_pred = torch.randn(8, loss_fn.expected_output_size)  # network outputs
-            >>> lower, upper = loss_fn.predict_interval(y_pred, confidence=0.95)
-            >>> lower.shape, bool((lower < upper).all())
-            (torch.Size([8, 2]), True)
-        """
-        if not 0.0 < confidence < 1.0:
-            raise ValueError(f"confidence must be in (0, 1), got {confidence}")
-        alpha = 1.0 - confidence
-        bounds = self.distribution(y_pred).marginal_quantile([alpha / 2, 1.0 - alpha / 2])
-        return bounds[..., 0], bounds[..., 1]
-
-    def log_prob(self, y_pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-        """Per-sample log mixture density ``[B]``."""
-        params = self._extract_distribution_parameters(y_pred)
-        nll = self._calculate_nll(target, params)
-        return -nll.reshape(-1)
-
-    def sample(
-        self,
-        y_pred: torch.Tensor,
-        n_samples: int = 100,
-    ) -> torch.Tensor:
-        """
-        Sample from the mixture distribution.
-
-        Args:
-            y_pred: Model predictions [batch, output_size]
-            n_samples: Number of samples to generate
-
-        Returns:
-            samples: [n_samples, batch, n_features]
-        """
-        return self.distribution(y_pred).sample((n_samples,))
+    def extra_repr(self) -> str:
+        return (
+            f"n_components={self.n_components}, n_targets={self.n_targets}, "
+            f"covariance_type={self.covariance_type!r}, {super().extra_repr()}"
+        )

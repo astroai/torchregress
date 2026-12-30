@@ -6,7 +6,7 @@
   desc: verify_fast during edits; verify (ci-local) before push; verify_full only when human opts in — never torchregress-harness in the agent loop.
 
 - id: ci-parity
-  desc: GitHub pre-commit + lint-test; local verify = ci_test_only (pytest+mypy); verify_full = ci_local.sh.
+  desc: GitHub pre-commit + lint-test; local verify = lint, typecheck and test; verify_full = pixi run ci.
 
 - id: file-memory
   desc: Put durable notes in .cursor/harness/ — not long chat scrollback.

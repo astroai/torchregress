@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "torchregress"
-version = "0.5.0"
+version = "0.7.0"
 description = "Probabilistic and robust regression for PyTorch: losses, metrics, conformal prediction and calibration."
 readme = {file = "README.md", content-type = "text/markdown"}
 authors = [
@@ -23,6 +23,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Scientific/Engineering :: Mathematics",
     "Typing :: Typed",
@@ -37,12 +38,10 @@ keywords = [
     "robust regression",
     "loss functions",
 ]
-# Floors track the newest releases the conda-forge pixi lock resolves
-# (2026-10-26).
+# Floors track the newest releases that the pixi lock resolves from conda-forge.
 dependencies = [
     "torch>=2.13",
     "numpy>=2.5",
-    "torchmetrics>=1.9",
     "scipy>=1.18.1",
     "zuko>=1.6",
 ]
@@ -54,96 +53,69 @@ dependencies = [
 "Source" = "https://github.com/astroai/torchregress"
 "Changelog" = "https://github.com/astroai/torchregress/blob/main/CHANGELOG.md"
 
-[project.scripts]
-torchregress-health = "torchregress.health:check_health"
-
 [project.optional-dependencies]
 test = [
     "pytest>=9.1.1",
-    "pytest-cov>=7.1",
+    "pytest-xdist>=3.8",
     "polars>=2.1",
     "pyarrow>=25.0",
-    "PyYAML>=6.0.3",
     "scikit-learn>=1.9.1",
     "pandas>=3.1",
     "scoringrules>=0.11",
-    "properscoring>=0.1",
     "statsmodels>=0.15",
     "hypothesis>=6.170.11",
+    "torchmetrics>=1.9",
 ]
 docs = [
-    "zensical>=0.0.73",
+    "zensical>=0.1.7",
+    "mkdocstrings-python>=1.18",
 ]
 viz = [
     "matplotlib>=3.11.2",
 ]
 all = ["torchregress[test,docs,viz]"]
 
-[tool.setuptools]
-[tool.setuptools.packages.find]
-where = ["src"]
-include = ["torchregress*"]
-
-[tool.setuptools.package-data]
-torchregress = ["py.typed"]
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-python_files = "test_*.py"
-python_classes = "Test*"
-python_functions = "test_*"
-filterwarnings = [
-    "ignore::UserWarning",
-]
+filterwarnings = ["ignore:.torch.jit.script"] # torch.func compiles its rules with it
 
 [tool.ruff]
 line-length = 100
-target-version = "py313"
-src = ["src"]
-extend-exclude = [
-    ".git",
-    ".mypy_cache",
-    ".tox",
-    ".venv",
-    ".pixi",
-    ".pytest_cache",
-    ".ruff_cache",
-    "build",
-    "dist",
-]
+extend-exclude = ["*.md"] # the code of the docs keeps its aligned comments
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I"]
-ignore = []
+select = ["E", "F", "W", "I", "TID251", "UP006", "UP007", "UP035", "UP037", "UP045"]
 
 [tool.ruff.lint.per-file-ignores]
-"examples/*" = ["E501", "W605"]
-"docs/*" = ["E501", "W605"]
-"tools/*" = ["E501"]
-"tests/*" = ["E501"]
+"{src/torchregress/utils/numerics.py,tests/**}" = ["TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# torch lacks the first two on Apple GPUs; zuko switches torch's checks off.
+"torch.special.log_ndtr".msg = "Use normal_log_cdf of torchregress.utils.numerics."
+"torch.special.ndtri".msg = "Use normal_icdf of torchregress.utils.numerics."
+"zuko".msg = "Import it from torchregress._zuko."
 
 [tool.ty.environment]
 python = ".pixi/envs/default"
-python-version = "3.13"
 
 [tool.ty.terminal]
 error-on-warning = false
 
-[tool.ty.src]
-exclude = []
-
-# Torch/scipy stubs are incomplete; keep ty as a gate for real import/config
-# failures without failing CI on inference noise during the mypy→ty migration.
+# The stubs of torch and scipy are incomplete: these rules inform, the others stop the CI.
 [tool.ty.rules]
 invalid-argument-type = "warn"
-invalid-return-type = "warn"
+invalid-explicit-return = "warn"
 missing-argument = "warn"
 invalid-assignment = "warn"
-unresolved-attribute = "warn"
-invalid-method-override = "warn"
-invalid-mutable-override = "warn"
-call-top-callable = "warn"
-call-non-callable = "warn"
+missing-attribute = "warn"
+missing-union-attribute = "warn"
+incompatible-method-override = "warn"
+incompatible-mutable-override = "warn"
+incompatible-property-override = "warn"
+lost-keyword-for-regular-parameter = "warn"
+unsupported-operator = "warn"
+call-to-function-with-unknown-signature = "warn"
+not-callable = "warn"
 not-iterable = "warn"
 not-subscriptable = "warn"
 redundant-cast = "ignore"
@@ -153,24 +125,3 @@ unused-type-ignore-comment = "ignore"
 include = ["**/viz/**"]
 [tool.ty.overrides.rules]
 all = "ignore"
-[tool.coverage.run]
-branch = false
-source = ["torchregress"]
-omit = [
-    "src/torchregress/__init__.py",
-    "**/__init__.py",
-    "**/conftest.py",
-]
-
-[tool.coverage.report]
-show_missing = true
-skip_covered = false
-precision = 2
-exclude_lines = [
-    "pragma: no cover",
-    "raise NotImplementedError",
-    "if __name__ == .__main__.:",
-    "if TYPE_CHECKING:",
-    "if typing.TYPE_CHECKING:",
-    "\\.\\.\\.",
-]

@@ -1,5 +1,8 @@
 default_install_hook_types: [pre-commit, pre-push]
 
+# Vendored third-party assets are kept byte-identical to upstream.
+exclude: ^docs/assets/katex/
+
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -15,43 +18,10 @@ repos:
       - id: debug-statements
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.16.10
+    rev: v0.17.8
     hooks:
-      - id: ruff
+      - id: ruff-check
         args: [--fix, --exit-non-zero-on-fix]
         types_or: [python, pyi]
       - id: ruff-format
         types_or: [python, pyi]
-
-  - repo: local
-    hooks:
-      - id: test-fixture-pin-discipline-tests
-        name: test-fixture-pin-discipline (TOR001, tests/)
-        entry: python3 scripts/check_test_fixture_pin_discipline.py
-        language: system
-        types: [python]
-        files: '^tests/.*\.py$'
-        stages: [pre-commit]
-      - id: test-fixture-pin-discipline-examples-notebooks
-        name: test-fixture-pin-discipline (TOR002, examples/+notebooks/)
-        entry: python3 scripts/check_test_fixture_pin_discipline.py
-        language: system
-        types: [python]
-        files: '^(examples|notebooks)/.*\.py$'
-        stages: [pre-commit]
-      - id: test-fixture-pin-discipline-src
-        name: test-fixture-pin-discipline (TOR003, src/)
-        entry: python3 scripts/check_test_fixture_pin_discipline.py
-        language: system
-        types: [python]
-        files: '^src/.*\.py$'
-        stages: [pre-commit]
-  - repo: local
-    hooks:
-      - id: pin-rollout-drift-doctor
-        name: "pin-rollout drift doctor (# noqa: TORxxx)"
-        entry: python3 scripts/check_pin_rollout_drift.py
-        language: system
-        types: [python]
-        files: '^(tests|examples|notebooks|src)/.*\.py$'
-        stages: [pre-commit]

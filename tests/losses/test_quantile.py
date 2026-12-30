@@ -1,191 +1,86 @@
+"""Quantile and expectile losses."""
+
+from __future__ import annotations
+
 import pytest
 import torch
-from torch.autograd import gradcheck
 
-from torchregress.losses.quantile import (
-    MultiQuantileLoss,
-    QuantileCrossoverLoss,
-    QuantileLoss,
+from torchregress.losses import MultiExpectileLoss, MultiQuantileLoss
+
+LEVELS = [0.1, 0.5, 0.9]
+
+
+def test_quantile_loss_is_the_mean_pinball_loss() -> None:
+    q, y = torch.tensor([[-1.0, 0.0, 2.0]]), torch.tensor([0.5])
+    want = (0.1 * 1.5 + 0.5 * 0.5 + (1 - 0.9) * 1.5) / 3
+    assert MultiQuantileLoss(LEVELS)(q, y).item() == pytest.approx(want)
+
+
+def test_expectile_loss_is_the_mean_asymmetric_squared_error() -> None:
+    q, y = torch.tensor([[-1.0, 0.0, 2.0]]), torch.tensor([0.5])
+    want = (0.1 * 1.5**2 + 0.5 * 0.5**2 + (1 - 0.9) * 1.5**2) / 3
+    assert MultiExpectileLoss(LEVELS)(q, y).item() == pytest.approx(want)
+
+
+@pytest.mark.parametrize(
+    "loss, truth",
+    [
+        (MultiQuantileLoss, lambda y: torch.quantile(y, torch.tensor(LEVELS, dtype=y.dtype))),
+        (MultiExpectileLoss, None),
+    ],
 )
+def test_the_minimiser_is_the_quantile_or_the_expectile(loss, truth) -> None:
+    y = torch.distributions.Exponential(1.0).sample((4001,)).double()
+    q = torch.zeros(1, 3, dtype=torch.float64, requires_grad=True)
+    fn = loss(LEVELS).double()
+    optimizer = torch.optim.LBFGS([q], max_iter=200, line_search_fn="strong_wolfe")
+
+    def closure() -> torch.Tensor:
+        optimizer.zero_grad()
+        value = fn(q.expand(len(y), 3), y)
+        value.backward()
+        return value
+
+    optimizer.step(closure)
+    if truth is not None:
+        torch.testing.assert_close(q[0].detach(), truth(y), rtol=0, atol=0.04)
+        return
+    tau = torch.tensor(LEVELS, dtype=torch.float64)  # tau E(Y - e)+ = (1 - tau) E(e - Y)+
+    above, below = (y[:, None] - q).clamp_min(0).mean(0), (q - y[:, None]).clamp_min(0).mean(0)
+    torch.testing.assert_close(tau * above, (1 - tau) * below, rtol=0, atol=1e-4)
 
 
-class TestQuantileLoss:
-    """Test suite for QuantileLoss."""
-
-    @pytest.fixture
-    def quantile_loss(self):
-        return QuantileLoss(quantile=0.5)
-
-    @pytest.fixture
-    def sample_data(self, device):
-        y_pred = torch.randn(10, 1, device=device)
-        y_true = torch.randn(10, 1, device=device)
-        return y_pred, y_true
-
-    def test_basic_functionality(self, quantile_loss, sample_data):
-        """Test basic loss calculation."""
-        y_pred, y_true = sample_data
-        loss = quantile_loss(y_pred, y_true)
-
-        # Loss should be a scalar tensor
-        assert torch.is_tensor(loss)
-        assert loss.numel() == 1
-        assert not torch.isnan(loss)
-
-    def test_different_quantiles(self, sample_data):
-        """Test with different quantile values."""
-        y_pred, y_true = sample_data
-
-        # Test with different quantile values
-        q_values = [0.1, 0.5, 0.9]
-        for q in q_values:
-            loss_fn = QuantileLoss(quantile=q)
-            loss = loss_fn(y_pred, y_true)
-            assert not torch.isnan(loss)
-
-    def test_with_mask(self, quantile_loss, sample_data, sample_mask):
-        """Test masked loss calculation."""
-        y_pred, y_true = sample_data
-
-        # Calculate masked loss
-        loss = quantile_loss(y_pred, y_true, mask=sample_mask)
-
-        # Loss should be a scalar tensor
-        assert torch.is_tensor(loss)
-        assert not torch.isnan(loss)
-
-    def test_with_weights(self, quantile_loss, sample_data, sample_weights):
-        """Test weighted loss calculation."""
-        y_pred, y_true = sample_data
-
-        # Calculate weighted loss
-        loss = quantile_loss(y_pred, y_true, weights=sample_weights)
-
-        # Loss should be a scalar tensor
-        assert torch.is_tensor(loss)
-        assert not torch.isnan(loss)
-
-    def test_quantile_crossover_constraint(self):
-        """Test that QuantileCrossoverLoss enforces the quantile ordering constraint."""
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-        y_true = torch.randn(10, 1, device=device)
-
-        # Create model outputs that violate the quantile ordering constraint
-        lower_quantile = torch.randn(10, 1, device=device)
-        upper_quantile = lower_quantile - 1.0  # Upper should be higher, but we're setting it lower
-
-        # Combined predictions
-        y_pred = torch.cat([lower_quantile, upper_quantile], dim=1)
-
-        # Create loss with crossover constraint
-        loss_fn = QuantileCrossoverLoss(quantiles=[0.1, 0.9])
-
-        # Calculate loss
-        loss = loss_fn(y_pred, y_true)
-
-        # Loss should include a penalty
-        assert loss > 0
-
-    def test_quantile_crossover_multivariate(self, device):
-        """Test QuantileCrossoverLoss with multivariate targets."""
-        batch_size = 10
-        n_features = 5
-        num_quantiles = 3
-
-        loss_fn = QuantileCrossoverLoss(quantiles=[0.1, 0.5, 0.9])
-
-        # [batch, quantiles, features]
-        y_pred = torch.randn(batch_size, num_quantiles, n_features, device=device)
-        y_true = torch.randn(batch_size, n_features, device=device)
-
-        loss = loss_fn(y_pred, y_true)
-
-        assert torch.is_tensor(loss)
-        assert loss.ndim == 0  # Scalar because default reduction is mean
-        assert torch.isfinite(loss)
-
-    @pytest.mark.parametrize("quantile", [0.1, 0.5, 0.9])
-    def test_gradient_flow(self, quantile, device):
-        """Test that gradients flow correctly."""
-        loss_fn = QuantileLoss(quantile=quantile)
-
-        # Create tensor requiring gradients
-        y_pred = torch.randn(5, 1, requires_grad=True, dtype=torch.float64, device=device)
-        y_true = torch.randn(5, 1, dtype=torch.float64, device=device)
-
-        # Check gradients
-        assert gradcheck(loss_fn, (y_pred, y_true), eps=1e-6, atol=1e-5)
+@pytest.mark.parametrize("loss", [MultiQuantileLoss, MultiExpectileLoss])
+def test_crossing_is_penalised_by_its_size(loss) -> None:
+    y = torch.zeros(2)
+    ordered, crossed = torch.tensor([[-1.0, 0.0, 1.0]]), torch.tensor([[-1.0, 0.5, 0.2]])
+    plain, penalised = loss(LEVELS, reduction="none"), loss(LEVELS, 2.0, reduction="none")
+    q = torch.cat([ordered, crossed])
+    torch.testing.assert_close(penalised(q, y) - plain(q, y), torch.tensor([0.0, 2.0 * 0.3]))
 
 
-class TestMultiQuantileLoss:
-    """Test suite for MultiQuantileLoss."""
-
-    @pytest.fixture
-    def multi_quantile_loss(self):
-        return MultiQuantileLoss(quantiles=[0.1, 0.5, 0.9])
-
-    def test_basic_functionality(self, multi_quantile_loss, device):
-        """Test basic multi-quantile loss calculation."""
-        # For MultiQuantileLoss, y_pred should have shape [batch_size, n_quantiles]
-        batch_size = 10
-        n_quantiles = 3
-
-        y_pred = torch.randn(batch_size, n_quantiles, device=device)
-        y_true = torch.randn(batch_size, 1, device=device)
-
-        loss = multi_quantile_loss(y_pred, y_true)
-
-        # Loss should be a scalar tensor
-        assert torch.is_tensor(loss)
-        assert loss.numel() == 1
-        assert not torch.isnan(loss)
-
-    def test_with_weights(self, multi_quantile_loss, device):
-        """Test with quantile weights."""
-        batch_size = 10
-        n_quantiles = 3
-
-        y_pred = torch.randn(batch_size, n_quantiles, device=device)
-        y_true = torch.randn(batch_size, 1, device=device)
-
-        # Set different weights for different quantiles
-        quantile_weights = torch.tensor([0.2, 0.5, 0.3], device=device)
-        loss_fn = MultiQuantileLoss(quantiles=[0.1, 0.5, 0.9], quantile_weights=quantile_weights)
-
-        loss = loss_fn(y_pred, y_true)
-        assert not torch.isnan(loss)
+def test_several_targets_use_the_last_axis_for_the_levels() -> None:
+    q, y = torch.randn(5, 2, 3), torch.randn(5, 2)
+    loss = MultiQuantileLoss(LEVELS, reduction="none")
+    torch.testing.assert_close(loss(q, y)[:, 1], loss(q[:, 1], y[:, 1]))
 
 
-class TestQuantileLossNumericalStability:
-    """Tests for numerical stability of quantile losses."""
+def test_the_distribution_has_the_predicted_quantiles() -> None:
+    q = torch.randn(5, 3).sort(-1).values
+    dist = MultiQuantileLoss(LEVELS).distribution(q)
+    torch.testing.assert_close(dist.icdf(torch.tensor(LEVELS)[:, None]).T, q)
 
-    def test_extreme_values(self, device):
-        """Test with extreme prediction and target values."""
-        loss_fn = QuantileLoss(quantile=0.5)
 
-        # Very large values
-        y_pred_large = torch.tensor([1e10], device=device)
-        y_true_large = torch.tensor([1e10 + 1], device=device)
+@pytest.mark.parametrize("loss", [MultiQuantileLoss, MultiExpectileLoss])
+@pytest.mark.parametrize("levels", [[0.5, 0.1], [0.5, 0.5], [0.0, 0.5], [0.5, 1.0], []])
+def test_levels_must_increase_inside_the_unit_interval(loss, levels) -> None:
+    with pytest.raises(ValueError, match="strictly increasing inside"):
+        loss(levels)
 
-        loss_large = loss_fn(y_pred_large, y_true_large)
-        assert torch.isfinite(loss_large)
 
-        # Very small differences
-        y_pred_small = torch.tensor([1e-10], device=device)
-        y_true_small = torch.tensor([2e-10], device=device)
-
-        loss_small = loss_fn(y_pred_small, y_true_small)
-        assert torch.isfinite(loss_small)
-
-    def test_nan_inf_handling(self, device):
-        """Test handling of NaN and Inf values with masks."""
-        loss_fn = QuantileLoss(quantile=0.5)
-
-        # Create data - mask controls which elements are used
-        y_pred = torch.tensor([1.0, 2.0, 3.0, 4.0], device=device)
-        y_true = torch.tensor([1.5, 2.0, 3.0, 4.0], device=device)
-        mask = torch.tensor([True, False, False, False], device=device)  # Only use first element
-
-        # This should only use the masked (valid) elements
-        loss = loss_fn(y_pred, y_true, mask=mask)
-        assert torch.isfinite(loss)
+@pytest.mark.parametrize("loss", [MultiQuantileLoss, MultiExpectileLoss])
+def test_levels_by_their_number(loss) -> None:
+    torch.testing.assert_close(next(loss(3).buffers()), torch.tensor([0.25, 0.5, 0.75]))
+    default = next(loss().buffers())
+    torch.testing.assert_close(default, torch.linspace(0.05, 0.95, 19))
+    assert loss().n_outputs == 19

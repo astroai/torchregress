@@ -1,61 +1,28 @@
-"""Unified calibration surface for torchregress.
+"""Post-hoc calibration of predictive distributions.
 
-This package groups three related concerns:
+Fit an object on the predictions of held-out rows, ``cal.fit(pred, y)``, and call it on others:
+``cal(pred)`` returns calibrated distributions. What the held-out rows show decides which one:
 
-- **posthoc** — validation-set transforms for means, variances, and PIT values
-- **metrics** — calibration scoring rules (ECE, marginal error, reports)
-- **shift** — representation-shift temperature scaling at test time
+- :class:`VarianceTemperatureScaler`: spreads that are too small or too large everywhere.
+- :class:`PITCalibrator`: the wrong shape, in the same way for every row.
+- :class:`BinnedPITCalibrator`: errors that depend on the inputs or on the predicted width.
+- :class:`IsotonicMeanCalibrator`: means in the right order but biased.
+- :class:`DirichletCalibrator`: a histogram with mass in the wrong bins.
 
-EIV measurement-error calibration lives in ``torchregress.algorithms.rc.RegressionCalibration``.
+Calls chain, ``pit(scaler(model(x)))``, and each prediction remembers the rows its calibrators were
+fitted on, so that a conformal predictor downstream refuses to reuse them. For the dependence of
+several targets see :mod:`torchregress.joint`.
 """
 
-from .metrics import (
-    ExpectedCalibrationError,
-    MarginalCalibrationError,
-    bias,
-    calibration_metrics_report,
-    calibration_score,
-    expected_calibration_error,
-    marginal_calibration_error,
-)
-from .multisource import (
-    CommonScaleSplineHead,
-    ConditionBiasHead,
-    RelativeSurveySplineHead,
-    bspline_basis_with_derivative,
-)
-from .posthoc import (
-    BinnedPITCalibrator,
-    IsotonicMeanCalibrator,
-    PITCalibrator,
-    VarianceRestoringCalibrator,
-    VarianceTemperatureScaler,
-)
-from .semicp import SemiConformalCalibrator
-from .shift import BinnedLabelShiftEstimator, RepresentationShiftInflator
+from .dirichlet import DirichletCalibrator
+from .isotonic import IsotonicMeanCalibrator
+from .pit import BinnedPITCalibrator, PITCalibrator
+from .scaling import VarianceTemperatureScaler
 
 __all__ = [
-    "CommonScaleSplineHead",
-    "ConditionBiasHead",
-    "RelativeSurveySplineHead",
-    "bspline_basis_with_derivative",
-    # posthoc transforms
-    "VarianceTemperatureScaler",
+    "BinnedPITCalibrator",
+    "DirichletCalibrator",
     "IsotonicMeanCalibrator",
     "PITCalibrator",
-    "BinnedPITCalibrator",
-    "VarianceRestoringCalibrator",
-    # conformal calibration under shift
-    "SemiConformalCalibrator",
-    # calibration metrics
-    "ExpectedCalibrationError",
-    "MarginalCalibrationError",
-    "bias",
-    "calibration_metrics_report",
-    "calibration_score",
-    "expected_calibration_error",
-    "marginal_calibration_error",
-    # shift-aware test-time calibration
-    "RepresentationShiftInflator",
-    "BinnedLabelShiftEstimator",
+    "VarianceTemperatureScaler",
 ]

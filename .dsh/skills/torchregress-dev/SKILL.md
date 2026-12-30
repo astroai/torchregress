@@ -15,7 +15,7 @@ messy real-world data. Library name is lowercase "torchregress".
 ## Capabilities
 
 - Distribution prediction: means, spreads, quantiles, or full predictive
-  distributions (`flows` extra for multi-target normalizing flows).
+  distributions, of one target or of several.
 - Uncertainty separation: irreducible data noise vs model uncertainty.
 - Robustness: missing values, sample weights, outliers, noisy inputs/labels,
   censored targets, imbalanced/rare outcomes — no ad hoc fixes.
@@ -32,12 +32,21 @@ messy real-world data. Library name is lowercase "torchregress".
 - Do NOT add SAGE/SPT parity suites to `torchregress-harness`; that repo is for
   external-software parity.
 
+## Conventions (0.7)
+
+- Predictions are `torch.distributions` objects; models return them with
+  `distribution(x)`. Losses and metrics take `(pred, y)`.
+- Post-hoc objects (calibrators, conformal predictors, test-time adapters) are
+  `fit(pred, y)`, then called on predictions, and return distributions.
+- Before 1.0 a breaking change has no shims, aliases or deprecation warnings;
+  it adds an old-to-new table to the CHANGELOG.
+
 ## Gates
 
 - `pixi run format`, `pixi run lint`, `pixi run typecheck`
-- Full local parity: `./scripts/ci_local.sh` or `pixi run ci`
+- Full local parity: `pixi run ci`
   (pre-commit → lint, typecheck, test, docs, benchmark smoke)
-- Narrow: `pixi run pytest tests/losses/test_gaussian.py`
+- Narrow: `pixi run pytest tests/losses/test_robust.py`
 
 ## Statistics principles
 

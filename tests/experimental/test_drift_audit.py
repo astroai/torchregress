@@ -8,10 +8,9 @@ import numpy as np
 import pytest
 import torch
 
-from torchregress.conformal.predictors import finite_sample_quantile
+from torchregress.conformal import finite_sample_quantile
 from torchregress.experimental.drift import (
     BudgetCheck,
-    BudgetMonitor,
     DriftBudget,
     DriftRobustConformal,
     SubgroupBudget,
@@ -56,7 +55,7 @@ def test_worst_subgroup_budget_reaches_every_group(family: str) -> None:
     assert res.group_sizes == {"a": 600, "b": 300, "c": 100, "tiny": 5}
     assert res.coverage_at_zero["c"] < 0.9 < res.coverage_at_zero["a"]
     assert "backtested" in str(res).lower()
-    cp = DriftRobustConformal(ALPHA, res.budget).calibrate(scores)
+    cp = DriftRobustConformal(ALPHA, res.budget).fit(scores)
     thr = float(cp.threshold_)
     arr = np.asarray(labels)
     for name in ("a", "b", "c"):
@@ -69,7 +68,7 @@ def test_worst_subgroup_budget_reaches_every_group(family: str) -> None:
     beta_prev = (k - 1) / (n + 1)
     if beta_prev > 1 - ALPHA:
         prev = smaller.budget_for_level(beta_prev, 1 - ALPHA)
-        below = DriftRobustConformal(ALPHA, smaller.with_value(prev)).calibrate(scores)
+        below = DriftRobustConformal(ALPHA, smaller.with_value(prev)).fit(scores)
         q_c = float(finite_sample_quantile(scores[torch.from_numpy(arr == "c")], ALPHA))
         assert float(below.threshold_) < q_c
 
@@ -139,44 +138,3 @@ def test_labels_needed_matches_exact_power() -> None:
 # ---------------------------------------------------------------------------
 # Anytime-valid monitor
 # ---------------------------------------------------------------------------
-
-
-def test_monitor_controls_false_alarms_at_every_time() -> None:
-    rng = np.random.default_rng(1)
-    streams, length = 400, 1500
-    alarms = 0
-    for _ in range(streams):
-        mon = BudgetMonitor(ALPHA).update(rng.random(length) >= ALPHA)
-        alarms += int(mon.rejected)
-    assert alarms / streams <= 0.05 + 3 * math.sqrt(0.05 * 0.95 / streams)
-
-
-def test_monitor_detects_a_doubled_miss_rate() -> None:
-    rng = np.random.default_rng(2)
-    detected, times = 0, []
-    for _ in range(100):
-        mon = BudgetMonitor(ALPHA).update(rng.random(1500) >= 2 * ALPHA)
-        detected += int(mon.rejected)
-        if mon.rejected_at is not None:
-            times.append(mon.rejected_at)
-    assert detected >= 95
-    assert np.median(times) < 600
-
-
-def test_monitor_bookkeeping() -> None:
-    mon = BudgetMonitor(0.2)
-    assert mon.e_value == 1.0 and not mon.rejected
-    mon.update(True).update([True, False]).update(torch.tensor([False, False]))
-    assert mon.n_seen == 5 and mon.misses == 3
-    # Recompute the wealth by hand.
-    wealth, misses = 1.0, 0
-    for i, x in enumerate([0, 0, 1, 1, 1]):
-        mu = (0.2 + misses) / (1 + i)
-        gap = mu - 0.2
-        lam = 0.0 if gap <= 0 else min(gap / (mu * (1 - mu) + gap * gap), 0.5 / 0.2)
-        wealth *= 1 + lam * (x - 0.2)
-        misses += x
-    assert mon.e_value == pytest.approx(wealth, rel=1e-12)
-    assert "BudgetMonitor" in repr(mon)
-    with pytest.raises(ValueError):
-        BudgetMonitor(0.1, max_bet=1.0)

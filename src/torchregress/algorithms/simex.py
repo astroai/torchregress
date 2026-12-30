@@ -1,289 +1,184 @@
-"""
-Simulation Extrapolation (SIMEX) implementation.
+"""Simulation extrapolation (SIMEX): remove the bias that noise in the inputs gives an estimate."""
 
-SIMEX is a simulation-based method for correcting measurement error in inputs.
-It works by adding additional measurement error to the data, establishing a trend
-of how the error affects predictions, and extrapolating back to the case of no error.
-"""
+from __future__ import annotations
 
-import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from typing import Any
 
 import torch
-import torch.nn as nn
+from torch import Tensor
+from torch.distributions import Distribution
+from torch.utils import _pytree as pytree
 
-from ..utils.validation import check_tensor
+from ..distributions._support import with_moments
+from ..distributions.pytree import _lean
+from ..utils.numerics import seeded, to_f64, to_tensor
+from ._noisy_inputs import noisy_rows
 
-# Relative diagonal jitters tried (in order) when ``Sigma_u`` is only positive
-# semi-definite; each is a fraction of the mean variance so the noise stays
-# scale-equivariant (an absolute jitter swamps features with variance << jitter).
-_CHOLESKY_JITTERS = (1e-10, 1e-8, 1e-6)
-
-
-def _noise_cholesky(sigma_u: torch.Tensor) -> torch.Tensor:
-    """Cholesky factor of ``sigma_u`` for simulating measurement noise.
-
-    The factor of the covariance itself is used whenever it exists, so the simulated
-    noise has exactly ``lambda * Sigma_u`` variance.  Only if the factorisation fails
-    (singular PSD matrix) is a jitter proportional to the mean variance added.
-
-    Raises
-    ------
-    ValueError
-        If ``sigma_u`` is not positive semi-definite.
-    """
-    try:
-        return torch.linalg.cholesky(sigma_u)
-    except RuntimeError as exc:
-        error = exc
-    if not bool((sigma_u != 0).any()):
-        return torch.zeros_like(sigma_u)  # no measurement error: a valid (zero) factor
-    scale = torch.diagonal(sigma_u).mean().clamp_min(torch.finfo(sigma_u.dtype).tiny)
-    eye = torch.eye(sigma_u.shape[0], device=sigma_u.device, dtype=sigma_u.dtype)
-    for jitter in _CHOLESKY_JITTERS:
-        try:
-            return torch.linalg.cholesky(sigma_u + jitter * scale * eye)
-        except RuntimeError as exc:
-            error = exc
-    raise ValueError(f"sigma_u is not PSD (cholesky failed): {error}") from error
+__all__ = ["simex"]
 
 
-class SIMEX:
-    """
-    Simulation Extrapolation (SIMEX) algorithm.
+def simex(
+    estimator: Callable[[Tensor], Any],
+    x: Distribution,
+    *,
+    levels: Sequence[float] = (0.0, 0.5, 1.0, 1.5, 2.0),
+    n_replicates: int = 20,
+    extrapolant: str = "reliability",
+) -> dict[str, Any]:
+    r"""Estimate what ``estimator`` would give on inputs without measurement noise.
 
-    SIMEX estimates the effect of measurement error by adding simulated noise
-    of varying magnitudes to the data, re-training the model, and extrapolating
-    estimands or predictions to the case of zero measurement error (lambda = -1).
+    Noise in the inputs biases most estimates: it flattens a slope and washes out the
+    structure of a curve. The noise cannot be taken out, but more can be added. With the
+    observed inputs :math:`w_i = x_i + u_i`, :math:`u_i \sim \mathcal N(0, \Sigma_i)`, compute
+    the estimate on inputs whose noise variance is :math:`1 + \lambda` times larger,
 
-    Note on Extrapolation Levels:
-    - **Prediction SIMEX**: Extrapolates the final model predictions at test time. This is
-      a heuristic supported via the `predict` method.
+    .. math::
+
+        \hat\theta(\lambda) = \mathbb E_{\epsilon}\Bigl[
+        \hat\theta\bigl(w_i + \sqrt{\lambda}\, \epsilon_i\bigr)\Bigr], \qquad
+        \epsilon_i \sim \mathcal N(0, \Sigma_i),
+
+    fit a curve through its values at :math:`\lambda \ge 0`, and read the curve at
+    :math:`\lambda = -1`, where no noise is left. This works for any estimator that can be run
+    again, and needs no model of the clean inputs.
+
+    The curve is a straight line in the reliability of the inputs, the share of their variance
+    that is not noise:
+
+    .. math::
+
+        \hat\theta(\lambda) \approx a + b\, \rho(\lambda), \qquad
+        \rho(\lambda) = \frac{1 - q}{1 + \lambda q}, \qquad \rho(-1) = 1,
+
+    where :math:`q` is the share of noise in the variance of the observed inputs, in the
+    direction where it is largest (the first eigenvalue of
+    :math:`\operatorname{cov}(w)^{-1}\, \overline{\Sigma}`). The coefficients of a linear
+    regression on one noisy input, with any number of exact ones, follow this line exactly.
 
     Args:
-        model_factory: A callable that returns a new instance of the model to be trained.
-        train_func: A callable that takes (model, X, y) and trains the model.
-                    It should return the trained model.
-        sigma_u: Standard deviation (scalar/vector) or covariance matrix of measurement error.
-        lambdas: List of noise multipliers to simulate. Default is [0.5, 1.0, 1.5, 2.0].
-                 Lambda represents the added variance ratio: Var_added = lambda * Sigma_u.
-        n_simulations: Number of Monte Carlo replicates per lambda. Public SIMEX
-                 implementations typically average over many perturbation replicates;
-                 values larger than 1 materially reduce extrapolation variance.
-        extrapolation_order: Order of the polynomial for extrapolation (1 for linear,
-                             2 for quadratic). Default is 2.
+        estimator: Maps inputs in the shape of ``x`` to the estimate: a tensor, or a dict,
+            list or tuple of tensors, such as the coefficients of a fit, or the predictions
+            that a network trained on these inputs makes at clean inputs of your choice.
+        x: The observed inputs with their noise: ``Normal(w, sigma)`` or
+            ``MultivariateNormal(w, covariance)`` over the rows. The noise may differ from row
+            to row, and is zero for an input known exactly.
+        levels: Values of :math:`\lambda \ge 0` at which to compute the estimate.
+        n_replicates: Number of noise draws per level, an even number.
+        extrapolant: ``"reliability"`` as above, or ``"quadratic"``, the usual parabola in
+            :math:`\lambda`, which corrects less but does not need the share of noise.
 
-    References
-    ----------
-    .. [1] Cook, J. R., & Stefanski, L. A. (1994). Simulation-Extrapolation Estimation
-       in Parametric Measurement Error Models. In *JASA*, 89(428), 1314-1328.
-       https://www.jstor.org/stable/2290994
+    Returns:
+        A dict: ``"estimate"`` in the structure that ``estimator`` returns, ``"levels"``
+        ``[L]``, and ``"curve"``, the estimates at the levels, with a first axis ``L``.
+
+    Notes:
+        Draws come in pairs :math:`\pm\epsilon`, and every level uses the same draws, and the
+        same state of the random number generator inside ``estimator``. The noise of the
+        simulation then mostly cancels in the extrapolation.
+
+        To predict ``y`` for a new input that carries the same noise, regression of ``y`` on
+        the noisy inputs is already right. SIMEX is for the relation with the clean input.
+
+        For an error bar, resample the rows:
+        ``block_bootstrap_ci(lambda i: simex(...)["estimate"], range(n))``.
+
+    Example:
+        >>> import torch
+        >>> from torch.distributions import Normal
+        >>> from torchregress.algorithms import simex
+        >>> _ = torch.manual_seed(0)
+        >>> clean = torch.randn(2000)
+        >>> y = 2.0 * clean + 0.1 * torch.randn(2000)
+        >>> w = clean + 0.5 * torch.randn(2000)
+        >>> def slope(w):
+        ...     return torch.cov(torch.stack([w, y]))[0, 1] / w.var()
+        ...
+        >>> slope(w)
+        tensor(1.6226)
+        >>> simex(slope, Normal(w, 0.5))["estimate"]
+        tensor(2.0178)
+
+    Reference:
+        Cook & Stefanski (1994), "Simulation-Extrapolation Estimation in Parametric
+        Measurement Error Models", JASA 89, 1314-1328, doi:10.1080/01621459.1994.10476871.
     """
-
-    def __init__(
-        self,
-        model_factory: Callable[[], nn.Module],
-        train_func: Callable[[nn.Module, torch.Tensor, torch.Tensor], nn.Module],
-        sigma_u: float | torch.Tensor,
-        lambdas: list[float] | None = None,
-        n_simulations: int = 5,
-        extrapolation_order: int = 2,
-    ):
-        self.model_factory = model_factory
-        self.train_func = train_func
-        self.sigma_u_input = sigma_u
-        self.lambdas = lambdas if lambdas is not None else [0.5, 1.0, 1.5, 2.0]
-        self.n_simulations = int(n_simulations)
-        self.extrapolation_order = extrapolation_order
-
-        self.trained_models: list[nn.Module] = []
-        self.models_by_lambda: list[list[nn.Module]] = []
-        self.device: torch.device | None = None
-        self.sigma_u: torch.Tensor | None = None
-        self.extrapolation_weights: torch.Tensor | None = None
-
-    def _prepare_sigma_u(
-        self, n_features: int, device: torch.device, dtype: torch.dtype | None = None
-    ) -> torch.Tensor:
-        """Converts input sigma_u to a full covariance matrix in ``dtype``.
-
-        ``dtype`` should be the dtype of the data; it defaults to the dtype of a
-        tensor ``sigma_u`` and to the torch default dtype for python scalars.
-        """
-        sigma = self.sigma_u_input
-        if isinstance(sigma, (int, float)):
-            eye_dtype = dtype if dtype is not None else torch.get_default_dtype()
-            return torch.eye(n_features, device=device, dtype=eye_dtype) * float(sigma) ** 2
-
-        if isinstance(sigma, torch.Tensor):
-            sigma = sigma.to(device)
-            if dtype is not None:
-                sigma = sigma.to(dtype)
-            if sigma.numel() == 1:
-                return torch.eye(n_features, device=device, dtype=sigma.dtype) * (
-                    float(sigma.item()) ** 2
-                )
-            if sigma.ndim == 1:
-                if sigma.shape[0] != n_features:
-                    raise ValueError(
-                        f"sigma_u vector shape {sigma.shape} doesn't match features {n_features}"
-                    )
-                # Coverage invariants (TOR003): chain .to() on torch.diag because
-                # torch.diag does not accept device=/dtype= kwargs natively.
-                return torch.diag(sigma**2).to(device=device, dtype=sigma.dtype)
-            if sigma.ndim == 2:
-                if sigma.shape != (n_features, n_features):
-                    raise ValueError(
-                        f"sigma_u matrix shape {sigma.shape} "
-                        f"doesn't match ({n_features}, {n_features})"
-                    )
-                return sigma
-            raise ValueError(f"sigma_u must be scalar, vector, or matrix, got {sigma.ndim}D tensor")
-
-        raise TypeError(f"sigma_u must be float or tensor, got {type(sigma).__name__}")
-
-    def fit(self, X_train: torch.Tensor, y_train: torch.Tensor) -> "SIMEX":
-        """
-        Fit the SIMEX models.
-
-        Args:
-            X_train: Noisy input tensor of shape (N, D)
-            y_train: Target tensor
-
-        Returns:
-            self
-        """
-
-        check_tensor(X_train, "X_train")
-        check_tensor(y_train, "y_train")
-
-        self.device = X_train.device
-        n_features = X_train.shape[1]
-        self.sigma_u = self._prepare_sigma_u(n_features, self.device, X_train.dtype)
-
-        if self.n_simulations < 1:
-            raise ValueError("n_simulations must be >= 1")
-
-        self.trained_models = []
-        self.models_by_lambda = []
-
-        # Train base model (lambda=0) if not included in lambdas, but usually SIMEX
-        # uses the original data as lambda=0 point.
-        # However, standard SIMEX workflow often treats the original data as one point
-        # and added noise as others.
-        # We will explicitly include lambda=0 (original data) in our list for simulation
-        # to ensure the curve is anchored at the observed data.
-
-        all_lambdas = [0.0] + [lam for lam in self.lambdas if lam > 0.0]
-        # Remove duplicates and sort
-        all_lambdas = sorted(list(set(all_lambdas)))
-        self.lambdas_used = all_lambdas  # Store for prediction
-        # Pre-calculate Cholesky for noise generation (with PSD validation)
-        L = _noise_cholesky(self.sigma_u)
-
-        for lam in self.lambdas_used:
-            lambda_models: list[nn.Module] = []
-            for _ in range(self.n_simulations):
-                model = self.model_factory().to(self.device)
-                if lam == 0.0:
-                    X_sim = X_train
-                else:
-                    # Add noise: Variance_added = lambda * Sigma_u
-                    # Noise = N(0, lambda * Sigma_u) = sqrt(lambda) * N(0, Sigma_u)
-                    #       = sqrt(lambda) * epsilon @ L.T
-                    noise = torch.randn_like(X_train) @ L.T
-                    X_sim = X_train + math.sqrt(lam) * noise
-
-                trained_model = self.train_func(model, X_sim, y_train)
-                lambda_models.append(trained_model)
-                self.trained_models.append(trained_model)
-            self.models_by_lambda.append(lambda_models)
-
-        # Precompute extrapolation weights
-        # We solve A * Beta = Y for Beta, then predict y_target = target_vec @ Beta.
-        # This is equivalent to y_target = (target_vec @ pinv(A)) @ Y
-        # So weights = target_vec @ pinv(A)
-        lambdas = torch.tensor(self.lambdas_used, device=self.device, dtype=X_train.dtype)
-
-        # Design matrix A for polynomial fit
-        A_cols = [torch.ones_like(lambdas)]
-        for order in range(1, self.extrapolation_order + 1):
-            A_cols.append(lambdas**order)
-
-        A = torch.stack(A_cols, dim=1)  # (M, order+1)
-        A_pinv = torch.linalg.pinv(A)
-
-        lambda_target = -1.0
-        target_vec = torch.tensor(
-            [lambda_target**i for i in range(self.extrapolation_order + 1)],
-            device=self.device,
-            dtype=X_train.dtype,
+    if not isinstance(x, Distribution):
+        raise TypeError(
+            f"x must be a distribution such as Normal(w, sigma), got {type(x).__name__}"
         )
-        self.extrapolation_weights = target_vec @ A_pinv
-        # ponytail: warn if Vandermonde conditioning amplifies Monte Carlo error
-        if bool((self.extrapolation_weights.abs() > 5).any()):
-            import warnings
+    if n_replicates < 2 or n_replicates % 2:
+        raise ValueError(f"n_replicates must be an even number from 2 up, got {n_replicates}")
+    grid = to_f64(levels)
+    if grid.dim() != 1 or not (grid >= 0.0).all() or len(grid.unique()) < len(grid):
+        raise ValueError(f"levels must be distinct numbers from 0 up, got {tuple(levels)}")
+    weights = _extrapolation_weights(grid, extrapolant, x)
 
-            warnings.warn(
-                f"SIMEX extrapolation weights {self.extrapolation_weights.tolist()} have |w|>5; "
-                "small Monte Carlo error will be amplified (consider order=1 or fewer lambdas)",
-                UserWarning,
-                stacklevel=2,
-            )
+    w, x = with_moments(x).mean, _lean(x)
+    totals: list[list[Tensor]] = [[] for _ in grid]
+    counts = [0] * len(grid)
+    values: list[Tensor] = []
+    structure: Any = None
+    for _ in range(n_replicates // 2):
+        noise = x.sample() - w
+        for sign in (1.0, -1.0):
+            for i, level in enumerate(grid.tolist()):
+                if level == 0.0 and sign < 0:
+                    continue  # nothing to add: the inputs are those of +noise
+                with seeded(None):
+                    result = estimator(w + sign * level**0.5 * noise)
+                leaves, structure = pytree.tree_flatten(result)
+                values = [to_tensor(leaf).detach() for leaf in leaves]
+                terms = [to_f64(v).clone() for v in values]
+                totals[i] = [a + b for a, b in zip(totals[i], terms)] if counts[i] else terms
+                counts[i] += 1
 
-        return self
+    curves, estimates = [], []
+    for k, value in enumerate(values):
+        curve = torch.stack([total[k] / count for total, count in zip(totals, counts)])
+        dtype = value.dtype if value.is_floating_point() else torch.get_default_dtype()
+        curves.append(curve.to(value.device, dtype))
+        estimates.append(torch.tensordot(weights.to(curve), curve, 1).to(value.device, dtype))
+    return {
+        "estimate": pytree.tree_unflatten(estimates, structure),
+        "levels": grid.to(w),
+        "curve": pytree.tree_unflatten(curves, structure),
+    }
 
-    def predict(self, X: torch.Tensor) -> torch.Tensor:
-        """
-        Predict using SIMEX extrapolation with matched noise.
 
-        To maintain consistency between training and test domains, test
-        inputs are perturbed with matched noise at each λ level before being
-        fed to the models trained at that level, each model receiving its own
-        independent noise draw so that the level estimate averages over all
-        ``n_simulations`` remeasurements. Predictions are then extrapolated to
-        λ = -1 (zero measurement error).
+def _extrapolation_weights(levels: Tensor, extrapolant: str, x: Distribution) -> Tensor:
+    """Weights of the levels in the value at -1 of the least-squares curve through them."""
+    step = 1.0 + levels  # every term but the constant vanishes at -1
+    if extrapolant == "reliability":
+        terms = [torch.ones_like(step), step / (1.0 + levels * _noise_share(x))]
+    elif extrapolant == "quadratic":
+        terms = [torch.ones_like(step), step, step**2]
+    else:
+        raise ValueError(f"extrapolant must be 'reliability' or 'quadratic', got {extrapolant!r}")
+    if len(levels) < len(terms):
+        raise ValueError(f"extrapolant={extrapolant!r} needs at least {len(terms)} levels")
+    return torch.linalg.pinv(torch.stack(terms, dim=1))[0]
 
-        Args:
-            X: Input tensor (raw observed test data with measurement error)
 
-        Returns:
-            Extrapolated predictions (N, K)
-        """
-
-        check_tensor(X, "X")
-
-        if not self.models_by_lambda:
-            raise RuntimeError("SIMEX must be fit before predicting")
-
-        if X.device != self.device:
-            X = X.to(self.device)
-
-        if self.sigma_u is None:
-            raise RuntimeError("SIMEX must be fit before predicting")
-
-        L = _noise_cholesky(self.sigma_u.to(dtype=X.dtype))
-        # Collect predictions from all models WITH matched input noise.  Each of the
-        # B models at level lambda_i receives its OWN remeasurement
-        # X + sqrt(lambda_i) * N(0, Sigma_u): the lambda-level estimate is the average
-        # over B independent remeasurements, so sharing one draw would leave the
-        # Monte Carlo noise of a single replicate in the prediction.
-        preds_list = []
-        with torch.no_grad():
-            for lambda_models, lam in zip(self.models_by_lambda, self.lambdas_used):
-                lambda_preds = []
-                for model in lambda_models:
-                    model.eval()
-                    if lam == 0.0:
-                        X_lam = X
-                    else:
-                        X_lam = X + math.sqrt(lam) * (torch.randn_like(X) @ L.T)
-                    lambda_preds.append(model(X_lam))
-                preds_list.append(torch.stack(lambda_preds, dim=0).mean(dim=0))
-
-        # Stack predictions (M, N, K) where M is num lambdas
-        Y_stack = torch.stack(preds_list, dim=0)
-
-        # Use precomputed weights to extrapolate from λ≥0 to λ=-1
-        # weights: (M,)  Y_stack: (M, N, K)  result: (N, K)
-        return torch.tensordot(self.extrapolation_weights, Y_stack, dims=([0], [0]))
+def _noise_share(x: Distribution) -> float:
+    """Share of noise in the variance of the inputs, in the direction where it is largest."""
+    w, noise = noisy_rows(x, least=2)
+    covariance = noise.mean(0)
+    covariance = covariance.diag() if covariance.dim() == 1 else covariance
+    total = torch.atleast_2d(torch.cov(w.T))
+    scale = total.diagonal().sqrt()
+    scale = torch.where(scale > 0, scale, 1.0)
+    # An exact input that is constant or repeated has no variance of its own: 1e-10 keeps the
+    # factorisation, and its noise share stays zero.
+    total = total / scale.outer(scale) + 1e-10 * torch.eye(len(scale)).to(total)
+    root = torch.linalg.cholesky(total)
+    half = torch.linalg.solve_triangular(root, covariance / scale.outer(scale), upper=False)
+    share = torch.linalg.eigvalsh(torch.linalg.solve_triangular(root, half.T, upper=False))
+    q = max(float(share[-1]), 0.0)
+    if not q < 1.0:
+        raise ValueError(
+            f"in one direction the noise has {q:.2f} times the variance of the observed inputs, "
+            "so no signal is left there: check the size of the noise, or drop noisy inputs that "
+            "repeat each other"
+        )
+    return q

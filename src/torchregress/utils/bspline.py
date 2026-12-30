@@ -27,17 +27,19 @@ to the knots.
 from __future__ import annotations
 
 import math
-from typing import Sequence
 
 import numpy as np
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
+
+from .numerics import to_f64
 
 __all__ = ["BSplineDensityBasis"]
 
 
-def _as_1d_tensor(values: Tensor | Sequence[float] | np.ndarray, *, name: str) -> Tensor:
-    t = torch.as_tensor(values, dtype=torch.float64).reshape(-1)
+def _as_1d_tensor(values: ArrayLike, *, name: str) -> Tensor:
+    t = to_f64(values).reshape(-1)
     if t.numel() < 2:
         raise ValueError(f"{name} must contain at least two points")
     if not torch.isfinite(t).all():
@@ -60,6 +62,8 @@ class BSplineDensityBasis:
     The number of basis functions is ``n_basis = len(breakpoints) - 1 + degree``.
 
     Example:
+        >>> import torch
+        >>> from torchregress.utils import BSplineDensityBasis
         >>> basis = BSplineDensityBasis.from_uniform(0.0, 3.0, n_intervals=6)
         >>> basis.n_basis
         9
@@ -68,7 +72,7 @@ class BSplineDensityBasis:
         torch.Size([5, 9])
     """
 
-    def __init__(self, breakpoints: Tensor | Sequence[float] | np.ndarray, degree: int = 3) -> None:
+    def __init__(self, breakpoints: ArrayLike, degree: int = 3) -> None:
         if degree < 0:
             raise ValueError("degree must be non-negative")
         self.degree = int(degree)
@@ -89,7 +93,14 @@ class BSplineDensityBasis:
     def from_uniform(
         cls, lo: float, hi: float, n_intervals: int, degree: int = 3
     ) -> BSplineDensityBasis:
-        """Equally spaced breakpoints on ``[lo, hi]``."""
+        """Equally spaced breakpoints.
+
+        Args:
+            lo: Lower end of the support.
+            hi: Upper end of the support.
+            n_intervals: Number of intervals between breakpoints.
+            degree: Degree of the splines, 3 for cubic ones.
+        """
         if n_intervals < 1:
             raise ValueError("n_intervals must be >= 1")
         return cls(
@@ -99,7 +110,7 @@ class BSplineDensityBasis:
     @classmethod
     def from_quantiles(
         cls,
-        samples: Tensor | np.ndarray | Sequence[float],
+        samples: ArrayLike,
         n_interior: int,
         lo: float,
         hi: float,
@@ -110,8 +121,16 @@ class BSplineDensityBasis:
 
         Quantile placement equalises the expected number of training labels
         per knot interval, which balances gradient flow across the support.
-        Interior knots that fall outside ``(lo, hi)`` or closer than
-        ``min_spacing`` to a neighbour are dropped.
+        Interior knots that fall outside ``(lo, hi)``, or closer to a neighbour
+        than ``min_spacing`` times ``hi - lo``, are dropped.
+
+        Args:
+            samples: Training targets.
+            n_interior: Number of interior breakpoints.
+            lo: Lower end of the support.
+            hi: Upper end of the support.
+            degree: Degree of the splines, 3 for cubic ones.
+            min_spacing: Smallest distance between knots, as a share of ``hi - lo``.
         """
         if n_interior < 0:
             raise ValueError("n_interior must be >= 0")
@@ -124,9 +143,9 @@ class BSplineDensityBasis:
         else:
             q = torch.linspace(0.0, 1.0, n_interior + 2, dtype=torch.float64)[1:-1]
             interior = torch.quantile(x, q)
-        pts = [float(lo)]
+        pts, gap = [float(lo)], min_spacing * (float(hi) - float(lo))
         for v in interior.tolist():
-            if v - pts[-1] > min_spacing and hi - v > min_spacing:
+            if v - pts[-1] > gap and hi - v > gap:
                 pts.append(v)
         pts.append(float(hi))
         return cls(torch.tensor(pts, dtype=torch.float64), degree)
@@ -162,14 +181,9 @@ class BSplineDensityBasis:
         t, scale = self._knots_like(x)
         shape = x.shape
         z = x.reshape(-1, 1)
-        left = t[:-1]
-        right = t[1:]
-        # Degree-0 indicator on half-open intervals [t_i, t_{i+1}); closed at hi.
-        b = ((z >= left) & (z < right)).to(z.dtype)
-        at_hi = (z == t[-1]).squeeze(-1)
-        if bool(at_hi.any()):
-            last = int(torch.nonzero(right > left).max())
-            b[at_hi, last] = 1.0
+        # Degree-0 indicator on half-open intervals [t_i, t_{i+1}); the last one is closed at hi.
+        last = torch.arange(t.numel() - 1, device=t.device) == self.n_basis - 1
+        b = (((z >= t[:-1]) & (z < t[1:])) | ((z == t[-1]) & last)).to(z.dtype)
         for p in range(1, self.order):
             den_l = t[p:-1] - t[: -p - 1]
             den_r = t[p + 1 :] - t[1:-p]
@@ -233,7 +247,7 @@ class BSplineDensityBasis:
 
     def bin_integrals(
         self,
-        edges: Tensor | Sequence[float],
+        edges: ArrayLike,
         *,
         dtype: torch.dtype | None = None,
         device: torch.device | str | None = None,
@@ -244,22 +258,13 @@ class BSplineDensityBasis:
         ``mass = coefficients @ T.T``.  If the edges cover ``[lo, hi]`` every
         column sums to one.  Exact to floating-point round-off.
 
-        Parameters
-        ----------
-        edges : Tensor or sequence of float
-            Strictly increasing bin edges, shape ``(K + 1,)``.
-        dtype : torch.dtype, optional
-            Floating dtype of the result.  Defaults to the dtype of ``edges`` when it
-            is a floating tensor, else ``float64``.
-        device : torch.device or str, optional
-            Device of the result.  Defaults to the device of ``edges`` when it is a
-            tensor, else CPU.
+        Args:
+            edges: Strictly increasing bin edges ``[K + 1]``.
+            dtype: Default: the dtype of ``edges``, else float64.
+            device: Default: the device of ``edges``.
 
-        Returns
-        -------
-        Tensor
-            Shape ``(K, n_basis)``.  Always a fresh tensor (the internal cache is
-            never aliased), so in-place edits by the caller are safe.
+        Returns:
+            Tensor ``[K, n_basis]``, a copy of the cached one.
         """
         if dtype is None:
             if isinstance(edges, Tensor) and edges.is_floating_point():
@@ -289,7 +294,7 @@ class BSplineDensityBasis:
         """
         if x.dim() != 1:
             raise ValueError("cumulative_moment expects a 1D tensor of evaluation points")
-        xc = x.detach().to(torch.float64).clamp(self.lo, self.hi)
+        xc = to_f64(x.detach()).clamp(self.lo, self.hi)
         uniq, inverse = torch.unique(xc, return_inverse=True)
         # Breakpoints may live on CPU while ``x`` is on CUDA (e.g. after
         # ``module.to(device)`` without moving construction-time buffers).
@@ -321,7 +326,7 @@ class BSplineDensityBasis:
         Uses ``E|U-x| = m1 - 2 F1(x) + x (2 F0(x) - 1)`` with the cumulative
         moments ``F0``, ``F1`` and the basis means ``m1``.
         """
-        x64 = x.detach().to(torch.float64)
+        x64 = to_f64(x.detach())
         F0 = self.cumulative_moment(x64, 0)
         F1 = self.cumulative_moment(x64, 1)
         m1 = self.basis_means().to(F0)

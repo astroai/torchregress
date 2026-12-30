@@ -1,14 +1,29 @@
-"""Joint multi-target predictive distributions, regions, calibration and diagnostics."""
+"""Joint predictions of several targets: dependence, recalibration and conformal regions.
 
-from .adapters import CopulaSplineJoint, SLSRegion, as_joint
-from .calibration import (
-    LatentRecalibratedJoint,
-    LatentRecalibrator,
-    MarginalRecalibratedJoint,
-    MarginalRecalibrator,
-    ScaleRecalibrator,
-    latent_calibration_error,
-)
+:class:`JointRegressor` does everything in one call: arrays in, a calibrated joint distribution
+and regions with a guaranteed coverage out. Its parts also work alone, on the predictions of any
+model:
+
+- **A joint distribution from one distribution per target**: :class:`SklarJoint` ties them
+  together with a model of their dependence. :class:`GaussianCopula` has one correlation matrix for
+  all rows, :class:`ConditionalGaussianCopula` one that changes with the inputs,
+  :class:`MixtureDependence` several regimes and :class:`FlowDependence` any shape;
+  :class:`SchaakeShuffle` borrows the ranks of the training rows, and
+  :class:`IndependenceDependence` is the baseline.
+- **The distributions per target**, for tables: :class:`MixtureNetworkEngine` and
+  :class:`QuantileNetworkEngine`.
+- **Recalibration**: :class:`ScaleRecalibrator` for the width of each target,
+  :class:`LatentRecalibrator` for all of them at once.
+- **Regions**: :class:`JointConformal` takes a score, which gives the region its shape:
+  :class:`HPDScore`, :class:`MahalanobisScore`, :class:`MaxResidualScore`, :class:`LatentScore` or
+  :class:`DensityScore`. It returns a :class:`JointRegion`; the models of a cross-validation give a
+  :class:`CrossConformalRegion`.
+- **To extend it**: :class:`JointPredictive` is the class of all joint predictions (:func:`as_joint`
+  makes one of any distribution); :class:`Dependence`, :class:`MarginalEngine` and
+  :class:`ConformalScore` are the interfaces of the other parts.
+"""
+
+from .calibration import LatentRecalibrator, ScaleRecalibrator
 from .dependence import (
     ConditionalGaussianCopula,
     Dependence,
@@ -18,46 +33,10 @@ from .dependence import (
     MixtureDependence,
     SchaakeShuffle,
     SklarJoint,
-    TemplateJoint,
-    select_dependence,
 )
-from .diagnostics import (
-    CoverageByMask,
-    CoverageGap,
-    DependenceError,
-    HPDCalibration,
-    NEESConsistency,
-    PreRankHistograms,
-    WorstSlabCoverage,
-    conditional_coverage_gap,
-    coverage_by_mask,
-    dependence_error,
-    hpd_calibration,
-    nees_consistency,
-    prerank_histograms,
-    worst_slab_coverage,
-)
-from .estimator import JointRegressor, MarginalEngine, MixtureNetworkEngine, QuantileNetworkEngine
-from .marginals import (
-    BinnedMarginals,
-    GaussianMarginals,
-    Marginals,
-    MixtureMarginals,
-    QuantileMarginals,
-    SampleMarginals,
-)
-from .predictive import (
-    AffineJoint,
-    ConditionalModelJoint,
-    DistributionJoint,
-    FlowJoint,
-    GaussianJoint,
-    JointPredictive,
-    MaskedMarginalJoint,
-    MixtureJoint,
-    ProjectedJoint,
-    SampleJoint,
-)
+from .engines import MarginalEngine, MixtureNetworkEngine, QuantileNetworkEngine
+from .estimator import JointRegressor
+from .predictive import JointPredictive, as_joint
 from .regions import (
     ConformalScore,
     CrossConformalRegion,
@@ -68,71 +47,32 @@ from .regions import (
     LatentScore,
     MahalanobisScore,
     MaxResidualScore,
-    SampleBallScore,
 )
 
 __all__ = [
-    "AffineJoint",
-    "BinnedMarginals",
     "ConditionalGaussianCopula",
-    "ConditionalModelJoint",
     "ConformalScore",
-    "CopulaSplineJoint",
-    "CoverageByMask",
-    "CoverageGap",
     "CrossConformalRegion",
     "DensityScore",
     "Dependence",
-    "DependenceError",
-    "DistributionJoint",
     "FlowDependence",
-    "FlowJoint",
     "GaussianCopula",
-    "GaussianJoint",
-    "GaussianMarginals",
-    "HPDCalibration",
     "HPDScore",
     "IndependenceDependence",
     "JointConformal",
     "JointPredictive",
     "JointRegion",
     "JointRegressor",
-    "LatentRecalibratedJoint",
     "LatentRecalibrator",
     "LatentScore",
     "MahalanobisScore",
     "MarginalEngine",
-    "MaskedMarginalJoint",
-    "MarginalRecalibratedJoint",
-    "MarginalRecalibrator",
-    "Marginals",
     "MaxResidualScore",
     "MixtureDependence",
-    "MixtureJoint",
-    "MixtureMarginals",
     "MixtureNetworkEngine",
-    "NEESConsistency",
-    "PreRankHistograms",
-    "ProjectedJoint",
-    "QuantileMarginals",
     "QuantileNetworkEngine",
-    "SLSRegion",
-    "SampleBallScore",
-    "SampleJoint",
-    "SampleMarginals",
     "ScaleRecalibrator",
     "SchaakeShuffle",
     "SklarJoint",
-    "TemplateJoint",
-    "WorstSlabCoverage",
     "as_joint",
-    "conditional_coverage_gap",
-    "coverage_by_mask",
-    "dependence_error",
-    "hpd_calibration",
-    "latent_calibration_error",
-    "nees_consistency",
-    "prerank_histograms",
-    "select_dependence",
-    "worst_slab_coverage",
 ]

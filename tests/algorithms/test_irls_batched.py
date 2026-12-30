@@ -10,8 +10,6 @@ from torchregress.algorithms import (
     BatchedIRLSFitConfig,
     BatchedIRLSProblem,
     BatchedIRLSStep,
-    IRLSCallbacks,
-    IRLSFitConfig,
     IRLSRowStatus,
     batched_iteratively_reweighted_fit,
     iteratively_reweighted_fit,
@@ -128,6 +126,7 @@ def test_finished_rows_leave_the_active_set() -> None:
     calls: list[torch.Tensor | None] = []
     result = _fit(design, target, precision, calls=calls)
     assert calls[0] is None  # the whole batch, no gather
+    assert calls.pop() is None  # the standard errors of all rows at the end
     sizes = [design.shape[0] if c is None else c.numel() for c in calls]
     assert sizes == sorted(sizes, reverse=True) and sizes[-1] < sizes[0]
     assert int(result.iterations.sum()) == sum(sizes)  # cost is sum of per-row iterations
@@ -380,36 +379,164 @@ def test_warm_start_weights_reach_the_same_fixed_point() -> None:
     assert warm.iterations[0] == cold.iterations[0]
 
 
-def test_matches_existing_controller_row_by_row() -> None:
+def test_matches_the_single_problem_loop_row_by_row() -> None:
     design, target, precision, _ = _data(batch=3, seed=15)
-    nu = 4.0
-    config = BatchedIRLSFitConfig(weight_params={"nu": nu}, step_tol=1e-10, max_iter=300)
+    config = BatchedIRLSFitConfig(weight_params={"nu": 4.0}, step_tol=1e-10, max_iter=300)
     batched = _fit(design, target, precision, config=config)
-    for row in range(3):
-        x, y, lam = design[row], target[row], precision[row]
-
-        def residuals(beta, x=x, y=y, lam=lam):  # type: ignore[no-untyped-def]
-            return (y - x @ beta) * lam.sqrt()
-
-        def weighted_fit(beta, prec, x=x, y=y):  # type: ignore[no-untyped-def]
-            del beta
-            return torch.linalg.solve(x.T @ (x * prec[:, None]), x.T @ (prec * y))
-
+    for row, (x, y, lam) in enumerate(zip(design, target, precision)):
         single = iteratively_reweighted_fit(
-            IRLSCallbacks(residuals, weighted_fit),
+            lambda beta, x=x, y=y: y - x @ beta,
+            lambda beta, w, x=x, y=y: torch.linalg.solve(x.T @ (x * w[:, None]), x.T @ (w * y)),
             torch.zeros(3, dtype=DTYPE),
-            IRLSFitConfig(
-                max_iter=300,
-                weight="student_t",
-                weight_params={"nu": nu},
-                scale="none",
-                base_precision=lam,
-                objective_tol=1e-15,
-                weight_tol=None,
-            ),
+            weight="student_t",
+            weight_params={"nu": 4.0},
+            scale=1.0,
+            precision=lam,
+            max_iter=300,
+            tol=1e-12,
         )
-        scaled = (single.state - batched.theta[row]).abs() / batched.standard_errors[row]
-        assert scaled.max() < 1e-6
+        torch.testing.assert_close(single["state"], batched.theta[row], rtol=1e-8, atol=1e-10)
+        torch.testing.assert_close(
+            single["weights"] * lam, batched.weights[row], rtol=1e-8, atol=1e-10
+        )
+
+
+def _decay(theta: torch.Tensor, rows: torch.Tensor | None) -> torch.Tensor:
+    t = torch.linspace(0.0, 3.0, 50, dtype=theta.dtype)
+    return theta[:, :1] * torch.exp(-theta[:, 1:2] * t) + theta[:, 2:]
+
+
+def test_gauss_newton_finds_the_maximum_of_the_exact_likelihood() -> None:
+    generator = torch.Generator().manual_seed(20)
+    truth = torch.rand(40, 3, generator=generator, dtype=DTYPE) + torch.tensor([1.0, 0.5, -0.5])
+    precision = 100.0 + 300.0 * torch.rand(40, 50, generator=generator, dtype=DTYPE)
+    noise = torch.randn(40, 50, generator=generator, dtype=DTYPE) * precision.rsqrt()
+    target = _decay(truth, None) + noise
+    target[:, 7] += 2.0
+    mask = torch.rand(40, 50, generator=generator) > 0.1
+    config = BatchedIRLSFitConfig(weight_params={"nu": 4.0}, step_tol=1e-8, max_iter=200)
+    result = batched_iteratively_reweighted_fit(
+        BatchedIRLSProblem.gauss_newton(_decay),
+        torch.ones(40, 3, dtype=DTYPE),
+        torch.where(mask, target, math.nan),
+        precision,
+        mask,
+        config,
+    )
+    assert result.converged.all() and not result.ridge_used.any()
+    theta = result.theta.clone().requires_grad_(True)
+    nll = student_t_nll(target - _decay(theta, None), precision, 4.0, mask=mask)
+    (grad,) = torch.autograd.grad(nll.sum(), theta)
+    assert (grad.abs() * result.standard_errors).max() < 1e-5
+    assert ((result.theta - truth).abs() / result.standard_errors).max() < 6.0
+
+
+@pytest.mark.parametrize("per_row", [False, True])
+def test_gauss_newton_with_a_prior_is_the_gaussian_posterior(per_row: bool) -> None:
+    design, target, precision, _ = _data(batch=5, seed=21)
+    root = torch.tensor([[0.5, 0.0, 0.0], [0.2, 0.4, 0.0], [0.0, -0.1, 0.3]], dtype=DTYPE)
+    mean = torch.tensor([1.0, 0.0, -1.0], dtype=DTYPE)
+    if per_row:
+        scale = 1.0 + torch.arange(5.0, dtype=DTYPE)
+        mean, root = mean * scale[:, None], root * scale[:, None, None]
+    prior = torch.distributions.MultivariateNormal(mean, scale_tril=root)
+    calls: list[torch.Tensor | None] = []
+
+    def predict(theta: torch.Tensor, rows: torch.Tensor | None) -> torch.Tensor:
+        calls.append(rows)
+        return (_take(design, rows) @ theta.unsqueeze(-1)).squeeze(-1)
+
+    result = batched_iteratively_reweighted_fit(
+        BatchedIRLSProblem.gauss_newton(predict, prior),
+        torch.zeros(5, 3, dtype=DTYPE),
+        target,
+        precision,
+        config=BatchedIRLSFitConfig(weight_params={"nu": math.inf}),
+    )
+    prior_precision = torch.linalg.inv(root @ root.mT).expand(5, 3, 3)
+    normal = torch.einsum("bi,bij,bik->bjk", precision, design, design) + prior_precision
+    pull = torch.einsum("bjk,bk->bj", prior_precision, mean.expand(5, 3))
+    rhs = torch.einsum("bi,bij->bj", precision * target, design) + pull
+    covariance = torch.linalg.inv(normal)
+    torch.testing.assert_close(result.theta, torch.einsum("bjk,bk->bj", covariance, rhs))
+    torch.testing.assert_close(result.standard_errors, covariance.diagonal(dim1=-2, dim2=-1).sqrt())
+    shift = result.theta - mean
+    expected = 0.5 * torch.einsum("bi,bij,bj->b", shift, prior_precision, shift)
+    torch.testing.assert_close(result.penalty, expected)
+
+
+def test_gauss_newton_inverts_a_network() -> None:
+    torch.manual_seed(22)
+    decoder = torch.nn.Sequential(torch.nn.Linear(2, 32), torch.nn.Tanh(), torch.nn.Linear(32, 20))
+    labels = torch.randn(300, 2)
+    sigma = 0.02 * torch.exp(0.5 * torch.randn(300, 20))
+    with torch.no_grad():
+        observed = decoder(labels) + sigma * torch.randn(300, 20)
+    result = batched_iteratively_reweighted_fit(
+        BatchedIRLSProblem.gauss_newton(lambda theta, rows: decoder(theta)),
+        torch.zeros(300, 2),
+        observed,
+        sigma.pow(-2),
+        config=BatchedIRLSFitConfig(weight_params={"nu": math.inf}),
+    )
+    assert not result.theta.requires_grad and result.converged.float().mean() > 0.97
+    z = ((result.theta - labels) / result.standard_errors)[result.converged]
+    assert z.std().item() == pytest.approx(1.0, abs=0.1)
+
+
+@pytest.mark.parametrize("noise", ["student_t", "gaussian"])
+@pytest.mark.parametrize("weight", ["student_t", "huber"])
+def test_standard_errors_match_the_spread_of_robust_fits(noise: str, weight: str) -> None:
+    torch.manual_seed(5)
+    x = torch.linspace(-1.0, 1.0, 60, dtype=DTYPE)
+    design = torch.stack([torch.ones_like(x), x], -1)
+    draws = torch.randn(3000, 60, dtype=DTYPE)
+    if noise == "student_t":
+        draws = torch.distributions.StudentT(draws.new_tensor(5.0)).sample((3000, 60))
+    result = batched_iteratively_reweighted_fit(
+        BatchedIRLSProblem.gauss_newton(lambda theta, rows: theta @ design.T),
+        torch.zeros(3000, 2, dtype=DTYPE),
+        0.2 * draws,
+        torch.full((3000, 60), 25.0, dtype=DTYPE),
+        config=BatchedIRLSFitConfig(weight=weight),  # type: ignore[arg-type]
+    )
+    ratio = result.theta.std(0) / result.standard_errors.mean(0)
+    # Exact for the likelihood of the fit, up to 10% too wide for Gaussian noise.
+    assert ratio.max() < 1.07 and ratio.min() > (0.96 if noise == weight else 0.85)
+
+
+def test_standard_errors_are_those_of_the_curvature_of_the_objective() -> None:
+    torch.manual_seed(6)
+    n = 4000
+    design = torch.randn(1, n, 2, dtype=DTYPE)
+    prior = torch.distributions.MultivariateNormal(
+        torch.zeros(2, dtype=DTYPE), torch.tensor([[1e-4, 0.0], [0.0, 1.0]], dtype=DTYPE)
+    )
+
+    def predict(theta: torch.Tensor, rows: torch.Tensor | None) -> torch.Tensor:
+        return (_take(design, rows) @ theta.unsqueeze(-1)).squeeze(-1)
+
+    noise = torch.distributions.StudentT(torch.tensor(5.0, dtype=DTYPE)).sample((1, n))
+    result = batched_iteratively_reweighted_fit(
+        BatchedIRLSProblem.gauss_newton(predict, prior),
+        torch.zeros(1, 2, dtype=DTYPE),
+        predict(torch.ones(1, 2, dtype=DTYPE), None) + noise,
+        torch.ones(1, n, dtype=DTYPE),
+    )
+
+    def objective(theta: torch.Tensor) -> torch.Tensor:
+        residual = predict(torch.ones(1, 2, dtype=DTYPE) - theta, None) + noise
+        return student_t_nll(residual, torch.ones_like(noise), 5.0).sum() - prior.log_prob(theta)
+
+    hessian = torch.func.hessian(objective)(result.theta[0])
+    expected = torch.linalg.inv(hessian).diagonal().sqrt()
+    # Not equal: the fit takes the mean of ψ' over the row, apart from the design.
+    torch.testing.assert_close(result.standard_errors[0], expected, rtol=0.05, atol=0.0)
+
+
+def test_gauss_newton_needs_a_gaussian_prior() -> None:
+    with pytest.raises(TypeError, match="prior must be a Gaussian over the parameters"):
+        BatchedIRLSProblem.gauss_newton(_decay, torch.distributions.Normal(0.0, 1.0))
 
 
 def test_config_and_input_validation() -> None:
@@ -441,10 +568,12 @@ def test_config_and_input_validation() -> None:
 
 
 def test_float32_runs() -> None:
-    design, target, precision, _ = _data(seed=16)
-    result = _fit(design.float(), target.float(), precision.float())
+    data = [t.float() for t in _data(seed=16)[:3]]
+    result = _fit(*data)
     assert result.theta.dtype == torch.float32
     assert result.converged.all()
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        assert torch.equal(_fit(*data).theta, result.theta)
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA not available")
@@ -456,16 +585,14 @@ def test_cuda_matches_cpu() -> None:
     assert torch.equal(gpu.status.cpu(), cpu.status)
 
 
-def test_result_evaluated_in_row_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
-    import torchregress.algorithms.irls_batched as module
-
+def test_result_evaluated_in_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
     design, target, precision, _ = _data(batch=7, seed=18)
     config = BatchedIRLSFitConfig(weight_params={"nu": 3.0}, eta=0.03)
     whole = _fit(design, target, precision, config=config)
-    monkeypatch.setattr(module, "_RESULT_CHUNK", 3)
-    chunked = _fit(design, target, precision, config=config)
+    monkeypatch.setattr("torchregress.utils.numerics._BLOCK", 3 * target.shape[1])
+    in_blocks = _fit(design, target, precision, config=config)
     for name in ("theta", "model", "weights", "effective_precision", "objective"):
-        torch.testing.assert_close(getattr(chunked, name), getattr(whole, name), rtol=0, atol=0)
+        torch.testing.assert_close(getattr(in_blocks, name), getattr(whole, name), rtol=0, atol=0)
 
 
 def test_exact_fixed_weight_solve_is_taken_even_from_an_infeasible_start() -> None:
@@ -636,15 +763,15 @@ def test_controller_keeps_about_three_row_buffers(damped: bool) -> None:
     target[0] = (design[0] @ torch.ones(3, dtype=DTYPE)).clone()  # finishes early
     linear = _linear_problem(design)
     exclude = {t.untyped_storage().data_ptr() for t in (target, precision)}
-    peak = {"solve": 0.0, "compacted": 0.0, "any": 0.0}
+    peak = 0.0
+    solves: list[tuple[bool, float]] = []
 
     def census(rows: torch.Tensor | None, at_solve: bool) -> None:
+        nonlocal peak
         units = _live_row_buffers(pixels, exclude) / batch
-        peak["any"] = max(peak["any"], units)
+        peak = max(peak, units)
         if at_solve:
-            peak["solve"] = max(peak["solve"], units)
-            if rows is not None:
-                peak["compacted"] = max(peak["compacted"], units)
+            solves.append((rows is not None, units))
 
     def solve(theta, weights, target_, rows):  # type: ignore[no-untyped-def]
         census(rows, True)
@@ -668,13 +795,14 @@ def test_controller_keeps_about_three_row_buffers(damped: bool) -> None:
         problem, torch.zeros(batch, 3, dtype=DTYPE), target, precision
     )
     assert result.converged.all()
-    assert peak["compacted"] > 0.0  # compacted iterations were observed
+    solves.pop()  # the one of the standard errors, next to the three outputs
+    assert any(compacted for compacted, _ in solves)
     # At every solve the controller holds the working target, precision and
     # weights of the running rows only: no full-size copies next to gathered ones.
-    assert peak["solve"] <= 3.0
+    assert max(units for _, units in solves) <= 3.0
     # Elsewhere: two more transients at most (the decrease test's gathered rows,
     # or the result's chunk next to its three outputs).
-    assert peak["any"] <= 5.0
+    assert peak <= 5.0
 
 
 @pytest.mark.parametrize("damped", [False, True])
@@ -706,14 +834,13 @@ def test_callbacks_of_one_iteration_share_the_rows_object(damped: bool) -> None:
         problem, torch.zeros(8, 3, dtype=DTYPE), target, precision
     )
     assert result.converged.all()
-    solves = [i for i, (name, _) in enumerate(calls) if name == "solve"]
-    for start, stop in zip(solves, solves[1:] + [len(calls)], strict=True):
+    # The last solve gives the standard errors, after the result's own evaluation.
+    *solves, _ = (i for i, (name, _) in enumerate(calls) if name == "solve")
+    for start, stop in zip(solves, solves[1:], strict=False):
         rows = calls[start][1]
-        # The refresh is the last model evaluation of the iteration (before the
-        # result's chunked evaluation, which follows the last solve).
+        # The refresh is the last model evaluation of the iteration.
         refresh = [r for name, r in calls[start + 1 : stop] if name == "predict"]
-        if stop != len(calls):
-            assert refresh and refresh[-1] is rows
+        assert refresh and refresh[-1] is rows
     objects = [calls[i][1] for i in solves]
     compactions = sum(a is not b for a, b in zip(objects, objects[1:], strict=False))
     sizes = [8 if r is None else r.numel() for r in objects]

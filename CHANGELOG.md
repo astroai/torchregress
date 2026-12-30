@@ -7,31 +7,625 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`experimental.multiple_testing`**: `leave_top_k_log_e` is replaced by `combine_log_e_values(..., method="product", drop_largest=k)`, which also adds `mask=` support to both averages and products (`drop_largest > 0` raises `ValueError` with `method="average"`). In `calibrate_log_e_values`, `dim` is renamed to `null_dim`.
+
+## [0.7.0] - 2026-12-28
+
+A smaller library in which every prediction is a `torch.distributions.Distribution`. A loss makes one from the output of
+a network, operators combine them, calibrators and conformal predictors take one and return one, and every metric scores
+one.
+
+- About 190 public names instead of 605, in less than half the code. What PyTorch, SciPy or an operator already does is
+  gone, and so are the methods without support in theory or in the literature.
+- Old names have no aliases. [Upgrade from 0.5.0](#upgrade-from-050) gives the replacement of each one.
+- There was no 0.6 release: this section covers everything since 0.5.0.
+
 ### Added
 
-- `losses.AdaptiveQuantileLoss` (AdaQR, Rudenko et al. 2026, arXiv:2610.13909): pinball
-  loss with a learned per-input Gaussian smoothing of the target (half the squared energy
-  distance plus a scale penalty). Head width `Q + 1`; `point_prediction` and
-  `smoothing_scale` helpers; `fit_tabular` maps it with the new `"location_scale"` layout.
-- `fit_tabular(optimizer="muon", muon_lr=...)`: `torch.optim.Muon` on the hidden
-  `nn.Linear` weight matrices and AdamW on the head, biases and embeddings.
-- `BinnedDensityLoss(sigma=...)` default target width and `BinnedDensityLoss.mean`
-  (expected bin centre): with `sigma ≈ 0.75 × bin width` this is the HL-Gauss loss.
-  `fit_tabular` now returns its bin logits unmapped (`"none"` layout) instead of
-  rescaling them as locations.
-- Docs: a **Benchmarks** tab with the external-library comparisons (MAPIE, crepes, TorchCP,
-  torch-uncertainty, Lightning-UQ-Box, sbi, TabICL, scikit-learn, statsmodels and others) on
-  tabular, image and simulation-based tasks. The pages are generated from the benchmark
-  harness parity report, and each one states the run's dates, torchregress version and seeds.
+- **Distributions** (`torchregress.distributions`): the families that torch lacks (`SkewNormal`, `SkewT`, `JohnsonSU`,
+  `SinhArcsinh`, `GEV`, `AsymmetricLaplace`, `ZeroInflatedPoisson`, `StudentTMixture`), and predictions given as draws
+  (`Empirical`), quantiles (`QuantileDistribution`), bins (`Histogram`) or a flow (`FlowDistribution`).
+  `cdf(dist, x)`, `quantile(dist, q)`, `interval(dist, alpha=0.1)` and `contains(dist, y, alpha=0.1)` work on all of
+  them, and on torch's own that have no `cdf`, such as `StudentT` and `Beta`. Densities, tails and quantiles keep their
+  digits far from the centre in single precision too, where some of PyTorch's own do not: the log density of a `Weibull`
+  at a small value or of a `Poisson` at 100,000 counts, or the quantiles of a `Laplace` or a `Cauchy` below 1e-7. Every
+  distribution of one target has a `mean` and a `variance`, also a flow or one after a transform or a truncation, and
+  they are infinite where its tails are that heavy. A flow over several targets takes them from 512 draws, the same ones
+  each time.
+- **Operators**: `mixture`, `convolve` (add known noise, to counts too), `propagate` (send a distribution through a
+  function), `censor`, `truncate`, `marginal` and `condition` (the other targets, once some are known: exact for
+  Gaussians, their mixtures, Student-t and Gaussian copulas, also in other units, and by integration for any other
+  density, such as that of a flow, once one target is left). They use closed forms where these exist, and quadrature or
+  draws elsewhere: intervals and scores of each target also come out of a flow over several targets, or of a mixture
+  that holds one. The noise may itself be a mixture, such as a Gaussian with rare gross errors: sums go component by
+  component, and `convolve` takes several laws at once, such as a source, a sky and read noise. Draws need no
+  approximation either: `convolve` puts the noise around each of them, and `propagate` maps them one by one, through a
+  function too. Predictions and values per row of one target combine whether they have shape `[N]` or `[N, 1]`.
+  `propagate(transform, dist)` with a torch transform also takes a prediction back to the units of the target, or a log
+  flux to a magnitude, whose scale is negative, and counts and limits keep their probabilities under it. With
+  `transform.inv` it goes the other way, and a `Normal` stays one. A distribution of plain numbers, such as
+  `Normal(0.0, 0.5)`, takes the device and the dtype of the others.
+- **Your own distributions and transforms** work in every operator, metric and post-hoc step, like those of PyTorch, with
+  nothing to register. A density and a CDF are enough: quantiles, intervals, draws, the mean and the variance come from
+  them. The constructor keeps its arguments under their names, and `arg_constraints` lists the tensors. A class derived
+  from one of PyTorch with a `log_prob` of its own is not scored by the formulas of its parent, and the distributions of
+  GPyTorch and Pyro have those of PyTorch.
+- **Storage**: `to_table` and `from_table` keep any prediction as tensor columns and a few header strings, which FITS and
+  Parquet files take as they are.
+- **torch.func and torch.compile**: every distribution is a pytree, so `torch.func.vmap` returns ensembles and
+  `tree_map` selects, moves or stacks predictions. Losses, operators and fitted post-hoc steps compile with
+  `fullgraph=True`, and `vmap(grad(loss))` gives the gradient of each row.
+- **Losses**: `DistributionNLLLoss(family)` for any family, `FlowMatchingLoss`, `DensityWeights` for skewed targets,
+  `crossing_penalty=` for quantiles and expectiles, whose levels may be given by their number (`MultiQuantileLoss(19)`,
+  the default: 0.05 to 0.95), and a `proper` flag on every loss. `NeuralRatioLoss` takes its negatives from the batch.
+  `experimental.quantile` has the adaptive quantile loss of Rudenko et al. (2026).
+  Targets may be in double precision, as NumPy makes them: losses and metrics keep the precision of the prediction.
+- **Arrays, lists, and pandas or polars frames** work like tensors in every metric, `fit` and call, with the digits that
+  NumPy gives them. One prediction scores any number of targets.
+- **Metrics**: `nll`, `crps`, `pinball`, `pit`, `hpd_level`, `coverage`, `interval_score` and the others take any
+  distribution, with `mask=` and `weights=`; `report(pred, y)` returns all the scores that apply. `rmse`, `r2` and `bias`
+  score the mean of a distribution, `mae` and `nmad` its median, for which they are least. `crps` needs no draws
+  for a distribution with a CDF: it uses a closed form, or else a quadrature with an error near 1e-5 of the score.
+  Its gradient also holds for densities with infinite peaks, narrow components, draws, and counts in other units.
+  `coverage_by_group` and `conditional_coverage` show where intervals fail. `concordance_index` takes upper limits as
+  well as lower ones, a `mask` and `weights`.
+- **Units**: predictions, scores, intervals and estimates are the same in any units and far from zero, for a flux of
+  1e-17, a mass of 1e11, a wavelength of 6562.8 ± 0.1 or a date. With units in double precision, `propagate(units, dist)`
+  gives a prediction in double precision, whatever that of the network.
+- **Counts, limits and exact zeros** pass through every metric, `PITCalibrator`, `LabelShift` and the conformal
+  predictors. A value with a probability of its own gets a new one from a recalibration, and an interval holds the values
+  at its ends. `mixture([Poisson(torch.zeros(n)), LogNormal(mu, sigma)], logits)` is an amount that is often zero.
+- **Memory**: no operator, metric or post-hoc step needs memory that grows faster than the rows, nor joint distributions
+  with full covariances memory that grows faster than the targets. Scores that compare pairs, and draws, work in blocks.
+  The memory of a training step is free when it ends, also with a transformed distribution, whose inverse PyTorch would
+  keep until Python's garbage collector runs.
+- **Speed**: the quantiles of a Student-t, a skew-normal, a skew-t or a gamma are solved once for each distinct shape and
+  level, not once per row. A million Student-t intervals with one `df` take a second. So does the CRPS of 50,000
+  Student-t predictions with Gaussian noise added. On a CUDA GPU a training step with nearly any loss, also with a
+  `mask`, can be captured as a CUDA graph. `JointRegressor` replays such graphs for tables with missing targets too: on
+  an L4 a step of its mixture network takes 0.7 ms for ten targets, instead of 6.7 ms. `concordance_index` and the
+  intervals of `CVPlus` and `folds=` take seconds for a million rows, because they no longer look at every pair.
+- **Evaluation loops**: every `fit` works under `torch.no_grad()` and `torch.inference_mode()`, and no fitted object keeps
+  the graph of the network whose predictions it has seen. Metrics and fitted steps compute in single precision inside
+  `torch.autocast` and from predictions in half precision, where sums over many rows overflow.
+- **Conformal prediction**: every predictor takes `groups=`, `weights=` (covariate shift) and `x=` with `bandwidth=` (local
+  intervals with exact marginal coverage, Hore and Barber 2025). `folds=5` fits a recalibrator and a conformal predictor
+  on the same rows; without it, a fit refuses rows that an earlier step has already used. `SplitConformal` scales the
+  intervals by the spread that a distribution predicts for each row. `update(pred, y)` follows a time series or
+  another stream: the share of rows outside returns to `alpha`, however the data drift (Gibbs and Candès 2021;
+  Angelopoulos, Candès and Tibshirani 2023).
+- **Levels**: `alpha` is the share outside, everywhere, and no function assumes one in silence. Only the output of a
+  conformal predictor has a level of its own. It keeps its calibrated intervals when you select rows or change units,
+  refuses another level, and loses them in an operator that changes its law, such as `truncate` or `mixture`.
+  `censor(out, low=0.0)` cuts them at zero. Its intervals for several targets cover whole rows, and `coverage` counts
+  them so. `interval`, `coverage`, `report` and every other function of a prediction also take a joint region.
+- **Calibration**: `VarianceTemperatureScaler` stretches a prediction of any shape by the factor with the highest
+  likelihood, or with the lowest CRPS for draws, quantiles and histograms. It can fit a floor, a power law of the
+  predicted variance and Student-t tails, and takes noisy targets (`target_var=`) and targets that may be wrong
+  (`inlier_prob=`); a single label that would decide the factor alone is left out with a warning. `BinnedPITCalibrator`
+  can nest its bins. `DirichletCalibrator` corrects a `Histogram` that puts mass in the wrong bins, however far
+  (Kull et al. 2019); with few rows it only sharpens or widens. `state_dict()` and `load_state_dict()` save and load a
+  fitted calibrator.
+- **Ensembles**: `posterior_predictive` for MC dropout, variational layers, SWAG and IVON; `laplace` for the last layer;
+  `stacking_weights` for the weights of a mixture.
+- **scikit-learn**: `JointRegressor` and `ConformalRegressor` work in its pipelines, `cross_val_score` and `GridSearchCV`.
+  Their `score(X, y)` is the R² of the predicted means; give `scoring=` a proper score to compare distributions.
+- **Small tables**: with up to 2,000 rows `JointRegressor()` trains in five folds, so that every row trains, weighs the
+  heads and calibrates the regions, and its stack has an exact Gaussian process with Student-t errors as well, also
+  alone as `JointRegressor("gp")`. On seven real tables with 60 to 1,000 rows its log score is better than with one
+  split in nine comparisons of ten and its energy score 6% lower on average, for 2.5 times the training time. `cv=None`
+  gives one split again.
+- **Printing**: a composed prediction shows its parts, and a calibrator or a conformal predictor the call that makes it.
+- **Estimates with uncertainty**: `ppi_mean`, `ppi_quantile` and `partially_linear_effect` return the distribution of the
+  estimate, so `interval(estimate, alpha=0.1)` is its confidence interval. `partially_linear_effect` takes several inputs
+  of interest at once (`t [n, T]`, a `MultivariateNormal` of their effects) and rows with dependent noise (`blocks=`).
+  For few blocks, `null_outcomes` makes outcomes without any effect (the wild bootstrap), whose estimates show what
+  noise alone does, for tests and for errors; `partially_linear_effect` takes them all at once (`y [n, R]`).
+- **Estimating equations with predictions**: `EstimatingEquationPPI` takes gold rows without a prediction
+  (`labeled_pred_mask`), which count with their label alone, and independent Gaussian measurements that depend on the
+  same parameters (`external`). `PPIEstimate` has the effective numbers of rows (`n_eff`) and a test that the gold and
+  the unlabelled rows agree in their predicted score (`balance`, `balance_pvalue`).
+- **Shift**: `LabelShift` and `DensityRatio`, and `BayesianLinearHead(forgetting=...)` for streams that drift.
+- **Evidence against a prediction**: in `experimental.multiple_testing`, `shift_log_e_value` gives the e-value of a shift
+  of the observation, `combine_log_e_values` averages or multiplies e-values, and `calibrate_log_e_values` makes those of
+  a learned density valid with any number of draws under the null. `leave_top_k_log_e` shows whether a product of
+  e-values rests on a few of them.
+- **Documentation**: a quick start, short guides, a cookbook, a gallery of 27 examples, most of them on real data, the
+  full mathematical definitions with pictures, and an API reference made from the docstrings. The tests run the code of
+  every page.
+
+### Upgrade from 0.5.0
+
+In the tables, `Normal`, `StudentT`, `MultivariateNormal`, `Categorical` and the other standard families come from
+`torch.distributions`.
+
+#### Everywhere
+
+| 0.5.0 | 0.7.0 |
+|:--|:--|
+| `metric(mean, y, std)`, `metric(samples, y)`, `metric(quantiles, y)` | `metric(dist, y)`, with `Normal(mean, std)`, `Empirical(samples)` or `QuantileDistribution(levels, quantiles)` |
+| `cp.calibrate(pred_cal, y_cal)`; `cp.predict_interval(pred)` | `cp.fit(pred_cal, y_cal)`; `interval(cp(pred))` |
+| `calibrator.fit(...)`; `calibrator.transform(...)` | `calibrator.fit(pred_cal, y_cal)`; `calibrator(pred)`, a distribution |
+| `model.predict_interval(x, confidence=0.9)` | `interval(model.distribution(x), alpha=0.1)`: `alpha` is the share outside, everywhere |
+| Draws `[n, S, d]` | `[S, n, d]`, as `dist.sample((S,))` returns them |
+| `sample_weight=`, `as_numpy=` | `weights=` and `mask=`; metrics return tensors |
+| Parameters on `split_dim=` | On the last axis: `out.movedim(dim, -1)` |
+| `n_features`, `target_dim`, `d` for the number of targets | `n_targets`; a loss tells the width of its input in `loss.n_outputs` |
+| `hidden_features=`; `ensemble_size=`; `num_classes=`; `prior_sigma=` | `hidden_dims=`; `n_members=`; `n_classes=`; `prior_std=` |
+| `hidden=(128, 128)`, `embedding_hidden=`, `head_hidden=`, `activation=` of a network that the library builds | `hidden_dim=128, n_blocks=2`: these are residual networks now |
+| `q_hat`, `temperature`, ... | `threshold_`, `temperature_`, ...: what a fit learns ends in `_` |
+| `tr.BaseLoss`, `tr.DistributionLoss`, `tr.iteratively_reweighted_fit` | In `tr.losses` and `tr.algorithms`. The top level has the subpackages and `cdf`, `quantile`, `interval`, `mixture`, `nll`, `crps`, `coverage`, `interval_score`, `rmse`, `GaussianNLLLoss`, `MultiQuantileLoss`, `SplitConformal`, `CQR`, `ConformalRegressor`, `JointRegressor` |
+
+#### Losses
+
+| 0.5.0 | 0.7.0 |
+|:--|:--|
+| `RegressionLoss` | `BaseLoss`: a loss of your own defines `elementwise(self, y_pred, target)` |
+| `get_regression_loss(name)`, `create_loss_from_config(config)`, `list_regression_losses()` | `getattr(torchregress.losses, name)(**options)`, `torchregress.losses.__all__` |
+| `WeightedLossWrapper(loss)` | Every loss takes `weights=` |
+| `CauchyLoss(c)` | `RobustLoss(alpha=0, scale=c / 2**0.5)` |
+| `PseudoHuberLoss(delta)`, `CharbonnierLoss(eps)`, `LogCoshLoss(scale)` | `RobustLoss(alpha=1, scale=delta)`, up to a constant factor |
+| `BarronLoss(alpha, scale)`, `AdaptiveRobustLoss()` | `RobustLoss(alpha, scale)`, `RobustLoss(adaptive=True)` |
+| `StudentTLoss(nu, scale)` | `nll(StudentT(nu, y_pred, scale), y)` |
+| `CVaRLoss(alpha, base_loss="mae")` | `CVaRLoss(alpha, base_loss=WeightedL1Loss())` |
+| `QuantileLoss(q)`, `quantile_loss`, `SQRLoss`, `sqr_loss` | `MultiQuantileLoss([q])`, with one output per level |
+| `QuantileCrossoverLoss(levels, crossover_penalty=w)` | `MultiQuantileLoss(levels, crossing_penalty=w)` |
+| `ExpectileLoss(e)`, `expectile_loss`, `ExpectileCrossoverLoss` | `MultiExpectileLoss([e], crossing_penalty=w)`, half the old value |
+| `CensoredQuantileLoss(q)` with the limits `c` | `MultiQuantileLoss([q])(torch.minimum(y_pred, c), y)` |
+| `ConformalLoss(method="cqr", alpha=a)` | `MultiQuantileLoss([a / 2, 1 - a / 2])` to train, `CQR(a)` to calibrate |
+| `GaussianNLLLoss(log_variance=False)`, `GaussianNLLLoss(fixed_variance=v)` | `nll(Normal(mean, var.sqrt()), y)` |
+| `create_gaussian_nll(kind)`, `beta_nll_loss` | `GaussianNLLLoss()`, `BetaNLLLoss(beta)` |
+| `MultivariateGaussianLoss()(mean, y, cov)` | `nll(MultivariateNormal(mean, cov), y)`, or `MultivariateGaussianLoss(n_targets)` on the output of a network |
+| `LowRankGaussianLoss()(mean, y, factor, diagonal)` | `nll(LowRankMultivariateNormal(mean, factor, diagonal), y)`, or `LowRankGaussianLoss(n_targets, rank)` on the output of a network |
+| `low_rank_output_dim(d, rank)`, `split_low_rank_gaussian_output(out, d, rank)` | `loss.n_outputs`, `loss.distribution(out)` |
+| `KnownCovarianceGaussianNLL`, `known_covariance_gaussian_nll`, `KnownCovarianceGaussianResult` | `nll(MultivariateNormal(mean, cov), y, mask=mask)`; add the scatter that you learn to `cov` |
+| `MarginalizedMultiSourceGaussianNLLLoss`, `PackedObservations` | The same, with the shared error in the covariance: `noise_cov + shared @ shared.mT` |
+| `RobustMultiSourceGaussianNLLLoss` | `mixture` of these Gaussians, one for each set of outlying sources |
+| `GaussianLatentForwardObservationNLLLoss` | `nll(convolve(propagate(forward, latent), Normal(0.0, sigma)), y)`, with `forward` a torch transform such as `ExpTransform()` |
+| `MixtureDensityLoss(k, d)`: `.predict_mean_std(out)`, `.predict_interval(out)`, `.expected_output_size` | `MixtureDensityLoss(k, d)`: `.distribution(out)` with its `mean` and `stddev`, `interval(...)`, `.n_outputs` |
+| `EvidentialRegressionLoss.predict_with_uncertainty(out)` | `.distribution(out)` (Student-t), or `.evidence(out)` for the two parts of the variance |
+| `SkewNormalNLLLoss`, `SkewTLoss`, `JohnsonSUNLLLoss`, `SinhArcsinhNLLLoss`, `GEVNLLLoss`, `AsymmetricLaplaceNLLLoss`, `BetaRegressionNLLLoss`, `NegativeBinomialNLLLoss`, `ZeroInflatedPoissonNLLLoss` | `DistributionNLLLoss(SkewNormal)` and so on, with the family from `torchregress.distributions` or torch. The networks for `SkewT`, `GEV`, `JohnsonSU` and `SinhArcsinh` have to be trained again: their shapes have links now that keep the variance finite. On taxi fares a few intervals of `JohnsonSU` were 1e6 times too wide |
+| `skew_normal_nll`, `skew_t_nll`, `johnson_su_nll`, `sinh_arcsinh_nll`, `gev_nll`, `asymmetric_laplace_nll`, `beta_regression_nll`, `WeightedNLLLoss` | `nll(SkewNormal(loc, scale, alpha), y)` and so on |
+| `AFTLoss`, `CensoredGaussianNLLLoss` | `nll(censor(dist, low=low, high=high), y)`, with the limits equal to `y` in the censored rows and infinite elsewhere |
+| `TransformedTargetLoss("log")` | `nll(LogNormal(mean, std), y)`; any other transform: `TransformedDistribution` |
+| `OrdinalCrossEntropyLoss`, `WeightedCrossEntropyLoss` | `nll(Categorical(logits=out), labels)` |
+| `CumulativeCDFLoss(centres)`, `cumulative_cdf_loss` | `crps(BinnedDensityLoss(edges).distribution(out), y)` |
+| `BinnedDensityLoss`: `.mean`, `.log_prob`, `.cdf`, `.sample` | `.distribution(out)`, a `Histogram` |
+| `GammaLoss()`, `InverseGaussianLoss()`, `CompoundPoissonLoss()`, `tweedie_loss` | `TweedieLoss(p=2)`, `TweedieLoss(p=3)`, `TweedieLoss(p=1.5)`, twice the old value |
+| `PoissonDevianceLoss`, `PoissonLikelihoodRatioLoss` | `TweedieLoss(p=1)` |
+| `PoissonGaussianLoss(PoissonGaussianConfig(...))` | `PoissonGaussianLoss(gain, offset, read_noise_variance)`; no `tail_sigma` or `max_terms`: any rate takes 32 terms |
+| `PoissonGaussianContaminationMixtureLoss`, `EnhancedPoissonGaussianContaminationMixtureLoss` | `nll(mixture([dist, wide], logits), y)` |
+| `DensityWeightedLoss`, `LDSLoss`, `BinReweightedMSELoss`, `BalancedMSELoss(bin_edges)` | `WeightedMSELoss()(y_pred, y, weights=DensityWeights().fit(y_train)(y))` |
+| `FocalRLoss(beta, gamma)` | `(torch.sigmoid(beta * (y_pred - y).abs()) ** gamma * (y_pred - y) ** 2).mean()` |
+| `BalancedMSEBMC()`, its `fit(y)` and `balanced_mse_bmc_loss` | `BalancedMSELoss()`: every batch gives the noise scale, so there is nothing to fit or to train. `BalancedMSELoss(sigma=s)` fixes it |
+| `RankSimLoss(gamma=w)`, `rank_sim_regularizer`, `rank_n_contrast_loss` | `w * RankSimLoss()(features, y)`, `RankNContrastLoss()(features, y)` |
+| `ConR`, `conr_loss`, `UncertaintyAwareConR` | `torchregress.experimental.imbalanced.ConRLoss` |
+| `PropensityWeightedLoss()(y_pred, y, propensity=p)` | `WeightedMSELoss()(y_pred, y, weights=1 / p)` |
+| `NoisyTargetGaussianNLL`, `NoiseAwareDensityLoss(head, sigma=s)` | `nll(convolve(dist, Normal(0.0, s)), y)` for any prediction `dist` |
+| `OrthogonalDistanceRegressionLoss(model, sigma_x, sigma_y)(x, y)` | `OrthogonalDistanceRegressionLoss(model)(Normal(x, sigma_x), Normal(y, sigma_y))` |
+| `FunctionalEIVLoss`, `StructuralEIVLoss`, `EnsembleEIVLoss`, `LatentMarginalizationLoss`, `CorrectedScoreEIVLoss`, `corrected_score_eiv_loss`, `BaseEIVLoss` | To correct the bias: `algorithms.simex` or `algorithms.RegressionCalibration`. For the spread alone: `propagate(net, Normal(x, sigma_x))` |
+| `InputNoiseAugmentationLoss`, `InputNoiseMDNLoss`, `InputNoiseBinnedPDFLoss`, `NoisyInputPredictor` | `loss(net(x + sigma_x * torch.randn_like(x)), y)`; average predictions with `mixture` |
+| `SplitMeasurementLoss`, `split_measurement_loss` | `((y - net(x1)) * (y - net(x2))).mean()` |
+| `PseudoLabelNLL`, `ConsistencyRegLoss`, `PseudoLabelConsistencyLoss` | `loss(y_pred, torch.where(labelled, y, pseudo), weights=...)`; `experimental.semi_supervised.doubly_robust_pseudo_loss` keeps wrong pseudo-labels from biasing the fit |
+| `create_flow_model(n_features=...)`, `create_flow_model(..., bound=recommended_tail_bound(y))` | `torchregress.models.create_flow_model(n_targets, context_dim)`: the range of its splines follows the data |
+| `create_flow_loss(**options)`; `flow_loss.log_prob(context, y)`, `flow_loss.sample(context, S)` | `NormalizingFlowLoss(create_flow_model(...))`; `flow_loss.distribution(context)` |
+| `ContrastiveFlowLoss(flow)`, `create_contrastive_flow_loss` | `NeuralRatioLoss(lambda c, y: flow(c).log_prob(y), criterion="multiclass")` |
+| `build_ratio_classifier(...)`; `neural_ratio_logits(classifier, c, x)`; `neural_ratio_loss(classifier, ...)`, `in_batch_negative_index(n, K)` | `torchregress.models.RatioClassifier(context_dim, x_dim)`; `classifier(c, x)`; `NeuralRatioLoss(classifier)(c, x, negatives=K)`, 8 by default |
+| `SLSLoss(d, context_dim, K, mode, tau=0.9)`, `UnionFrontier`, `MahalanobisFrontier`, `VolumePreservingFlow` | `torchregress.experimental.sls.SLSLoss(n_targets, context_dim, n_components=K, rank=None, alpha=0.1)` |
+| `JointBinnedDensityLoss(bin_edges)` | `BinnedDensityLoss` for each target, with `joint.SklarJoint` for their dependence, or `NormalizingFlowLoss` |
+| `MarginalizedNuisanceGaussianNLLLoss`, `marginalize_linear_nuisance(y_pred, y, precision, basis, prior_precision=p)`, `LinearNuisanceMarginal` | `nll(LowRankMultivariateNormal(y_pred, basis / p ** 0.5, 1 / precision), y, mask=mask)` |
+| `StructuralSimilarity1dLoss()(y_pred, y)` | `1 - structural_similarity_1d(y_pred, y).mean()` |
+| `discrete_wasserstein1(p, q, centres)` | `DiscreteWasserstein1Loss(edges)(p, q)` |
+| `losses.StudentTMixture`; `mix.marginal_cdf(x)`, `mix.marginal_quantile([q1, q2])` | `distributions.StudentTMixture`; `cdf(mix, x)`, `quantile(mix, [q1, q2])`, whose axis of levels is the first |
+
+#### Metrics
+
+| 0.5.0 | 0.7.0 |
+|:--|:--|
+| The torchmetrics classes: `ContinuousRankedProbabilityScore`, `DawidSebastianiScore`, `EnergyScore`, `VariogramScore`, `VarioScore`, `PinballMetric`, `GaussianNLLEnsemble`, `IntervalScore`, `Sharpness`, `MeanPredictionIntervalWidth`, `PredictionIntervalCoverageProbability`, `EnsembleIntervalMetrics`, `RiskCoverageCurve`, `calibration.ExpectedCalibrationError` | The functions. To add up batches, pass `reduction="none"` and update a `torchmetrics.MeanMetric` |
+| `mean_squared_error`, `mean_absolute_error`, `r2_score`, `median_absolute_deviation`, `MedianAbsoluteDeviation` | `mse`, `mae`, `r2`, `nmad` |
+| `NormalizedMedianAbsoluteDeviation`, `OutlierFraction(threshold=t)` | `nmad(y_pred, y, relative=True)`, `outlier_fraction(y_pred, y, threshold=t, relative=True)` |
+| `tail_mae(y_pred, y)`, `tail_rmse(y_pred, y)` | `mae(y_pred, y, mask=tail_mask(y))`, `rmse(y_pred, y, mask=tail_mask(y))` |
+| `gaussian_nll(mean, y, var)`, `gaussian_nll_ensemble(means, variances, y)` | `nll(Normal(mean, var.sqrt()), y)`, `nll(mixture(Normal(means, variances.sqrt()), dim=0), y)` |
+| `crps_gaussian(mean, y, std)`, `crps_from_samples(samples, y)`, `continuous_ranked_probability_score(quantiles, y)`, `crps_from_binned_cdf`, `binned_cdf` | `crps(dist, y)`, with a `Normal`, an `Empirical`, a `QuantileDistribution` or a `Histogram` |
+| `dss_score(mean, std, y)` | `dawid_sebastiani(Normal(mean, std), y)` |
+| `pinball_loss(level, q, y)`, `pinball_metric(quantiles, y)` | `pinball(QuantileDistribution(levels, values), y)` |
+| `energy_score(samples, y)`, `variogram_score(samples, y)`, `vario_score` | `energy_score(Empirical(samples, event_dims=1), y)`, `variogram_score(Empirical(samples, event_dims=1), y)` |
+| `probability_integral_transform(cdf, y)`, `kolmogorov_smirnov_uniform_statistic(u)`, `pit_cvm(u, normalized=True)` | `pit(dist, y)`, `pit_ks(u)`, `6 * scipy.stats.cramervonmises(u, "uniform").statistic` |
+| `highest_posterior_density_level`, `sample_hpd_level`, `model_hpd_level` | `hpd_level(dist, y)` |
+| `highest_posterior_density_coverage`, `sample_hpd_coverage` | `hpd_coverage(dist, y, credibility=...)` |
+| `conditional_density_estimation_loss(support, density, y)` | `cde_loss(Histogram(edges, probs), y)` |
+| `interval_score(low, high, y)` | `interval_score((low, high), y, alpha=0.1)`, or `interval_score(dist, y, alpha=0.1)` |
+| `prediction_interval_coverage_probability(low, high, y)`, `sharpness(intervals)` | `coverage((low, high), y)`, `interval_width((low, high))` |
+| `ensemble_interval_bounds`, `ensemble_interval_metrics`, `ensemble_mean`, `ensemble_std`, `ensemble_statistics` | The metrics, `interval`, `mean` and `stddev` of `mixture(members)` |
+| `uncertainty_decomposition(means, variances)`, `ensemble_variance_decomposition` | `uncertainty_decomposition(Normal(means, variances.sqrt()), dim=0)`: `aleatoric`, `epistemic`, `total` |
+| `simulation_based_calibration_ranks(samples, truth)`, `sbc_uniformity_pvalue(ranks)`, `sbc_rank_histogram` | `sbc_ranks(posterior, truth)`, `rank_pvalues(ranks, n_samples)`, `torch.bincount(ranks)` |
+| `tarp_coverage(samples, truth, reference)` | `tarp_level(posterior, truth, reference)`: uniform when the posterior is calibrated |
+| `risk_coverage_curve(y_pred, y, uncertainty)` | `risk_coverage_curve(mse(y_pred, y, reduction="none"), uncertainty)` |
+| `ordinal_accuracy(y_pred, y)`, `mean_absolute_class_error(y_pred, y)` | `(y_pred == y).float().mean()`, `mae(y_pred, y)` |
+| `concordance_index(y_pred, y, c)`, `observed_mae(y_pred, y, c)` | `concordance_index(y_pred, y, censoring=c)`, `mae(y_pred, y, mask=c == 0)` |
+| `paired_bootstrap_ci(a, b)`, `block_bootstrap_indices(blocks, n)` | `block_bootstrap_ci(lambda rows: (a - b)[rows].mean(), range(len(a)))`, `block_bootstrap_ci(statistic, blocks)` |
+| `noisy_target_gaussian_nll(mean, var, y, var_y)`, `uncertain_gt_metrics_report` | `nll(convolve(Normal(mean, var.sqrt()), Normal(0.0, var_y.sqrt())), y)` |
+| `regression_metrics_report`, `distribution_metrics_report`, `interval_metrics_report`, `calibration.calibration_metrics_report`, `comparison.compute_point_metrics` | `report(pred, y)` |
+| `calibration.calibration_score(y, mean, std)`, `calibration.expected_calibration_error(quantiles, y)`, `calibration.bias` | `calibration_error(dist, y)` and `bias(y_pred, y)`, in `metrics` |
+| `calibration.marginal_calibration_error(samples, y)`, `calibration.MarginalCalibrationError` | `(dist.cdf(t[:, None]).mean(1) - (y <= t[:, None]).float().mean(1)).abs().mean()` at a few values `t` |
+| `quadratic_weighted_kappa(y_pred, y)`, `attenuation_factor(y_pred, y)` | `sklearn.metrics.cohen_kappa_score(y, y_pred, weights="quadratic")`, `numpy.polyfit(y, y_pred, 1)[0]` |
+| `mahalanobis_distance(x, mean, cov)`, `MahalanobisDistance` | `scipy.spatial.distance.cdist(x, mean[None], "mahalanobis", VI=numpy.linalg.inv(cov))` |
+
+#### Conformal prediction and calibration
+
+| 0.5.0 | 0.7.0 |
+|:--|:--|
+| `SplitConformal(alpha, normalize_fn=f)` | `SplitConformal(alpha)` on a distribution, whose standard deviation scales the intervals: `Normal(mean, difficulty)` |
+| `MultiTargetConformal(alpha)` | `SplitConformal(alpha, per_target=True)` |
+| `MonteCarloConformal(alpha)` on `samples` | `SplitConformal(alpha)` on `Empirical(samples)` |
+| `EnsembleBatchCP` | `SplitConformal` on out-of-bag predictions |
+| `CQR(alpha)` on `torch.cat([low, high], -1)`; `UACQR(alpha)` | `CQR(alpha)` on `QuantileDistribution([alpha / 2, 1 - alpha / 2], torch.stack([low, high], -1))`; `CQR(alpha, normalize=True)` |
+| `CVPlus(alpha).calibrate_ensemble(oof, y, folds)` | `CVPlus(SplitConformal(alpha)).fit(oof, y, folds=folds)` |
+| `LocalConformal(alpha, bandwidth=h)`, `LocalConformalMAD` | `SplitConformal(alpha).fit(pred, y, x=x, bandwidth=h)`; the bandwidth is in standard deviations of each feature |
+| `CTI(alpha).calibrate(log_p, y)`, `ConformalizedDensity`, `ContrastiveFlowConformal`, `R2CConformal(alpha, bin_edges)` | `CTI(alpha).fit(dist, y)`, on any distribution with a density; bins are a `Histogram(edges, probs)` |
+| `DistributionalConformal(alpha).calibrate(...)` | `DistributionalConformal(alpha).fit(dist, y)` |
+| `MultivariateScoreConformal(alpha)` | `joint.JointConformal(alpha).fit(MultivariateNormal(mean, cov), y)` |
+| `conformal.SLSConformal(loss, alpha)` | `torchregress.experimental.sls.SLSConformal(loss)`: the level is that of the loss |
+| `calibration.SemiConformalCalibrator`, `test_time.WeightedSplitConformalAdapter`, `test_time.WeightedConformalRegressionAdapter`, `test_time.weighted_split_classification_predictive_batch` | `cp.fit(pred, y, weights=w)`; `cp(pred_new, test_weights=w_new)` |
+| `ConformalPredictor`, `LevelSetConformalPredictor` | No public base class |
+| `VarianceTemperatureScaler().fit(mean, var, y)`; `scaler.transform(var)` | `VarianceTemperatureScaler().fit(Normal(mean, var.sqrt()), y)`; `scaler(dist)` |
+| `VarianceTemperatureScaler().fit(..., fit_floor=True)` | `VarianceTemperatureScaler(floor=True)` |
+| `IsotonicMeanCalibrator().fit(mean, y)`; `.transform(mean)` | The same `fit`; `calibrator(mean)`, or `calibrator(dist)` to shift a distribution |
+| `PITCalibrator().fit(u)`; `.transform(u)`; `.inverse(levels)`; `PITCalibrator.pit_from_gaussian(mean, std, y)` | `PITCalibrator().fit(dist, y)`; `calibrator(dist).cdf(y)`; `calibrator(dist).icdf(levels)`; `pit(Normal(mean, std), y)`. With PIT values `u` alone, `dist = Uniform(0., 1.).expand(u.shape)` and `y = u` |
+| `BinnedPITCalibrator().fit(u, x)` | `BinnedPITCalibrator().fit(dist, y, x)`; `calibrator(dist, x)` |
+| `VarianceRestoringCalibrator(method="quantile")` | `Empirical(y_cal).icdf(Empirical(pred_cal).cdf(pred))` |
+| `calibration.CommonScaleSplineHead`, `calibration.ConditionBiasHead`, `calibration.RelativeSurveySplineHead` | `torchregress.experimental.multisource` |
+| `ConformalRegressor(model, method="split")`; `"normalized"`; `"cqr"`; `"cv+"`, `"jackknife+"` | `ConformalRegressor(model, SplitConformal(alpha))`; the same with `predict=`, a function that returns a distribution; `[model_low, model_high]` with `CQR(alpha)`; `cv=5`, `cv=len(X)` |
+| `CalibratedRegressor`, `calibrated_deep_ensemble` | `VarianceTemperatureScaler().fit(pred_cal, y_cal)`, with `pred_cal` a `Normal` or a `mixture` |
+
+#### Several targets
+
+| 0.5.0 | 0.7.0 |
+|:--|:--|
+| `GaussianJoint(mean, tril)`, `GaussianMarginals(mean, std)` | `MultivariateNormal(mean, scale_tril=tril)`, `Normal(mean, std)` |
+| `SampleJoint(samples)`, `SampleMarginals(samples)`, `TemplateJoint` | `Empirical(samples, event_dims=1)`, `Empirical(samples)` |
+| `QuantileMarginals(levels, quantiles)`, `BinnedMarginals(edges, probs)` | `QuantileDistribution(levels, quantiles)`, `Histogram(edges, probs)` |
+| `MixtureJoint(members, weights)`, `MixtureMarginals` | `mixture(members, weights.log())` |
+| `MaskedMarginalJoint(joint, dims)`, `ProjectedJoint(joint, dims)` | `marginal(joint, dims)` |
+| `AffineJoint(joint, loc, scale)` | `propagate(AffineTransform(loc, scale), joint)` |
+| `GaussianJoint.condition(dims, values)` | `condition(joint, dims, values)`, for mixtures and copulas too |
+| `FlowJoint(loss, context)`, `CopulaSplineJoint(head, context)`, `ConditionalModelJoint(model, context)` | `loss.distribution(context)` |
+| `as_joint(loss, output)`, `DistributionJoint(dist)`, `Marginals` | Any distribution over the targets serves as it is; `as_joint(dist)` adds masks of missing targets and latent scores |
+| `joint.mean()`, `joint.covariance()`, `joint.hpd_level(y)` | `joint.mean`, `joint.covariance_matrix`, `metrics.hpd_level(joint, y)` |
+| `JointRegressor(location="mse")` | `JointRegressor()`: its networks find the centres themselves |
+| `JointRegressor(recal_fraction=, max_holdout=, defensive=, n_folds=, noise_dim=, energy_draws=)` | `JointRegressor()`: these are fixed now, and `recalibrate=False` trains on the rows that a recalibration would need |
+| `JointConformal(score, alpha).calibrate(joint, y).region(joint_new).contains(y_new)` | `JointConformal(alpha).fit(joint, y).region(joint_new).contains(y_new)`: the prediction chooses the score |
+| `SLSRegion(conformal, x)` | `conformal(x)` |
+| `SampleBallScore(n_samples)` | `HPDScore()`, which gives a density to the draws of a prediction that has none |
+| `MarginalRecalibrator`, `MarginalRecalibratedJoint` | `calibration.PITCalibrator`, with one map per target |
+| `ScaleRecalibrator(about="center", n_samples=, max_iter=)`; `marginal_drift(z, x, n_samples)` | `ScaleRecalibrator()`, always about the `center` of the prediction; `marginal_drift(z, x)` |
+| `LatentRecalibratedJoint` | What `LatentRecalibrator().fit(joint, y)(joint_new)` returns |
+| `prerank_histograms(samples, y)`, `PreRankHistograms` | `metrics.multivariate_ranks(joint, y)` and `metrics.rank_pvalues` |
+| `nees_consistency(mean, cov, y)`, `NEESConsistency` | `metrics.reduced_chi2(MultivariateNormal(mean, cov), y)`, near 1 when the covariance is right |
+| `hpd_calibration(levels)`, `HPDCalibration`; `latent_calibration_error(joint, y)` | `metrics.pit_ks(levels)`, with `levels = metrics.hpd_level(joint, y)` |
+| `coverage_by_mask(covered, mask)`, `CoverageByMask` | `metrics.coverage_by_group(covered, mask)` |
+| `worst_slab_coverage(x, covered)`, `WorstSlabCoverage`; `conditional_coverage_gap(x, covered, alpha)`, `CoverageGap`; `dependence_error(samples, y)`, `DependenceError` | `metrics.worst_slab_coverage(covered, x)`; `metrics.conditional_coverage_gap(covered, x, alpha)`; `metrics.dependence_error(joint, y)`; each returns a dictionary |
+
+#### Ensembles and Bayesian networks
+
+`head` turns the output of a network into a distribution, for example `GaussianNLLLoss().distribution`.
+
+| 0.5.0 | 0.7.0 |
+|:--|:--|
+| `HeteroscedasticEnsembleModel`, `MDNEnsembleModel`, `BinnedPDFEnsembleModel`, `CumulativeLinkEnsembleModel`, `RandomPartitionEnsembleModel`, `BaseEnsembleModel`, `EnsembleFitConfig` | `mixture([head(net(x)) for net in nets])`, with networks that you train |
+| `SnapshotEnsemble` | The same, with a copy of the network at the end of each cycle of `CosineAnnealingWarmRestarts` |
+| `SoftmaxModelCombiner`, `StackingEnsemble`, `DensityEnsemble` | `mixture(dists, stacking_weights(dists_val, y_val).log())` |
+| `BatchEnsembleRegressor`, `HeteroscedasticBatchEnsembleModel`, `BatchEnsembleMLPBackbone`, `BatchEnsembleOutput` | `mixture(head(net(x)), dim=1)`, with `BatchEnsembleLinear` layers in `net` |
+| `MCDropoutWrapper(net)`, `enable_dropout` | `posterior_predictive(net, x, head)` |
+| `BayesianNeuralNetwork`, `HeteroscedasticBNN` | `posterior_predictive(net, x, head)`, with `VariationalLinear` layers in `net` |
+| `SWAG(net, max_num_models=20)`; `collect_model`; `sample` | `SWAG(net, rank=20)`; `update_parameters(net)`; `posterior_predictive(net, x, head, posterior=swag.posterior())` |
+| `MultiSWAG` | `mixture` of several of these |
+| `FullNetworkLaplace`, `algorithms.HeteroscedasticLaplaceRegressor`, `algorithms.NaturalHeteroscedasticHead`, `algorithms.NaturalReparamHead` | `laplace(last_layer, features, head)`, then `posterior_predictive` |
+| `algorithms.IVON(params, lr, ess, beta2=...)` with `sampled_params()` and a scheduler | `ensemble.IVON(params, lr, n_data=n, n_steps=epochs * len(loader))` with `step(closure)`, then `posterior()`: it sets both rates itself. The prior and the start are standard deviations, `prior_std=1.0` and `init_std=0.05`, in the place of `weight_decay=` and `hess_init=`, which meant other widths for every number of rows |
+| `parse_heteroscedastic_output(out)` | `GaussianNLLLoss().distribution(out)` |
+
+#### Algorithms
+
+| 0.5.0 | 0.7.0 |
+|:--|:--|
+| `iteratively_reweighted_fit(IRLSCallbacks(residuals, refit), state, IRLSFitConfig(...))`, `IRLSProblem`, `IRLSFitResult`, `IRLSIteration`, `IRLSBreakdownError` | `iteratively_reweighted_fit(residuals, refit, state, weight="huber")`, a dictionary |
+| `IRLSContinuationStage` | Two calls, the second from the state of the first |
+| `reweight_fixed_predictions`, `IRLSConfig` | `robust_weights(residuals / sigma, "tukey")` |
+| `SIMEX(model_factory, train, sigma_u).fit(x, y).predict(x_new)` | `simex(estimator, Normal(x, sigma_u))["estimate"]`, where `estimator(x)` fits and returns what you want to correct |
+| `RegressionCalibration(sigma_u).fit(x).transform(x)` | `RegressionCalibration().fit(noisy)(noisy).mean`, with `noisy = Normal(x, sigma_u)` |
+| `ForwardInversionRegressor`, `build_decoder_mlp` | Train a decoder with any loss, then `BatchedIRLSProblem.gauss_newton(decoder)` |
+| `LatentNN` | `losses.OrthogonalDistanceRegressionLoss` |
+| `NoiseAwareRegressor`, `ErrorAwareFeatureEncoder` | `net(torch.cat([x, sigma_x.log()], -1))` |
+| `TaylorInducedCovarianceHead` | `convolve(propagate(net, Normal(x, sigma_x)), Normal(0.0, sigma))` |
+| `ContinuousGroupDRO(group_edges)` | `losses.GroupDROLoss(n_groups)(y_pred, y, group=torch.bucketize(y, edges))` |
+
+#### Inference and causal effects
+
+| 0.5.0 | 0.7.0 |
+|:--|:--|
+| `ppi_mean_ci`, `ppi_pp_mean_ci`, `ppi_calibrated_mean_ci`, `PPIConfig` | `interval(ppi_mean(y, pred, pred_unlabeled), alpha=0.1)`; `power=1` gives plain PPI |
+| `ppi_quantile_ci(..., q=0.5)`, `ppi_ols_ci` | `ppi_quantile(y, pred, pred_unlabeled, 0.5)`, `EstimatingEquationPPI` with the score of least squares |
+| `ppi_diagnostics` | `ppi_mean(...).scale` against `ppi_mean(..., power=0).scale`, the standard error of the labels alone |
+| `orthogonal_partially_linear(y, x, z)`, `OrthogonalEstimate`, `random_fourier_features`, `median_heuristic_bandwidth`, `naive_linear_estimate` | `partially_linear_effect(y, t, z)`, the distribution of the estimate, with splines of each confounder, or any scikit-learn regressor as `model=` |
+| `causal.dr_ate`, `causal.dr_cate`, `causal.dr_policy_value`, `causal.causal_overlap_report` | `doubly_robust_scores(y, t, z, outcome_model=..., propensity_model=...)`: the mean of `scores` is the effect, a regression of them on `z` the effect per row, and `propensity` shows the overlap |
+| `constraints.project_simplex`, `constraints.project_simplex_euclidean`, `constraints.project_monotone_cdf`, `constraints.active_set_qp` | `DistributionPPI(...).fit().constrained("simplex")` or `"monotone"`, for the estimate of a distribution |
+| `cross_fit_predict(fit, predict, x, y, x_unlabeled, folds)` | A loop over `folds = block_folds(blocks, K)`, or `cross_val_predict` of scikit-learn |
+| `constraints.NonNegativeHead`, `constraints.BoundedHead`, `constraints.SimplexHead` | `transform_to(constraint)(out)`, with `constraints.positive`, `constraints.interval(a, b)` or `constraints.simplex` of torch |
+| `constraints.NonCrossingSort`, `constraints.SpectralNormWrapper` | `out.sort(-1).values`, `torch.nn.utils.parametrizations.spectral_norm` |
+| `flow_score(flow)`, `ratio_classifier_score(classifier)` | `lambda theta, x: flow(theta).log_prob(x)`, `classifier` |
+| `profile_interval(..., threshold)`, `wilks_threshold(confidence)` | `profile_interval(..., alpha=0.1)` |
+| `grid_log_posterior(scores, log_prior=p)`, `posterior_log_weights`, `maximum_likelihood_estimate(scores, hypotheses)`, `grid_expectation(prob, grid, f)`, `effective_sample_size` | `(scores + p).log_softmax(-1)`, `hypotheses[scores.argmax(-1)]`, `prob @ f(grid)`, `RatioPosterior.effective_sample_size()` |
+| `NeymanConfidenceSet(critical).contains(theta, statistic)` | `statistic <= critical(theta)`, with a `CriticalValueRegressor` |
+| `binned_conditional_coverage`, `BinnedCoverage`; `smooth_conditional_coverage`, `SmoothCoverage` | `metrics.coverage_by_group(covered, bins)`; `metrics.conditional_coverage(covered, theta)` |
+| `WaldoConformal`, `WaldoPosteriorCalibrator`, `WaldoDensityConformal` | `joint.JointConformal(alpha, MahalanobisScore())` |
+| `WaldoCriticalValueRegressor`, `waldo_statistic(mean, theta, cov)` | `CriticalValueRegressor`, `2 * (dist.log_prob(dist.mean) - dist.log_prob(theta))` with `dist = MultivariateNormal(mean, cov)` |
+| `WifiRatioEnsemble`, `MixtureFractionEstimate` | `torchregress.experimental.wifi` |
+
+#### Shift, networks and utilities
+
+| 0.5.0 | 0.7.0 |
+|:--|:--|
+| `estimate_target_prior_em`, `estimate_target_prior_bbse`, `apply_label_shift_correction`, `estimate_label_shift_weights`, `PosteriorLabelShiftAdapter`, `LabelShiftEMConfig`, `LabelShiftEstimate`, `correct_gaussian_predictions_for_label_shift`, `GaussianLabelShiftConfig`, `gaussian_bin_edges_from_targets`, `gaussian_bin_probabilities`, `gaussian_moments_from_binned_probabilities`, `calibration.BinnedLabelShiftEstimator` | `LabelShift().fit(pred_source, pred_target)`, then `shift(pred)` for predictions and `shift.weights(y)` for a conformal fit |
+| `DomainClassifierRatioEstimator`, `ScoreCDFReweighter`, `OptimalTransportCoverageGap` | `DensityRatio().fit(x_source, x_target)`, then `ratio(x)` |
+| `RecursiveBayesianHead(d, forgetting_factor=f)`, `partial_fit` | `BayesianLinearHead(forgetting=f)`, `update` |
+| `DelayedLabelResidualAdapter` | `BayesianLinearHead(forgetting=f)` on the predictions, updated when the labels arrive |
+| `BayesianLinearHead(d, noise_variance=v)`; `.predict(x)` | `BayesianLinearHead(noise_std=v ** 0.5)`, or fit the noise by leaving it out; `.distribution(x)` |
+| `ParameterEMA(decay)`, `utils.update_ema_teacher_` | `torch.optim.swa_utils.AveragedModel(net, multi_avg_fn=get_ema_multi_avg_fn(decay))` |
+| `models.GaussianCopulaSplineHead(context_dim, d)` | `losses.GaussianCopulaSplineLoss(n_targets)` on a network of your own |
+| `models.cfm_loss(velocity, context, y)`, `models.sample_cfm(velocity, context)` | `losses.FlowMatchingLoss(velocity, n_targets)`; `.distribution(context)`, which draws and now has a density |
+| `FlowMatchingMLP(d, c, hidden=(128, 128))` | `FlowMatchingMLP(d, c, hidden_dim=64, n_blocks=4)`: a residual network, much closer to narrow and separate peaks |
+| `models.MarginalContrastiveDensity` | A flow for the marginal and `NeuralRatioLoss` for the ratio, combined by `inference.RatioPosterior` |
+| `prediction.PredictiveBatch`, `prediction.quantiles_to_density_grid`, `prediction.bars_to_density_grid`, `prediction.samples_to_density_grid` | `QuantileDistribution`, `Histogram`, `Empirical`: `dist.log_prob`, `dist.cdf`; `to_table` to store them |
+| `experimental.semi_supervised.build_consensus_predictive_batch(views)`, `experimental.semi_supervised.conformal_width_to_weight(lower, upper, tau)` | `mixture(views)`, `(-(upper - lower) / tau).exp()` |
+| `experimental.drift.BudgetFamily`; `experimental.drift.selection_weight_box(propensity, gamma)` | A plain string; `(odds / gamma, odds * gamma)`, with `odds = 1 / propensity - 1` |
+| `utils.CORALHead(d, num_classes)`, `utils.ordinal_predict`, `utils.cumulative_logits_to_pmf`, `utils.cumulative_probs_to_pmf` | `models.CORALHead(in_features, n_classes)`, `CumulativeLinkLoss().distribution(logits)` |
+| `utils.TargetTransform`, `utils.LogTransform`, `utils.SqrtTransform`, `utils.BoxCoxTransform`, `utils.YeoJohnsonTransform`, `utils.IdentityTransform`, `utils.make_target_transform` | `torch.distributions.transforms` and `propagate(transform, dist)` |
+| `utils.ipw_weights(propensity)`, `utils.set_all_seeds(seed)` | `1 / propensity`, `torch.manual_seed(seed)` |
+| `utils.EnsemblePerturbationAugmenter` | `x + sigma * torch.randn(n, *x.shape)` |
+
+#### Labels from several sources
+
+`experimental.latent` takes distributions as predictions and as labels. For normal distributions and mixtures of them
+its likelihood is exact.
+
+| 0.5.0 | 0.7.0 |
+|:--|:--|
+| `LatentLabelNLL(measurement, selection)` | `LatentLabelLoss({name: LabelSource(...)})`, called as `loss(pred, {name: Normal(value, error)})` |
+| `GaussianMeasurement`, `OutlierMixtureMeasurement`, `MeasurementHead` | `LabelSource(bias=..., slope=..., scatter=..., outliers=Uniform(low, high))` |
+| `StudentTMeasurement` | `LabelSource(outliers=...)`: labels with heavy tails are labels that are sometimes wrong |
+| `ReportedMeasurement`, `ReportedDistribution`, `report_from_gaussian`, `report_from_mixture`, `report_from_samples`, `report_from_grid`, `report_from_quantiles` | The distribution itself as label: `Normal`, a mixture, `Empirical`, `Histogram` or `QuantileDistribution` |
+| `divide_gaussian_prior(report, m, s)` | `LabelSource(interim_prior=Normal(m, s))` |
+| `ForwardModelMeasurement(simulator)` | The fit of the simulator as label: `MultivariateNormal(theta, precision_matrix=J.mT @ W @ J)` |
+| `SelectionHead`, `LogisticSelection`, `KnownSelection` | `LabelSource(selection=logit)`, with a module or a function of the true label |
+| `ConstantSelection`, `LogisticSelection(depends_on_latent=False)` | Nothing: such a choice does not change the fit |
+| `LatentNodes`, `gaussian_nodes`, `mixture_nodes`, `grid_nodes`, `sample_nodes`, `focused_nodes`, `concat_nodes`, `gaussian_log_prob` | The prediction itself: `Normal`, a mixture, `Histogram` or `Empirical` |
+| `LatentPosterior` | `loss.posterior(pred, labels)`, a distribution, and `loss.outlier_probability(pred, labels)` |
+| `label_scores`, `source_holdout_scores`, `gaussian_mixture_crps` | Any metric on `source(pred, noise_std=error)`, the distribution of the labels of a source |
+| `leave_one_source_out`, `LeaveOneSourceOutResult` | A loop over the sources |
+| `node_moments`, `mixture_moments`, `stacked_moments`, `distribution_distances` | `dist.mean`, `dist.stddev`; the distances are gone |
+| `experimental.ppi_selection.latent_selection_probability(head, y)` | `torch.sigmoid(selection(y))` |
+
+#### Plots
+
+| 0.5.0 | 0.7.0 |
+|:--|:--|
+| `plot_prediction_intervals`, `plot_distribution_comparison` | `plot_intervals(pred, y)` |
+| `plot_reliability_diagram`, `plot_gaussian_reliability_diagram` | `plot_calibration(pred, y)` |
+| `plot_pit_histogram(mean, std, y)` | `plot_pit(Normal(mean, std), y)` |
+| `plot_uncertainty_vs_error`, `plot_binned_metrics` | `plot_uncertainty(pred, y)` |
+| `plot_corner_plot(samples, param_names=names, true_vals=truth)` | `plot_corner(samples, names=names, truth=truth)` |
+| `plot_risk_coverage_curve` | matplotlib on the output of `metrics.risk_coverage_curve` |
+
+### Removed
+
+These have no replacement.
+
+| Gone | Why |
+|:--|:--|
+| `losses.GaussianWassersteinBoundLoss`, `losses.gaussian_wasserstein_bound_loss`, `losses.symmetric_spd_matrix_sqrt` | Needs a covariance as target. `torch.distributions.kl_divergence` compares two normal distributions |
+| `losses.student_t_efficiency` | Rarely used |
+| `losses.FeatureDistributionSmoother` | It often hurts: Puetz et al. (2026), [doi 10.1007/s10462-026-11570-1](https://doi.org/10.1007/s10462-026-11570-1) |
+| `losses.PrimeLoss`, `losses.uniform_proxy_targets` | No gain over squared error in our tests |
+| `algorithms.VIRLoss`, `algorithms.VIRRegressor` | Worse than squared error in our tests. Puetz et al. (2026) report gains with the code of the authors |
+| `algorithms.VIDSRegressor`, `algorithms.AdaptivePriorGuide`, `algorithms.sample_synthetic_environments` | Not the method of the paper that it named |
+| `algorithms.NeighborhoodCovariancePseudoLabeler`, `algorithms.NeighborhoodCovarianceConfig`, `models.NormalizingFlowMap`, `losses.PoissonGaussianLikelihoodRatioLoss` | Too little evidence |
+| `conformal.DensityConformal` | No theory, and its intervals were narrower where data are rare |
+| `conformal.PrevalenceAdjustedCP` | Its score is made for classes; for coverage in each range of the target, use `groups=` |
+| `test_time.FeatureStatNormalizer`, `test_time.WeightedSubspaceMomentAligner`, `test_time.SubspaceAlignmentState`, `calibration.RepresentationShiftInflator`, `test_time.LocalConsistencyConfig`, `test_time.local_consistency_weights`, `test_time.pseudo_label_targets`, `test_time.select_high_confidence`, `test_time.confidence_scores`, `test_time.entropy_scores`, `test_time.flatten_adaptation_parameters`, `test_time.AdaptationBatch`, `test_time.SupportsPredictiveBatch`, `test_time.CausalTTAHarness` | Parts of test-time adaptation experiments |
+| `experimental.transport` (`ShiftFactoredPredictiveTransport`, `ShiftFactoredTransportConfig`, `ShiftFactoredTransportState`), `experimental.joint_tta` (`JointDistributionalTTA`, `JointTTAResult`) | Research code that is not ready for a library |
+| `algorithms.WarmupMCTrainer`, `algorithms.GroupDROTrainer`, `models.fit_tabular`, `models.fit_tabular_ensemble`, `models.TabularFit`, `models.TabularEnsembleFit`, `models.TabularMLP`, `models.PeriodicEmbedding`, `models.TabularPreprocessor` | Training loops and tabular networks: use your own |
+| `metrics.huber_loss`, `metrics.HuberMetric`, `metrics.normalized_rmse`, `metrics.NormalizedRMSE`, `metrics.median_absolute_error`, `metrics.MedianAbsoluteError`, `metrics.trimmed_mean_squared_error`, `metrics.TrimmedMeanSquaredError`, `metrics.MultivariateMAE`, `metrics.MultivariateRMSE`, `metrics.wasserstein_gaussian_p2`, `metrics.WassersteinGaussian`, `metrics.censoring_rate`, `metrics.interval_overlap_rate`, `metrics.consistency_error`, `metrics.pseudo_label_acceptance_rate`, `metrics.RejectionPolicy`, `metrics.entropy_score`, `metrics.EntropyScore`, `metrics.kernel_density_score`, `metrics.KernelDensityScore`, `metrics.typicality_score`, `metrics.TypicalityScore`, `metrics.ood_metrics_report` | One line of torch, or a duplicate of another package |
+| `joint.select_dependence` | `JointRegressor` chooses its copula itself |
+| `calibration.bspline_basis_with_derivative` | A part of the heads in `experimental.multisource` |
+| `experimental.drift.BudgetMonitor`, `experimental.drift.environment_threshold`, `experimental.drift.EnvironmentThreshold`, `experimental.drift.ratios_from_class_probs` | Research code that is not ready for a library |
+| `metrics.task_agnostic_correlations`, `metrics.TaskAgnosticCorrelations` | Rarely used. `nll` and `energy_score` judge a covariance |
+| `metrics.frozen_readout_metrics`, `metrics.representation_geometry_report`, `metrics.target_ordering`, `metrics.neighbour_target_gap` | Diagnostics of learned features, which only our benchmarks used |
+| `viz.plot_residuals`, `viz.plot_qq_plot`, `viz.plot_residual_histogram`, `viz.plot_calibration_curve`, `viz.plot_target_density_error_overlap`, `viz.plot_conditional_density_slices`, `viz.plot_censored_survival_curves`, `viz.plot_learning_curves`, `viz.plot_validation_metrics`, `viz.plot_early_stopping`, `viz.plot_lr_find_results`, `viz.plot_performance_comparison`, `viz.plot_parameter_sensitivity`, `viz.plot_feature_importance`, `viz.plot_model_ensemble_contributions`, `viz.plot_simex_extrapolation`, `viz.plot_causal_uplift_qini`, `viz.set_style`, `viz.save_figure` | General plots that say nothing about uncertainty |
+| `utils.CDFBasis`, `utils.LinearSplineBasis`, `utils.Augmentation`, `utils.Adversarial`, `utils.generate_pseudo_labels` | Not used by any method of the library |
+| `comparison` (`timed_call`, `print_comparison_summary`, `print_fairness_notes`, `set_comparison_seed`, `write_comparison_summary_json`), `torchregress.health` and the command `torchregress-health` | Tools for benchmarks and installation |
+
+### Changed results
+
+The names stay, but the numbers differ from 0.5.0.
+
+- Under `torch.autocast` the losses are computed in single precision, not in the half precision of the network.
+- `MultiExpectileLoss` is half and `TweedieLoss` twice what it was, to match the usual definitions. `BetaNLLLoss` averages
+  over the targets instead of adding them.
+- `BinnedDensityLoss` and `DiscreteWasserstein1Loss` put a target that lies on an edge in the upper bin.
+- `GaussianNLLLoss`, `BetaNLLLoss`, `GaussianCRPSLoss` and `FaithfulGaussianLoss` read the last half `s` of the outputs
+  of a network as the log variance only up to a standard deviation of 1. Beyond, that is `1 + s / 2`: the exponential
+  could multiply the CRPS of a test set by five, all of it on a few unusual rows. Standardize the targets. For a log
+  variance of your own, `nll(Normal(mean, (s / 2).exp()), y)`.
+- `MultivariateGaussianLoss` and `LowRankGaussianLoss` read the raw output of a network. A full covariance, also in a
+  `MixtureDensityLoss` or a `GaussianCopulaSplineLoss`, is a regression of each target on others. Its slopes are divided
+  by the number of targets, and low-rank loadings by the square root: with many targets networks learn better that way.
+  Partly observed rows are scored by the exact marginal of what was observed. In a `GaussianCopulaSplineLoss` spreads
+  beyond `bound` grow like a logarithm: on unusual rows they could reach thousands.
+- `iteratively_reweighted_fit` takes the MAD about zero, as statsmodels does. In single precision it stops once only
+  rounding moves the weights: for targets such as 1000 ± 1 it made all 50 refits and said that it had not converged.
+- `simex` extrapolates in the reliability of the inputs instead of fitting a parabola to the added noise.
+- A missing target (`NaN`) without a `mask` gives `NaN` in every metric. The coverage of an interval counted it as a
+  miss.
+- `metrics.nll` is infinite for a target outside the support of its law, where it raised an error. The losses raise it.
+- The `k`-th smallest of `S` draws has the level `k / (S + 1)` in intervals, PIT values and recalibration. The 90%
+  intervals from 20 draws of a right model cover 90% of the targets instead of 81%, and those from 100 draws 90% instead
+  of 88%.
+- The conformal intervals of several targets that together cover the whole vector have one width per target, in the units
+  of each (Rousseau and Messoudi 2026). They all had the same width, that of the target with the largest errors.
+- Every `fit` refuses a missing target (`NaN`) and says so, except those that learn from the others, such as that of
+  `JointRegressor`. Many take a `mask`. One missing target switched `ScaleRecalibrator` off for all rows of it, as did
+  one prediction without any spread.
+- `BayesianLinearHead` measures the precision of its prior relative to the noise, one for each target, and does not
+  shrink the intercept. Features in different units get a prior in units of their spread.
+- `JointRegressor`, its marginal engines and the copulas fit residual networks and predict with an average of the last
+  weights. On eight data sets their log scores and energy scores are as good as before or better, most of all with many
+  targets and little noise.
+- `JointRegressor` clamps a feature one standard deviation beyond the range of the training rows, not at the range
+  itself. Its predictions and regions are on the device of the rows, on the CPU for an array or a data frame: they were
+  on the GPU wherever the networks had been trained there.
+- `create_flow_model` starts with a learned location and scale of each target, given the context and the targets before
+  it, and a transform that makes heavy tails light. Standardized targets of any range fit, and `bound=` is only for the
+  flow without them.
+- `JointRegressor` raises an error when there are too few calibration rows for `alpha`, where it returned an unbounded
+  region.
+- `PITCalibrator` fits a smooth map with a density, through about `sqrt(m) / 2` of the `m` PIT values, where it took the
+  empirical distribution of all of them. `LatentRecalibrator` chooses its knots by the same rule. Their normal scores are
+  evenly spaced, from the smallest value to the largest, and the coverage of 95% regions is off by a third less in our
+  tests.
+- `ScaleRecalibrator` scales the prediction of a flow about the image of its latent origin, not about a mean that took
+  1,024 draws of each row at every call.
+- The mean and the covariance of a joint prediction without closed forms come from draws of a random stream of their own,
+  so that equal predictions have equal moments. The variances of a copula are the exact ones of its marginals.
+- `HPDScore` ranks the targets that are less likely than all its draws by their density, where they were tied. For draws
+  without a density the region is a level set of a kernel density, not balls around the draws: 13% smaller per target
+  at the same coverage in our tests.
+- `block_bootstrap_ci` gives a 95% interval by default, not 68%, and tensors in the shape of the statistic. The statistic
+  receives the numbers of the rows as a tensor.
+- `EstimatingEquationPPI` draws the resamples of its bootstrap on the CPU, so that a seed gives the same region on every
+  device.
+- `cov`, `se` and `cov_gold` of `EstimatingEquationPPI` and `DistributionPPI` are those of the jackknife over the blocks,
+  HC3 for least squares. The plain sandwich was too small for few labelled rows: with 100 of them, 90% intervals of the
+  coefficients of a regression on the California housing data covered 81%, and now cover 86%. Where a single block
+  identifies a coefficient, as with the only labelled row of a category, its variance is infinite.
+- `lam="auto"` and `"auto_diag"` of `EstimatingEquationPPI` minimise the variances relative to those of the gold rows
+  alone, on average over the parameters. Their plain sum depended on the units of the covariates. A parameter that the
+  gold rows fit exactly, such as the mass of a bin without a label, does not count, nor does one that they leave
+  infinite, such as the coefficient of a group without an event in a logistic regression. With `"auto_diag"` such a bin
+  or group had the power 0, so that its mass was 0 with a standard error of 0. It now has the common power of the others.
+- `EstimatingEquationPPI` raises an error if the rows do not identify every free parameter, and names those that they
+  leave open. It returned one of the solutions, which one depended on the start, with `converged=True` and a small
+  standard error.
+- `EstimatingEquationPPI` shortens a step that leaves the domain of the score, where the score raises a `ValueError` or
+  returns NaN; the error ended the fit. `converged` is judged by the full step, not by the part of it that was taken.
+- A conformal fit with `weights=` needs the weight of each new row, or one bound for all of them, as `test_weights=`. It
+  took the mean weight of the calibration rows, with which 80% intervals covered 73% in our test.
+  `experimental.drift.DriftRobustConformal` takes their largest weight instead of the mean.
+- `plot_joint_diagnostics` fits on a page. It draws four of the six summaries of `multivariate_ranks`, since
+  `average_rank` and `band_depth` show the faults of `location` and `energy` again, and up to 8 targets; curves of the
+  joint coverage outside their band are orange like the other departures.
 
 ### Fixed
 
-- Docs: display equations on 31 pages rendered as raw `$$` text, and a `|` inside table math
-  split table cells. `tests/test_docs_math_delimiters.py` guards the patterns.
-- Docs: links to private repositories (benchmark harness, research) are gone;
-  `tests/test_docs_public_links.py` keeps them out.
-- Stable docs builds keep the tip-of-main nav when a release lacks newer pages: missing pages
-  drop out of the nav instead of the build falling back to the release's own config.
+Repeat the run if you used one of these in 0.5.0.
+
+- A masked `NaN` target gave `NaN` gradients in most losses, although the loss was finite. A batch without rows gave a
+  loss of `NaN`: it is now 0, with a gradient of 0.
+- `TeacherStudentTrainer` gave every parameter group of the optimizer the learning rate of the first one.
+- `SIMEX.predict` added noise to the inputs that it predicted at. On clean inputs it did no better than an uncorrected
+  fit.
+- `RegressionCalibration` depended on the units of the features: with one of two correlated features in units a thousand
+  times smaller, slopes of 1 and 1 came out as 1.31 and 1.11.
+- `FunctionalEIVLoss` and `OrthogonalDistanceRegressionLoss` hardly corrected the attenuation: 1.64 for a slope of 2 at
+  equal noise. `OrthogonalDistanceRegressionLoss` now gives 1.98.
+- On a GPU, the CDF of the Student-t and the density of the skew-t were `NaN` in the tails from 1e7 degrees of freedom,
+  which a network can reach on Gaussian data. One formula now serves every device, and the `Beta`, `Binomial` and
+  `NegativeBinomial` CDFs too: it is right to 1e-9 for counts up to 1e12.
+- Spline flows and `GaussianCopulaSplineLoss` could give `NaN` in single precision, for a few targets near the knots of
+  a steep spline: its inverse took the square root of a difference that rounding made negative.
+- `RankSimLoss` had almost no effect at its default strength, because its gradient shrank with the loss.
+- `BalancedMSEBMC` counted the density of the targets twice with its default prior.
+- `SWAG` sampled from twice the covariance of the paper. The members of `BatchEnsembleLinear` started almost equal and
+  shared one bias.
+- `BayesianNeuralNetwork`, `MCDropoutWrapper`, `FullNetworkLaplace` and `SnapshotEnsemble` left out the noise of the
+  target, so their intervals were too narrow for new observations.
+- `MonteCarloConformal` with targets `[n, 1]` and `PrevalenceAdjustedCP` without groups gave intervals of the wrong width
+  (94% and 97% coverage in our tests, for 90%), and `LocalConformal` had no coverage guarantee.
+- `robust_weights` ignored parameters that it did not know: `{"c": 1.0}` with `"huber"` used the default 1.345.
+- Rounding could put the targets that tie with a conformal threshold outside their intervals, all of them at once: with
+  many equal targets, such as claims of zero, the coverage could fall to 0. The bounds are now rounded outward.
+- The rank of a conformal threshold could be one too high through rounding, for example with 149 rows at `alpha=0.18`.
+- `CORALHead` could not give a probability above one half to `P(y > 0)` at zero features, and took thousands of steps to
+  learn well-separated classes. A learned factor on its logits fixes the second.
+- `SLSLoss` with several components evaluated its frontier at the initial temperature instead of the trained one, and a
+  checkpoint did not hold its step counter.
+- `RecursiveBayesianHead` forgot once per call, so its answer depended on the batch size, and `auto_noise=True` ignored the
+  data.
+- On an Apple GPU, which has no double precision, the PPI functions and the stacking weights raised an error. They now
+  take their sums on the CPU.
+- Neural copulas, `fit_tabular_ensemble`, `ForwardInversionRegressor`, `GroupDROTrainer` and `VIRRegressor` left the
+  generator of the GPU at their own seed, so that what a script drew there next did not depend on the seed of the script.
+- `energy_score` and `variogram_score` held every pair of draws, or of targets, at once: 5 GB for 20,000 rows of three
+  targets with 256 draws. They now work in blocks, within 0.1 GB.
+- The volume of a joint region was too small where the prediction is too narrow and has no latent map, as for mixtures:
+  with half the right width, by a factor of 1.2 to 1.8 per target. The bounding box of a region without a closed form
+  was too small too: by 11% per target for five targets and by 35% for 16, and by 40% for five counts that vary five
+  times as much as predicted. The errors are now about 3% and 1%.
+- `sample_cfm` took Euler steps, so that its draws were too narrow: by 4% for a standard normal, and by a third for a
+  density a thirtieth as wide. Midpoint steps bring the error below 0.4%, at the same cost.
+- With strongly correlated targets, marginals, conditional predictions and densities of rows with missing targets lost
+  their digits in single precision, or raised an error. For targets whose own noise is a thousandth of what they share,
+  log densities were off by up to 2.6, and that of PyTorch's `LowRankMultivariateNormal` by 18 (median) for 40 targets
+  with eight factors. The errors are now about 0.001 and 0.002. `OrthogonalDistanceRegressionLoss` with several precise
+  targets has the same fix.
+- `risk_coverage_curve` ordered rows with the same uncertainty by their position in the data, so that a constant
+  uncertainty had an area above or below the mean risk by chance. They now count with their mean risk.
+- The standard errors of `batched_iteratively_reweighted_fit` were too small with Student-t weights and other robust
+  ones: by 14% for five degrees of freedom, so that 90% intervals covered 84%. They now follow from the curvature of the
+  objective.
+- In single precision, `solve_normal_equations` gave `NaN` for two equal columns, because rounding swallowed its ridge of
+  1e-8. The default ridge is now the square root of the rounding unit: 1.5e-8 in double precision, 3.5e-4 in single.
+- `profile_interval` did not reach the values beyond which the likelihood is zero: for one draw of a uniform law on
+  `[0, theta]` its lower end was up to 6% below the draw.
+- `GEVNLLLoss` gave no gradient to a shape of exactly 0, so that a network whose last layer starts at zero never learned
+  it.
+- `EstimatingEquationPPI` with a covariate of 1e8 or more, such as a mass, gave an intercept of 0 with a standard error
+  of 0 and `converged=True`.
+- `constrained` of a `DistributionPPI` estimate stopped with an error, or was wrong, for 2 in 5 histograms whose masses
+  differ by a factor of 1e8.
+- A `JointRegressor` that was fitted on a GPU could not predict on a machine without one. It now follows the
+  `map_location` of `torch.load`. A `DistributionPPI` and the posterior of a `MarginalRatioEstimator` could not be saved
+  at all.
+- `JointRegressor` needed targets near 1. For fluxes of 1e-17 its predictions were off by a factor of 1e9, and dates
+  lost their digits in single precision. The fit is now the same in any units, and the predictions have the precision
+  of `Y`.
+- Importing torchregress switched off PyTorch's own checks of distributions, through zuko, so that `Normal(0.0, -1.0)`
+  passed in silence. They now stay as you have them. As in PyTorch, a distribution that you make with NaN for the rows
+  without a value needs `validate_args=False`.
+- A data frame with a column of booleans beside its numbers, a nullable one or a big-endian array (as FITS files hold)
+  raised an unclear error, and the masked values of a NumPy or Astropy array were read as numbers. A missing value is
+  now `NaN` in every table, and text raises an error that says so.
+- The networks of `ConditionalGaussianCopula`, `MixtureDependence` and `FlowDependence` extrapolated for covariates far
+  outside those of the fit. A few such rows took the mean log density of one benchmark fit from 17 to -1e12. Covariates
+  are now clamped to the fitted range, as `JointRegressor` does.
+- The log likelihoods of large counts lost their digits in single precision: by up to 0.15 at 100,000 counts and by 1 at a
+  million. `PoissonGaussianLoss` refused expected counts above 25,000. It now takes any, in less time (2 µs per value
+  instead of 14 to 200 on one core), and its `distribution` gives intervals and the CRPS.
+- Far below its centre, PyTorch's logarithm of the normal CDF has the wrong gradient: by 4% at 1,000 standard deviations
+  in single precision, and zero at 100,000. Censored and truncated likelihoods now have the exact one. The gradient of
+  a histogram with an empty bin and known noise is finite.
+
+### Licence
+
+`IVON` is a new implementation, written from the paper (Shen et al. 2024). The code in 0.3.0, 0.4.0 and 0.5.0 followed the
+authors' package, which is under the GPL; torchregress is under the MIT licence.
+
+### Packaging
+
+- `torchmetrics` is no longer a dependency.
+- The documentation is built with `mkdocstrings`, and the example scripts are now pages of the gallery.
 
 ## [0.5.0] - 2026-12-13
 
@@ -45,7 +639,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `JointBinnedDensityLoss`), metrics (`energy_score`, `variogram_score`, the sample HPD
   metrics, `MultivariateRMSE`/`MAE`, `mahalanobis_distance`), `SLSConformal`,
   `GaussianCopulaSplineHead` and the joint plots, all run by `tests/test_docstring_examples.py`.
-  The [multi-target guide](docs/guide/multi-target-regression.md) now has code that runs in
+  The multi-target guide now has code that runs in
   every section (each head, the three conformal routes, ensembles) and a new section on
   evaluating joint predictions. `tests/test_docs_pages_run.py` runs the multi-target and joint
   guides, `api/joint.md` and `metrics/multivariate.md` as written. The full-covariance and
@@ -53,15 +647,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   calibrate a joint ellipsoid, and have docs pages.
 - `torchregress.experimental.multiple_testing`: Benjamini–Hochberg (with the
   Benjamini–Yekutieli correction for arbitrary dependence) and e-BH false-discovery-rate
-  control, Donoho–Jin higher criticism (HC and HC$^+$, missing tests allowed) and rank
-  $p$-values against null draws (`empirical_p_values`), for scans that test many cells.
+  control, Donoho–Jin higher criticism (HC and HC⁺, missing tests allowed) and rank
+  \(p\)-values against null draws (`empirical_p_values`), for scans that test many cells.
 - `torchregress.experimental.semi_supervised.doubly_robust_pseudo_loss`: doubly robust
   self-training (Zhu et al. 2023) from per-row student losses on labelled rows
   (true and pseudo-labels) and unlabelled rows (pseudo-labels), with a correction
-  weight, optional $a/\pi(x)$ gold weights and a pooled or unlabelled-only teacher term.
+  weight, optional \(a/\pi(x)\) gold weights and a pooled or unlabelled-only teacher term.
 - `torchregress.experimental.ppi_selection`: PPI when gold labels are
   selected on the label (missing not at random). `selection_gold_weights` gives
-  $a/\pi(x, y)$ gold weights, `latent_selection_probability` evaluates a fitted
+  \(a/\pi(x, y)\) gold weights, `latent_selection_probability` evaluates a fitted
   `torchregress.experimental.latent` selection head at the gold labels, and `ppi_selection_bounds`
   returns sharp marginal-sensitivity bounds (`gold_weight_box`, `hajek_bounds`) on every
   coordinate of a `DistributionPPI` estimate, with a block-bootstrap band.
@@ -105,7 +699,7 @@ no compatibility aliases: update imports as below.
   `fetch_openml_regression_frame_skip_checksum` in torchregress-harness.
 - `torchregress.method_catalog` is no longer public (now the private
   `torchregress._method_catalog`, read by `tools/render_method_catalog.py`). Use the
-  [Method Catalog](docs/reports/method_catalog_generated.md) report or
+  Method Catalog report or
   `reports/method_catalog_latest.json` instead of `tr.method_catalog.list_methods`.
 - `.github/workflows/trigger-harness.yml`: it dispatched to `astroai/torchregress-harness`
   and, without that token secret on the fork, only printed a warning; harness runs are
@@ -905,14 +1499,14 @@ see the 0.5.0 import-path table.
   mixture mean range existed.
 
 - `MahalanobisScore` with missing targets scores the observed quadratic form on the
-  $\chi^2_{|O|}$ log survival function, $-\log(1 - F_{\chi^2_{|O|}})$, instead of the CDF
+  \(\chi^2_{|O|}\) log survival function, \(-\log(1 - F_{\chi^2_{|O|}})\), instead of the CDF
   itself. The CDF rounded to exactly 1 for distant rows in float32, so an over-confident
   head tied its calibration scores and its masked region was the whole space (harness
   image report, finding 8: the energy head on Galaxy Zoo, threshold exactly 1.0 with 11 to
   23% of calibration scores tied). The new scale orders rows the same way, is computed in
   double precision with an asymptotic tail (relative error below 4e-8 against 400-digit
-  arithmetic up to $q = 10^5$, $k \le 128$), and keeps distinct values far out. Thresholds of
-  regions calibrated with a mask change scale (no longer in $[0, 1]$); coverage and regions
+  arithmetic up to \(q = 10^5\), \(k \le 128\)), and keeps distinct values far out. Thresholds of
+  regions calibrated with a mask change scale (no longer in \([0, 1]\)); coverage and regions
   of rows that did not saturate do not change.
 - `JointRegressor(max_epochs=..., patience=...)` now also bounds the network dependence rungs
   of the Sklar route (conditional Gaussian copula, mixture and flow dependence), which kept
@@ -1631,7 +2225,9 @@ API cut. One public name per behavior.
 - Initial PyPI release candidate (unreleased). Pre-1.0 blockers TR-COR-01…09 (all fixed in `6ce4b9e`).
 - Features: 19 loss families, `PredictiveBatch`, `torchmetrics` metrics, conformal (split/CQR/CTI/weighted/Mondrian/CV+), `SemiConformalCalibrator`, ensembles (DeepEnsemble/BatchEnsemble/SWAG/Laplace/BNN/MC-Dropout), algorithms (IRLS/SIMEX/RC/LatentNN/TICTAC/VIDS), causal `dr_*`, PPI, test-time (BLR/OT/COSA/subspace/transport).
 
-[Unreleased]: https://github.com/astroai/torchregress/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/astroai/torchregress/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/astroai/torchregress/compare/v0.5.0...v0.7.0
+[0.5.0]: https://github.com/astroai/torchregress/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/astroai/torchregress/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/astroai/torchregress/compare/v0.3.0b1...v0.3.0
 [0.3.0b1]: https://github.com/astroai/torchregress/compare/v0.2.0...v0.3.0b1

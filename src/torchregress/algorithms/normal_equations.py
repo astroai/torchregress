@@ -6,7 +6,10 @@ import math
 from dataclasses import dataclass
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
+
+from ..utils.numerics import as_float, read
 
 #: Default KKT tolerance of the non-negative solve. A constrained variable at its
 #: bound is freed only while its multiplier ``μ_j`` on the Jacobi-scaled equations
@@ -38,6 +41,14 @@ class NormalEquationsSolution:
         singular: ``[...]`` rows singular even with the ridge, or with non-finite
             input (any ``NaN``/``±inf`` in their ``N`` or ``g``); not solved, and
             ``free`` is ``False`` on them.
+
+    Examples:
+        >>> import torch
+        >>> from torchregress.algorithms import solve_normal_equations
+        >>> N = torch.eye(2, dtype=torch.float64)[None]
+        >>> sol = solve_normal_equations(N, torch.ones(1, 2, dtype=torch.float64))
+        >>> type(sol).__name__, sol.standard_errors
+        ('NormalEquationsSolution', tensor([[1., 1.]], dtype=torch.float64))
     """
 
     solution: Tensor
@@ -49,12 +60,12 @@ class NormalEquationsSolution:
 
 
 def solve_normal_equations(
-    normal: Tensor,
-    rhs: Tensor,
+    normal: ArrayLike,
+    rhs: ArrayLike,
     *,
-    nonnegative: Tensor | None = None,
-    start: Tensor | None = None,
-    ridge: float = 1.0e-8,
+    nonnegative: ArrayLike | None = None,
+    start: ArrayLike | None = None,
+    ridge: float | None = None,
     kkt_tol: float = NNLS_KKT_TOL,
     rank_tol: float = 0.0,
 ) -> NormalEquationsSolution:
@@ -122,7 +133,9 @@ def solve_normal_equations(
             ``nonnegative``.
         ridge: positive relative ridge added to the scaled diagonal where the
             factorisation fails (or, with ``rank_tol > 0``, the final system
-            is numerically rank-deficient).
+            is numerically rank-deficient). By default the square root of the
+            rounding unit: 1.5e-8 in double precision, 3.5e-4 in single. A
+            smaller one amplifies rounding errors, a larger one biases more.
         rank_tol: smallest-to-largest eigenvalue ratio of the scaled final
             system at or below which a row counts as rank-deficient and takes
             the ridge. ``0`` (default) takes the ridge only where the
@@ -133,7 +146,20 @@ def solve_normal_equations(
 
     Returns:
         :class:`NormalEquationsSolution`.
+
+    Examples:
+        >>> import torch
+        >>> from torchregress.algorithms import solve_normal_equations
+        >>> N = torch.eye(2, dtype=torch.float64).expand(4, 2, 2)
+        >>> g = torch.tensor([1.0, -1.0], dtype=torch.float64).expand(4, 2)
+        >>> sol = solve_normal_equations(N, g, nonnegative=torch.tensor([False, True]))
+        >>> sol.solution[0]
+        tensor([1., 0.], dtype=torch.float64)
     """
+    normal, rhs = as_float(normal), as_float(rhs)
+    nonnegative, start = read(nonnegative), read(start)
+    if ridge is None:
+        ridge = torch.finfo(rhs.dtype).eps ** 0.5
     _validate(normal, rhs, ridge, kkt_tol)
     if not (math.isfinite(rank_tol) and rank_tol >= 0.0):
         raise ValueError("rank_tol must be finite and >= 0")
@@ -206,8 +232,6 @@ def _host_any(mask: Tensor) -> bool:
 
 
 def _validate(normal: Tensor, rhs: Tensor, ridge: float, kkt_tol: float) -> None:
-    if not (normal.is_floating_point() and rhs.is_floating_point()):
-        raise TypeError("normal and rhs must be floating point")
     if normal.dtype != rhs.dtype or normal.device != rhs.device:
         raise ValueError("normal and rhs must share dtype and device")
     if rhs.ndim < 1 or rhs.shape[-1] == 0:
@@ -235,9 +259,7 @@ def _jacobi_scale(normal: Tensor, rhs: Tensor) -> tuple[Tensor, Tensor, Tensor, 
     scale = torch.where(dead, 1.0, diag.sqrt())
     scaled = normal / (scale.unsqueeze(-1) * scale.unsqueeze(-2))
     pair = dead.unsqueeze(-1) | dead.unsqueeze(-2)
-    scaled = torch.where(pair, 0.0, scaled) + torch.diag_embed(dead.to(normal.dtype)).to(
-        device=normal.device, dtype=normal.dtype
-    )
+    scaled = torch.where(pair, 0.0, scaled) + torch.diag_embed(dead.to(normal.dtype))
     gs = torch.where(dead, 0.0, rhs / scale)
     return scaled, gs, scale, dead
 
@@ -281,9 +303,7 @@ def _ridge_failed_rows(
         term = ridge * eye
     else:
         mask = ridged_variables if rows is None else ridged_variables[rows]
-        term = ridge * torch.diag_embed(mask.to(system.dtype)).to(
-            device=system.device, dtype=system.dtype
-        )
+        term = ridge * torch.diag_embed(mask.to(system.dtype))
     chol_r, info_r = torch.linalg.cholesky_ex(sub + term)
     singular_r = info_r != 0
     if rows is None:
@@ -312,9 +332,7 @@ def _solve_unconstrained(
 def _free_block(scaled: Tensor, free: Tensor) -> Tensor:
     """``scaled`` on the free block, identity elsewhere."""
     pair = free.unsqueeze(-1) & free.unsqueeze(-2)
-    return torch.where(pair, scaled, 0.0) + torch.diag_embed((~free).to(scaled.dtype)).to(
-        device=scaled.device, dtype=scaled.dtype
-    )
+    return torch.where(pair, scaled, 0.0) + torch.diag_embed((~free).to(scaled.dtype))
 
 
 def _free_block_cholesky(
@@ -354,9 +372,7 @@ def _solve_nonnegative(
             # does not depend on the warm start (the unridged solution).
             live = (~dead[rows]).to(scaled.dtype)
             scaled = scaled.clone()
-            scaled[rows] = scaled[rows] + ridge * torch.diag_embed(live).to(
-                device=live.device, dtype=live.dtype
-            )
+            scaled[rows] = scaled[rows] + ridge * torch.diag_embed(live)
             x_r, free_r, _, singular_r, chol_r, fresh_r = _active_set(
                 scaled[rows], gs[rows], dead[rows], constrained[rows], x[rows], ridge, kkt_tol
             )

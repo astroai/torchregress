@@ -19,72 +19,91 @@ version before writing code.
 Split conformal (CQR-style), calibration on a held-out split ONLY:
 
 ```python
-from torchregress.losses.conformal import SplitConformal
+from torchregress.conformal import SplitConformal
+from torchregress.distributions import contains, interval
 
-cal = SplitConformal(alpha=0.1)                # 90% intervals
-cal.calibrate(y_pred_cal, y_cal)               # calibration split — never train
-lower, upper = cal.predict_interval(y_pred_test)   # (Tensor, Tensor)
+cp = SplitConformal(alpha=0.1).fit(y_pred_cal, y_cal)  # calibration split — never train
+pred = cp(y_pred_test)                 # a distribution carrying the calibrated level
+lower, upper = interval(pred)          # the 90% conformal interval (Tensor, Tensor)
+covered = contains(pred, y_test)       # bool per row
 ```
 
 Rules:
 
 - The calibration split is held out; tuning `alpha` on the test set is
   leakage and must never happen.
-- Use `normalize_fn` (per-sample difficulty) for adaptive intervals when
-  heteroscedasticity is real — and document why.
-- For multimodal predictive densities, `LevelSetConformalPredictor` beats
+- Predictions are `torch.distributions` objects. `CQR` takes any predictive
+  (its central interval) and adapts the width to it, which is what
+  heteroscedastic data need; `SplitConformal` on point predictions gives one
+  width for all rows.
+- For multimodal predictive densities, `CTI` (density level sets) beats
   interval CQR; read its docstring before defaulting to interval form.
+- Post-hoc steps chain as calls (`cp(vts(pred))`), and a conformal fit refuses
+  rows that a step upstream was fitted on. Fit each step on its own rows, or
+  pass `cv=K` to the conformal fit to cross-fit the steps upstream (CV+).
 
 ## 2. Coverage checks (non-negotiable)
 
 Verify on the TEST set, never the calibration set:
 
 ```python
-from torchregress.metrics.interval import (
+from torchregress.metrics import (
+    coverage,                                    # fraction of rows inside the interval
     interval_score,                              # Winkler score (sharpness + coverage penalty)
-    prediction_interval_coverage_probability,
-    interval_metrics_report,
+    interval_width,
+    pit,                                         # F(y) per row
+    pit_ks,                                      # distance of those levels from uniform
 )
-from torchregress.metrics.distribution import (
-    probability_integral_transform,
-    kolmogorov_smirnov_uniform_statistic,
-)
+
+coverage(pred, y_test)                           # a conformal output: its calibrated level
+coverage(dist, y_test, alpha=0.1)                # any distribution: its central 90% interval
 ```
 
 - Empirical coverage must match the stated alpha within sampling error.
 - Report `interval_score` AND mean width — coverage alone is meaningless (a
   trivially wide interval hits any coverage).
 - PIT check: for a calibrated predictive distribution, PIT values are
-  ~ Uniform(0,1); test with the KS statistic. U-shaped PIT = overconfidence,
+  ~ Uniform(0,1); test with `pit_ks`. U-shaped PIT = overconfidence,
   ∩-shaped = underconfidence.
 
 ## 3. Proper scoring rules
 
-- Full predictive distribution: CRPS (`ContinuousRankedProbabilityScore`
-  metric, or closed-form `crps_gaussian(mean, y_true, std)`) and NLL
-  (`gaussian_nll(mean, y_true, var)`).
-- Quantile heads: `MultiQuantileLoss` for training, paired with
-  `QuantileCrossoverLoss` to prevent quantile crossing.
+- Full predictive distribution: `crps(dist, y)` (closed form for Normal,
+  Gaussian mixtures, quantile and histogram predictives) and `nll(dist, y)`,
+  from `torchregress.metrics`. `report(dist, y)` runs every score that applies.
+- Quantile heads: `MultiQuantileLoss` for training; its `distribution(output)`
+  sorts the quantiles, so they never cross.
 - A point metric (MSE/MAE) is never the headline for a science claim.
 
 ## 4. Calibration diagnostics and plots
 
-- Metrics: `ExpectedCalibrationError(n_bins=10)` (update with
-  `y_pred_quantiles: Dict[float, Tensor]`, `y_true`) and
-  `MarginalCalibrationError(n_bins=20)` (update with samples).
-- Plots (`torchregress.viz.diagnostic`): `plot_reliability_diagram`,
-  `plot_qq_plot`, `plot_residuals`, `plot_prediction_intervals`,
-  `plot_residual_histogram` — check docstrings for expected argument shapes.
+- Metrics (`torchregress.metrics`): `calibration_error`,
+  `marginal_calibration_error`, `coverage_by_group` and
+  `conditional_coverage_gap` (is the coverage the same everywhere?).
+- Plots (`torchregress.viz`): see `docs/guide/plots.md`.
 - Post-hoc fixes (fit on the CALIBRATION split, apply to test — never refit
   on test): `VarianceTemperatureScaler`, `IsotonicMeanCalibrator`,
-  `PITCalibrator`.
+  `PITCalibrator`. Each is `fit(pred_cal, y_cal)`, then called on test
+  predictions, and returns a distribution.
 
-## 5. Semi-supervised and shift-aware calibration
+## 5. Measurement errors, upper limits and storage
 
-- `SemiConformalCalibrator` (calibration/semicp.py) uses unlabeled data to
-  tighten intervals — use when unlabeled data is plentiful and cheap.
-- `RepresentationShiftInflator` / `BinnedLabelShiftEstimator`
-  (calibration/shift.py) handle distribution shift at test time — report both
+- Known label errors: train on `nll(convolve(pred, Normal(0, err)), y)`, so
+  the model fits the noise-free target (`torchregress.distributions`).
+- Upper limits: `censor(pred, low=limits)` scores a row with `y = limit` by
+  `F(limit)`; combine with `convolve` for limits on noisy measurements.
+- Ensembles: `mixture(member_predictives, dim=0)`.
+- Store predictions with `to_table(dist, kind)` and read them back with
+  `from_table`; torchfits writes the columns and metadata to FITS as they are.
+- Worked example: `docs/guide/compose.md`.
+
+## 6. Semi-supervised and shift-aware calibration
+
+- Covariate shift with unlabelled target inputs: estimate density ratios
+  (`DensityRatio`, test_time/) and pass them to the conformal
+  fit and call: `SplitConformal(alpha).fit(pred_cal, y_cal, weights=w_cal)`,
+  then `cp(pred_test, test_weights=w_test)`.
+- Label shift: `LabelShift` corrects the predictions. Report both
   in-distribution and shifted coverage.
 
 ## Application per repo

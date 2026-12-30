@@ -1,6 +1,5 @@
 [workspace]
 name = "torchregress"
-version = "0.4.0"
 description = "Probabilistic and robust regression for PyTorch: losses, metrics, conformal prediction and calibration."
 authors = ["Sébastien Fabbro <sebfabbro@gmail.com>"]
 channels = ["conda-forge"]
@@ -16,54 +15,54 @@ python = ">=3.13.18,<3.14"
 pytorch = ">=2.13,<3"
 numpy = ">=2.5,<3"
 scipy = ">=1.18.1,<2"
-torchmetrics = ">=1.9.0,<2"
 matplotlib = ">=3.11.2,<4"
 zuko = ">=1.6.0,<2"
 
 [feature.dev.dependencies]
-ruff = ">=0.17.2,<0.18"
-ty = ">=0.0.92,<0.0.93"
+ruff = ">=0.17.8,<0.18"
+ty = ">=1.5,<2"
+python-build = ">=1.6.1,<2"
 
 [feature.test.dependencies]
 pytest = ">=9.1.1,<10"
-pytest-cov = ">=7.1.0,<8"
+pytest-xdist = ">=3.8,<4"
 polars = ">=2.1.0,<3"
 pyarrow = ">=25.0.0,<26"
-pyyaml = ">=6.0.3,<7"
 scikit-learn = ">=1.9.1,<2"
 pandas = ">=3.1.0,<4"
 scoringrules = ">=0.11.0"
-properscoring = ">=0.1"
 statsmodels = ">=0.15.0,<0.16"
 hypothesis = ">=6.170.11"
+torchmetrics = ">=1.9.0,<2"
 
 [feature.cuda]
 platforms = ["linux-64-cuda"]
 
 [feature.cuda.dependencies]
 pytorch-gpu = ">=2.13,<3"
+cuda-cudart-dev = "*" # cuda.h, with which Triton builds its driver for torch.compile
 
 [feature.docs.pypi-dependencies]
-zensical = ">=0.0.73, <0.0.74"
-
-[feature.release.pypi-dependencies]
-build = ">=1.6.1, <2"
+zensical = ">=0.1.7,<0.2"
+mkdocstrings-python = ">=1.18"
 
 [pypi-dependencies]
 torchregress = { path = ".", editable = true }
 
+[target.osx-arm64.activation.env]
+OMP_PREFIX = "$CONDA_PREFIX" # Apple's compiler has no OpenMP: torch.compile finds it here
+
 [environments]
 default = { features = ["dev", "test", "docs"], solve-group = "default" }
-release = { features = ["dev", "test", "docs", "release"], solve-group = "default" }
-# GPU test gate: pixi run -e cuda test-cuda (scripts/ci_cuda.sh)
 cuda = { features = ["cuda", "dev", "test"], solve-group = "cuda" }
 
 [tasks]
-lint = { cmd = "ruff check src/torchregress tests tools && ruff format --check src/torchregress tests tools" }
-format = "ruff format src/torchregress tests tools"
-typecheck = "ty check --python .pixi/envs/default src/torchregress"
-test = "pytest --cov=torchregress --cov-report=term --cov-report=xml"
-test-cuda = "bash scripts/ci_cuda.sh"
+lint = "ruff check && ruff format --check"
+format = "ruff format"
+typecheck = "ty check src"
+test = { cmd = "pytest -n 4", env = { OMP_NUM_THREADS = "1", MKL_NUM_THREADS = "1" } }
 docs = "zensical build --strict"
-build = "python -m build"
-ci = { depends-on = ["lint", "typecheck", "test", "docs"] }
+timings = { cmd = "python -m tools.benchmark_smoke", env = { OMP_NUM_THREADS = "1", MKL_NUM_THREADS = "1" } }
+ci = { depends-on = ["lint", "typecheck", "test", "docs", "timings"] }
+build = "rm -rf dist && python -m build && python scripts/release/check_dist.py"
+test-cuda = "bash scripts/ci_cuda.sh" # pixi run -e cuda test-cuda

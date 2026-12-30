@@ -11,23 +11,24 @@ scores :math:`z_j = \Phi^{-1}(F_j(y_j \mid x))` and any density
         - \sum_{j=1}^d \log \varphi(z_j),
 
 which is a valid density for every :math:`q` (:class:`SklarJoint`).  The
-marginals come from any per-target engine (:mod:`torchregress.joint.marginals`);
-the dependence comes from the lowest rung of a ladder that held-out scores
-support (:func:`select_dependence`):
+marginals are any univariate distributions.  The models of the dependence, from the
+simplest to the most flexible:
 
-=====  ===============================  ===============================  =======
-Rung   Model of :math:`q(z \mid x)`     Fit                              Density
-=====  ===============================  ===============================  =======
-0      :class:`IndependenceDependence`  none                             yes
-1      :class:`SchaakeShuffle`          template of training scores      no
-2      :class:`GaussianCopula`          shrunk correlation, closed form  yes
-3      :class:`ConditionalGaussianCopula` NLL, modified Cholesky in x    yes
-4      :class:`MixtureDependence`       NLL, Gaussian mixture in x       yes
-5      :class:`FlowDependence`          NLL, conditional spline flow     yes
-=====  ===============================  ===============================  =======
+==================================  ===============================  =======
+Model of :math:`q(z \mid x)`        Fit                              Density
+==================================  ===============================  =======
+:class:`IndependenceDependence`     none                             yes
+:class:`SchaakeShuffle`             template of training scores      no
+:class:`GaussianCopula`             shrunk correlation, closed form  yes
+:class:`ConditionalGaussianCopula`  NLL, regressions in x            yes
+:class:`MixtureDependence`          NLL, Gaussian mixture in x       yes
+:class:`FlowDependence`             NLL, conditional spline flow     yes
+==================================  ===============================  =======
 
-Rungs 0 and 2 have an ``affine=True`` form that also fits a location and scale
-of each score.  Vine copulas are not implemented.
+:class:`~torchregress.joint.JointRegressor` takes the simplest one that held-out scores
+support.  :class:`IndependenceDependence` and :class:`GaussianCopula` have an
+``affine=True`` form that also fits a location and scale of each score.  Vine copulas are
+not implemented.
 
 :math:`q` is a *copula* density only if its marginals are standard normal.  A
 fitted :math:`q` whose marginals drift also reshapes the per-target
@@ -45,6 +46,9 @@ References:
 
     Ledoit, O., Wolf, M. (2004). A well-conditioned estimator for
     large-dimensional covariance matrices. J. Multivariate Anal. 88.
+
+    Pourahmadi, M. (1999). Joint mean-covariance models with applications to
+    longitudinal data: unconstrained parameterisation. Biometrika 86.
 
     Klein, N., Hothorn, T., Barbanti, L., Kneib, T. (2022). Multivariate
     conditional transformation models. Scand. J. Statist. 49.
@@ -65,18 +69,42 @@ from __future__ import annotations
 import math
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Sequence
-from typing import Any, Optional, Union
+from collections.abc import Sequence
+from typing import Any, cast
 
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor, nn
+from torch.distributions import Distribution, Independent, MultivariateNormal, Normal
+from torch.types import _size
 
+from .._parameters import Shown
+from .._rows import not_fitted
+from ..distributions._affine import _apply, _Map
+from ..distributions._recalibrated import Rescored
+from ..distributions._support import atoms, is_a
+from ..distributions._univariate import _from_normal_scores, _normal_scores
+from ..distributions.empirical import Empirical
+from ..distributions.flow import FlowDistribution
+from ..distributions.operators import _has_density
+from ..distributions.pytree import _map_params, _register
+from ..losses.gaussian import regression_factor
 from ..losses.mdn import MixtureDensityLoss
-from ..losses.nflows import NormalizingFlowLoss, create_flow_model
-from ..utils.distributions import normal_icdf
-from ._common import mlp, safe_cholesky, target_index, train
-from .marginals import Marginals
-from .predictive import DistributionJoint, FlowJoint, GaussianJoint, JointPredictive
+from ..models._residual import ResidualNetwork
+from ..models.flows import create_flow_model
+from ..utils.numerics import (
+    as_float,
+    full_precision,
+    learns,
+    nearest_rows,
+    normal_icdf,
+    safe_cholesky,
+    seeded,
+    units_of,
+)
+from ..utils.validation import refuse_missing
+from ._common import target_index, train
+from .predictive import GaussianJoint, JointPredictive, as_joint
 
 __all__ = [
     "ConditionalGaussianCopula",
@@ -87,8 +115,6 @@ __all__ = [
     "MixtureDependence",
     "SchaakeShuffle",
     "SklarJoint",
-    "TemplateJoint",
-    "select_dependence",
 ]
 
 _HALF_LOG_2PI = 0.5 * math.log(2.0 * math.pi)
@@ -99,8 +125,15 @@ _HALF_LOG_2PI = 0.5 * math.log(2.0 * math.pi)
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
+def _univariate(marginals: Distribution) -> Distribution:
+    """The univariate distributions behind ``Independent(marginals, 1)``."""
+    while is_a(marginals, Independent):
+        marginals = marginals.base_dist
+    return marginals
+
+
 class SklarJoint(JointPredictive):
-    r"""Joint predictive from per-target marginals and a predictive of their normal scores.
+    r"""Joint predictive from per-target marginals and a distribution of their normal scores.
 
     With :math:`z_j = \Phi^{-1}(\mathrm{clip}(F_j(y_j \mid x), \varepsilon, 1 - \varepsilon))`,
 
@@ -108,113 +141,127 @@ class SklarJoint(JointPredictive):
         \log p(y \mid x) = \sum_j \log f_j(y_j \mid x) + \log q(z \mid x)
             - \sum_j \log \varphi(z_j).
 
-    * ``sample``: :math:`z \sim q`, :math:`u = \Phi(z)`, :math:`y = F^{-1}(u)`.
-    * ``log_prob(y, mask)``: when ``scores.exact_marginals``, missing targets
-      are integrated out exactly (the score marginal of the observed
-      coordinates replaces :math:`q`, and only observed targets contribute
-      :math:`\log f_j - \log\varphi`).
-    * ``to_latent`` / ``from_latent``: through the scores' latent map.
-    * ``marginal(dims)``: the selected marginals with ``scores.marginal(dims)``.
-    * ``has_density``, ``has_latent``, ``exact_marginals``: those of ``scores``.
+    A draw is :math:`y_j = F_j^{-1}(\Phi(z_j))` for :math:`z \sim q`. Missing targets, marginals
+    and the latent map are those of ``scores``: exact for a Gaussian :math:`q` and for mixtures.
+    Marginals without a density (draws) or with point masses (counts) give a joint that only draws.
 
-    Exactness: the density integrates to one when the clipping is inactive
-    (``eps`` only alters it where some :math:`F_j` lies within ``eps`` of 0
-    or 1).  When :math:`q` has standard-normal marginals the per-target
-    marginals of the joint are exactly :math:`F_j`.  When it does not (a
-    fitted :math:`q` can drift, see :meth:`Dependence.marginal_drift`), the
-    joint is still a valid density but its marginals are :math:`F_j`
-    recalibrated by :math:`q`'s marginals, not :math:`F_j`.
+    The density integrates to one when the clipping is inactive (``eps`` only alters it where
+    some :math:`F_j` lies within ``eps`` of 0 or 1). When :math:`q` has standard-normal marginals
+    those of the joint are exactly :math:`F_j`. When it does not (a fitted :math:`q` can drift,
+    see :meth:`Dependence.marginal_drift`), the joint is still a valid density, with the
+    :math:`F_j` recalibrated by the marginals of :math:`q`.
 
     Args:
-        marginals: ``n`` rows times ``d`` targets of univariate predictives.
-        scores: Joint predictive of the normal scores (``n`` rows, ``d`` dims).
-        eps: Clipping of the PIT values before :math:`\Phi^{-1}`.
+        marginals: Univariate distributions with batch shape ``[n, d]``, such as
+            ``Normal(mean, std)`` or a
+            :class:`~torchregress.distributions.QuantileDistribution`.
+        scores: Distribution of the normal scores with batch shape ``[n]`` and event shape
+            ``[d]``, such as :meth:`Dependence.predictive` returns.
+        eps: Clipping of the PIT values before :math:`\Phi^{-1}` (normal marginals need none).
 
     Example:
         >>> import torch
-        >>> from torchregress.joint import GaussianCopula, GaussianMarginals, SklarJoint
+        >>> from torch.distributions import MultivariateNormal, Normal
+        >>> from torchregress.joint import GaussianCopula, SklarJoint
         >>> _ = torch.manual_seed(0)
-        >>> std = torch.tensor([1.0, 5.0]).expand(3, 2)
-        >>> marginals = GaussianMarginals(mean=torch.zeros(3, 2), std=std)
+        >>> marginals = Normal(torch.zeros(3, 2), torch.tensor([1.0, 5.0]))
         >>> corr = torch.tensor([[1.0, 0.8], [0.8, 1.0]])
-        >>> z = torch.distributions.MultivariateNormal(torch.zeros(2), corr).sample((2000,))
+        >>> z = MultivariateNormal(torch.zeros(2), corr).sample((2000,))
         >>> dist = SklarJoint(marginals, GaussianCopula().fit(z).predictive(3))
-        >>> draws = dist.sample(4000)
-        >>> draws[0].std(dim=0).round(decimals=0)  # the marginals' scales
+        >>> draws = dist.sample((4000,))  # [S, n, d]
+        >>> draws[:, 0].std(dim=0).round(decimals=0)  # the marginals' scales
         tensor([1., 5.])
-        >>> round(torch.corrcoef(draws[0].T)[0, 1].item(), 1)  # the copula's dependence
+        >>> round(torch.corrcoef(draws[:, 0].T)[0, 1].item(), 1)  # the copula's dependence
         0.8
     """
 
-    def __init__(self, marginals: Marginals, scores: JointPredictive, eps: float = 1e-6) -> None:
-        if marginals.batch_size != scores.batch_size or marginals.event_dim != scores.event_dim:
+    def __init__(self, marginals: Distribution, scores: Distribution, eps: float = 1e-6) -> None:
+        marginals, scores = _univariate(marginals), as_joint(scores)
+        shape = scores.batch_shape + scores.event_shape
+        if marginals.event_shape or marginals.batch_shape != shape:
             raise ValueError(
-                f"marginals are n={marginals.batch_size}, d={marginals.event_dim} but scores are "
-                f"n={scores.batch_size}, d={scores.event_dim}"
+                f"marginals must be univariate with the batch shape [n, d] = {list(shape)} of the "
+                f"scores, got {list(marginals.batch_shape)} and event {list(marginals.event_shape)}"
             )
         if not 0.0 < eps < 0.5:
             raise ValueError("eps must lie in (0, 0.5)")
-        self.marginals = marginals
-        self.scores = scores
-        self.eps = float(eps)
-        self.has_density = scores.has_density
-        self.has_latent = scores.has_latent
-        self.exact_marginals = scores.exact_marginals
+        self.marginals, self.scores, self.eps = marginals, scores, float(eps)
+        super().__init__(scores.batch_shape, scores.event_shape)
+        # A point mass has a range of normal scores, not one.
+        smooth = _has_density(marginals) and not atoms(marginals)
+        self.has_density = smooth and scores.has_density
+        self.has_latent = smooth and scores.has_latent
+        self.has_rsample = smooth and scores.has_rsample
+        self.exact_marginals = smooth and scores.exact_marginals
 
-    @property
-    def batch_size(self) -> int:
-        return self.scores.batch_size
+    def _targets(self, z: Tensor) -> Tensor:
+        return _from_normal_scores(self.marginals, z.to(self.device, self.dtype), self.eps)
 
-    @property
-    def event_dim(self) -> int:
-        return self.scores.event_dim
+    def sample(self, sample_shape: _size = torch.Size()) -> Tensor:
+        with torch.no_grad():
+            return self._targets(self.scores.sample(sample_shape))
 
-    @property
-    def dtype(self) -> torch.dtype:
-        return self.marginals._dtype()
-
-    @property
-    def device(self) -> torch.device:
-        return self.marginals._device()
-
-    def sample(self, n_samples: int) -> Tensor:
-        return self.marginals.from_normal_scores(self.scores.sample(n_samples), self.eps)
+    def rsample(self, sample_shape: _size = torch.Size()) -> Tensor:
+        if not self.has_rsample:
+            return super().rsample(sample_shape)
+        return self._targets(self.scores.rsample(sample_shape))
 
     def normal_scores(self, y: Tensor) -> Tensor:
         """Normal scores of ``y`` under the marginals (same shape)."""
-        return self.marginals.normal_scores(self._check(y), self.eps)
+        return _normal_scores(self.marginals, self._check(y), self.eps)
 
-    def log_prob(self, y: Tensor, mask: Optional[Tensor] = None) -> Tensor:
+    def log_prob(self, value: Tensor, mask: Tensor | None = None) -> Tensor:
         if not self.has_density:
-            raise NotImplementedError(f"{type(self.scores).__name__} has no density")
-        y = self._check(y)
-        observed: Optional[Tensor] = None
+            return super().log_prob(value)
+        y = self._check(value)
         if mask is not None:
-            if not self.exact_marginals:
-                raise NotImplementedError(
-                    f"{type(self.scores).__name__} cannot integrate out missing targets"
-                )
             mask = self._check_mask(y, mask)
-            observed = mask if y.dim() == 2 else mask.unsqueeze(1)
-            fill = self.marginals.median().to(y)
-            fill = fill if y.dim() == 2 else fill.unsqueeze(1)
-            y = torch.where(observed, y, fill)
-        z = self.marginals.normal_scores(y, self.eps)
-        log_phi = -0.5 * z.square() - _HALF_LOG_2PI
-        jac = self.marginals.log_prob(y) - log_phi
-        if observed is not None:
-            jac = torch.where(observed, jac, torch.zeros_like(jac))
+            with torch.no_grad():
+                medians = self._targets(torch.zeros_like(mask, dtype=y.dtype))
+            y = torch.where(mask, y, medians)
+        z = _normal_scores(self.marginals, y, self.eps)
+        jac = self.marginals.log_prob(y) + 0.5 * z.square() + _HALF_LOG_2PI
+        if mask is not None:
+            jac = torch.where(mask, jac, 0.0)
         return jac.sum(-1) + self.scores.log_prob(z, mask)
 
     def to_latent(self, y: Tensor) -> Tensor:
         return self.scores.to_latent(self.normal_scores(y))
 
     def from_latent(self, z: Tensor) -> Tensor:
-        return self.marginals.from_normal_scores(self.scores.from_latent(self._check(z)), self.eps)
+        return self._targets(self.scores.from_latent(self._check(z)))
 
-    def marginal(self, dims: Union[int, Sequence[int]]) -> "SklarJoint":
+    def marginal(self, dims: int | Sequence[int]) -> SklarJoint:
         idx = target_index(dims, self.event_dim)
-        return SklarJoint(self.marginals.select_targets(idx), self.scores.marginal(idx), self.eps)
+        kept = _map_params(lambda t: t[:, idx], self.marginals)
+        return SklarJoint(kept, self.scores.marginal(idx), self.eps)
+
+    def _condition(self, known: list[int], rest: list[int], y: Tensor) -> Distribution | None:
+        if not (_has_density(self.marginals) and not atoms(self.marginals)):
+            return None  # a draw or a count has a range of normal scores, not one
+        seen, left = (_map_params(lambda t: t[:, idx], self.marginals) for idx in (known, rest))
+        given = self.scores._condition(known, rest, _normal_scores(seen, y, self.eps))
+        return None if given is None else SklarJoint(left, given, self.eps)
+
+    def _closed_marginals(self) -> Distribution | None:
+        q = self.scores
+        if isinstance(q, GaussianJoint):
+            drift = torch.maximum(q.loc.abs(), (q.variance - 1.0).abs())
+            if bool((drift <= 1e-5).all()):
+                return self.marginals
+        z = q._per_target() if q.exact_marginals else None
+        if z is None or isinstance(z, Empirical):
+            return None
+        if type(self.marginals) is Normal:
+            return _apply(z, _Map(0.0, self.marginals.scale, self.marginals.loc))
+        return Rescored(self.marginals, z)
+
+
+_register(
+    SklarJoint,
+    lambda d: (("marginals", "scores"), [d.marginals, d.scores], d.eps),
+    lambda c, eps: SklarJoint(c[0], c[1], eps),
+)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -222,12 +269,24 @@ class SklarJoint(JointPredictive):
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
-class Dependence(ABC):
-    r"""A model of the score density :math:`q(z \mid x)`, fitted on training normal scores.
+class Dependence(Shown, ABC):
+    r"""Interface for a model of how the targets move together.
 
+    It is a density :math:`q(z \mid x)` of the normal scores
+    :math:`z_j = \Phi^{-1}(F_j(y_j \mid x))`, one per target, fitted on training rows.
     ``fit(z, x)`` learns from scores ``z [N, d]`` (and optionally covariates
-    ``x [N, p]``); ``predictive(n, x)`` returns a :class:`JointPredictive`
-    over the scores of ``n`` new rows, to be passed to :class:`SklarJoint`.
+    ``x [N, p]``); ``predictive(n, x)`` returns the distribution of the scores of ``n`` new
+    rows (batch shape ``[n]``, event shape ``[d]``), to be passed to :class:`SklarJoint`.
+    The models that use the covariates take them in any units, and clamp those of a new row to
+    the range of the fitted ones.
+
+    Examples:
+        >>> import torch
+        >>> from torchregress.joint import Dependence, GaussianCopula
+        >>> _ = torch.manual_seed(0)
+        >>> copula = GaussianCopula().fit(torch.randn(500, 2))  # a Dependence subclass
+        >>> isinstance(copula, Dependence), copula.predictive(4).sample((10,)).shape
+        (True, torch.Size([10, 4, 2]))
     """
 
     #: Short name used in the selection table.
@@ -236,16 +295,17 @@ class Dependence(ABC):
     has_density: bool = True
 
     def __init__(self) -> None:
-        self._event_dim: Optional[int] = None
-        self._dtype: torch.dtype = torch.get_default_dtype()
-        self._device: torch.device = torch.device("cpu")
+        self._event_dim: int | None = None
+        self._like = torch.empty(0)  # of the dtype and on the device of the scores
+        # Location, scale, minimum and maximum of each covariate
+        self._units: tuple[Tensor, Tensor, Tensor, Tensor] | None = None
         #: Whether the model was fitted with covariates (and needs them to predict).
         self.conditional: bool = False
         #: Wall-clock seconds of the last :meth:`fit`.
         self.fit_time_: float = 0.0
 
     @abstractmethod
-    def fit(self, z: Tensor, x: Optional[Tensor] = None) -> "Dependence":
+    def fit(self, z: ArrayLike, x: ArrayLike | None = None) -> Dependence:
         """Fit on training normal scores ``z [N, d]`` (and covariates ``x [N, p]``).
 
         The scores must be **out of fold**: computed from marginals that were
@@ -256,27 +316,26 @@ class Dependence(ABC):
         """
 
     @abstractmethod
-    def predictive(self, n: int, x: Optional[Tensor] = None) -> JointPredictive:
-        """Predictive over the scores of ``n`` rows (covariates ``x [n, p]`` when conditional)."""
+    def predictive(self, n: int, x: ArrayLike | None = None) -> Distribution:
+        """Distribution of the scores of ``n`` rows (covariates ``x [n, p]`` when conditional)."""
 
     # -------------------------------------------------------------- derived
     @property
     def event_dim(self) -> int:
         """Number of targets ``d`` seen by :meth:`fit`."""
         if self._event_dim is None:
-            raise RuntimeError(f"{type(self).__name__} is not fitted")
+            raise not_fitted(self, "fit(z)")
         return self._event_dim
 
-    def log_prob(self, z: Tensor, x: Optional[Tensor] = None) -> Tensor:
+    def log_prob(self, z: ArrayLike, x: ArrayLike | None = None) -> Tensor:
         """Log score density ``[N]`` of ``z [N, d]`` (no gradient)."""
         if not self.has_density:
             raise NotImplementedError(f"{type(self).__name__} has no density")
+        z = as_float(z)
         with torch.no_grad():
-            return self.predictive(int(z.shape[0]), x).log_prob(z)
+            return self.predictive(len(z), x).log_prob(z)
 
-    def marginal_drift(
-        self, z: Tensor, x: Optional[Tensor] = None, n_samples: int = 256
-    ) -> dict[str, Tensor]:
+    def marginal_drift(self, z: ArrayLike, x: ArrayLike | None = None) -> dict[str, Tensor]:
         r"""How far the fitted :math:`q` is from having standard-normal marginals.
 
         For the rows of ``z`` (and ``x``), the implied marginal of each score
@@ -288,18 +347,12 @@ class Dependence(ABC):
         * ``"score_mean"``, ``"score_std"``: the same moments of the held-out
           scores ``z`` themselves (0 and 1 when the marginals are calibrated).
 
-        Exact for Gaussian rungs, Monte Carlo with ``n_samples`` draws
-        otherwise.  Large drift means :math:`q` is recalibrating the
-        marginals, see :class:`SklarJoint`.
+        Large drift means :math:`q` is recalibrating the marginals, see :class:`SklarJoint`.
         """
+        z = as_float(z)
         with torch.no_grad():
-            pred = self.predictive(int(z.shape[0]), x)
-            if isinstance(pred, (GaussianJoint, TemplateJoint)):
-                mean = pred.mean()
-                var = pred.covariance().diagonal(dim1=-2, dim2=-1)
-            else:
-                draws = pred.sample(n_samples)
-                mean, var = draws.mean(1), draws.var(1)
+            pred = as_joint(self.predictive(len(z), x))
+            mean, var = pred.mean, pred.variance
         return {
             "mean": mean.mean(0),
             "std": var.mean(0).sqrt(),
@@ -308,20 +361,33 @@ class Dependence(ABC):
         }
 
     # -------------------------------------------------------------- helpers
-    def _remember(self, z: Tensor, x: Optional[Tensor]) -> None:
+    def _remember(self, z: ArrayLike, x: ArrayLike | None) -> tuple[Tensor, Tensor | None]:
+        """The rows of a fit as tensors, checked; keeps the units of the covariates."""
+        z, x = as_float(z), None if x is None else as_float(x)
         if z.dim() != 2 or z.shape[0] < 2:
             raise ValueError(f"z must be [N, d] with N >= 2, got {tuple(z.shape)}")
         if x is not None and (x.dim() != 2 or x.shape[0] != z.shape[0]):
             raise ValueError(f"x must be [N, p] with N = {z.shape[0]}, got {tuple(x.shape)}")
+        who = f"{type(self).__name__}.fit"
+        refuse_missing(who, "z", z)
+        if x is not None:
+            refuse_missing(who, "x", x)
         self._event_dim = int(z.shape[1])
-        self._dtype = z.dtype
-        self._device = z.device
+        self._like, self._units = z.new_empty(0), None
+        if x is not None:
+            x = x.to(z.device, torch.promote_types(x.dtype, z.dtype))
+            self._units = (*units_of(x), x.amin(0), x.amax(0))
+        return z, x
 
-    def _zeros(self, n: int) -> Tensor:
-        return torch.zeros(n, self.event_dim, dtype=self._dtype, device=self._device)
-
-    def __repr__(self) -> str:
-        return f"{type(self).__name__}()"
+    def _covariates(self, n: int, x: ArrayLike | None) -> Tensor:
+        """The covariates of ``n`` rows, standardised, within the range of the fitted rows: beyond
+        it a network extrapolates arbitrarily."""
+        assert self._units is not None
+        x = None if x is None else as_float(x)
+        if x is None or len(x) != n:
+            raise ValueError(f"x must be [n, p] with n = {n}")
+        loc, scale, low, high = self._units
+        return ((x.to(loc).clamp(low, high) - loc) / scale).to(self._like)
 
 
 def _score_moments(z: Tensor) -> tuple[Tensor, Tensor]:
@@ -332,19 +398,17 @@ def _score_moments(z: Tensor) -> tuple[Tensor, Tensor]:
 
 
 class IndependenceDependence(Dependence):
-    r"""Rung 0: :math:`q(z \mid x) = \mathcal N(0, I)`.
+    r"""Independent targets: :math:`q(z \mid x) = \mathcal N(0, I)`.
 
     The joint is the product of the marginals,
     :math:`p(y \mid x) = \prod_j f_j(y_j \mid x)`.
 
     With ``affine=True`` the location and scale of each score are fitted,
     :math:`q(z) = \mathcal N(m, \mathrm{diag}(s^2))` with :math:`m_j, s_j` the
-    mean and standard deviation of the training scores of target ``j``
-    (``2d`` parameters).  The targets stay independent, but a global bias or
-    over- or under-dispersion of the marginals is corrected: this is the
-    cheapest rung that can absorb marginal miscalibration, so the richer
-    rungs are not selected for that reason alone (see
-    :func:`select_dependence`).
+    mean and standard deviation of the training scores of target ``j``.  The
+    targets stay independent, but marginals that are biased, too wide or too
+    narrow are corrected.  :class:`~torchregress.joint.JointRegressor` tries both
+    forms, so that it does not take a richer model for that reason alone.
 
     Args:
         affine: Fit a per-target location and scale of the scores.
@@ -356,7 +420,7 @@ class IndependenceDependence(Dependence):
         >>> import torch
         >>> from torchregress.joint import IndependenceDependence
         >>> dep = IndependenceDependence().fit(torch.randn(100, 3))
-        >>> dep.predictive(4).covariance(n_samples=100)[0].shape
+        >>> dep.predictive(4).covariance_matrix[0].shape
         torch.Size([3, 3])
     """
 
@@ -367,12 +431,13 @@ class IndependenceDependence(Dependence):
         self.affine = bool(affine)
         if self.affine:
             self.name = f"affine_{type(self).name}"
-        self.loc_: Optional[Tensor] = None
-        self.scale_: Optional[Tensor] = None
+        self.loc_: Tensor | None = None
+        self.scale_: Tensor | None = None
 
-    def fit(self, z: Tensor, x: Optional[Tensor] = None) -> "IndependenceDependence":
+    @learns
+    def fit(self, z: ArrayLike, x: ArrayLike | None = None) -> IndependenceDependence:
         start = time.perf_counter()
-        self._remember(z, None)
+        z, _ = self._remember(z, None)
         if self.affine:
             self.loc_, self.scale_ = _score_moments(z)
         else:
@@ -380,12 +445,12 @@ class IndependenceDependence(Dependence):
         self.fit_time_ = time.perf_counter() - start
         return self
 
-    def predictive(self, n: int, x: Optional[Tensor] = None) -> GaussianJoint:
+    def predictive(self, n: int, x: ArrayLike | None = None) -> MultivariateNormal:
         if self.loc_ is None or self.scale_ is None:
-            raise RuntimeError("IndependenceDependence is not fitted")
-        d = self.event_dim
-        eye = torch.eye(d).to(device=self._device, dtype=self._dtype)
-        return GaussianJoint(self.loc_.expand(n, d), self.scale_.unsqueeze(-1) * eye)
+            raise not_fitted(self, "fit(z)")
+        return MultivariateNormal(
+            self.loc_.expand(n, -1), scale_tril=torch.diag(self.scale_), validate_args=False
+        )
 
 
 def _low_rank_correlation(corr: Tensor, rank: int, n_iter: int = 50) -> Tensor:
@@ -394,18 +459,18 @@ def _low_rank_correlation(corr: Tensor, rank: int, n_iter: int = 50) -> Tensor:
     psi = torch.zeros(d, dtype=corr.dtype, device=corr.device)
     factor = corr.new_zeros(d, rank)
     for _ in range(n_iter):
-        reduced = corr - torch.diag(psi).to(device=corr.device, dtype=corr.dtype)
+        reduced = corr - torch.diag(psi)
         vals, vecs = torch.linalg.eigh(reduced)
         top_vals = vals[-rank:].clamp(min=0.0)
         factor = vecs[:, -rank:] * top_vals.sqrt()
         psi = (1.0 - factor.square().sum(-1)).clamp(min=1e-3)
-    approx = factor @ factor.mT + torch.diag(psi).to(device=corr.device, dtype=corr.dtype)
+    approx = factor @ factor.mT + torch.diag(psi)
     inv_sd = approx.diagonal().rsqrt()
     return approx * inv_sd.unsqueeze(0) * inv_sd.unsqueeze(1)
 
 
 class GaussianCopula(Dependence):
-    r"""Rung 2: constant Gaussian copula, :math:`q(z \mid x) = \mathcal N(0, R)`.
+    r"""One correlation matrix for every row: :math:`q(z \mid x) = \mathcal N(0, R)`.
 
     :math:`R` is the sample correlation :math:`S` of the training scores,
     shrunk towards the identity, :math:`R = (1 - \lambda) S + \lambda I`.
@@ -444,7 +509,7 @@ class GaussianCopula(Dependence):
         >>> corr = torch.tensor([[1.0, 0.8], [0.8, 1.0]])
         >>> z = torch.distributions.MultivariateNormal(torch.zeros(2), corr).sample((2000,))
         >>> copula = GaussianCopula().fit(z)  # z: normal scores of the training targets
-        >>> copula.predictive(3).covariance(n_samples=20000)[0].round(decimals=1)
+        >>> copula.predictive(3).covariance_matrix[0].round(decimals=1)
         tensor([[1.0000, 0.8000],
                 [0.8000, 1.0000]])
     """
@@ -453,16 +518,16 @@ class GaussianCopula(Dependence):
 
     def __init__(
         self,
-        shrinkage: Union[str, float] = "auto",
-        rank: Optional[int] = None,
+        shrinkage: str | float = "auto",
+        rank: int | None = None,
         affine: bool = False,
     ) -> None:
         super().__init__()
         self.affine = bool(affine)
         if self.affine:
             self.name = f"affine_{type(self).name}"
-        self.loc_: Optional[Tensor] = None
-        self.scale_: Optional[Tensor] = None
+        self.loc_: Tensor | None = None
+        self.scale_: Tensor | None = None
         if isinstance(shrinkage, str):
             if shrinkage != "auto":
                 raise ValueError(f"shrinkage must be 'auto' or a float, got {shrinkage!r}")
@@ -472,13 +537,14 @@ class GaussianCopula(Dependence):
             raise ValueError("rank must be at least 1")
         self.shrinkage = shrinkage
         self.rank = rank
-        self.correlation_: Optional[Tensor] = None
+        self.correlation_: Tensor | None = None
         self.shrinkage_: float = 0.0
-        self._chol: Optional[Tensor] = None
+        self._chol: Tensor | None = None
 
-    def fit(self, z: Tensor, x: Optional[Tensor] = None) -> "GaussianCopula":
+    @learns
+    def fit(self, z: ArrayLike, x: ArrayLike | None = None) -> GaussianCopula:
         start = time.perf_counter()
-        self._remember(z, None)
+        z, _ = self._remember(z, None)
         n_rows, d = z.shape
         centred = z - z.mean(0)
         std = centred.square().mean(0).sqrt().clamp(min=torch.finfo(z.dtype).tiny)
@@ -500,7 +566,7 @@ class GaussianCopula(Dependence):
         corr = (1.0 - lam) * sample + lam * eye
         # A constant score column has zero sample variance; a correlation matrix
         # has a unit diagonal whatever the data.
-        corr = corr - torch.diag_embed(corr.diagonal()).to(device=z.device, dtype=z.dtype) + eye
+        corr = corr - torch.diag_embed(corr.diagonal()) + eye
         if self.rank is not None and self.rank < d:
             corr = _low_rank_correlation(corr, self.rank)
         self.shrinkage_ = lam
@@ -513,117 +579,121 @@ class GaussianCopula(Dependence):
         self.fit_time_ = time.perf_counter() - start
         return self
 
-    def predictive(self, n: int, x: Optional[Tensor] = None) -> GaussianJoint:
+    def predictive(self, n: int, x: ArrayLike | None = None) -> MultivariateNormal:
         if self._chol is None or self.loc_ is None or self.scale_ is None:
-            raise RuntimeError("GaussianCopula is not fitted")
-        d = self.event_dim
-        return GaussianJoint(self.loc_.expand(n, d), self.scale_.unsqueeze(-1) * self._chol)
+            raise not_fitted(self, "fit(z)")
+        tril = self.scale_.unsqueeze(-1) * self._chol
+        return MultivariateNormal(self.loc_.expand(n, -1), scale_tril=tril, validate_args=False)
 
 
-# ─────────────────────────────────────────────────────────────── training loop
+# ────────────────────────────────────────────────────────────── models with a network
 
 
-def _standardiser(x: Tensor) -> tuple[Tensor, Tensor]:
-    mean = x.mean(0)
-    std = x.std(0) if x.shape[0] > 1 else torch.ones_like(mean)
-    std = torch.where(std > 0, std, torch.ones_like(std))
-    return mean, std
+class _NetworkDependence(Dependence):
+    """A score density whose parameters a network gives for each ``x``.
 
-
-def _fit_score_model(
-    module: nn.Module,
-    nll: Callable[[Tensor, Optional[Tensor]], Tensor],
-    z: Tensor,
-    x: Optional[Tensor],
-    *,
-    max_epochs: int,
-    patience: int,
-    lr: float,
-    batch_size: int,
-    val_fraction: float,
-    seed: int,
-) -> dict[str, Any]:
-    """Adam on mini-batches with held-out early stopping; the best weights are restored.
-
-    The weights before the first step are a candidate, so the result is never
-    worse than the initial model on the internal validation rows.
+    Trained by Adam on the negative log-likelihood of the scores, with early stopping on
+    ``val_fraction`` of the rows. The best weights are restored, and the initial ones are a
+    candidate. Without ``x`` the network has a constant input.
     """
-    n_rows = int(z.shape[0])
-    gen = torch.Generator().manual_seed(seed)
-    perm = torch.randperm(n_rows, generator=gen).to(z.device)
-    n_val = min(max(1, round(val_fraction * n_rows)), n_rows - 1)
-    val, rows = perm[:n_val], perm[n_val:]
 
-    def batch(idx: Tensor) -> Tensor:
-        b = rows[idx.to(z.device)]
-        return nll(z[b], None if x is None else x[b]).mean()
-
-    def validation() -> Tensor:
-        return nll(z[val], None if x is None else x[val]).mean()
-
-    result = train(
-        module,
-        batch,
-        int(rows.numel()),
-        validation,
-        max_epochs=max_epochs,
-        patience=patience,
-        batch_size=batch_size,
-        lr=lr,
-        generator=gen,
-        optimizer="adam",
-        include_initial=True,
-        name=type(module).__name__,
-    )
-    module.requires_grad_(False)
-    return {
-        "initial_val_nll": result.initial,
-        "best_val_nll": result.best,
-        "epochs": len(result.history),
-        "history": result.history,
-    }
-
-
-class _CholeskyNet(nn.Module):
-    """``x -> (L(x), log s(x))``: unit lower-triangular ``L`` and per-target log-scales."""
-
-    def __init__(self, n_in: int, d: int, hidden: Sequence[int]) -> None:
+    def __init__(
+        self,
+        max_epochs: int,
+        patience: int,
+        lr: float,
+        batch_size: int,
+        val_fraction: float,
+        seed: int,
+    ) -> None:
         super().__init__()
-        self.d = d
-        self.n_off = d * (d - 1) // 2
-        self.net = mlp(n_in, hidden, self.n_off + d, zero_last=True)
+        self.max_epochs, self.patience = int(max_epochs), int(patience)
+        self.lr, self.batch_size = float(lr), int(batch_size)
+        self.val_fraction, self.seed = float(val_fraction), int(seed)
+        self.net_: nn.Module | None = None
+        self.training_: dict[str, Any] = {}
 
-    def factors(self, x: Tensor) -> tuple[Tensor, Tensor]:
-        out = self.net(x)
-        d = self.d
-        rows, cols = torch.tril_indices(d, d, offset=-1, device=x.device)
-        eye = torch.eye(d, device=x.device, dtype=x.dtype)
-        tril = eye.expand(x.shape[0], d, d).clone()
-        tril[:, rows, cols] = out[:, : self.n_off]
-        return tril, out[:, self.n_off :]
+    @abstractmethod
+    def _network(self, d: int, context_dim: int) -> nn.Module:
+        """The untrained network for ``d`` scores (``context_dim = 0`` without covariates)."""
+
+    @abstractmethod
+    def _distribution(self, context: Tensor) -> Distribution:
+        """Distribution of the scores for the standardised covariates ``context``."""
+
+    def _context(self, n: int, x: ArrayLike | None) -> Tensor:
+        return self._like.new_ones(n, 1) if self._units is None else self._covariates(n, x)
+
+    @learns
+    def fit(self, z: ArrayLike, x: ArrayLike | None = None) -> _NetworkDependence:
+        start = time.perf_counter()
+        z, x = self._remember(z, x)
+        self.conditional = x is not None
+        n_rows, d = z.shape
+        with seeded(self.seed):
+            net = self._network(d, 0 if x is None else int(x.shape[1]))
+        self.net_ = net.to(device=z.device, dtype=z.dtype)
+        context = self._context(n_rows, x)
+        generator = torch.Generator().manual_seed(self.seed)
+        order = torch.randperm(n_rows, generator=generator).to(z.device)
+        n_val = min(max(1, round(self.val_fraction * n_rows)), n_rows - 1)
+        val, rows = order[:n_val], order[n_val:]
+
+        def nll(idx: Tensor) -> Tensor:
+            return -self._distribution(context[idx]).log_prob(z[idx]).mean()
+
+        result = train(
+            self.net_,
+            lambda idx: nll(rows[idx.to(z.device)]),
+            int(rows.numel()),
+            lambda: nll(val),
+            max_epochs=self.max_epochs,
+            patience=self.patience,
+            batch_size=self.batch_size,
+            lr=self.lr,
+            generator=generator,
+            include_initial=True,
+            name=type(self).__name__,
+        )
+        self.net_.requires_grad_(False)
+        self.training_ = {
+            "initial_val_nll": result.initial,
+            "best_val_nll": result.best,
+            "epochs": len(result.history),
+            "history": result.history,
+        }
+        self.fit_time_ = time.perf_counter() - start
+        return self
+
+    @full_precision
+    def predictive(self, n: int, x: ArrayLike | None = None) -> Distribution:
+        if self.net_ is None:
+            raise not_fitted(self, "fit(z)")
+        with torch.no_grad():
+            return self._distribution(self._context(n, x))
 
 
-class ConditionalGaussianCopula(Dependence):
-    r"""Rung 3: Gaussian score density whose covariance depends on ``x``.
+class ConditionalGaussianCopula(_NetworkDependence):
+    r"""Correlations that change with ``x``: a Gaussian on the scores, from a network.
+
+    Each score is a linear regression on those before it (Pourahmadi 1999):
 
     .. math::
-        q(z \mid x) = \mathcal N\big(0,\ L(x)\, D(x)^2 L(x)^\top\big),
+        z_j = \sum_{k < j} \phi_{jk}(x)\, z_k + \sigma_j(x)\, \varepsilon_j,
+        \qquad \varepsilon \sim \mathcal N(0, I),
 
-    with :math:`L(x)` unit-diagonal lower triangular (the modified Cholesky
-    parametrisation of Pourahmadi, 1999) and :math:`D(x) = \mathrm{diag}(s(x))`
-    positive per-target scales, both output by an MLP of the standardised
-    covariates and trained by the Gaussian negative log-likelihood of the
-    scores.  The output layer is zero-initialised, so before training
-    :math:`L = I`, :math:`s = 1` and :math:`q(z \mid x) = \mathcal N(0, I)` for
-    every ``x``: training starts at the independence rung.  Early stopping
-    on a held-out ``val_fraction`` of the rows restores the best weights
-    (the initial weights included).
+    so :math:`q(z \mid x)` is a Gaussian with mean zero. A network of the standardised
+    covariates gives the slopes :math:`\phi` and the spreads :math:`\sigma`, trained by the
+    negative log-likelihood of the scores. Its output layer starts at zero, where every slope
+    is 0 and every spread 1: training starts from independent targets.  Early stopping on a
+    held-out ``val_fraction`` of the rows restores the best weights (the initial weights
+    included).
 
-    The diagonal of :math:`L D^2 L^\top` is free, so the fitted :math:`q` can
-    rescale the score marginals; see :meth:`Dependence.marginal_drift`.
+    The variances of :math:`q` are free, so it can rescale the score marginals; see
+    :meth:`Dependence.marginal_drift`.
 
     Args:
-        hidden: MLP hidden widths.
+        hidden_dim, n_blocks: Width of the residual network, and its number of blocks.
         max_epochs, patience, lr, batch_size, val_fraction: Adam training and
             early stopping (``max_epochs=0`` returns the initial model).
         seed: Initialisation and shuffling seed.
@@ -635,8 +705,8 @@ class ConditionalGaussianCopula(Dependence):
         >>> x = torch.rand(400, 1) * 2 - 1
         >>> e = torch.randn(400, 2)
         >>> z = torch.stack([e[:, 0], x[:, 0] * e[:, 0] + (1 - x[:, 0] ** 2).sqrt() * e[:, 1]], -1)
-        >>> dep = ConditionalGaussianCopula(hidden=(16,), max_epochs=50).fit(z, x)  # corr = x
-        >>> cov = dep.predictive(2, x=torch.tensor([[-0.9], [0.9]])).covariance(n_samples=4000)
+        >>> dep = ConditionalGaussianCopula(hidden_dim=16, max_epochs=50).fit(z, x)  # corr = x
+        >>> cov = dep.predictive(2, x=torch.tensor([[-0.9], [0.9]])).covariance_matrix
         >>> bool(cov[0, 0, 1] < 0 < cov[1, 0, 1])  # the dependence changes sign with x
         True
     """
@@ -645,7 +715,9 @@ class ConditionalGaussianCopula(Dependence):
 
     def __init__(
         self,
-        hidden: Sequence[int] = (64, 64),
+        *,
+        hidden_dim: int = 64,
+        n_blocks: int = 2,
         max_epochs: int = 200,
         patience: int = 20,
         lr: float = 1e-3,
@@ -653,73 +725,26 @@ class ConditionalGaussianCopula(Dependence):
         val_fraction: float = 0.15,
         seed: int = 0,
     ) -> None:
-        super().__init__()
-        self.hidden = tuple(int(h) for h in hidden)
-        self.max_epochs = int(max_epochs)
-        self.patience = int(patience)
-        self.lr = float(lr)
-        self.batch_size = int(batch_size)
-        self.val_fraction = float(val_fraction)
-        self.seed = int(seed)
-        self.net_: Optional[_CholeskyNet] = None
-        self.training_: dict[str, Any] = {}
-        self._x_loc: Optional[Tensor] = None
-        self._x_scale: Optional[Tensor] = None
+        super().__init__(max_epochs, patience, lr, batch_size, val_fraction, seed)
+        self.hidden_dim, self.n_blocks = int(hidden_dim), int(n_blocks)
 
-    def _nll(self, z: Tensor, xs: Tensor) -> Tensor:
-        assert self.net_ is not None
-        tril, log_s = self.net_.factors(xs)
-        w = torch.linalg.solve_triangular(
-            tril, z.unsqueeze(-1), upper=False, unitriangular=True
-        ).squeeze(-1) * torch.exp(-log_s)
-        return 0.5 * w.square().sum(-1) + log_s.sum(-1) + z.shape[-1] * _HALF_LOG_2PI
-
-    def fit(self, z: Tensor, x: Optional[Tensor] = None) -> "ConditionalGaussianCopula":
-        if x is None:
+    def _network(self, d: int, context_dim: int) -> nn.Module:
+        if not context_dim:
             raise ValueError("ConditionalGaussianCopula needs covariates x")
-        start = time.perf_counter()
-        self._remember(z, x)
-        self.conditional = True
-        x = x.to(device=z.device, dtype=z.dtype)
-        self._x_loc, self._x_scale = _standardiser(x)
-        xs = (x - self._x_loc) / self._x_scale
-        with torch.random.fork_rng(devices=[]):
-            torch.manual_seed(self.seed)
-            net = _CholeskyNet(int(x.shape[1]), int(z.shape[1]), self.hidden)
-        self.net_ = net.to(device=z.device, dtype=z.dtype)
+        net = ResidualNetwork(context_dim, d * (d + 1) // 2, self.hidden_dim, self.n_blocks)
+        nn.init.zeros_(net.last.weight)
+        nn.init.zeros_(net.last.bias)
+        return net
 
-        def nll(zb: Tensor, xb: Optional[Tensor]) -> Tensor:
-            assert xb is not None
-            return self._nll(zb, xb)
-
-        self.training_ = _fit_score_model(
-            self.net_,
-            nll,
-            z,
-            xs,
-            max_epochs=self.max_epochs,
-            patience=self.patience,
-            lr=self.lr,
-            batch_size=self.batch_size,
-            val_fraction=self.val_fraction,
-            seed=self.seed,
-        )
-        self.fit_time_ = time.perf_counter() - start
-        return self
-
-    def predictive(self, n: int, x: Optional[Tensor] = None) -> GaussianJoint:
-        if self.net_ is None or self._x_loc is None or self._x_scale is None:
-            raise RuntimeError("ConditionalGaussianCopula is not fitted")
-        if x is None or x.shape[0] != n:
-            raise ValueError(f"x must be [n, p] with n = {n}")
-        xs = (x.to(device=self._device, dtype=self._dtype) - self._x_loc) / self._x_scale
-        with torch.no_grad():
-            tril, log_s = self.net_.factors(xs)
-        return GaussianJoint(self._zeros(n), tril * torch.exp(log_s).unsqueeze(-2))
+    def _distribution(self, context: Tensor) -> MultivariateNormal:
+        assert self.net_ is not None
+        loc = context.new_zeros(self.event_dim)
+        factor = regression_factor(self.net_(context), self.event_dim, 0.0)
+        return MultivariateNormal(loc, scale_tril=factor, validate_args=False)
 
 
-class MixtureDependence(Dependence):
-    r"""Rung 4: Gaussian mixture on the normal scores with parameters that depend on ``x``.
+class MixtureDependence(_NetworkDependence):
+    r"""Dependence with a few regimes: a Gaussian mixture on the scores, from a network.
 
     .. math::
         q(z \mid x) = \sum_{k=1}^{K} \pi_k(x)\,
@@ -731,9 +756,8 @@ class MixtureDependence(Dependence):
     (best weights restored, the initial ones included).  Without ``x`` the
     mixture is constant.
 
-    It is the rung for dependence that a single Gaussian cannot represent but
-    that has a few regimes: targets that move together between modes, or a
-    correlation that switches sign.  Compared with :class:`FlowDependence` it
+    It is meant for targets that move together between modes, or a correlation that
+    switches sign, which no single Gaussian has.  Compared with :class:`FlowDependence` it
     has fewer parameters and needs fewer rows, and its predictive keeps exact
     marginals and exact densities under missing targets (a mixture of
     Gaussians marginalises in closed form), so
@@ -743,7 +767,7 @@ class MixtureDependence(Dependence):
 
     Args:
         n_components: Mixture components :math:`K`.
-        hidden: MLP hidden widths.
+        hidden_dim, n_blocks: Width of the residual network, and its number of blocks.
         max_epochs, patience, lr, batch_size, val_fraction: Adam training and
             early stopping (``max_epochs=0`` returns the initial model).
         seed: Initialisation and shuffling seed.
@@ -754,9 +778,9 @@ class MixtureDependence(Dependence):
         >>> _ = torch.manual_seed(0)
         >>> x = torch.randn(300, 1)
         >>> z = torch.randn(300, 2)
-        >>> dep = MixtureDependence(n_components=2, hidden=(16,), max_epochs=5).fit(z, x)
-        >>> dep.predictive(4, x=torch.randn(4, 1)).sample(10).shape
-        torch.Size([4, 10, 2])
+        >>> dep = MixtureDependence(n_components=2, hidden_dim=16, max_epochs=5).fit(z, x)
+        >>> dep.predictive(4, x=torch.randn(4, 1)).sample((10,)).shape
+        torch.Size([10, 4, 2])
     """
 
     name = "conditional_mixture"
@@ -764,7 +788,9 @@ class MixtureDependence(Dependence):
     def __init__(
         self,
         n_components: int = 3,
-        hidden: Sequence[int] = (64, 64),
+        *,
+        hidden_dim: int = 64,
+        n_blocks: int = 2,
         max_epochs: int = 300,
         patience: int = 25,
         lr: float = 1e-3,
@@ -772,94 +798,23 @@ class MixtureDependence(Dependence):
         val_fraction: float = 0.15,
         seed: int = 0,
     ) -> None:
-        super().__init__()
+        super().__init__(max_epochs, patience, lr, batch_size, val_fraction, seed)
         if int(n_components) < 1:
             raise ValueError(f"n_components must be positive, got {n_components}")
+        self.hidden_dim, self.n_blocks = int(hidden_dim), int(n_blocks)
         self.n_components = int(n_components)
-        self.hidden = tuple(int(h) for h in hidden)
-        self.max_epochs = int(max_epochs)
-        self.patience = int(patience)
-        self.lr = float(lr)
-        self.batch_size = int(batch_size)
-        self.val_fraction = float(val_fraction)
-        self.seed = int(seed)
-        self.net_: Optional[nn.Sequential] = None
-        self.training_: dict[str, Any] = {}
-        self._mdn: Optional[MixtureDensityLoss] = None
-        self._x_loc: Optional[Tensor] = None
-        self._x_scale: Optional[Tensor] = None
+        self._loss: MixtureDensityLoss | None = None
 
-    def _context(self, x: Optional[Tensor], n: int) -> Tensor:
-        if self._x_loc is None or self._x_scale is None:
-            # Unconditional: a constant input, so the mixture is the same for every row.
-            return torch.ones(n, 1, dtype=self._dtype, device=self._device)
-        if x is None or x.shape[0] != n:
-            raise ValueError(f"x must be [n, p] with n = {n}")
-        return (x.to(device=self._device, dtype=self._dtype) - self._x_loc) / self._x_scale
-
-    def _joint(self, context: Tensor) -> DistributionJoint:
-        assert self.net_ is not None and self._mdn is not None
-        return DistributionJoint(self._mdn.distribution(self.net_(context)))
-
-    def fit(self, z: Tensor, x: Optional[Tensor] = None) -> "MixtureDependence":
-        start = time.perf_counter()
-        self._remember(z, x)
-        d = int(z.shape[1])
-        if x is not None:
-            x = x.to(device=z.device, dtype=z.dtype)
-            self._x_loc, self._x_scale = _standardiser(x)
-            self.conditional = True
-            in_dim = int(x.shape[1])
-        else:
-            self._x_loc = self._x_scale = None
-            self.conditional = False
-            in_dim = 1
-        self._mdn = MixtureDensityLoss(
-            n_components=self.n_components,
-            n_features=d,
-            covariance_type="full" if d <= 8 else "diagonal",
+    def _network(self, d: int, context_dim: int) -> nn.Module:
+        covariance: Any = "full" if d <= 8 else "diagonal"
+        self._loss = MixtureDensityLoss(self.n_components, d, covariance)
+        return ResidualNetwork(
+            max(context_dim, 1), self._loss.n_outputs, self.hidden_dim, self.n_blocks
         )
-        with torch.random.fork_rng(devices=[]):
-            torch.manual_seed(self.seed)
-            net = mlp(in_dim, self.hidden, self._mdn.expected_output_size)
-        self.net_ = net.to(device=z.device, dtype=z.dtype)
-        context = self._context(x, int(z.shape[0]))
 
-        def nll(zb: Tensor, cb: Optional[Tensor]) -> Tensor:
-            assert cb is not None
-            return -self._joint(cb).log_prob(zb)
-
-        self.training_ = _fit_score_model(
-            self.net_,
-            nll,
-            z,
-            context,
-            max_epochs=self.max_epochs,
-            patience=self.patience,
-            lr=self.lr,
-            batch_size=self.batch_size,
-            val_fraction=self.val_fraction,
-            seed=self.seed,
-        )
-        self.fit_time_ = time.perf_counter() - start
-        return self
-
-    def predictive(self, n: int, x: Optional[Tensor] = None) -> DistributionJoint:
-        if self.net_ is None:
-            raise RuntimeError("MixtureDependence is not fitted")
-        with torch.no_grad():
-            return self._joint(self._context(x, n))
-
-
-class _UnconditionalFlowJoint(FlowJoint):
-    """:class:`FlowJoint` of an unconditional flow, repeated over ``n`` rows."""
-
-    def __init__(self, flow_loss: NormalizingFlowLoss, n: int, like: Tensor) -> None:
-        dist = flow_loss.flow()
-        expanded = type(dist)(dist.transform, dist.base.expand((n,)))
-        DistributionJoint.__init__(self, expanded)
-        self.flow_loss = flow_loss
-        self.context = like.new_zeros(n, 0)
+    def _distribution(self, context: Tensor) -> Distribution:
+        assert self.net_ is not None and self._loss is not None
+        return self._loss.distribution(self.net_(context))
 
 
 def _zero_output_layer(layer: nn.Module) -> None:
@@ -890,16 +845,14 @@ def _zero_output_layer(layer: nn.Module) -> None:
             p.zero_()
 
 
-class FlowDependence(Dependence):
-    r"""Rung 5: conditional neural spline flow on the normal scores.
+class FlowDependence(_NetworkDependence):
+    r"""Dependence of any shape: a conditional spline flow on the scores.
 
     :math:`q(z \mid x)` is a masked autoregressive rational-quadratic spline
-    flow (:func:`~torchregress.losses.nflows.create_flow_model` with
-    ``flow_type="nsf"``) conditioned on the standardised covariates, or
-    unconditional when ``fit`` gets no ``x``; trained by negative
-    log-likelihood with held-out early stopping (best weights restored, the
-    initial ones included); the predictive is a
-    :class:`~torchregress.joint.FlowJoint`.
+    flow (:func:`~torchregress.models.create_flow_model`) conditioned on the
+    standardised covariates, or unconditional when ``fit`` gets no ``x``; trained
+    by negative log-likelihood with held-out early stopping (best weights
+    restored, the initial ones included).
 
     **Identity initialisation.**  The last layer of every autoregressive
     conditioner is set to zero.  A zero output means equal bin widths and
@@ -908,7 +861,7 @@ class FlowDependence(Dependence):
     :math:`[-B, B]`; outside :math:`[-B, B]` the spline is the identity by
     construction.  Every layer is therefore the identity map for every
     ``x``, and the initial flow is exactly :math:`q(z \mid x) = \mathcal N(0, I)`
-    (to floating-point rounding): training starts at the independence rung.
+    (to floating-point rounding): training starts from independent targets.
     The earlier layers keep their random initialisation, so the gradient
     with respect to the zeroed layer is not zero.
 
@@ -917,7 +870,7 @@ class FlowDependence(Dependence):
 
     Args:
         n_transforms: Autoregressive layers.
-        hidden: Conditioner hidden widths.
+        hidden_dims: Widths of the hidden layers of each conditioner.
         max_epochs, patience, lr, batch_size, val_fraction: Training and early
             stopping (``max_epochs=0`` returns the identity flow).
         bound: Spline half-width :math:`B`.
@@ -929,7 +882,7 @@ class FlowDependence(Dependence):
         >>> from torchregress.joint import FlowDependence
         >>> _ = torch.manual_seed(0)
         >>> z = torch.randn(300, 2)
-        >>> dep = FlowDependence(n_transforms=1, hidden=(16,), max_epochs=3).fit(z)
+        >>> dep = FlowDependence(n_transforms=1, hidden_dims=(16,), max_epochs=3).fit(z)
         >>> dep.predictive(4).log_prob(torch.zeros(4, 2)).shape
         torch.Size([4])
     """
@@ -939,7 +892,8 @@ class FlowDependence(Dependence):
     def __init__(
         self,
         n_transforms: int = 3,
-        hidden: Sequence[int] = (64, 64),
+        *,
+        hidden_dims: Sequence[int] = (64, 64),
         max_epochs: int = 300,
         patience: int = 25,
         lr: float = 1e-3,
@@ -949,172 +903,29 @@ class FlowDependence(Dependence):
         val_fraction: float = 0.15,
         seed: int = 0,
     ) -> None:
-        super().__init__()
-        self.n_transforms = int(n_transforms)
-        self.hidden = tuple(int(h) for h in hidden)
-        self.max_epochs = int(max_epochs)
-        self.patience = int(patience)
-        self.lr = float(lr)
-        self.bound = float(bound)
-        self.bins = int(bins)
-        self.batch_size = int(batch_size)
-        self.val_fraction = float(val_fraction)
-        self.seed = int(seed)
-        self.flow_loss_: Optional[NormalizingFlowLoss] = None
-        self.training_: dict[str, Any] = {}
-        self._x_loc: Optional[Tensor] = None
-        self._x_scale: Optional[Tensor] = None
+        super().__init__(max_epochs, patience, lr, batch_size, val_fraction, seed)
+        self.hidden_dims = tuple(int(h) for h in hidden_dims)
+        self.n_transforms, self.bound, self.bins = int(n_transforms), float(bound), int(bins)
 
-    def _context(self, x: Optional[Tensor], n: int) -> Tensor:
-        if self._x_loc is None or self._x_scale is None:
-            return torch.zeros(n, 0, dtype=self._dtype, device=self._device)
-        if x is None or x.shape[0] != n:
-            raise ValueError(f"x must be [n, p] with n = {n}")
-        return (x.to(device=self._device, dtype=self._dtype) - self._x_loc) / self._x_scale
-
-    def fit(self, z: Tensor, x: Optional[Tensor] = None) -> "FlowDependence":
-        start = time.perf_counter()
-        self._remember(z, x)
-        d = int(z.shape[1])
-        if x is not None:
-            x = x.to(device=z.device, dtype=z.dtype)
-            self._x_loc, self._x_scale = _standardiser(x)
-            self.conditional = True
-            context_dim = int(x.shape[1])
-        else:
-            self._x_loc = self._x_scale = None
-            self.conditional = False
-            context_dim = 0
-        with torch.random.fork_rng(devices=[]):
-            torch.manual_seed(self.seed)
-            flow = create_flow_model(
-                n_features=d,
-                context_dim=context_dim,
-                flow_type="nsf",
-                n_transforms=self.n_transforms,
-                hidden_features=list(self.hidden),
-                bound=self.bound,
-                bins=self.bins,
-            )
-        transforms: Any = getattr(flow, "transform")
-        for layer in transforms.transforms:
-            _zero_output_layer(layer)
-        flow = flow.to(device=z.device, dtype=z.dtype)
-        loss = NormalizingFlowLoss(flow)
-        self.flow_loss_ = loss
-        ctx = self._context(x, int(z.shape[0]))
-
-        def nll(zb: Tensor, cb: Optional[Tensor]) -> Tensor:
-            c = cb if cb is not None else zb.new_zeros(zb.shape[0], 0)
-            return -loss.log_prob(c, zb)
-
-        self.training_ = _fit_score_model(
-            flow,
-            nll,
-            z,
-            ctx,
-            max_epochs=self.max_epochs,
-            patience=self.patience,
-            lr=self.lr,
-            batch_size=self.batch_size,
-            val_fraction=self.val_fraction,
-            seed=self.seed,
+    def _network(self, d: int, context_dim: int) -> nn.Module:
+        flow = create_flow_model(
+            d,
+            context_dim,
+            n_transforms=self.n_transforms,
+            hidden_dims=self.hidden_dims,
+            bound=self.bound,
+            bins=self.bins,
         )
-        self.fit_time_ = time.perf_counter() - start
-        return self
+        for layer in cast(Any, flow).transform.transforms:
+            _zero_output_layer(layer)
+        return flow
 
-    def predictive(self, n: int, x: Optional[Tensor] = None) -> FlowJoint:
-        if self.flow_loss_ is None:
-            raise RuntimeError("FlowDependence is not fitted")
-        ctx = self._context(x, n)
-        if self.conditional:
-            return FlowJoint(self.flow_loss_, ctx)
-        return _UnconditionalFlowJoint(self.flow_loss_, n, ctx)
+    def _distribution(self, context: Tensor) -> FlowDistribution:
+        assert self.net_ is not None
+        return FlowDistribution(self.net_, context)
 
 
 # ─────────────────────────────────────────────────────────────── Schaake shuffle
-
-
-class TemplateJoint(JointPredictive):
-    r"""Draws-only predictive that resamples rows of a template ``[N, d]``.
-
-    Row :math:`i` draws uniformly from the template rows ``index[i]``
-    (``[n, k]``), or from all ``N`` rows when ``index`` is ``None``; the
-    predictive is the empirical distribution of those rows, so :meth:`mean`
-    and :meth:`covariance` are exact.
-
-    Args:
-        template: ``[N, d]``.
-        n: Number of rows.
-        index: Optional long ``[n, k]`` of template rows per predictive row.
-
-    Example:
-        >>> import torch
-        >>> from torchregress.joint import TemplateJoint
-        >>> template = torch.tensor([[0.0, 1.0], [2.0, 3.0], [4.0, 5.0]])  # [N, d] rows to resample
-        >>> dist = TemplateJoint(template, n=2)
-        >>> dist.sample(4).shape
-        torch.Size([2, 4, 2])
-    """
-
-    def __init__(self, template: Tensor, n: int, index: Optional[Tensor] = None) -> None:
-        if template.dim() != 2:
-            raise ValueError(f"template must be [N, d], got {tuple(template.shape)}")
-        if index is not None and (index.dim() != 2 or index.shape[0] != n):
-            raise ValueError(f"index must be [n, k] with n = {n}")
-        self.template = template
-        self.index = index
-        self._n = int(n)
-
-    @property
-    def batch_size(self) -> int:
-        return self._n
-
-    @property
-    def event_dim(self) -> int:
-        return int(self.template.shape[1])
-
-    @property
-    def dtype(self) -> torch.dtype:
-        return self.template.dtype
-
-    @property
-    def device(self) -> torch.device:
-        return self.template.device
-
-    def _rows(self) -> Tensor:
-        # [n, k, d] view of the template rows available to each predictive row
-        if self.index is None:
-            return self.template.unsqueeze(0).expand(self._n, -1, -1)
-        return self.template[self.index]
-
-    def sample(self, n_samples: int) -> Tensor:
-        device = self.template.device
-        if self.index is None:
-            rows = torch.randint(int(self.template.shape[0]), (self._n, n_samples), device=device)
-        else:
-            pos = torch.randint(int(self.index.shape[1]), (self._n, n_samples), device=device)
-            rows = self.index.gather(1, pos)
-        return self.template[rows]
-
-    def marginal(self, dims: Union[int, Sequence[int]]) -> "TemplateJoint":
-        return TemplateJoint(
-            self.template[:, target_index(dims, self.event_dim)], self._n, self.index
-        )
-
-    def mean(self, n_samples: int = 512) -> Tensor:
-        if self.index is None:
-            return self.template.mean(0).expand(self._n, -1)
-        return self._rows().mean(1)
-
-    def covariance(self, n_samples: int = 512) -> Tensor:
-        if self.index is None:
-            centred = self.template - self.template.mean(0)
-            cov = centred.mT @ centred / self.template.shape[0]
-            return cov.expand(self._n, -1, -1)
-        rows = self._rows()
-        centred = rows - rows.mean(1, keepdim=True)
-        return centred.mT @ centred / rows.shape[1]
 
 
 def _rank_normal_scores(z: Tensor) -> Tensor:
@@ -1125,7 +936,7 @@ def _rank_normal_scores(z: Tensor) -> Tensor:
 
 
 class SchaakeShuffle(Dependence):
-    r"""Rung 1: the empirical copula of the training scores (Schaake shuffle).
+    r"""The ranks of the training rows as a template for draws (Schaake shuffle).
 
     The template is the set of training score vectors, each coordinate
     replaced by the normal score of its rank,
@@ -1139,7 +950,7 @@ class SchaakeShuffle(Dependence):
 
     With ``n_neighbors = k`` the template of a new row is restricted to the
     ``k`` training rows nearest in standardised ``x`` (the "SimSchaake"
-    variant of Scheuerer et al., 2017), so the dependence can vary with
+    variant of Schefzik, 2016), so the dependence can vary with
     ``x``.  There is no density.
 
     Args:
@@ -1152,75 +963,67 @@ class SchaakeShuffle(Dependence):
         >>> z = torch.randn(500, 2)
         >>> z[:, 1] = 0.9 * z[:, 0] + 0.44 * z[:, 1]
         >>> shuffle = SchaakeShuffle().fit(z)  # resamples whole training score vectors
-        >>> draws = shuffle.predictive(2).sample(1000)
-        >>> round(torch.corrcoef(draws[0].T)[0, 1].item(), 1)
+        >>> draws = shuffle.predictive(2).sample((1000,))  # [S, n, d]
+        >>> round(torch.corrcoef(draws[:, 0].T)[0, 1].item(), 1)
         0.9
     """
 
     name = "schaake"
     has_density = False
 
-    def __init__(self, n_neighbors: Optional[int] = None) -> None:
+    def __init__(self, n_neighbors: int | None = None) -> None:
         super().__init__()
         if n_neighbors is not None and n_neighbors < 1:
             raise ValueError("n_neighbors must be at least 1")
         self.n_neighbors = n_neighbors
-        self.template_: Optional[Tensor] = None
-        self._x_train: Optional[Tensor] = None
-        self._x_loc: Optional[Tensor] = None
-        self._x_scale: Optional[Tensor] = None
+        self.template_: Tensor | None = None
+        self._x_train: Tensor | None = None
 
-    def fit(self, z: Tensor, x: Optional[Tensor] = None) -> "SchaakeShuffle":
+    @learns
+    def fit(self, z: ArrayLike, x: ArrayLike | None = None) -> SchaakeShuffle:
         start = time.perf_counter()
-        self._remember(z, x)
+        z, x = self._remember(z, x)
         self.template_ = _rank_normal_scores(z)
         if self.n_neighbors is not None:
             if x is None:
                 raise ValueError("n_neighbors needs covariates x")
-            x = x.to(device=z.device, dtype=z.dtype)
-            self._x_loc, self._x_scale = _standardiser(x)
-            self._x_train = (x - self._x_loc) / self._x_scale
+            self._x_train = self._covariates(len(x), x)
             self.conditional = True
         self.fit_time_ = time.perf_counter() - start
         return self
 
-    def _neighbours(self, x: Tensor, chunk: int = 1024) -> Tensor:
-        assert self._x_train is not None and self._x_loc is not None and self._x_scale is not None
-        assert self.n_neighbors is not None
-        k = min(self.n_neighbors, int(self._x_train.shape[0]))
-        xs = (x.to(device=self._device, dtype=self._dtype) - self._x_loc) / self._x_scale
-        parts = [
-            torch.cdist(block, self._x_train).topk(k, dim=1, largest=False).indices
-            for block in xs.split(chunk)
-        ]
-        return torch.cat(parts, dim=0)
+    def _neighbours(self, n: int, x: ArrayLike | None) -> Tensor:
+        """The template rows ``[n, k]`` nearest to each row of ``x``."""
+        assert self._x_train is not None and self.n_neighbors is not None
+        k = min(self.n_neighbors, len(self._x_train))
+        return nearest_rows(self._covariates(n, x), self._x_train, k)
 
-    def predictive(self, n: int, x: Optional[Tensor] = None) -> TemplateJoint:
+    def predictive(self, n: int, x: ArrayLike | None = None) -> Empirical:
         if self.template_ is None:
-            raise RuntimeError("SchaakeShuffle is not fitted")
+            raise not_fitted(self, "fit(z)")
         if self.n_neighbors is None:
-            return TemplateJoint(self.template_, n)
-        if x is None or x.shape[0] != n:
-            raise ValueError(f"x must be [n, p] with n = {n}")
-        return TemplateJoint(self.template_, n, self._neighbours(x))
+            rows = self.template_.unsqueeze(1).expand(-1, n, -1)
+        else:
+            rows = self.template_[self._neighbours(n, x).T]
+        return Empirical(rows, event_dims=1)
 
 
 # ─────────────────────────────────────────────────────────────── selection
 
 
-def select_dependence(
+def _select_dependence(
     candidates: Sequence[Dependence],
     z_val: Tensor,
-    x_val: Optional[Tensor] = None,
+    x_val: Tensor | None = None,
     n_se: float = 2.0,
 ) -> tuple[Dependence, dict[str, float]]:
-    r"""Choose the lowest rung that held-out scores support.
+    r"""Choose the simplest model that held-out scores support.
 
     Every fitted density candidate is scored by its held-out mean log score
     density :math:`\bar\ell_c = \frac1N \sum_i \log q_c(z_i \mid x_i)`.  An
     :class:`IndependenceDependence` is added in front when the list has
     none, and draws-only candidates (:class:`SchaakeShuffle`) are skipped.
-    Reading the list as a ladder from simplest to most complex, the choice is
+    The list goes from the simplest model to the most complex one, and the choice is
     the first candidate that
 
     * scores at least as well as independence, :math:`\bar\ell_c \ge \bar\ell_0`, and
@@ -1229,17 +1032,17 @@ def select_dependence(
       standard error of the paired per-row differences.
 
     So the choice is never worse than independence on the validation data,
-    and a more complex rung is kept only when its gain is resolved.
+    and a more complex model is kept only when its gain is resolved.
     ``n_se = 0`` gives the plain arg-max.
 
-    The conditional and flow rungs can move and rescale the score marginals,
+    The conditional models and the flow can move and rescale the score marginals,
     so with miscalibrated marginals they gain log score without any
     dependence.  Put ``IndependenceDependence(affine=True)`` and
-    ``GaussianCopula(affine=True)`` in the ladder (as
-    :class:`~torchregress.joint.JointRegressor` does) so that a cheap rung
+    ``GaussianCopula(affine=True)`` in the list (as
+    :class:`~torchregress.joint.JointRegressor` does) so that a cheap model
     can absorb a global miscalibration and the richer ones are kept only
     for what they add beyond it; :meth:`Dependence.marginal_drift` reports
-    how much of the chosen rung is such a correction.
+    how much of the chosen model is such a correction.
 
     Args:
         candidates: Fitted dependence models, simplest first.
@@ -1250,18 +1053,6 @@ def select_dependence(
     Returns:
         The chosen model and the table ``{name: mean held-out log q}``
         (duplicate names get a ``#k`` suffix).
-
-    Example:
-        >>> import torch
-        >>> from torchregress.joint import GaussianCopula, IndependenceDependence, select_dependence
-        >>> _ = torch.manual_seed(0)
-        >>> corr = torch.tensor([[1.0, 0.7], [0.7, 1.0]])
-        >>> mvn = torch.distributions.MultivariateNormal(torch.zeros(2), corr)
-        >>> z_train, z_val = mvn.sample((1000,)), mvn.sample((500,))
-        >>> candidates = [IndependenceDependence().fit(z_train), GaussianCopula().fit(z_train)]
-        >>> chosen, scores = select_dependence(candidates, z_val)
-        >>> type(chosen).__name__
-        'GaussianCopula'
     """
     if n_se < 0:
         raise ValueError("n_se must be non-negative")

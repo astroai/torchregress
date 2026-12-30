@@ -1,499 +1,512 @@
-"""Neyman-orthogonal (double/debiased machine learning) estimating equations.
+r"""Effect of one input on an outcome, adjusted for the others.
 
-The canonical partially linear model is
+The outcome :math:`y` depends on an input of interest :math:`t` and on confounders :math:`z` that
+also drive :math:`t`. Regressing :math:`y` on :math:`t` alone mixes the two effects; a flexible
+regression of :math:`y` on both shrinks the one of interest. Both functions here learn how
+:math:`y` and :math:`t` depend on :math:`z` with any regressor, and combine the two in a score
+that is *orthogonal*: an error of either regression changes the estimate only through the product
+of the two errors. The regressions are fitted out of fold, so that no row is predicted by a model
+that has seen it (double machine learning, Chernozhukov et al. 2018).
 
-    y = theta * x + eta(z) + eps,    E[eps | x, z] = 0,
+* :func:`partially_linear_effect`: a continuous :math:`t`, or several, with a constant effect.
+  :func:`null_outcomes` makes outcomes of no effect, for its test and error with few blocks.
+* :func:`doubly_robust_scores`: a :math:`t` with a few values (treated or not), and an effect that
+  may change with :math:`z`.
 
-where ``theta`` is the finite-dimensional target and ``eta`` an unknown
-nuisance function. The orthogonal (Robinson) moment
-
-    psi(theta) = (y - E[y|z]) - theta * (x - E[x|z])
-
-identifies ``theta`` as the ratio of the two residual projections,
-
-    theta_hat = sum_i v_i u_i / sum_i v_i x_i,   v = x - E[x|z],  u = y - E[y|z],
-
-with the nuisances ``E[y|z]`` and ``E[x|z]`` estimated by **cross-fitting**
-(``folds >= 2``): first-order nuisance errors are ignorable, so the estimator
-stays consistent even when the nuisance learner is a flexible nonparametric
-model that converges slower than ``sqrt(n)``. The influence-function variance
-gives asymptotically valid confidence intervals.
-
-This is the estimator class behind the cosmodist implicit-nuisance spine
-(``docs/design/2026-09-16-operator-parameterization.md``, workstream W-M):
-selection, population, instrument, and lensing kernels are learned from the
-same real data, while cosmology is estimated from an orthogonal moment.
+The regressors are scikit-learn style objects: ``fit(z, y)`` and ``predict(z)`` on NumPy arrays.
+Neither function can adjust for a confounder that is not in ``z``.
 """
 
 from __future__ import annotations
 
+import copy
 import math
-from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Literal
+from typing import Any
 
+import numpy as np
 import torch
+from numpy.typing import ArrayLike
 from torch import Tensor
+from torch.distributions import MultivariateNormal, Normal, StudentT
 
-from torchregress.utils.tensor_ops import _median
-
-__all__ = [
-    "OrthogonalEstimate",
-    "median_heuristic_bandwidth",
-    "naive_linear_estimate",
-    "orthogonal_partially_linear",
-    "random_fourier_features",
-]
-
-#: Candidate penalties for ``ridge="gcv"`` / ``"loo"``, as multiples of the
-#: largest squared singular value of the centred training design.
-_RIDGE_GRID = tuple(10.0 ** (-k / 2.0) for k in range(0, 25))
+from ..conformal._crossfit import fold_ids
+from ..distributions._support import student_t
+from ..utils.numerics import as_float, to_f64, to_tensor
 
 
-@dataclass(frozen=True)
-class OrthogonalEstimate:
-    """Point estimate and influence-function inference for ``theta``."""
-
-    theta: float
-    sigma: float
-    ci_low: float
-    ci_high: float
-    n: int
-    folds: int
-    nuisance_r2_x: float
-    nuisance_r2_y: float
-    cross_fitted: bool
-
-    def to_dict(self) -> dict[str, float | int | bool]:
-        return {
-            "theta": self.theta,
-            "sigma": self.sigma,
-            "ci_low": self.ci_low,
-            "ci_high": self.ci_high,
-            "n": self.n,
-            "folds": self.folds,
-            "nuisance_r2_x": self.nuisance_r2_x,
-            "nuisance_r2_y": self.nuisance_r2_y,
-            "cross_fitted": self.cross_fitted,
-        }
+def _splines(z: Tensor) -> Tensor:
+    """A constant and natural cubic splines of each column of ``z [n, K]``, ``[n, P]``: about a
+    quarter as many as there are rows, at most 39 for a column. The knots of a column go from its
+    smallest value to its largest and are denser, in ranks, towards both, where a few rows with a
+    value of their own weigh as much as many in the middle."""
+    n, k = z.shape
+    m = min(max(1 + n // (4 * k), 2), 40)
+    level = 0.5 - 0.5 * torch.cos(math.pi * torch.arange(m, dtype=torch.float64) / (m - 1))
+    z = z - z.mean(0)
+    z = z / z.abs().amax(0).clamp_min(torch.finfo(z.dtype).tiny)
+    columns = [torch.ones_like(z[:, :1]), z]
+    for x, some in zip(z.T, z.sort(0).values[(level * (n - 1)).round().long()].T, strict=True):
+        knots = some.unique()
+        if len(knots) > 2:
+            cubes = (x.unsqueeze(-1) - knots).clamp_min(0.0) ** 3
+            ramps = (cubes[:, :-1] - cubes[:, -1:]) / (knots[-1] - knots[:-1])
+            columns.append(ramps[:, :-1] - ramps[:, -1:])
+    return torch.cat(columns, 1)
 
 
-def _to_1d(name: str, value: Tensor | list[float]) -> Tensor:
-    tensor = value.detach() if isinstance(value, Tensor) else torch.as_tensor(value)
-    tensor = tensor.to(dtype=torch.float64).reshape(-1)
-    if tensor.numel() == 0:
-        raise ValueError(f"{name} must be non-empty")
-    if not bool(torch.isfinite(tensor).all()):
-        raise ValueError(f"{name} must be finite")
-    return tensor
+def _rows(
+    y: ArrayLike, t: ArrayLike, z: ArrayLike, *, several: bool = False
+) -> tuple[Tensor, Tensor, np.ndarray]:
+    """Outcome ``[n]`` in float64, input of interest ``[n]``, and the confounders as an array. With
+    ``several`` the first two may be ``[n, R]`` and ``[n, T]``."""
+    y, t, z = (to_tensor(v).detach() for v in (y, t, z))
+    z = z.unsqueeze(-1) if z.dim() == 1 else z
+    y, t = (v.squeeze(-1) if v.dim() == 2 and v.shape[1] == 1 else v for v in (y, t))
+    most = 2 if several else 1
+    fits = all(1 <= v.dim() <= most and len(v) == len(z) for v in (y, t))
+    if not fits or z.dim() != 2:
+        raise ValueError(
+            f"y and t need shape [n]{' (or [n, R] and [n, T])' if several else ''} and z [n] or "
+            f"[n, K], got {tuple(y.shape)}, {tuple(t.shape)} and {tuple(z.shape)}"
+        )
+    if not len(z) or not all(bool(v.isfinite().all()) for v in (y, t, z)):
+        raise ValueError("y, t and z need rows, and must be finite")
+    y = to_f64(y)
+    return y, t.to(y.device), to_f64(z).cpu().numpy()
 
 
-def _poly_features(z: Tensor, degree: int) -> Tensor:
-    columns = [torch.ones_like(z[:, :1])]
-    for power in range(1, degree + 1):
-        columns.append(z**power)
-    return torch.cat(columns, dim=1)
-
-
-def median_heuristic_bandwidth(
-    z: Tensor | list[float],
+def _out_of_fold(
+    model: Any,
+    z: np.ndarray,
+    target: Tensor,
+    folds: np.ndarray,
     *,
-    n_subsample: int = 1000,
-    seed: int = 0,
-) -> float:
-    """Median pairwise Euclidean distance of the rows of ``z`` (kernel bandwidth).
-
-    The classic "median heuristic" for a Gaussian/RBF kernel
-    ``k(a, b) = exp(-||a - b||^2 / (2 sigma^2))``.  The median is taken over the
-    distinct pairs of a seeded random subsample of at most ``n_subsample`` rows
-    so the cost stays ``O(n_subsample^2)`` for large ``z``.
-
-    Parameters
-    ----------
-    z : Tensor or list of float
-        Points, shape ``[N]`` or ``[N, K]``.  Standardise first if the columns
-        have different scales (:func:`random_fourier_features` does).
-    n_subsample : int, default 1000
-        Maximum number of rows used.
-    seed : int, default 0
-        Seed of the subsample draw.
-
-    Returns
-    -------
-    float
-        The median pairwise distance, or ``1.0`` when all sampled points
-        coincide (or there are fewer than two rows).
-
-    Raises
-    ------
-    ValueError
-        If ``z`` contains NaN or infinite values.
-    """
-    if n_subsample < 2:
-        raise ValueError("n_subsample must be at least 2")
-    points = z.detach() if isinstance(z, Tensor) else torch.as_tensor(z)
-    points = points.to(dtype=torch.float64)
-    if points.ndim == 1:
-        points = points.reshape(-1, 1)
-    if points.ndim != 2:
-        raise ValueError("z must have shape [N] or [N,K]")
-    n_rows = points.shape[0]
-    if n_rows > n_subsample:
-        generator = torch.Generator().manual_seed(seed)
-        points = points[torch.randperm(n_rows, generator=generator)[:n_subsample]]
-    if not bool(torch.isfinite(points).all()):
-        raise ValueError("z must be finite")
-    if points.shape[0] < 2:
-        return 1.0
-    # Distances are translation invariant: centre first and avoid the matmul
-    # expansion of ``cdist``, which cancels catastrophically for offset data.
-    points = points - points.mean(dim=0, keepdim=True)
-    distances = torch.cdist(points, points, compute_mode="donot_use_mm_for_euclid_dist")
-    upper = torch.triu_indices(points.shape[0], points.shape[0], offset=1)
-    median = float(_median(distances[upper[0], upper[1]]))
-    return median if median > 0.0 else 1.0
-
-
-def random_fourier_features(
-    z: Tensor | list[float],
-    *,
-    n_features: int = 256,
-    bandwidth: float | Literal["median"] = "median",
-    standardize: bool = True,
-    polynomial_degree: int = 3,
-    seed: int = 0,
+    train: np.ndarray | None = None,
+    method: str = "predict",
 ) -> Tensor:
-    """Random Fourier features of a Gaussian (RBF) kernel, for use as a nuisance basis.
-
-    Returns ``sqrt(2/D) cos(z W + b)`` with ``W ~ N(0, 1/sigma^2)`` and
-    ``b ~ U(0, 2 pi)``, so that ``phi(a) . phi(b)`` approximates
-    ``exp(-||a - b||^2 / (2 sigma^2))`` (Rahimi and Recht, 2007).  Pass the
-    result (or a ``lambda z: random_fourier_features(z, ...)``) as
-    ``nuisance_features`` to :func:`orthogonal_partially_linear`.
-
-    Parameters
-    ----------
-    z : Tensor or list of float
-        Nuisance covariates, shape ``[N]`` or ``[N, K]``.
-    n_features : int, default 256
-        Number of random features ``D``.
-    bandwidth : float or "median", default "median"
-        Kernel bandwidth ``sigma`` in the (optionally standardised) units of
-        ``z``.  ``"median"`` uses :func:`median_heuristic_bandwidth` on the
-        standardised ``z`` (seeded subsample), which adapts to the number of
-        covariates.  A fixed unit bandwidth on 20 standardised covariates is
-        far too narrow to share strength across observations.  The older
-        hand-rolled recipe (``W ~ N(0, 1/K)``, no linear terms) corresponds to
-        ``bandwidth=sqrt(K), standardize=False, polynomial_degree=0``.
-    standardize : bool, default True
-        Centre and scale each column of ``z`` to unit variance (constant
-        columns are only centred) before applying the kernel.
-    polynomial_degree : int, default 3
-        Append the per-covariate powers ``z, z^2, ..., z^degree`` of the
-        (standardised) ``z`` to the random features; ``0`` returns the bare
-        random features.  A purely periodic basis cannot represent the smooth
-        global trends that nuisance functions usually contain.  Over five
-        confounding designs (300 replications, n = 500) the cubic default keeps
-        95% interval coverage within 0.90-0.95 everywhere; degree 1 drops to
-        0.78 on cubic confounding and 0.86 on smooth interactions, while gaining
-        only 1-2.5 points on linear and CCDDHNR-2018 designs.
-    seed : int, default 0
-        Seed of ``W``, ``b`` and the bandwidth subsample.
-
-    Returns
-    -------
-    Tensor
-        ``float64`` feature matrix of shape ``[N, n_features + K * polynomial_degree]`` (or
-        ``[N, n_features]`` with ``polynomial_degree=0``).
-    """
-    if n_features < 1:
-        raise ValueError("n_features must be at least 1")
-    if polynomial_degree < 0:
-        raise ValueError("polynomial_degree must be non-negative")
-    points = z.detach() if isinstance(z, Tensor) else torch.as_tensor(z)
-    points = points.to(dtype=torch.float64)
-    if points.ndim == 1:
-        points = points.reshape(-1, 1)
-    if points.ndim != 2 or points.shape[0] < 1:
-        raise ValueError("z must have shape [N] or [N,K]")
-    if not bool(torch.isfinite(points).all()):
-        raise ValueError("z must be finite")
-    if standardize:
-        centred = points - points.mean(dim=0, keepdim=True)
-        scale = centred.std(dim=0, unbiased=False, keepdim=True)
-        points = centred / torch.where(scale > 0.0, scale, torch.ones_like(scale))
-    if isinstance(bandwidth, str):
-        if bandwidth != "median":
-            raise ValueError("bandwidth must be a positive float or 'median'")
-        sigma = median_heuristic_bandwidth(points, seed=seed)
-    else:
-        sigma = float(bandwidth)
-        if not math.isfinite(sigma) or sigma <= 0.0:
-            raise ValueError("bandwidth must be positive and finite")
-    generator = torch.Generator().manual_seed(seed)
-    weights = (
-        torch.randn(points.shape[1], n_features, generator=generator, dtype=torch.float64) / sigma
-    )
-    phase = torch.rand(n_features, generator=generator, dtype=torch.float64) * (2.0 * math.pi)
-    features = math.sqrt(2.0 / n_features) * torch.cos(points @ weights + phase)
-    if polynomial_degree == 0:
-        return features
-    powers = [points**power for power in range(1, polynomial_degree + 1)]
-    return torch.cat([features, *powers], dim=1)
+    """``model.<method>(z)`` ``[n, C]``, each fold by a copy fitted on the other folds (on the
+    rows in ``train`` only)."""
+    values = target.cpu().numpy()
+    parts, rows = [], []
+    for fold in range(int(folds.max()) + 1):
+        inside = folds == fold
+        used = ~inside if train is None else ~inside & train
+        fitted = copy.deepcopy(model)
+        fitted.fit(z[used], values[used])
+        out = np.asarray(getattr(fitted, method)(z[inside]), dtype=np.float64)
+        parts.append(out.reshape(int(inside.sum()), -1))
+        rows.append(np.flatnonzero(inside))
+    order = np.argsort(np.concatenate(rows))
+    return torch.from_numpy(np.concatenate(parts)[order]).to(target.device)
 
 
-def _select_ridge(centred: Tensor, target: Tensor, *, criterion: str) -> float:
-    """Ridge penalty minimising GCV or exact leave-one-out error (closed form).
-
-    ``centred`` and ``target`` are the training design / target with the column
-    / target means removed (an unpenalised intercept), solved through one SVD.
-    """
-    u, singular, _ = torch.linalg.svd(centred, full_matrices=False)
-    s2 = singular**2
-    projected = u.T @ target
-    n_rows = centred.shape[0]
-    top = float(s2.max())
-    if top <= 0.0:
-        return 1.0
-    best_penalty, best_score = top * _RIDGE_GRID[0], math.inf
-    for fraction in _RIDGE_GRID:
-        penalty = fraction * top
-        shrink = s2 / (s2 + penalty)
-        residual = target - u @ (shrink * projected)
-        # Intercept adds one degree of freedom (leverage 1/n per row).
-        leverage = (u**2 * shrink).sum(dim=1) + 1.0 / n_rows
-        if criterion == "loo":
-            score = float(((residual / (1.0 - leverage).clamp_min(1.0e-12)) ** 2).mean())
-        else:
-            dof = float(leverage.sum())
-            score = float((residual**2).mean()) / max(1.0 - dof / n_rows, 1.0e-12) ** 2
-        if score < best_score:
-            best_score, best_penalty = score, penalty
-    return best_penalty
-
-
-def _ridge_fit_predict(
-    features: Tensor,
-    target: Tensor,
+def partially_linear_effect(
+    y: ArrayLike,
+    t: ArrayLike,
+    z: ArrayLike,
     *,
-    ridge: float | Literal["gcv", "loo"],
-    train: Tensor,
-    test: Tensor,
-) -> tuple[Tensor, float]:
-    x_train = features[train]
-    if isinstance(ridge, str):
-        # Data-driven penalty on the training fold only; unpenalised intercept.
-        mean_x = x_train.mean(dim=0, keepdim=True)
-        mean_y = target[train].mean()
-        centred = x_train - mean_x
-        penalty = _select_ridge(centred, target[train] - mean_y, criterion=ridge)
-        gram = centred.T @ centred + penalty * torch.eye(
-            centred.shape[1], dtype=centred.dtype, device=centred.device
-        )
-        weights = torch.linalg.solve(gram, centred.T @ (target[train] - mean_y))
-        predictions = (features[test] - mean_x) @ weights + mean_y
-    else:
-        gram = x_train.T @ x_train + ridge * torch.eye(
-            x_train.shape[1], dtype=x_train.dtype, device=x_train.device
-        )
-        weights = torch.linalg.solve(gram, x_train.T @ target[train])
-        predictions = features[test] @ weights
-    residual = target[test] - predictions
-    total = target[test] - target[test].mean()
-    variance = float((total**2).sum())
-    r2 = 1.0 - float((residual**2).sum()) / variance if variance > 0.0 else 0.0
-    return predictions, r2
+    model: Any = None,
+    folds: int | ArrayLike | None = None,
+    blocks: ArrayLike | None = None,
+) -> Normal | StudentT | MultivariateNormal:
+    r"""Effect :math:`\theta` of ``t`` in :math:`y = \theta\, t + g(z) + \varepsilon`.
 
+    With the residuals :math:`u = y - \hat{\mathbb E}[y \mid z]` and :math:`v = t -
+    \hat{\mathbb E}[t \mid z]` of two regressions on the confounders,
 
-def _cross_fitted_residuals(
-    features: Tensor,
-    target: Tensor,
-    *,
-    folds: int,
-    ridge: float | Literal["gcv", "loo"],
-    order: Tensor,
-) -> tuple[Tensor, float]:
-    """Out-of-fold residuals of ``target`` on ``features``.
+    .. math::
 
-    ``order`` is the fold assignment (a permutation of the rows).  Both
-    nuisances of one estimate must share it: with independent splits for
-    ``E[x|z]`` and ``E[y|z]`` the product of the two residuals picks up a
-    non-vanishing cross term and the estimate is biased (about -0.03 on the
-    DoubleML CCDDHNR-2018 design at n = 500, several standard errors).
-    """
-    n_samples = features.shape[0]
-    if folds < 2:
-        train = torch.arange(n_samples)
-        predictions, r2 = _ridge_fit_predict(features, target, ridge=ridge, train=train, test=train)
-        return target - predictions, r2
-    residual = torch.empty_like(target)
-    r2_folds: list[float] = []
-    for fold in range(folds):
-        test = order[fold::folds]
-        mask = torch.ones(n_samples, dtype=torch.bool)
-        mask[test] = False
-        train = mask.nonzero().flatten()
-        predictions, r2 = _ridge_fit_predict(features, target, ridge=ridge, train=train, test=test)
-        residual[test] = target[test] - predictions
-        r2_folds.append(r2)
-    return residual, sum(r2_folds) / len(r2_folds)
+        \hat\theta = \frac{\sum_i v_i u_i}{\sum_i v_i^2}, \qquad
+        \widehat{\operatorname{Var}}(\hat\theta) =
+        \frac{\sum_i v_i^2 (u_i - \hat\theta v_i)^2 / (1 - h_i)}{\bigl(\sum_i v_i^2\bigr)^2}.
 
+    By default :math:`g` is a sum of natural cubic splines, one of each confounder. The estimate is
+    then the coefficient of ``t`` in ordinary least squares of ``y`` on ``t`` and the splines
+    (Donald & Newey 1994), :math:`h_i` is the leverage of a row, and the degrees of freedom of the
+    Student-t are those of the variance above, after Bell and McCaffrey (Imbens & Kolesár 2016).
+    Both hold with many terms, so there are as many as a quarter of the rows, up to 39 for each
+    confounder. In simulations with smooth effects of one to five confounders, at least 30 rows
+    for each and noise of three kinds, 90% intervals covered 90% of the time, and 83 to 95% in
+    every one of 210 settings.
 
-def orthogonal_partially_linear(
-    y: Tensor | list[float],
-    x: Tensor | list[float],
-    z: Tensor | list[float],
-    *,
-    folds: int = 5,
-    ridge: float | Literal["gcv", "loo"] = 1.0e-6,
-    nuisance_degree: int = 3,
-    nuisance_features: Callable[[Tensor], Tensor] | None = None,
-    confidence: float = 0.95,
-    seed: int = 0,
-) -> OrthogonalEstimate:
-    """Cross-fitted orthogonal estimate of ``theta`` in ``y = theta x + eta(z) + eps``.
+    Confounders that act together, as in :math:`g(z) = z_1 z_2`, need a ``model``, and so do many
+    of them with few rows. Its residuals are out of fold, and :math:`h_i = 0`.
+
+    Several inputs of interest :math:`t_i \in \mathbb R^T`, such as the indicators of groups or the
+    components of a direction, share one :math:`g`, and have one covariance:
+
+    .. math::
+
+        \hat\theta = A^{-1} \sum_i v_i u_i, \qquad
+        \widehat{\operatorname{Cov}}(\hat\theta) =
+        A^{-1} \Bigl[\sum_i \frac{v_i v_i^\top (u_i - v_i^\top \hat\theta)^2}{1 - h_i}\Bigr] A^{-1},
+        \qquad A = \sum_i v_i v_i^\top .
+
+    With ``blocks`` of :math:`G` labels the noise of the rows of one block may be correlated in any
+    way: the sum in the middle runs over blocks, of the squares of what their rows add up to, times
+    :math:`G / (G - 1)` (Liang & Zeger 1986). It needs many blocks, 40 or more for each input, and
+    leaves out the noise of the two regressions. :func:`null_outcomes` needs neither.
 
     Args:
-        y: Outcome vector ``[N]``.
-        x: Treatment/feature vector ``[N]``.
-        z: Nuisance covariate(s): ``[N]`` or ``[N, K]``.
-        folds: Number of cross-fitting folds (``>= 2`` recommended; ``1`` gives
-            the non-cross-fitted variant for diagnostics only).
-        ridge: Ridge penalty for the nuisance regressions: a float (the
-            default ``1e-6`` is a numerical jitter, the right choice for a
-            low-dimensional polynomial basis), or ``"gcv"`` / ``"loo"`` to
-            pick the penalty separately for every nuisance and training fold
-            by generalized cross-validation / exact leave-one-out error
-            (closed form from one SVD, unpenalised intercept).  Use it with
-            rich bases such as :func:`random_fourier_features`, where a fixed
-            penalty over- or under-smooths.
-        nuisance_degree: Degree of the polynomial nuisance basis on ``z``
-            (ignored when ``nuisance_features`` is given).
-        nuisance_features: Optional callable mapping ``z`` ``[N, K]`` to a
-            feature matrix ``[N, P]``; use for categorical/per-method
-            nuisances (one-hot) or richer bases (splines, RBFs, or
-            ``lambda z: random_fourier_features(z, seed=seed)``).
-        confidence: Two-sided confidence level for the reported interval.
-        seed: Seed for the fold assignment.
+        y: Outcomes ``[n]``, or several of the same rows ``[n, R]``, which need a ``model`` that
+            fits them all at once. Each has an estimate of its own.
+        t: Input of interest ``[n]``, or several ``[n, T]``.
+        z: Confounders ``[n]`` or ``[n, K]``.
+        model: Regressor for :math:`\mathbb E[y \mid z]` and :math:`\mathbb E[t \mid z]`, for
+            example ``RandomForestRegressor()``; copied for every fit.
+        folds: Number of folds of ``model`` (5 by default), or one fold label per row.
+        blocks: One label ``[n]`` per row, the same for rows whose noise is dependent, such as
+            neighbours on a map or the visits of a patient. A fold gets whole blocks. Needs a
+            ``model``.
 
     Returns:
-        :class:`OrthogonalEstimate` with the point estimate, influence-function
-        standard error, and interval.
-    """
-    y_vec = _to_1d("y", y)
-    x_vec = _to_1d("x", x)
-    if y_vec.shape != x_vec.shape:
-        raise ValueError("y and x must have the same length")
-    z_tensor = z.detach() if isinstance(z, Tensor) else torch.as_tensor(z)
-    z_tensor = z_tensor.to(dtype=torch.float64)
-    if z_tensor.ndim == 1:
-        z_tensor = z_tensor.reshape(-1, 1)
-    if z_tensor.ndim != 2 or z_tensor.shape[0] != y_vec.numel():
-        raise ValueError("z must have shape [N] or [N,K] matching y")
-    if not bool(torch.isfinite(z_tensor).all()):
-        raise ValueError("z must be finite")
-    if folds < 1:
-        raise ValueError("folds must be at least 1")
-    if nuisance_degree < 0:
-        raise ValueError("nuisance_degree must be non-negative")
-    if not 0.0 < confidence < 1.0:
-        raise ValueError("confidence must lie strictly between 0 and 1")
-    if isinstance(ridge, str):
-        if ridge not in ("gcv", "loo"):
-            raise ValueError("ridge must be a non-negative float, 'gcv' or 'loo'")
-    elif not ridge >= 0.0:
-        raise ValueError("ridge must be a non-negative float, 'gcv' or 'loo'")
+        The distribution of the estimate: a Student-t, or with a ``model`` a Normal. The error of
+        a ``model`` is not in the latter, which is too narrow for few rows. Several inputs have a
+        MultivariateNormal. Several outcomes have batch shape ``[R]``.
 
-    generator = torch.Generator().manual_seed(seed)
-    if nuisance_features is not None:
-        features = nuisance_features(z_tensor)
-        if not torch.is_tensor(features):
-            features = torch.as_tensor(features)
-        features = features.to(dtype=torch.float64)
-        if features.ndim != 2 or features.shape[0] != y_vec.numel():
-            raise ValueError(
-                f"nuisance_features must return shape [N,P] matching y, got {tuple(features.shape)}"
-            )
-        if features.shape[1] < 1:
-            raise ValueError("nuisance_features must return at least one column")
-        if not bool(torch.isfinite(features).all()):
-            raise ValueError("nuisance_features must be finite")
+    Example:
+        >>> import torch
+        >>> from torchregress.distributions import interval
+        >>> from torchregress.inference import partially_linear_effect
+        >>> _ = torch.manual_seed(0)
+        >>> z = torch.randn(500)
+        >>> t = z**2 + 0.5 * torch.randn(500)
+        >>> y = 1.5 * t + 2.0 * z**2 + 0.1 * torch.randn(500)
+        >>> torch.cov(torch.stack([t, y]))[0, 1] / t.var()  # the slope that ignores z
+        tensor(3.2953)
+        >>> effect = partially_linear_effect(y, t, z)
+        >>> effect.mean, interval(effect, alpha=0.05)
+        (tensor(1.5040), (tensor(1.4856), tensor(1.5225)))
+
+    References:
+        Robinson (1988), "Root-N-Consistent Semiparametric Regression", Econometrica 56, 931-954,
+        doi:10.2307/1912705.
+
+        Donald & Newey (1994), "Series Estimation of Semilinear Models", Journal of Multivariate
+        Analysis 50, 30-40, doi:10.1006/jmva.1994.1032.
+
+        Imbens & Kolesár (2016), "Robust Standard Errors in Small Samples: Some Practical Advice",
+        The Review of Economics and Statistics 98, 701-712, doi:10.1162/REST_a_00552.
+
+        Chernozhukov et al. (2018), "Double/debiased machine learning for treatment and
+        structural parameters", The Econometrics Journal 21, C1-C68, doi:10.1111/ectj.12097.
+
+        Liang & Zeger (1986), "Longitudinal data analysis using generalized linear models",
+        Biometrika 73, 13-22, doi:10.1093/biomet/73.1.13.
+    """
+    like = as_float(y)
+    y, t, confounders = _rows(y, t, z, several=True)
+    t = to_f64(t)
+    if y.dim() == 2 and model is None:
+        raise ValueError("several outcomes need a model=")
+    if t.dim() == 2 or y.dim() == 2 or blocks is not None:
+        return _effects(like, y, t, confounders, model, folds, blocks)
+    spread = (t - t.mean()).square().sum()
+    tiny = torch.finfo(like.dtype).tiny
+    if model is None:
+        if folds is not None:
+            raise ValueError("folds are those of a model=, and the default has none")
+        terms = _splines(torch.from_numpy(confounders).to(y))
+        if len(y) < terms.shape[1] + 2:
+            raise ValueError(f"{len(y)} rows are too few for {confounders.shape[1]} confounders")
+        # The last two columns of Q are the residuals of t, and those of y on t and the splines.
+        q, r = torch.linalg.qr(torch.cat([terms, _column(t), _column(y)], 1))
+        total, theta = r[-2, -2].square(), r[-2, -1] / r[-2, -2]
+        q, e = q[:, :-1], q[:, -1]
+        room = 1.0 - q.square().sum(1)  # 0 for a row that a column of its own fits
+        w = torch.where(room > 1e-9, q[:, -1].square() / room, 0.0)
+        scale = (w * e.square()).sum().sqrt() * (r[-1, -1] / r[-2, -2]).abs()
+        # 2 mean^2 / variance of that variance under Normal noise of one scale: tr(A)^2 / tr(A^2).
+        cross = (q.T @ (w.unsqueeze(1) * q)).square().sum()
+        free = (w * room).sum().square() / ((w.square() * (2.0 * room - 1.0)).sum() + cross)
+    else:  # one split for both: with two, the product of their errors does not vanish
+        fold = fold_ids(5 if folds is None else folds, len(y), "partially_linear_effect").numpy()
+        u, v = (w - _out_of_fold(model, confounders, w, fold).squeeze(-1) for w in (y, t))
+        total = v.square().sum()
+        theta = (v * u).sum() / total
+        scale = (v * (u - theta * v)).square().sum().sqrt() / total
+    if not total > 1e-8 * spread:
+        raise ValueError("t is a function of z, so its effect cannot be told apart")
+    theta, scale = theta.to(like), scale.to(like).clamp_min(tiny)
+    if model is not None:
+        return Normal(theta, scale, validate_args=False)
+    return student_t(free.to(like), theta, scale)
+
+
+def _column(w: Tensor) -> Tensor:
+    return (w - w.mean()).unsqueeze(-1)
+
+
+def _effects(
+    like: Tensor,
+    y: Tensor,
+    t: Tensor,
+    confounders: np.ndarray,
+    model: Any,
+    folds: int | ArrayLike | None,
+    blocks: ArrayLike | None,
+) -> Normal | MultivariateNormal:
+    """:func:`partially_linear_effect` of several inputs, or with blocks of dependent rows."""
+    who = "partially_linear_effect"
+    many, one = len(y), t.dim() == 1
+    t = t.unsqueeze(-1) if one else t
+    spread = (t - t.mean(0)).square().sum(0).sqrt()
+    block = torch.arange(many) if blocks is None else fold_ids(blocks, many, f"{who} (blocks)")
+    count = int(block.max()) + 1
+    if model is None:
+        if folds is not None or blocks is not None:
+            raise ValueError("folds and blocks are those of a model=, and the default has none")
+        terms = _splines(torch.from_numpy(confounders).to(y))
+        if many < terms.shape[1] + t.shape[1] + 1:
+            raise ValueError(f"{many} rows are too few for {confounders.shape[1]} confounders")
+        q, r = torch.linalg.qr(torch.cat([terms, t - t.mean(0), _column(y)], 1))
+        at = slice(terms.shape[1], -1)
+        rows, r_t, r_y = q[:, at], r[at, at], r[at, -1:]  # residuals of t: rows @ r_t
+        room = 1.0 - q[:, :-1].square().sum(1)
+        left = torch.where(room > 1e-9, q[:, -1] * r[-1, -1] / room.clamp_min(1e-9).sqrt(), 0.0)
+        left = left.unsqueeze(-1)
     else:
-        features = _poly_features(z_tensor, nuisance_degree)
-    # One fold assignment for both nuisances (see _cross_fitted_residuals).
-    order = torch.randperm(y_vec.numel(), generator=generator)
-    residual_x, r2_x = _cross_fitted_residuals(
-        features, x_vec, folds=folds, ridge=ridge, order=order
-    )
-    residual_y, r2_y = _cross_fitted_residuals(
-        features, y_vec, folds=folds, ridge=ridge, order=order
-    )
-
-    denominator = float((residual_x * residual_x).sum())
-    # Centred: a constant offset in x changes neither theta nor identification.
-    x_centred = x_vec - x_vec.mean()
-    treatment_scale = float((x_centred * x_centred).sum())
-    if (
-        denominator <= 0.0
-        or denominator <= 1.0e-8 * treatment_scale
-        or treatment_scale <= 1.0e-24 * float((x_vec * x_vec).sum())
-    ):
-        raise ValueError("x is perfectly explained by z; theta is not identified")
-    theta = float((residual_x * residual_y).sum()) / denominator
-
-    scores = residual_x * (residual_y - theta * residual_x)
-    variance = float((scores**2).sum()) / (denominator**2)
-    sigma = variance**0.5
-    z_value = _normal_quantile(0.5 + 0.5 * confidence)
-    return OrthogonalEstimate(
-        theta=theta,
-        sigma=sigma,
-        ci_low=theta - z_value * sigma,
-        ci_high=theta + z_value * sigma,
-        n=int(y_vec.numel()),
-        folds=int(folds),
-        nuisance_r2_x=float(r2_x),
-        nuisance_r2_y=float(r2_y),
-        cross_fitted=folds >= 2,
-    )
+        fold = _whole_blocks(5 if folds is None else folds, block, blocks is not None, who)
+        u, *v = (_residual(model, confounders, w, fold.numpy()) for w in (y, *t.T))
+        rows, r_t = torch.linalg.qr(torch.cat(v, 1))
+        r_y = rows.T @ u
+        left = u - rows @ r_y
+    small = torch.linalg.svdvals(r_t / spread.clamp_min(torch.finfo(y.dtype).tiny))[-1]
+    if not small > 1e-4:
+        raise ValueError("t is a function of z, or its columns of each other: no effect to tell")
+    parts = rows * left.T.unsqueeze(-1)  # [R, n, T]
+    if blocks is not None:
+        if count <= t.shape[1]:
+            raise ValueError(f"{count} blocks are too few for {t.shape[1]} effects")
+        parts = parts.new_zeros(len(parts), count, t.shape[1]).index_add(
+            1, block.to(t.device), parts
+        )
+        parts = parts * math.sqrt(count / (count - 1))
+    theta = torch.linalg.solve_triangular(r_t, r_y, upper=True).T
+    half = torch.linalg.solve_triangular(r_t, parts.mT, upper=True)  # half @ half.mT: covariance
+    if y.dim() == 1:
+        theta, half = theta.squeeze(0), half.squeeze(0)
+    if one:
+        scale = half.square().sum((-2, -1)).sqrt().to(like).clamp_min(torch.finfo(like.dtype).tiny)
+        return Normal(theta.squeeze(-1).to(like), scale, validate_args=False)
+    lower = torch.linalg.qr(half.mT, mode="r").R.mT
+    sign = lower.diagonal(dim1=-2, dim2=-1).sign()
+    lower = lower * sign.where(sign != 0, 1.0).unsqueeze(-2)
+    return MultivariateNormal(theta.to(like), scale_tril=lower.to(like), validate_args=False)
 
 
-def naive_linear_estimate(
-    y: Tensor | list[float],
-    x: Tensor | list[float],
+def null_outcomes(
+    y: ArrayLike,
+    z: ArrayLike,
     *,
-    confidence: float = 0.95,
-) -> OrthogonalEstimate:
-    """Ordinary least squares of ``y`` on ``x`` ignoring the nuisance ``z``.
+    model: Any,
+    folds: int | ArrayLike = 5,
+    blocks: ArrayLike | None = None,
+    draws: int = 199,
+    seed: int = 0,
+) -> Tensor:
+    r"""Outcomes ``[n, draws]`` on which nothing but ``z`` acts: the wild bootstrap.
 
-    Provided as the biased baseline that the orthogonal estimator must beat on
-    confounded problems.
+    A draw keeps what the confounders say of an outcome, and gives what they leave a random sign,
+    the same one for all rows of a block:
+
+    .. math::
+
+        y^*_i = \hat g(z_i) + w_{b(i)} \bigl(y_i - \hat g(z_i)\bigr), \qquad
+        \hat g(z) = \hat{\mathbb E}[y \mid z], \qquad w_b = \pm 1 .
+
+    Its noise has the size of the data's in each row, and their correlations inside a block, and
+    there is no effect. So whatever is done to ``y`` can be done to the draws, regressions and all.
+    The estimates that come out scatter as noise alone makes them, also with few blocks, where the
+    formula of :func:`partially_linear_effect` is too narrow. The share of draws, ``y`` among
+    them, whose statistic is as large as that of ``y`` is a p-value. In simulations without any
+    effect, 12 to 50 blocks and a level of 10%, that test rejected in 9 to 12% of them, and the
+    one with the formula in 22 to 46%.
+
+    Compare statistics that each have the error of their own draw, such as ``mean / stddev``. In
+    the size of the estimates alone a true effect hides: what the confounders leave of ``y`` holds
+    it too, and the draws scatter more. For the error of an effect that is there, take its estimate
+    off first: ``null_outcomes(y - effect.mean * t, z, ...)``. In the same simulations these draws
+    scattered 0.9 to 1.1 times as much as the estimate, whatever the size of the effect, and the
+    formula promised 0.7 to 0.9 times as much.
+
+    With fewer patterns of signs than draws the weights are the six of Webb (2023), :math:`\pm
+    \sqrt{1/2}`, :math:`\pm 1` and :math:`\pm \sqrt{3/2}`. With one input that is not 0 in only a
+    few blocks the test is conservative (MacKinnon & Webb 2018).
+
+    Args:
+        y: Outcomes ``[n]``.
+        z: Confounders ``[n]`` or ``[n, K]``.
+        model: Regressor for :math:`\mathbb E[y \mid z]`, copied for every fit.
+        folds: Number of folds of ``model``, or one fold label per row.
+        blocks: One label ``[n]`` per row, the same for rows whose noise is dependent. By default
+            each row is a block of its own.
+        draws: Number of draws.
+        seed: Seed of the signs.
+
+    Example:
+        >>> import torch
+        >>> from sklearn.linear_model import LinearRegression
+        >>> from torchregress.inference import null_outcomes, partially_linear_effect
+        >>> _ = torch.manual_seed(0)
+        >>> blocks = torch.arange(300) // 20  # 15 clinics with 20 patients each
+        >>> z = torch.randn(300, 1)
+        >>> t = torch.randn(15)[blocks]  # one dose per clinic
+        >>> y = 2.0 * z[:, 0] + torch.randn(15)[blocks] + torch.randn(300)  # and no effect of it
+        >>> how = {"model": LinearRegression(), "blocks": blocks}
+        >>> both = torch.column_stack([y, null_outcomes(y, z, **how)])
+        >>> effect = partially_linear_effect(both, t, z, **how)
+        >>> size = (effect.mean / effect.stddev).abs()
+        >>> (size >= size[0]).float().mean()  # the chance of such an effect if there is none
+        tensor(0.5400)
+
+    References:
+        Wu (1986), "Jackknife, Bootstrap and Other Resampling Methods in Regression Analysis",
+        The Annals of Statistics 14, 1261-1295, doi:10.1214/aos/1176350142.
+
+        Cameron, Gelbach & Miller (2008), "Bootstrap-Based Improvements for Inference with
+        Clustered Errors", The Review of Economics and Statistics 90, 414-427,
+        doi:10.1162/rest.90.3.414.
+
+        MacKinnon & Webb (2018), "The wild bootstrap for few (treated) clusters", The
+        Econometrics Journal 21, 114-135, doi:10.1111/ectj.12107.
+
+        Webb (2023), "Reworking wild bootstrap-based inference for clustered errors", Canadian
+        Journal of Economics 56, 839-858, doi:10.1111/caje.12661.
     """
-    y_vec = _to_1d("y", y)
-    x_vec = _to_1d("x", x)
-    if y_vec.shape != x_vec.shape:
-        raise ValueError("y and x must have the same length")
-    design = torch.stack([torch.ones_like(x_vec), x_vec], dim=1)
-    gram = design.T @ design
-    weights = torch.linalg.solve(gram, design.T @ y_vec)
-    theta = float(weights[1])
-    residual = y_vec - design @ weights
-    sigma = float(residual.std(unbiased=True)) / float(
-        torch.sqrt((x_vec**2).sum() - x_vec.numel() * x_vec.mean() ** 2)
-    )
-    z_value = _normal_quantile(0.5 + 0.5 * confidence)
-    return OrthogonalEstimate(
-        theta=theta,
-        sigma=sigma,
-        ci_low=theta - z_value * sigma,
-        ci_high=theta + z_value * sigma,
-        n=int(y_vec.numel()),
-        folds=1,
-        nuisance_r2_x=0.0,
-        nuisance_r2_y=0.0,
-        cross_fitted=False,
-    )
+    who = "null_outcomes"
+    if draws < 1:
+        raise ValueError(f"draws must be at least 1, got {draws}")
+    like = as_float(y)
+    y, _, confounders = _rows(y, y, z)
+    block = torch.arange(len(y)) if blocks is None else fold_ids(blocks, len(y), f"{who} (blocks)")
+    count = int(block.max()) + 1
+    fold = _whole_blocks(folds, block, blocks is not None, who)
+    known = _out_of_fold(model, confounders, y, fold.numpy())
+    choice = torch.Generator().manual_seed(seed)
+    sizes = [1.0] if count > draws.bit_length() else [0.5**0.5, 1.0, 1.5**0.5]
+    weights = torch.tensor([sign * size for sign in (-1.0, 1.0) for size in sizes])
+    weight = weights[torch.randint(len(weights), (count, draws), generator=choice)]
+    return (known + weight.to(y)[block.to(y.device)] * (y.unsqueeze(-1) - known)).to(like)
 
 
-def _normal_quantile(probability: float) -> float:
-    return math.sqrt(2.0) * float(torch.erfinv(torch.tensor(2.0 * probability - 1.0)).item())
+def _whole_blocks(folds: int | ArrayLike, block: Tensor, told: bool, who: str) -> Tensor:
+    """One fold per row, the same for all rows of a block."""
+    if isinstance(folds, int):  # whole blocks are dealt to the folds
+        return fold_ids(folds, int(block.max()) + 1, who)[block]
+    fold = fold_ids(folds, len(block), who)
+    if told and len(torch.stack([block, fold]).unique(dim=1).T) > int(block.max()) + 1:
+        raise ValueError("a block of dependent rows lies in several folds")
+    return fold
+
+
+def _residual(model: Any, z: np.ndarray, target: Tensor, folds: np.ndarray) -> Tensor:
+    """What the regression of ``target [n]`` or ``[n, C]`` leaves out of fold, ``[n, C]``."""
+    known = _out_of_fold(model, z, target, folds)
+    target = target.reshape(len(target), -1)
+    if known.shape != target.shape:
+        raise ValueError(f"the model predicts {known.shape[1]} of {target.shape[1]} outcomes")
+    return target - known
+
+
+def doubly_robust_scores(
+    y: ArrayLike,
+    t: ArrayLike,
+    z: ArrayLike,
+    *,
+    outcome_model: Any,
+    propensity_model: Any,
+    folds: int | ArrayLike = 5,
+    min_propensity: float = 0.01,
+) -> dict[str, Tensor]:
+    r"""One value per row and treatment whose mean is the outcome under that treatment.
+
+    With the out-of-fold regressions :math:`\hat\mu_k(z)` of the outcome on the rows that got
+    treatment :math:`k`, and the probability :math:`\hat e_k(z)` of getting it,
+
+    .. math::
+
+        s_{ik} = \hat\mu_k(z_i)
+            + \frac{\mathbb 1\{t_i = k\}}{\hat e_k(z_i)}\, \bigl(y_i - \hat\mu_k(z_i)\bigr),
+        \qquad \mathbb E[s_{ik} \mid z_i] = \mathbb E[Y(k) \mid z_i],
+
+    which holds if either regression is right. Averages of these scores answer the usual
+    questions, with the standard error of a mean:
+
+    * average effect: the mean of ``s[:, 1] - s[:, 0]``;
+    * effect as a function of ``z``: any regressor fitted to ``s[:, 1] - s[:, 0]`` on ``z``;
+    * value of a rule that gives treatment ``k(z)``: the mean of ``s[i, k(z_i)]``.
+
+    Args:
+        y: Outcomes ``[n]``.
+        t: Treatment of each row ``[n]``, with ``K`` distinct values.
+        z: Confounders ``[n]`` or ``[n, K]``.
+        outcome_model: Regressor with ``fit`` and ``predict``; copied for every fit.
+        propensity_model: Classifier with ``fit`` and ``predict_proba``.
+        folds: Number of folds, or one fold label per row to keep dependent rows together.
+        min_propensity: Smaller probabilities are raised to this value, which bounds the
+            weights. Rows near it have no comparable row under the other treatment: leave
+            them out of the averages if there are many.
+
+    Returns:
+        A dict of ``"scores"`` and ``"propensity"``, both ``[n, K]``, with the treatments in
+        sorted order.
+
+    Example:
+        >>> import torch
+        >>> from sklearn.linear_model import LinearRegression, LogisticRegression
+        >>> from torchregress.inference import doubly_robust_scores
+        >>> _ = torch.manual_seed(0)
+        >>> z = torch.randn(400, 2)
+        >>> t = torch.bernoulli(torch.sigmoid(z[:, 0]))
+        >>> y = 2.0 * t + z.sum(-1) + 0.1 * torch.randn(400)
+        >>> y[t == 1].mean() - y[t == 0].mean()  # confounded: the truth is 2
+        tensor(2.6869)
+        >>> out = doubly_robust_scores(
+        ...     y, t, z, outcome_model=LinearRegression(), propensity_model=LogisticRegression()
+        ... )
+        >>> effect = out["scores"][:, 1] - out["scores"][:, 0]
+        >>> effect.mean(), effect.std() / 400**0.5  # the average effect and its error
+        (tensor(2.0182), tensor(0.0115))
+
+    References:
+        Robins, Rotnitzky & Zhao (1994), "Estimation of Regression Coefficients When Some
+        Regressors Are Not Always Observed", JASA 89, 846-866,
+        doi:10.1080/01621459.1994.10476818.
+
+        Chernozhukov et al. (2018), "Double/debiased machine learning for treatment and
+        structural parameters", The Econometrics Journal 21, C1-C68, doi:10.1111/ectj.12097.
+
+        Kennedy (2023), "Towards optimal doubly robust estimation of heterogeneous causal
+        effects", Electronic Journal of Statistics 17, 3008-3049, doi:10.1214/23-EJS2157.
+    """
+    if not 0.0 < min_propensity < 0.5:
+        raise ValueError(f"min_propensity must be in (0, 0.5), got {min_propensity}")
+    like = as_float(y)
+    y, t, confounders = _rows(y, t, z)
+    values, arm = torch.unique(t, return_inverse=True)
+    k, n = len(values), len(y)
+    if not 2 <= k <= n // 4:
+        raise ValueError(f"t needs a few distinct values, got {k} in {n} rows")
+    fold = fold_ids(folds, n, "doubly_robust_scores")
+    if isinstance(folds, int):  # deal the rows of every treatment to the folds in turn
+        shuffled = fold.argsort(stable=True)
+        order = shuffled[arm.cpu()[shuffled].argsort(stable=True)]
+        fold[order] = torch.arange(n) % folds
+    split = fold.numpy()
+    got = (arm.unsqueeze(-1) == torch.arange(k, device=arm.device)).cpu().numpy()
+    for i in range(k):
+        if len(np.unique(split[got[:, i]])) < 2:
+            raise ValueError(f"treatment {values[i]} needs rows in two folds or more")
+
+    propensity = _out_of_fold(propensity_model, confounders, arm, split, method="predict_proba")
+    mu = torch.cat(
+        [_out_of_fold(outcome_model, confounders, y, split, train=got[:, i]) for i in range(k)],
+        dim=1,
+    )
+    weight = torch.from_numpy(got).to(y) / propensity.clamp_min(min_propensity)
+    scores = mu + weight * (y.unsqueeze(-1) - mu)
+    return {"scores": scores.to(like), "propensity": propensity.to(like)}
+
+
+__all__ = ["doubly_robust_scores", "null_outcomes", "partially_linear_effect"]

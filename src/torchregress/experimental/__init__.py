@@ -1,26 +1,30 @@
 """Research-track methods: useful, tested, but their API and defaults may change.
 
-Everything here backs ongoing papers (SAGE-Reg, shift-factored transport,
-latent labels, drift budgets). Nothing under ``torchregress.experimental`` is
-covered by the deprecation policy: a name can change or move between minor
-releases. Stable code lives in the other top-level modules.
+Methods of ongoing papers (SAGE-Reg, latent labels, drift budgets), and methods with a paper but
+too little evidence for the other modules.
 
 Submodules (imported lazily):
 
-- :mod:`~torchregress.experimental.latent`: latent-label likelihood, measurement
-  and selection heads, physics model with an orthogonal residual, LOSO evaluation.
+- :mod:`~torchregress.experimental.latent`: the likelihood of several noisy, biased and
+  incomplete sources of labels; a simulator with an orthogonal residual.
 - :mod:`~torchregress.experimental.semi_supervised`: SAGE-Reg teacher-student
   training, agreement weighting, doubly robust pseudo-label loss.
 - :mod:`~torchregress.experimental.ppi_selection`: PPI bounds when gold labels
   were selected on the label.
 - :mod:`~torchregress.experimental.drift`: conformal thresholds under a declared
-  drift of ``p(y | x)``, budget audits, environment thresholds.
-- :mod:`~torchregress.experimental.joint_tta`: joint distributional test-time
-  adaptation (:class:`JointDistributionalTTA`).
+  drift of ``p(y | x)``, budget audits.
 - :mod:`~torchregress.experimental.multiple_testing`: Benjamini--Hochberg and e-BH
-  false-discovery-rate control, higher criticism, rank p-values against null draws.
-- :mod:`~torchregress.experimental.transport`: shift-factored predictive
-  transport (SPT).
+  false-discovery-rate control, higher criticism, p-values and e-values against null draws.
+- :mod:`~torchregress.experimental.imbalanced`: ConR, a contrastive regularizer for rare
+  target values.
+- :mod:`~torchregress.experimental.quantile`: AdaQR, a quantile loss that smooths each target by
+  a learned scale.
+- :mod:`~torchregress.experimental.sls`: super-level-set regression, the smallest region of
+  several targets without a density, and its conformal calibration.
+- :mod:`~torchregress.experimental.multisource`: spline heads that put the scales of several
+  surveys of the same objects on a common one.
+- :mod:`~torchregress.experimental.wifi`: a density ratio as a linear combination of trained
+  ones, with the standard errors of its weights.
 """
 
 from __future__ import annotations
@@ -30,12 +34,15 @@ from typing import Any
 
 _LAZY_SUBMODULES = {
     "drift",
-    "joint_tta",
+    "imbalanced",
     "latent",
     "multiple_testing",
+    "multisource",
     "ppi_selection",
+    "quantile",
     "semi_supervised",
-    "transport",
+    "sls",
+    "wifi",
 }
 
 

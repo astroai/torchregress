@@ -1,581 +1,272 @@
-"""Test-time label-shift correction utilities."""
+"""Label shift: inputs that share a label look alike in both samples, and only the labels are
+distributed differently."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from math import erf
+import math
+import warnings
+from typing import cast
 
-import numpy as np
 import torch
+from numpy.typing import ArrayLike
+from torch import Tensor
+from torch.distributions import Categorical, Distribution
+from torch.nn.functional import binary_cross_entropy_with_logits, softplus
 
-from .selection import LocalConsistencyConfig, local_consistency_weights, select_high_confidence
+from .._parameters import Shown
+from .._predictions import scalar_base
+from .._rows import mark, not_fitted
+from ..distributions._recalibrated import Reweighted, log_bin_masses
+from ..distributions.intervals import quantile
+from ..utils.numerics import full_precision, learns, to_f64, to_tensor
+from ..utils.validation import refuse_missing
 
+__all__ = ["LabelShift"]
 
-def _normalize_rows(probabilities: np.ndarray, eps: float) -> np.ndarray:
-    probs = np.clip(np.asarray(probabilities, dtype=float), eps, None)
-    return probs / np.clip(probs.sum(axis=1, keepdims=True), eps, None)
-
-
-def _subsample_probabilities(
-    probabilities: np.ndarray,
-    sample_weights: np.ndarray | None,
-    sample_size: int | None,
-    *,
-    random_state: int | None,
-) -> tuple[np.ndarray, np.ndarray | None]:
-    if sample_size is None or sample_size <= 0 or probabilities.shape[0] <= int(sample_size):
-        return probabilities, sample_weights
-    rng = np.random.default_rng(random_state)
-    idx = rng.choice(probabilities.shape[0], size=int(sample_size), replace=False)
-    idx = np.sort(idx.astype(np.int64, copy=False))
-    if sample_weights is None:
-        return probabilities[idx], None
-    return probabilities[idx], np.asarray(sample_weights, dtype=float).reshape(-1)[idx]
+_EM_STEPS, _EM_TOLERANCE = 2000, 1e-7
+_NEWTON_STEPS = 200
+_LEVELS = 10  # quantiles of each prediction that place the bins
 
 
-@dataclass(frozen=True)
-class LabelShiftEMConfig:
-    """
-    Configuration options for EM-based target prior estimation.
+class LabelShift(Shown):
+    r"""Correction of predictions for a shift of the labels.
 
-    Parameters
-    ----------
-    max_iter : int
-        Maximum EM iterations.
-    tol : float
-        Convergence tolerance for prior differences.
-    eps : float
-        Small constant for numerical stability. Classes (bins) whose source
-        prior is at most ``eps`` are excluded from EM and get target prior 0.
-    loglik_tol : float, optional
-        If set, EM also stops (``converged=True``) once the mean target
-        log-likelihood ``mean_i log sum_k p_ik q_k / pi_k`` improves by less
-        than ``loglik_tol`` nats per row in one iteration. Useful for many
-        overlapping classes (fine regression bins), where the prior iterate
-        drifts too slowly for the ``tol`` criterion while the fit has stopped
-        improving. ``None`` (default) keeps the ``tol`` criterion only.
-    """
+    Under label shift the inputs of a given label have the same law in the source and in the
+    target sample, :math:`p_s(x \mid y) = p_t(x \mid y)`, and only the law of the labels moves.
+    With :math:`r(y) = p_t(y) / p_s(y)`, a prediction :math:`p_s(y \mid x)` learned on the source
+    and the density of the inputs then become
 
-    max_iter: int = 100
-    tol: float = 1.0e-6
-    eps: float = 1.0e-8
-    loglik_tol: float | None = None
+    .. math::
+        p_t(y \mid x) \propto p_s(y \mid x)\, r(y), \qquad
+        \rho(x) = \frac{p_t(x)}{p_s(x)} = \int p_s(y \mid x)\, r(y)\, dy.
 
-    def __post_init__(self) -> None:
-        if self.loglik_tol is not None and not self.loglik_tol > 0.0:
-            raise ValueError(f"loglik_tol must be positive when set, got {self.loglik_tol}")
+    ``fit(source, target)`` estimates :math:`r` from the predictions for rows of the two samples;
+    it needs no labels. Calling the object corrects the predictions for target rows, and
+    ``weights(y)`` returns :math:`r(y)`, with which labelled source rows stand for the target:
+    ``SplitConformal().fit(pred, y, weights=shift.weights(y))``.
 
+    The estimate maximizes a likelihood of the inputs. It is only valid for calibrated predictions
+    (Garg et al. 2020), so recalibrate them first.
 
-@dataclass(frozen=True)
-class LabelShiftEstimate:
-    """
-    Results container for EM label shift estimation.
+    Classes (a :class:`~torch.distributions.Categorical`) have one free ratio each. They maximize
+    :math:`\sum_i \log \rho(x_i)` over the target rows, with
+    :math:`\int p_s(y)\, r(y)\, dy = 1` (Saerens et al. 2002), where :math:`p_s(y)` is the mean
+    prediction for the source rows. With label frequencies instead, a shift would be found where
+    there is none (Alexandari et al. 2020).
 
-    Parameters
-    ----------
-    source_prior : np.ndarray
-        Estimated or provided source label prior distribution.
-    target_prior : np.ndarray
-        Estimated target label prior distribution.
-    iterations : int
-        Number of EM iterations executed.
-    converged : bool
-        Whether the estimation converged within tolerance.
-    """
-
-    source_prior: np.ndarray
-    target_prior: np.ndarray
-    iterations: int
-    converged: bool
-
-
-def apply_label_shift_correction(
-    probabilities: np.ndarray,
-    *,
-    source_prior: np.ndarray,
-    target_prior: np.ndarray,
-    eps: float = 1.0e-8,
-) -> np.ndarray:
-    """Apply posterior correction under label shift using prior ratios."""
-    probs = _normalize_rows(probabilities, eps)
-    src = np.clip(np.asarray(source_prior, dtype=float), eps, None)
-    tgt = np.clip(np.asarray(target_prior, dtype=float), eps, None)
-    if probs.shape[1] != src.shape[0] or src.shape != tgt.shape:
-        raise ValueError("prior shapes must match probability columns")
-    corrected = probs * (tgt / src)[None, :]
-    return corrected / np.clip(corrected.sum(axis=1, keepdims=True), eps, None)
-
-
-def estimate_target_prior_em(
-    probabilities: np.ndarray,
-    *,
-    source_prior: np.ndarray,
-    sample_weights: np.ndarray | None = None,
-    sample_size: int | None = None,
-    random_state: int | None = 0,
-    config: LabelShiftEMConfig | None = None,
-) -> LabelShiftEstimate:
-    """
-    Estimate the target label prior from unlabeled predictions by EM
-    (Saerens, Latinne & Decaestecker 2002).
-
-    Each iteration reweights the source posteriors by ``q / pi`` (target over
-    source prior), renormalises them per row and sets ``q`` to their mean.
-
-    Parameters
-    ----------
-    probabilities : np.ndarray
-        Target predicted probabilities ``[n, k]`` (rows are renormalised).
-    source_prior : np.ndarray
-        Source prior ``[k]``. Classes with source prior ``<= config.eps``
-        are excluded (target prior 0): under label shift the target support
-        lies inside the source support, and their ratio ``q / pi`` is
-        otherwise unbounded.
-    sample_weights : np.ndarray, optional
-        Row weights for the M-step average (and the log-likelihood).
-    sample_size : int, optional
-        Subsample this many rows (without replacement) first.
-    random_state : int, optional
-        Seed for the subsample.
-    config : LabelShiftEMConfig, optional
-        Iteration limits and tolerances.
-
-    Returns
-    -------
-    LabelShiftEstimate
-        Source prior (clipped at ``eps``, normalised), target prior,
-        iterations and convergence flag.
-
-    Notes
-    -----
-    **Calibrated posteriors are required.** EM is the maximum-likelihood
-    estimate of ``q`` only when ``probabilities`` are calibrated *source
-    posteriors* ``p_s(y = k | x)`` whose source marginal is ``source_prior``
-    (``E_s[p_s(y = k | x)] = pi_k``), and label shift holds at the level of
-    the classes or bins (``p(x | y = k)`` shared by source and target).
-    Binned Gaussians qualify only if ``N(mean, std)`` is a calibrated
-    predictive ``p_s(y | x)``; for a prediction that is a noisy copy of the
-    label with ``std`` the residual spread they are the likelihood
-    ``p(pred | y)`` (no shrinkage toward the prior). With such miscalibrated
-    probabilities EM converges to a biased fixed point. Calibrate first, or
-    pass the mean source posterior as ``source_prior``;
-    :func:`estimate_target_prior_bbse` needs only a confusion matrix and stays
-    consistent without calibration. On many overlapping bins the maximum
-    likelihood prior is an ill-posed deconvolution: iterating to the ``tol``
-    criterion fits sampling noise, so prefer ``loglik_tol`` there.
-
-    References
-    ----------
-    .. [1] Saerens, M., Latinne, P., & Decaestecker, C. (2002). Adjusting the
-       outputs of a classifier to new a priori probabilities: a simple
-       procedure. *Neural Computation*, 14(1), 21-41.
-    """
-    if source_prior is None:
-        raise ValueError("source_prior must be explicitly provided for EM label-shift correction.")
-    cfg = config or LabelShiftEMConfig()
-    probs = _normalize_rows(probabilities, cfg.eps)
-    probs, weights = _subsample_probabilities(
-        probs,
-        sample_weights,
-        sample_size,
-        random_state=random_state,
-    )
-    n_classes = probs.shape[1]
-    src_raw = np.asarray(source_prior, dtype=float)
-    if src_raw.shape != (n_classes,):
-        raise ValueError("source_prior must have shape [n_classes]")
-    src = np.clip(src_raw, cfg.eps, None)
-    src = src / src.sum()
-
-    # EM runs on the classes with source mass only.
-    mass = np.clip(src_raw, 0.0, None)
-    active = mass > cfg.eps * max(float(mass.sum()), cfg.eps)
-    if active.all() or not active.any():
-        active = np.ones(n_classes, dtype=bool)
-        probs_a, src_a = probs, src
-    else:
-        probs_a = _normalize_rows(probs[:, active], cfg.eps)
-        src_a = src[active] / src[active].sum()
-
-    def _expand(prior_a: np.ndarray) -> np.ndarray:
-        if active.all():
-            return prior_a
-        full = np.zeros(n_classes, dtype=float)
-        full[active] = prior_a
-        return full
-
-    tgt = src_a.copy()
-    prev_loglik: float | None = None
-    for step in range(1, cfg.max_iter + 1):
-        if cfg.loglik_tol is not None:
-            evidence = (probs_a * (np.clip(tgt, cfg.eps, None) / src_a)[None, :]).sum(axis=1)
-            log_ev = np.log(np.clip(evidence, cfg.eps, None))
-            loglik = float(np.average(log_ev, weights=weights))
-            if prev_loglik is not None and loglik - prev_loglik < cfg.loglik_tol:
-                return LabelShiftEstimate(src, _expand(tgt), step - 1, True)
-            prev_loglik = loglik
-        corrected = apply_label_shift_correction(
-            probs_a, source_prior=src_a, target_prior=tgt, eps=cfg.eps
-        )
-        new_tgt = (
-            np.average(corrected, axis=0, weights=weights)
-            if weights is not None
-            else corrected.mean(axis=0)
-        )
-        new_tgt = np.clip(new_tgt, cfg.eps, None)
-        new_tgt = new_tgt / new_tgt.sum()
-        if np.max(np.abs(new_tgt - tgt)) < cfg.tol:
-            return LabelShiftEstimate(src, _expand(new_tgt), step, True)
-        tgt = new_tgt
-    return LabelShiftEstimate(src, _expand(tgt), cfg.max_iter, False)
-
-
-class PosteriorLabelShiftAdapter:
-    """
-    Reusable label-shift adapter for batch predictions.
-
-    References
-    ----------
-    .. [1] Lipton, Z. C., Wang, Y. X., & Smola, A. J. (2018). Detecting and Correcting
-       for Label Shift with Black Box Predictors. In *ICML 2018*.
-       https://arxiv.org/abs/1802.03916
-    """
-
-    def __init__(
-        self,
-        *,
-        source_prior: np.ndarray,
-        sample_size: int | None = None,
-        random_state: int | None = 0,
-        config: LabelShiftEMConfig | None = None,
-    ) -> None:
-        if source_prior is None:
-            raise ValueError("source_prior must be explicitly provided.")
-        self.source_prior = np.asarray(source_prior, dtype=float)
-        self.sample_size = sample_size
-        self.random_state = random_state
-        self.config = config or LabelShiftEMConfig()
-        self.last_estimate: LabelShiftEstimate | None = None
-
-    def estimate(
-        self, probabilities: np.ndarray, *, sample_weights: np.ndarray | None = None
-    ) -> LabelShiftEstimate:
-        estimate = estimate_target_prior_em(
-            probabilities,
-            source_prior=self.source_prior,
-            sample_weights=sample_weights,
-            sample_size=self.sample_size,
-            random_state=self.random_state,
-            config=self.config,
-        )
-        self.last_estimate = estimate
-        return estimate
-
-    def transform(
-        self, probabilities: np.ndarray, *, target_prior: np.ndarray | None = None
-    ) -> np.ndarray:
-        if target_prior is None:
-            if self.last_estimate is None:
-                self.estimate(probabilities)
-            assert self.last_estimate is not None
-            target_prior = self.last_estimate.target_prior
-        if self.source_prior is None:
-            raise RuntimeError(
-                "source_prior is unavailable; call estimate() first or pass source_prior"
-            )
-        return apply_label_shift_correction(
-            probabilities,
-            source_prior=self.source_prior,
-            target_prior=np.asarray(target_prior, dtype=float),
-            eps=self.config.eps,
-        )
-
-
-def gaussian_bin_edges_from_targets(targets: np.ndarray, n_bins: int) -> np.ndarray:
-    """
-    Compute bin edges for continuous target discretization.
-
-    Parameters
-    ----------
-    targets : np.ndarray
-        Array of continuous target values.
-    n_bins : int
-        Desired number of bins.
-
-    Returns
-    -------
-    np.ndarray
-        Sorted array of unique bin edges.
-    """
-    values = np.asarray(targets, dtype=np.float64).reshape(-1)
-    if values.size == 0:
-        raise ValueError("targets must be non-empty")
-    if not np.all(np.isfinite(values)):
-        raise ValueError("targets must contain only finite values")
-    quantiles = np.linspace(0.0, 1.0, max(2, int(n_bins)) + 1)
-    edges = np.quantile(values, quantiles)
-    edges = np.unique(edges)
-    if edges.size < 3:
-        lo = float(np.min(values))
-        hi = float(np.max(values))
-        if not np.isfinite(lo) or not np.isfinite(hi) or hi <= lo:
-            hi = lo + 1.0
-        edges = np.linspace(lo, hi, max(2, int(n_bins)) + 1, dtype=float)
-    return edges.astype(np.float64, copy=False)
-
-
-def gaussian_bin_probabilities(
-    mean: np.ndarray,
-    std: np.ndarray,
-    bin_edges: np.ndarray,
-    *,
-    eps: float = 1.0e-8,
-) -> np.ndarray:
-    """
-    Calculate probability mass in each bin for Gaussian predictions.
-
-    Parameters
-    ----------
-    mean : np.ndarray
-        Array of predicted Gaussian means.
-    std : np.ndarray
-        Array of predicted Gaussian standard deviations.
-    bin_edges : np.ndarray
-        Sorted array of bin edges.
-    eps : float
-        Small positive constant for numerical stability.
-
-    Returns
-    -------
-    np.ndarray
-        Bin probabilities of shape [batch, n_bins].
-    """
-    mu = np.asarray(mean, dtype=np.float64).reshape(-1, 1)
-    sigma = np.clip(np.asarray(std, dtype=np.float64).reshape(-1, 1), eps, None)
-    z = (bin_edges[None, :] - mu) / sigma
-    cdf = 0.5 * (1.0 + np.vectorize(erf, otypes=[np.float64])(z / np.sqrt(2.0)))
-    probs = np.diff(cdf, axis=1)
-    probs = np.clip(probs, eps, None)
-    return probs / np.clip(probs.sum(axis=1, keepdims=True), eps, None)
-
-
-def gaussian_moments_from_binned_probabilities(
-    probabilities: np.ndarray,
-    bin_edges: np.ndarray,
-    *,
-    eps: float = 1.0e-8,
-) -> tuple[np.ndarray, np.ndarray]:
-    """
-    Reconstruct Gaussian mean and standard deviation from discrete bin probabilities.
-
-    Parameters
-    ----------
-    probabilities : np.ndarray
-        Bin probabilities of shape [batch, n_bins].
-    bin_edges : np.ndarray
-        Sorted array of bin edges.
-    eps : float
-        Small positive constant for numerical stability.
-
-    Returns
-    -------
-    tuple[np.ndarray, np.ndarray]
-        Reconstructed mean and standard deviation, in the promoted dtype of
-        ``probabilities`` and ``bin_edges`` (float64 for float64 edges; never
-        down-cast to float32, which loses sub-0.03 resolution at offsets ~3e5).
-    """
-    probs = _normalize_rows(probabilities, eps)
-    centers = 0.5 * (bin_edges[:-1] + bin_edges[1:])
-    mean = probs @ centers
-    second = probs @ (centers**2)
-    var = np.clip(second - mean**2, eps, None)
-    return mean, np.sqrt(var)
-
-
-@dataclass(frozen=True)
-class GaussianLabelShiftConfig:
-    """
-    Configuration options for continuous Gaussian label shift correction.
-
-    Parameters
-    ----------
-    n_bins : int
-        Number of bins for discretization.
-    estimation_rows : Optional[int]
-        Number of rows to subsample for prior estimation.
-    top_fraction : Optional[float]
-        Fraction of high-confidence predictions to select.
-    reference_size : Optional[int]
-        Reference sample size for local consistency calculation.
-    seed : Optional[int]
-        Random seed for reproducibility.
-    eps : float
-        Small positive constant.
-    """
-
-    n_bins: int = 32
-    estimation_rows: int | None = None
-    top_fraction: float | None = 0.5
-    reference_size: int | None = 2048
-    seed: int | None = 0
-    eps: float = 1.0e-8
-
-
-def correct_gaussian_predictions_for_label_shift(
-    *,
-    mean: np.ndarray,
-    std: np.ndarray,
-    source_targets: np.ndarray,
-    features: np.ndarray | None = None,
-    config: GaussianLabelShiftConfig | None = None,
-) -> tuple[np.ndarray, np.ndarray, dict[str, object]]:
-    """
-    Correct continuous Gaussian predictions for test-time label shift.
-
-    Discretizes the continuous targets into quantiles, runs EM target-prior
-    estimation on binned probabilities, and maps corrected probabilities
-    back to Gaussian mean and standard deviation.
-
-    Parameters
-    ----------
-    mean : np.ndarray
-        Predicted Gaussian means.
-    std : np.ndarray
-        Predicted Gaussian standard deviations.
-    source_targets : np.ndarray
-        Target labels from the source domain.
-    features : Optional[np.ndarray]
-        Input features for consistency weighting.
-    config : Optional[GaussianLabelShiftConfig]
-        Configuration options.
-
-    Returns
-    -------
-    tuple[np.ndarray, np.ndarray, dict[str, object]]
-        Corrected mean, corrected standard deviation, and metadata dictionary.
-    """
-    cfg = config or GaussianLabelShiftConfig()
-    bin_edges = gaussian_bin_edges_from_targets(source_targets, cfg.n_bins)
-    src_t = np.asarray(source_targets, dtype=np.float64)
-    source_prior = np.histogram(src_t, bins=bin_edges)[0].astype(np.float64)
-    source_prior = np.clip(source_prior, cfg.eps, None)
-    source_prior = source_prior / source_prior.sum()
-    probs = gaussian_bin_probabilities(mean, std, bin_edges, eps=cfg.eps)
-    weights = None
-    if features is not None and len(features) == len(probs):
-        weights = local_consistency_weights(
-            features,
-            probs,
-            config=LocalConsistencyConfig(
-                k=min(5, max(1, len(probs) - 1)),
-                reference_size=cfg.reference_size,
-                random_state=cfg.seed,
-            ),
-        )
-    mask = (
-        select_high_confidence(
-            probs,
-            top_fraction=cfg.top_fraction,
-            min_count=min(max(16, probs.shape[1] * 2), probs.shape[0]),
-        )
-        if cfg.top_fraction is not None
-        else np.ones(probs.shape[0], dtype=bool)
-    )
-    adapter = PosteriorLabelShiftAdapter(
-        source_prior=source_prior,
-        sample_size=cfg.estimation_rows,
-        random_state=cfg.seed,
-        config=LabelShiftEMConfig(eps=cfg.eps),
-    )
-    estimate = adapter.estimate(
-        probs[mask],
-        sample_weights=weights[mask] if weights is not None else None,
-    )
-    corrected = adapter.transform(probs, target_prior=estimate.target_prior)
-    corrected_mean, corrected_std = gaussian_moments_from_binned_probabilities(
-        corrected, bin_edges, eps=cfg.eps
-    )
-    # Return in the dtype of the supplied predictions (float64 stays float64).
-    out_dtype = np.result_type(np.asarray(mean).dtype, np.asarray(std).dtype)
-    if np.issubdtype(out_dtype, np.floating):
-        corrected_mean = corrected_mean.astype(out_dtype, copy=False)
-        corrected_std = corrected_std.astype(out_dtype, copy=False)
-    metadata: dict[str, object] = {
-        "target_prior": estimate.target_prior.tolist(),
-        "source_prior": estimate.source_prior.tolist(),
-        "estimate_converged": bool(estimate.converged),
-        "estimate_iterations": int(estimate.iterations),
-        "selected_rows": int(mask.sum()),
-    }
-    return corrected_mean, corrected_std, metadata
-
-
-def estimate_target_prior_bbse(
-    probabilities_source: np.ndarray,
-    labels_source: np.ndarray,
-    probabilities_target: np.ndarray,
-    *,
-    cond_threshold: float = 1e8,
-) -> np.ndarray:
-    """
-    Estimate target priors under label shift with BBSE (Black-Box Shift
-    Estimation, Lipton, Wang & Smola 2018): invert the source confusion matrix
-    against the target mean predicted-label distribution.
+    For numbers, where neighbouring labels are hard to tell apart, :math:`\log r` is a smooth
+    function. A row belongs to the target sample with the odds :math:`(n_t / n_s)\, \rho(x)`, and
+    :math:`r` maximizes the likelihood of that (Qin 1998), so the noise of a small sample is not
+    taken for a shift. Subtracted is the penalty :math:`\tfrac{1}{2} \lVert \log r \rVert^2` in the
+    norm of a Gaussian kernel, i.e. a Gaussian-process prior with unit variance. The ratio is
+    evaluated on ``n_bins`` bins, so a corrected density has small steps at their edges. Each draw
+    of an ``Empirical`` gets the ratio of its bin as a weight.
 
     Args:
-        probabilities_source: Source predicted probabilities [n_source, k].
-        labels_source: True source labels [n_source] (integers in [0, k)).
-        probabilities_target: Target predicted probabilities [n_target, k].
-        cond_threshold: Raise if the confusion-matrix condition number
-            (2-norm) exceeds this value.
+        n_bins: Number of bins of a target that is a number, with equal shares of the predicted
+            labels. Small counts have one bin each.
+        length_scale: Distance over which the log ratio of such a target changes, in
+            standard deviations of the target. Lower it when the shift moves labels in or out
+            of a narrow range and there are thousands of rows.
 
-    Returns:
-        Estimated target prior ``w`` [k], the solution of ``C^T w = mu`` where
-        ``C[i, j] = P(pred=j | y=i)`` and ``mu`` is the target distribution of
-        predicted labels. Entries may be negative or exceed 1 — BBSE is an
-        unbiased but unconstrained moment estimate.
+    Attributes:
+        source_prior_: Estimated probability of each class or bin in the source sample, shape
+            ``[K]``.
+        target_prior_: The same in the target sample.
+        edges_: The ``K - 1`` inner bin edges, or ``None`` for classes.
+
+    Example:
+        >>> import torch
+        >>> from torch.distributions import Normal
+        >>> from torchregress.test_time import LabelShift
+        >>> _ = torch.manual_seed(0)
+        >>> def sample(n, mean):  # y ~ N(mean, 1), and x = y + noise in both samples
+        ...     y = mean + torch.randn(n)
+        ...     return y + torch.randn(n), y
+        >>> model = lambda x: Normal(0.5 * x, 0.5**0.5)  # p(y | x) for mean 0
+        >>> (x_s, y_s), (x_t, y_t) = sample(1000, 0.0), sample(1000, 1.0)
+        >>> shift = LabelShift().fit(model(x_s), model(x_t))
+        >>> before, after = model(x_t), shift(model(x_t))
+        >>> before.log_prob(y_t).mean(), after.log_prob(y_t).mean()
+        (tensor(-1.2516), tensor(-1.0576))
+
+    References:
+        Saerens, Latinne & Decaestecker (2002). Adjusting the outputs of a classifier to new a
+        priori probabilities: a simple procedure. *Neural Computation* 14, 21-41.
+        https://doi.org/10.1162/089976602753284446
+
+        Alexandari, Kundaje & Shrikumar (2020). Maximum Likelihood with Bias-Corrected
+        Calibration is Hard-To-Beat at Label Shift Adaptation. *ICML*.
+        https://arxiv.org/abs/1901.06852
+
+        Garg, Wu, Balakrishnan & Lipton (2020). A Unified View of Label Shift Estimation.
+        *NeurIPS*. https://arxiv.org/abs/2003.07554
+
+        Qin (1998). Inferences for case-control and semiparametric two-sample density ratio
+        models. *Biometrika* 85, 619-630. https://doi.org/10.1093/biomet/85.3.619
     """
-    probs_src = _normalize_rows(probabilities_source, eps=1e-12)
-    probs_tgt = _normalize_rows(probabilities_target, eps=1e-12)
-    labels = np.asarray(labels_source).astype(int).ravel()
-    n_classes = probs_src.shape[1]
-    if probs_tgt.shape[1] != n_classes:
-        raise ValueError(
-            f"source probabilities have {n_classes} classes but target has {probs_tgt.shape[1]}"
+
+    def __init__(self, *, n_bins: int = 50, length_scale: float = 2.0) -> None:
+        if isinstance(n_bins, bool) or not isinstance(n_bins, int) or n_bins < 3:
+            raise ValueError(f"n_bins must be an integer of at least 3, got {n_bins!r}")
+        if not length_scale > 0:
+            raise ValueError(f"length_scale must be positive, got {length_scale}")
+        self.n_bins = n_bins
+        self.length_scale = float(length_scale)
+        self.edges_: Tensor | None = None
+        self.source_prior_: Tensor | None = None
+        self.target_prior_: Tensor | None = None
+        self._log_ratio: Tensor | None = None
+
+    @learns
+    def fit(self, source: Distribution, target: Distribution) -> LabelShift:
+        """Estimate the ratio from the predictions for source and for target rows, made by the
+        same model, which was trained on neither of them."""
+        classes = _is_classes(source)
+        for pred in (source, target):
+            _check(pred, classes, "LabelShift.fit")
+            if not pred.batch_shape.numel():
+                raise ValueError("LabelShift.fit: there are no rows")
+        self.edges_, kernel = None, torch.empty(0)
+        levels, labels = (torch.arange(_LEVELS) + 0.5) / _LEVELS, []
+        for name, pred in (("source", source), ("target", target)):
+            some = self._log_mass(pred) if classes else quantile(pred, levels)
+            refuse_missing("LabelShift.fit", name, some)
+            labels.append(to_f64(some.reshape(-1)))
+        if not classes:
+            self.edges_, kernel = self._bins(torch.cat(labels))
+        log_source, log_target = (to_f64(self._log_mass(pred)) for pred in (source, target))
+        k = log_source.shape[-1]
+        if log_target.shape[-1] != k:
+            raise ValueError(f"source has {k} classes, target {log_target.shape[-1]}")
+        log_source, log_target = log_source.reshape(-1, k), log_target.reshape(-1, k)
+        if self.edges_ is None:
+            log_prior = log_source.logsumexp(0) - math.log(len(log_source))
+            self._log_ratio = _free_ratio(log_target, log_prior)
+        else:
+            self._log_ratio, log_prior = _smooth_ratio(log_source, log_target, kernel)
+        self.source_prior_ = log_prior.exp()
+        self.target_prior_ = (log_prior + self._log_ratio).exp()
+        return self
+
+    def weights(self, y: ArrayLike) -> Tensor:
+        """The ratio ``p_t(y) / p_s(y)`` at labels ``y``, in their shape."""
+        ratio = self._fitted().exp()
+        y = to_tensor(y, device=ratio.device)
+        if self.edges_ is None:
+            return ratio[y.long()].to(torch.get_default_dtype())
+        ratio = ratio.to(y.dtype if y.is_floating_point() else torch.get_default_dtype())
+        return ratio[torch.bucketize(y.to(self.edges_).contiguous(), self.edges_)]
+
+    @full_precision
+    def __call__(self, pred: Distribution) -> Distribution:
+        """The corrected predictions: a ``Categorical``, or the density of ``pred`` times the
+        ratio of each bin."""
+        log_ratio = self._fitted()
+        _check(pred, self.edges_ is None, "LabelShift")
+        if self.edges_ is not None:
+            return mark(Reweighted.by_bin(pred, self.edges_, log_ratio), pred, self)
+        logits = cast(Tensor, cast(Categorical, pred).logits)
+        logits = logits + log_ratio.to(logits)
+        return mark(Categorical(logits=logits, validate_args=False), pred, self)
+
+    def _fitted(self) -> Tensor:
+        if self._log_ratio is None:
+            raise not_fitted(self, "fit(source, target)")
+        return self._log_ratio
+
+    def _bins(self, labels: Tensor) -> tuple[Tensor, Tensor]:
+        """Inner edges with equal shares of ``labels``, and the kernel between the bins."""
+        levels = torch.linspace(0, 1, self.n_bins + 1, dtype=labels.dtype, device=labels.device)
+        edges = torch.quantile(labels, levels[1:-1]).unique()
+        if len(edges) < 2:
+            raise ValueError("LabelShift.fit: the predictions put all labels at one value")
+        width = edges.diff()
+        centers = torch.cat(
+            [edges[:1] - width[0] / 2, edges[:-1] + width / 2, edges[-1:] + width[-1] / 2]
         )
-    if labels.size != probs_src.shape[0]:
-        raise ValueError("labels_source must align row-wise with probabilities_source")
-    if labels.min() < 0 or labels.max() >= n_classes:
-        raise ValueError(f"labels_source values must be integers in [0, {n_classes})")
+        distance = (centers.unsqueeze(1) - centers) / (self.length_scale * labels.std())
+        return edges, (-0.5 * distance.square()).exp()
 
-    counts = np.zeros((n_classes, n_classes), dtype=np.float64)
-    for true_cls, pred_cls in zip(labels, probs_src.argmax(axis=1), strict=True):
-        counts[true_cls, pred_cls] += 1.0
-    row_sums = counts.sum(axis=1, keepdims=True)
-    confusion = counts / np.clip(row_sums, 1e-12, None)
-
-    mu_counts = np.bincount(probs_tgt.argmax(axis=1), minlength=n_classes).astype(np.float64)
-    mu = mu_counts / max(mu_counts.sum(), 1.0)
-
-    confusion_t = torch.from_numpy(confusion.T)  # solve C^T w = mu
-    cond = torch.linalg.cond(confusion_t)
-    if not bool(torch.isfinite(cond)) or float(cond) > float(cond_threshold):
-        raise ValueError(f"confusion matrix ill-conditioned (cond={float(cond):.2e})")
-
-    weights = torch.linalg.solve(confusion_t, torch.from_numpy(mu))
-    return weights.numpy().astype(np.float64)
+    def _log_mass(self, pred: Distribution) -> Tensor:
+        """Log probabilities ``[*batch, K]`` of the classes or bins."""
+        if self.edges_ is None:
+            return cast(Tensor, cast(Categorical, pred).logits)
+        return log_bin_masses(pred, self.edges_)
 
 
-__all__ = [
-    "GaussianLabelShiftConfig",
-    "LabelShiftEMConfig",
-    "LabelShiftEstimate",
-    "PosteriorLabelShiftAdapter",
-    "apply_label_shift_correction",
-    "correct_gaussian_predictions_for_label_shift",
-    "estimate_target_prior_em",
-    "estimate_target_prior_bbse",
-    "gaussian_bin_edges_from_targets",
-    "gaussian_bin_probabilities",
-    "gaussian_moments_from_binned_probabilities",
-]
+def _check(pred: Distribution, classes: bool, who: str) -> None:
+    if _is_classes(pred) != classes:
+        kind = "classes" if classes else "numbers"
+        raise TypeError(f"{who} was fitted on {kind}, got a {type(pred).__name__}")
+    if not classes and (scalar_base(pred).event_shape or pred.event_shape):
+        raise ValueError(
+            f"{who} corrects one target per prediction, got event shape "
+            f"{tuple(pred.event_shape)}; take a marginal first"
+        )
+
+
+def _is_classes(pred: Distribution) -> bool:
+    return isinstance(pred, Categorical)
+
+
+def _free_ratio(log_mass: Tensor, log_prior: Tensor) -> Tensor:
+    """The maximum-likelihood log ratio ``[K]`` from log masses ``[n, K]``, by EM."""
+    ratio = (log_mass - torch.where(log_prior.isinf(), math.inf, log_prior)).exp()
+    prior = q = log_prior.exp()
+    for _ in range(_EM_STEPS):
+        joint = ratio * q
+        new = (joint / joint.sum(1, keepdim=True)).mean(0)
+        converged = float((new - q).abs().max()) <= _EM_TOLERANCE
+        q = new
+        if converged:
+            break
+    else:
+        warnings.warn(
+            f"LabelShift: EM had not converged after {_EM_STEPS} steps, because the predictions "
+            "hardly tell the classes apart",
+            stacklevel=3,
+        )
+    return torch.where(prior > 0, q / prior, 0.0).log()
+
+
+def _smooth_ratio(log_source: Tensor, log_target: Tensor, kernel: Tensor) -> tuple[Tensor, Tensor]:
+    """The log ratio ``[K]`` of largest likelihood minus half its squared norm, and the log
+    probabilities ``[K]`` in the source sample. With a free level, this is a logistic regression
+    of the sample of a row on the coefficients in the eigenvectors of ``kernel``."""
+    values, vectors = torch.linalg.eigh(kernel)
+    keep = values > 1e-8 * values[-1]
+    basis = vectors[:, keep] * values[keep].sqrt()  # kernel = basis basis^T
+    basis = torch.cat([torch.ones_like(basis[:, :1]), basis], 1)  # the level, without a penalty
+    penalty = torch.ones_like(basis[0])
+    penalty[0] = 0.0
+    log_mass = torch.cat([log_source, log_target])
+    is_target = torch.zeros_like(log_mass[:, 0])
+    is_target[len(log_source) :] = 1.0
+    log_odds = math.log(len(log_target) / len(log_source))
+
+    def evaluate(coef: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        logits = log_odds + (log_mass + basis @ coef).logsumexp(1)
+        loss = binary_cross_entropy_with_logits(logits, is_target, reduction="sum")
+        return loss + 0.5 * (penalty * coef.square()).sum(), logits, coef
+
+    loss, logits, coef = evaluate(torch.zeros_like(penalty))
+    for _ in range(_NEWTON_STEPS):
+        slopes = (log_mass + basis @ coef).softmax(1) @ basis  # of the logits
+        share = logits.sigmoid()
+        gradient = slopes.T @ (share - is_target) + penalty * coef
+        information = (slopes.T * (share * (1 - share))) @ slopes + penalty.diag()
+        step = torch.linalg.solve(information, gradient)
+        slope, size = float(gradient @ step), 1.0
+        while True:  # halve the step until the loss decreases enough
+            new = evaluate(coef - size * step)
+            if float(new[0]) <= float(loss) - 1e-4 * size * slope or size < 1e-10:
+                break
+            size *= 0.5
+        gain = float(loss - new[0])
+        loss, logits, coef = new
+        if gain <= 1e-12 * len(log_mass):
+            break
+    # The inputs have the mass 1 / (n_s + n_t rho(x)) each in the source sample.
+    log_weight = -math.log(len(log_source)) - softplus(logits)
+    return basis @ coef, (log_mass + log_weight.unsqueeze(1)).logsumexp(0)

@@ -1,7 +1,7 @@
 {
-  "verify_fast": ["./scripts/preflight_push.sh"],
-  "verify": ["./scripts/ci_test_only.sh"],
-  "verify_full": ["./scripts/ci_local.sh"],
+  "verify_fast": ["pixi run lint"],
+  "verify": ["pixi run lint", "pixi run typecheck", "pixi run test"],
+  "verify_full": ["pixi run ci"],
   "reflect_min_turns": 5,
   "reflect_min_minutes": 45
 }

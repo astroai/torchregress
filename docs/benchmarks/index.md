@@ -6,30 +6,33 @@ compact_tables: true
 # Benchmarks
 
 torchregress is checked against the libraries people already use: same data, same
-splits, three seeds. 43 suites on 81 datasets, 22 external libraries.
+splits, 3 seeds. 49 suites on 112 datasets, 36 external libraries.
 
-!!! info "Run of 2026-10-13 to 2026-10-19 with torchregress 0.2.0+`b29d04d`"
-    Seeds 0, 1, 2, 60 epochs, one GPU per job on CANFAR. Method names are
-    benchmark labels and predate the 0.5 API. These tables will be regenerated
-    for 0.6.
+!!! info "Run of 2026-12-25 to 2026-12-27 with torchregress 0.7.0rc4+`031fa81`"
+    Seeds 0, 1, 2, 60 epochs; `fm`, `image`, `tabular_big` on cuda; `sbi`, `tabular` on cpu.
+    Method names are labels of the benchmark, not names of the API.
+    Each suite ran on the last commit that moves its numbers, 746f1c6 to d4fa454, whose library code is that of 031fa81 (0.7.0rc4).
+    The suites on images and most foundation models ran on an NVIDIA L4, up to three jobs at a time, so their times are upper limits. The rows of the spline copula and of `DINOv2+JointRegressor_Flow` ran alone on an H100. TabPFN outside of `fm_uq_scenarios` ran on CPUs.
+    scikit-learn is held at 1.9.1, because EconML 0.17.1 does not work with 1.10.
 
 <div class="grid cards" markdown>
 
--   :lucide-equal:{ .lg .middle } __266 of 280__ identical-algorithm pairs agree
+-   :lucide-equal:{ .lg .middle } __545 of 545__ identical-algorithm pairs agree
 
     ---
 
-    203 to 1e-6 and 63 within 2%: the same algorithm on the same
-    data or fitted model as scikit-learn, MAPIE, crepes, TorchCP, statsmodels and SciPy.
+    496 to 1e-6 and 49 within 2%: the same algorithm on the same
+    data or fitted model as MAPIE, crepes, TorchCP, puncc, scikit-learn, statsmodels,
+    SciPy, lifelines and DoubleML.
 
     [:octicons-arrow-right-24: Library parity](parity.md)
 
--   :lucide-git-compare:{ .lg .middle } __48 of 77__ matched pairs within seed noise
+-   :lucide-git-compare:{ .lg .middle } __57 of 96__ matched pairs within seed noise
 
     ---
 
-    Same architecture and capacity, trained independently: conformal MLPs against
-    MAPIE, flows and mixtures against sbi and zuko, double ML against DoubleML.
+    Same architecture and capacity, trained independently: flows and mixtures against
+    sbi and zuko, MC dropout against Lightning-UQ-Box, a CNN against torch-uncertainty.
 
     [:octicons-arrow-right-24: Library parity](parity.md#matched-pairs)
 
@@ -43,7 +46,7 @@ splits, three seeds. 43 suites on 81 datasets, 22 external libraries.
 
     ---
 
-    Split, normalized, CQR, CV+ and jackknife+ intervals against MAPIE, crepes and TorchCP on shared scikit-learn and LightGBM base models; recalibration against scikit-learn.
+    Split, normalized, group-wise, quantile, CV+ and jackknife+ intervals against MAPIE, crepes, TorchCP and puncc on the same predictions; recalibration against scikit-learn; regions of several targets.
 
 -   :lucide-chart-spline:{ .lg .middle } __[Distributional regression](distributional.md)__
 
@@ -61,13 +64,13 @@ splits, three seeds. 43 suites on 81 datasets, 22 external libraries.
 
     ---
 
-    Age, steering, depth, crowd and cell counts, keypoints and censored survival on real and synthetic image sets, against torch-uncertainty, Lightning-UQ-Box, timm, MAPIE, crepes and sbi.
+    Age, steering, redshift, depth, crowd and cell counts, key points and censored survival on real and synthetic image sets, against torch-uncertainty, Lightning-UQ-Box, MAPIE, crepes, sbi, lifelines and NGBoost.
 
 -   :lucide-arrow-right-left:{ .lg .middle } __[Distribution shift and inference](shift-inference.md)__
 
     ---
 
-    Label and covariate shift, test-time adaptation, causal effects, double ML and prediction-powered inference, against EconML, DoubleML and ppi_py.
+    Label and covariate shift, drifting streams, causal effects, double ML and prediction-powered inference, against EconML, DoubleML, ppi_py, abstention, puncc and river.
 
 -   :lucide-atom:{ .lg .middle } __[Simulation-based inference](sbi.md)__
 
@@ -79,13 +82,13 @@ splits, three seeds. 43 suites on 81 datasets, 22 external libraries.
 
     ---
 
-    TabICL, TabPFN, KumoTabular and TabFM as base models, and torchregress conformal wrappers on top of them under eight data scenarios.
+    TabICL, TabPFN, TabDPT, KumoTabular, TabFM and LimiX as base models, torchregress calibration layers on top of them in eight data scenarios, and a model of the dependence between several targets.
 
 -   :lucide-ruler:{ .lg .middle } __[Point-prediction baselines](baselines.md)__
 
     ---
 
-    Linear, kernel, tree-ensemble and MLP point predictors from scikit-learn against torchregress heads on 17 datasets.
+    Linear, kernel, tree-ensemble and MLP point predictors from scikit-learn against torchregress heads, and the choice of training objective and optimizer for a torchregress MLP.
 
 </div>
 
@@ -93,28 +96,42 @@ splits, three seeds. 43 suites on 81 datasets, 22 external libraries.
 
 | Library | Version | Where |
 | --- | --- | --- |
-| BoTorch | 0.18.1 | [Distributional](distributional.md) |
+| abstention | 0.1.3.1 | [Shift and inference](shift-inference.md) |
+| bces | 2.0 | [Data quality](data-quality.md) |
+| BoTorch | 0.19.0 | [Distributional](distributional.md) |
 | CatBoost | 1.2.10 | [Distributional](distributional.md) |
-| crepes | 0.9.1 | [Conformal](conformal.md), [Distributional](distributional.md), [Images](images.md) |
-| DoubleML | 0.11.4 | [Shift and inference](shift-inference.md) |
-| EconML | 0.17.0 | [Shift and inference](shift-inference.md) |
-| lifelines | - | [Data quality](data-quality.md), [Images](images.md) |
+| conformal-tights | 0.5.0 | [Conformal](conformal.md) |
+| coral-pytorch | 1.4.0 | [Data quality](data-quality.md) |
+| crepes | 0.9.1 | [Conformal](conformal.md), [Images](images.md) |
+| DoubleML | 0.11.5 | [Shift and inference](shift-inference.md) |
+| EconML | 0.17.1 | [Shift and inference](shift-inference.md) |
+| engression | 1.1.0 | [Distributional](distributional.md) |
+| FrEIA | 0.2 | [Distributional](distributional.md) |
+| iminuit | 2.34.0 | [Shift and inference](shift-inference.md) |
+| lifelines | 0.30.3 | [Data quality](data-quality.md), [Images](images.md) |
 | LightGBM | 4.7.0 | [Conformal](conformal.md), [Distributional](distributional.md), [Data quality](data-quality.md), [Images](images.md), [Foundation models](foundation-models.md) |
-| Lightning-UQ-Box | 0.5.0.dev0 @ `d1b7f6a49` | [Data quality](data-quality.md), [Images](images.md) |
-| MAPIE | 1.5.1.dev13+g929740af0 @ `929740af0` | [Conformal](conformal.md), [Images](images.md) |
-| ppi_py | - | [Shift and inference](shift-inference.md) |
+| Lightning-UQ-Box | 0.5.0.dev0 @ `f688b7dd7` | [Data quality](data-quality.md), [Images](images.md) |
+| LimiX | 2.0.0 | [Foundation models](foundation-models.md) |
+| MAPIE | 1.6.1.dev13+g2166ca439 @ `2166ca439` | [Conformal](conformal.md), [Images](images.md) |
+| mord | 0.7 | [Data quality](data-quality.md) |
+| NGBoost | 0.7.1 | [Distributional](distributional.md), [Data quality](data-quality.md), [Images](images.md) |
+| odrpack | 0.10.0 | [Data quality](data-quality.md) |
+| ppi_py | 0.2.3 | [Shift and inference](shift-inference.md) |
+| puncc | 0.9.3 | [Conformal](conformal.md), [Images](images.md), [Shift and inference](shift-inference.md) |
+| pyvinecopulib | 1.0.1 | [Distributional](distributional.md) |
 | pzflow | 4.0.0 @ `bf9c70d6d` | [Distributional](distributional.md), [SBI](sbi.md) |
-| sbi (with zuko flows) | 0.27.0 @ `29af13750` | [Distributional](distributional.md), [Images](images.md), [SBI](sbi.md) |
-| scikit-learn | 1.9.1 | [Conformal](conformal.md), [Distributional](distributional.md), [Data quality](data-quality.md), [Images](images.md), [Shift and inference](shift-inference.md), [Baselines](baselines.md) |
-| SciPy | 1.18.1 | [Distributional](distributional.md), [Data quality](data-quality.md) |
-| statsmodels | - | [Data quality](data-quality.md) |
-| structured-data-models (KumoTabular, TabFM) | 0.2.0rc2.dev34+g837fc07b8 @ `837fc07b8` | [Foundation models](foundation-models.md) |
-| TabICL | 2.2.0 @ `c91f00df1` | [Foundation models](foundation-models.md) |
-| TabPFN | - | [Foundation models](foundation-models.md) |
-| timm | - | [Images](images.md) |
+| river | 0.27.0 | [Shift and inference](shift-inference.md) |
+| sbi (with zuko flows) | 0.28.1 @ `d25171f3f` | [Distributional](distributional.md), [Images](images.md), [SBI](sbi.md) |
+| scikit-learn | 1.9.1 | [Conformal](conformal.md), [Distributional](distributional.md), [Data quality](data-quality.md), [Images](images.md), [Shift and inference](shift-inference.md), [Foundation models](foundation-models.md), [Baselines](baselines.md) |
+| SciPy | 1.18.1 | [Distributional](distributional.md), [Shift and inference](shift-inference.md) |
+| statsmodels | 0.15.0 | [Data quality](data-quality.md) |
+| structured-data-models (KumoTabular, TabFM) | 0.4.1.dev22+g2054038a3 @ `2054038a3` | [Foundation models](foundation-models.md) |
+| TabDPT | 1.3.2 | [Foundation models](foundation-models.md) |
+| TabICL | 2.2.1 @ `45026c212` | [Foundation models](foundation-models.md) |
+| TabPFN | 10.5.0 @ `9f2298842` | [Foundation models](foundation-models.md) |
 | torch-uncertainty | 0.13.0 @ `3f82fe5d1` | [Images](images.md) |
-| TorchCP | 1.2.1 | [Conformal](conformal.md) |
-| XGBoost | 3.4.1 | [Data quality](data-quality.md), [Images](images.md) |
+| TorchCP | 1.2.1 | [Conformal](conformal.md), [Images](images.md) |
+| XGBoost | 3.5.0 | [Data quality](data-quality.md) |
 
 ## How to read the tables
 
@@ -128,5 +145,5 @@ splits, three seeds. 43 suites on 81 datasets, 22 external libraries.
   against the 90% target.
 - Tables with many methods show the best rows on the suite's main metric plus the
   best row of every other library.
-- `train_s` is the mean training time in seconds. 73 looser *method* pairs
+- `train_s` is the mean training time in seconds. 89 looser *method* pairs
   (same method, different model or recipe) are listed on the parity page.

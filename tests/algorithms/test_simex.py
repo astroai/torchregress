@@ -1,138 +1,166 @@
+from __future__ import annotations
+
+import math
+
+import pytest
 import torch
-import torch.nn as nn
+from torch import Tensor
+from torch.distributions import MultivariateNormal, Normal
 
-from torchregress.algorithms.simex import SIMEX
+from torchregress.algorithms import simex
 
-
-class SimpleLinear(nn.Module):
-    def __init__(self):
-        super().__init__()
-        self.linear = nn.Linear(1, 1)
-
-    def forward(self, x):
-        return self.linear(x)
+DTYPE = torch.float64
 
 
-def train_linear(model, X, y):
-    optimizer = torch.optim.SGD(model.parameters(), lr=0.05)
-    loss_fn = nn.MSELoss()
-    model.train()
-    # 300 epochs to ensure convergence
-    for _ in range(300):
-        optimizer.zero_grad()
-        loss = loss_fn(model(X), y)
-        loss.backward()
-        optimizer.step()
-    return model
+def ols(x: Tensor, y: Tensor) -> Tensor:
+    x = x.reshape(len(y), -1)
+    x = x - x.mean(0)
+    return torch.linalg.solve(x.T @ x, x.T @ (y - y.mean()))
 
 
-def test_simex_initialization():
-    simex = SIMEX(model_factory=SimpleLinear, train_func=train_linear, sigma_u=0.1)
-    assert simex.sigma_u_input == 0.1
-    assert len(simex.lambdas) == 4
+def replicated(n: int, repeats: int, share: float) -> tuple[Tensor, Normal]:
+    """Clean inputs ``[repeats, n]`` and their noisy versions, with a share of noise."""
+    clean = torch.randn(repeats, n, dtype=DTYPE)
+    sigma = math.sqrt(share / (1.0 - share))
+    return clean, Normal(clean + sigma * torch.randn_like(clean), sigma)
 
 
-def test_simex_correction():
-    torch.manual_seed(42)
-    n_samples = 2000
-    noise_std = 0.5
-
-    # True latent X ~ N(0, 1)
-    X_true = torch.randn(n_samples, 1)
-
-    # Target Y = 3*X + epsilon
-    Y = 3 * X_true + torch.randn(n_samples, 1) * 0.1
-
-    # Observed W = X + error
-    W_obs = X_true + torch.randn(n_samples, 1) * noise_std
-
-    # Naive model
-    naive_model = SimpleLinear()
-    train_linear(naive_model, W_obs, Y)
-    naive_slope = naive_model.linear.weight.item()
-
-    # SIMEX
-    # Note: SIMEX adds MORE noise.
-    # With W_obs (var_noise = 0.25), adding lambda=1.0 adds another 0.25 variance.
-    # Total noise = 0.5. At lambda=0, noise=0.25.
-    # Extrapolation to lambda=-1 implies noise=0.
-
-    simex = SIMEX(
-        model_factory=SimpleLinear,
-        train_func=train_linear,
-        sigma_u=noise_std,
-        lambdas=[0.5, 1.0, 1.5, 2.0],
-        extrapolation_order=2,
-    )
-
-    simex.fit(W_obs, Y)
-
-    # Check predictions
-    # We can check the effective slope of the predictions
-    X_test = torch.linspace(-2, 2, 100).reshape(-1, 1)
-    preds = simex.predict(X_test)
-
-    # Estimate slope from predictions
-    # pred = slope * x + intercept
-    # slope = cov(x, pred) / var(x)
-
-    x_centered = X_test - X_test.mean()
-    p_centered = preds - preds.mean()
-    simex_slope = (x_centered * p_centered).sum() / (x_centered**2).sum()
-
-    print(f"Naive Slope: {naive_slope:.4f}")
-    print(f"SIMEX Slope: {simex_slope.item():.4f}")
-
-    assert naive_slope < 2.6
-    # SIMEX is an approximation, might not be perfect 3.0, but should be better than naive
-    # Usually it corrects significantly
-    assert simex_slope.item() > 2.6
-    assert simex_slope.item() < 3.4
-
-
-def test_simex_multivariate():
-    torch.manual_seed(42)
-    n_samples = 500
-    n_features = 2
-
-    X_true = torch.randn(n_samples, n_features)
-    Y = (X_true.sum(dim=1, keepdim=True) * 2) + torch.randn(n_samples, 1) * 0.1
-
-    sigma_u = torch.tensor([[0.1, 0.0], [0.0, 0.1]])  # Diagonal noise
-    noise = torch.randn(n_samples, n_features) * torch.sqrt(torch.tensor(0.1))
-    W_obs = X_true + noise
-
-    class MultiLinear(nn.Module):
-        def __init__(self):
-            super().__init__()
-            self.linear = nn.Linear(2, 1)
-
-        def forward(self, x):
-            return self.linear(x)
-
-    simex = SIMEX(
-        model_factory=MultiLinear, train_func=train_linear, sigma_u=sigma_u, lambdas=[0.5, 1.0]
-    )
-
-    simex.fit(W_obs, Y)
-    preds = simex.predict(W_obs)
-    assert preds.shape == (n_samples, 1)
-
-
-def test_simex_supports_multiple_simulations_per_lambda():
+@pytest.mark.parametrize("share", [0.1, 0.25, 0.5])
+def test_the_slope_is_unbiased(share: float) -> None:
     torch.manual_seed(0)
-    X = torch.randn(128, 1)
-    y = 2.0 * X + 0.1 * torch.randn(128, 1)
-    simex = SIMEX(
-        model_factory=SimpleLinear,
-        train_func=train_linear,
-        sigma_u=0.1,
-        lambdas=[0.5, 1.0],
-        n_simulations=3,
+    clean, observed = replicated(1000, 60, share)
+    y = 2.0 * clean + 0.1 * torch.randn_like(clean)
+    naive = torch.stack([ols(w, t) for w, t in zip(observed.mean, y)])
+    slopes = torch.stack(
+        [
+            simex(lambda x, t=t: ols(x, t), Normal(w, observed.stddev[0, 0]))["estimate"]
+            for w, t in zip(observed.mean, y)
+        ]
     )
-    simex.fit(X, y)
-    assert len(simex.models_by_lambda) == 3
-    assert all(len(models) == 3 for models in simex.models_by_lambda)
-    preds = simex.predict(X[:10])
-    assert preds.shape == (10, 1)
-    assert torch.isfinite(preds).all()
+    assert naive.mean().item() == pytest.approx(2.0 * (1.0 - share), abs=0.02)
+    standard_error = slopes.std().item() / math.sqrt(60)
+    assert abs(slopes.mean().item() - 2.0) < 4.0 * standard_error < 0.08
+
+
+def test_exact_inputs_next_to_a_noisy_one() -> None:
+    torch.manual_seed(1)
+    root = torch.linalg.cholesky(0.5 * torch.eye(3, dtype=DTYPE) + 0.5)
+    clean = torch.randn(4000, 3, dtype=DTYPE) @ root.T
+    y = clean @ torch.tensor([1.0, -1.0, 0.5], dtype=DTYPE) + 0.1 * torch.randn(4000, dtype=DTYPE)
+    sigma = torch.tensor([0.8, 0.0, 0.0], dtype=DTYPE)
+    x = Normal(clean + sigma * torch.randn_like(clean), sigma, validate_args=False)
+    corrected = simex(lambda z: ols(z, y), x, n_replicates=100)["estimate"]
+    # The moment estimator, which knows that the model is linear.
+    w = x.mean - x.mean.mean(0)
+    moments = torch.linalg.solve(w.T @ w - 4000 * sigma.square().diag(), w.T @ (y - y.mean()))
+    assert (ols(x.mean, y) - moments).abs().max() > 0.3
+    assert (corrected - moments).abs().max() < 0.03
+
+
+def test_quadratic_extrapolation_is_exact_for_a_fourth_moment() -> None:
+    # E[(w + sqrt(L) e)^4] = 3 (1 + (1 + L) s^2)^2 is a parabola in L.
+    torch.manual_seed(2)
+    clean = torch.randn(200_000, dtype=DTYPE)
+    x = Normal(clean + 0.7 * torch.randn_like(clean), 0.7)
+    fit = simex(lambda z: (z**4).mean(), x, levels=(0.0, 1.0, 2.0), extrapolant="quadratic")
+    expected = 3.0 * (1.0 + (1.0 + fit["levels"]) * 0.49) ** 2
+    torch.testing.assert_close(fit["curve"], expected, rtol=0.03, atol=0)
+    assert fit["estimate"].item() == pytest.approx(3.0, abs=0.1)
+    # The curve goes through three points, so the estimate is that of Lagrange at -1.
+    lagrange = 3.0 * fit["curve"][0] - 3.0 * fit["curve"][1] + fit["curve"][2]
+    assert fit["estimate"].item() == pytest.approx(lagrange.item(), rel=1e-10)
+
+
+def test_noise_of_every_row_is_used() -> None:
+    torch.manual_seed(3)
+    seen: list[Tensor] = []
+
+    def record(x: Tensor) -> Tensor:
+        seen.append(x)
+        return x.sum()
+
+    w = 10.0 * torch.randn(4, 2, dtype=DTYPE)
+    root = torch.randn(4, 2, 2, dtype=DTYPE)
+    noise = root @ root.mT + 0.1 * torch.eye(2, dtype=DTYPE)
+    simex(record, MultivariateNormal(w, noise), levels=(0.0, 2.0), n_replicates=20_000)
+    added = torch.stack([x for x in seen if not torch.equal(x, w)]) - w
+    scatter = torch.einsum("sni,snj->nij", added, added) / len(added)
+    torch.testing.assert_close(scatter, 2.0 * noise, rtol=0.05, atol=0.05)
+    torch.testing.assert_close(added.mean(0), torch.zeros_like(w), atol=1e-12, rtol=0)  # pairs
+
+
+def test_an_estimator_that_seeds_itself() -> None:
+    torch.manual_seed(4)
+    x = Normal(torch.randn(50, dtype=DTYPE), 0.3)
+    draws: list[Tensor] = []
+
+    def seeded(z: Tensor) -> Tensor:
+        torch.manual_seed(0)
+        draws.append(z)
+        return torch.rand(()) + z.mean()
+
+    simex(seeded, x, n_replicates=4)
+    noisiest = [z for z in draws if (z - x.mean).abs().max() > 0]
+    assert len({round(float(z[0]), 9) for z in noisiest}) == len(noisiest)
+    before = torch.random.get_rng_state()
+    simex(lambda z: torch.rand(()) + z.mean(), Normal(x.mean, 0.0, validate_args=False))
+    after = torch.random.get_rng_state()
+    assert not torch.equal(before, after)  # the noise comes from the global generator
+
+
+def test_the_structure_of_the_estimate_is_kept() -> None:
+    torch.manual_seed(5)
+    x = Normal(torch.randn(100), 0.2)
+    fit = simex(lambda z: {"moments": [z.mean(), z.var()], "cube": z[:3] ** 3}, x)
+    assert fit["estimate"]["moments"][1].shape == () and fit["estimate"]["cube"].shape == (3,)
+    assert fit["curve"]["cube"].shape == (5, 3) and fit["curve"]["cube"].dtype == torch.float32
+    # The mean does not depend on the noise, so there is nothing to correct.
+    torch.testing.assert_close(fit["estimate"]["moments"][0], x.mean.mean())
+
+
+def test_an_estimator_may_return_numbers_and_arrays() -> None:
+    torch.manual_seed(5)
+    x = Normal(torch.randn(100, dtype=DTYPE), 0.2)
+    want = simex(lambda z: (z.var(), z[:3] ** 3), x)
+    torch.manual_seed(5)
+    x = Normal(torch.randn(100, dtype=DTYPE), 0.2)
+    got = simex(lambda z: (float(z.var()), z.numpy()[:3] ** 3), x)
+    torch.testing.assert_close(got["estimate"], want["estimate"], rtol=1e-12, atol=1e-12)
+    torch.testing.assert_close(got["curve"], want["curve"], rtol=1e-12, atol=1e-12)
+
+
+def test_a_network_predicts_at_clean_inputs() -> None:
+    torch.manual_seed(6)
+    clean = 4.0 * torch.rand(2000, dtype=DTYPE) - 2.0
+    y = clean.square() + 0.1 * torch.randn_like(clean)
+    x = Normal(clean + 0.5 * torch.randn_like(clean), 0.5)
+    grid = torch.linspace(-1.5, 1.5, 31, dtype=DTYPE)
+
+    def curve(z: Tensor) -> Tensor:
+        """Least squares on powers, then predictions at the clean grid."""
+        powers = torch.arange(5)
+        design = z.unsqueeze(-1) ** powers
+        return grid.unsqueeze(-1) ** powers @ torch.linalg.lstsq(design, y).solution
+
+    error = (curve(x.mean) - grid.square()).square().mean().sqrt()
+    for extrapolant in ("reliability", "quadratic"):
+        corrected = simex(curve, x, extrapolant=extrapolant)["estimate"]
+        assert (corrected - grid.square()).square().mean().sqrt() < 0.6 * error
+
+
+def test_errors() -> None:
+    x = Normal(torch.randn(20), 0.1)
+    with pytest.raises(TypeError, match=r"such as Normal\(w, sigma\), got Tensor"):
+        simex(torch.mean, x.mean)
+    with pytest.raises(ValueError, match="even number"):
+        simex(torch.mean, x, n_replicates=3)
+    with pytest.raises(ValueError, match="distinct numbers from 0 up"):
+        simex(torch.mean, x, levels=(0.0, -0.5))
+    with pytest.raises(ValueError, match="needs at least 3 levels"):
+        simex(torch.mean, x, levels=(0.0, 1.0), extrapolant="quadratic")
+    with pytest.raises(ValueError, match="'reliability' or 'quadratic', got 'linear'"):
+        simex(torch.mean, x, extrapolant="linear")
+    with pytest.raises(ValueError, match="no signal is left"):
+        simex(torch.mean, Normal(x.mean, 5.0))
+    with pytest.raises(ValueError, match="at least 2 rows, got 1"):
+        simex(torch.mean, Normal(torch.zeros(1), 0.1))

@@ -1,321 +1,140 @@
-# Quick Start
-
-> ← [Installation](installation.md) | [Core Concepts](concepts.md) →
-
-This page assembles the canonical workflows for the four most common
-regression regimes in torchregress. Each workflow is **self-contained**:
-copy a block, run it, and validate against the listed evaluation metrics
-before committing to a method.
-
-!!! info "Design intent"
-    Every loss in this page is interchangeable in a standard PyTorch
-    training loop. The differences are *semantic* (what the loss
-    optimises) and *contractual* (what the model must output), not
-    procedural. Replace `loss_fn` and the head's final layer; the rest
-    of the loop is unchanged.
-
-    The sections progress from simplest (§1 — point regression) to most
-    comprehensive (§7 — causal inference). Each builds on concepts from
-    the previous ones.
-
+---
+icon: lucide/rocket
 ---
 
-## 1. Point regression with mask and sample-weight support
+# Quick start
 
-When you need a point prediction and your data has **missing targets** or
-**per-sample weights**, use the weighted wrappers instead of `torch.nn.MSELoss`.
-The wrappers also support `reduction="none"` for per-sample loss returns.
+Predict a distribution instead of a number, score it, and make the coverage of its intervals a
+guarantee. The blocks run from top to bottom, best in a notebook, after
+
+```bash
+pip install "torchregress[viz]" scikit-learn
+```
+
+## Train
+
+The data ship with scikit-learn: 442 patients, 10 inputs, and the progression of their disease one
+year later.
 
 ```python
 import torch
-import torch.nn as nn
-from torchregress.losses import WeightedMSELoss, WeightedHuberLoss
-from torchregress.metrics import mean_absolute_error, r2_score, rmse
+import torchregress as tr
+from sklearn.datasets import load_diabetes
 
-model = nn.Sequential(nn.Linear(10, 64), nn.ReLU(), nn.Linear(64, 1))
+X, y = (torch.tensor(a, dtype=torch.float32) for a in load_diabetes(return_X_y=True))
+X = (X - X.mean(0)) / X.std(0)                # [442, 10]
+y = ((y - y.mean()) / y.std()).unsqueeze(-1)  # [442, 1]
 
-# Huber is a robust default for mild outliers; delta=1.0 transitions
-# between quadratic and linear at |r| = 1.
-loss_fn = WeightedHuberLoss(delta=1.0)
+torch.manual_seed(0)
+train, cal, test = torch.randperm(len(X)).split([240, 100, 102])
 
-optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
-for x, y, mask, w in dataloader:
-    pred = model(x)
-    loss = loss_fn(pred, y, mask=mask, weights=w)
-    loss.backward(); optimizer.step(); optimizer.zero_grad()
-
-# Evaluation: report RMSE + MAE + R² as secondary summaries
-with torch.no_grad():
-    y_pred = model(x_test)
-    print(f"RMSE: {rmse(y_pred, y_test):.4f}  "
-          f"MAE: {mean_absolute_error(y_pred, y_test):.4f}  "
-          f"R²: {r2_score(y_pred, y_test):.4f}")
-```
-
-**When not to use this:** if your data is heteroscedastic (noise varies
-with $x$) or you need uncertainty intervals, use §2 instead.
-
-→ API: [`WeightedHuberLoss`](../api/losses.md), [`WeightedMSELoss`](../api/losses.md); metrics [`rmse`](../api/metrics.md), [`mae`](../api/metrics.md), [`r2_score`](../api/metrics.md).
-
----
-
-## 2. Heteroscedastic Gaussian regression
-
-The model outputs a **mean** and a **log-variance**; the loss is the
-Gaussian negative log-likelihood, a *proper scoring rule* that admits
-gradient-based optimisation. This is the canonical
-[aleatoric uncertainty](concepts.md)
-head.
-
-```python
-from torchregress.losses import GaussianNLLLoss
-from torchregress.metrics import crps_gaussian, gaussian_nll
-
-# Head: [mean, log_var] per example
-model = nn.Sequential(nn.Linear(10, 64), nn.ReLU(), nn.Linear(64, 2))
-
-loss_fn = GaussianNLLLoss()
-
-for x, y in dataloader:
-    out = model(x)                      # [B, 2]
-    loss = loss_fn(out, y)              # -log p(y | μ(x), σ²(x))
-    loss.backward(); optimizer.step(); optimizer.zero_grad()
-
-# Inference + density-aware evaluation
-with torch.no_grad():
-    out = model(x_test)
-    mu, logvar = out[:, 0], out[:, 1]
-    var = torch.exp(logvar)
-    std = torch.sqrt(var)
-    lower, upper = mu - 1.96 * std, mu + 1.96 * std
-    crps = crps_gaussian(mu, y_test, std)          # proper scoring rule
-    gnll = gaussian_nll(mu, y_test, var)           # NLL on test set
-```
-
-**Caveat:** Gaussian NLL can suffer from variance-collapse early in
-training (the model predicts $\sigma \to 0$ and exploits the NLL's density
-peak). The [`BetaNLLLoss`](../api/losses.md) variant detaches the
-variance term to mitigate this. Always inspect a
-[reliability diagram](../methods/calibration.md) before trusting the
-intervals.
-
-**For full epistemic decomposition**, wrap this head in an ensemble or
-add a posterior approximation (see §5).
-
-→ API: [`GaussianNLLLoss`](../api/losses.md); evaluation: [`crps_gaussian`](../api/metrics.md), [`gaussian_nll`](../api/metrics.md).
-
----
-
-## 3. Robust regression under contamination
-
-When the data contains outliers or heavy-tailed noise, the $L_2$ penalty
-in MSE / Gaussian NLL gives unbounded influence to a single bad
-example. Use an M-estimator with a bounded influence function.
-
-```python
-from torchregress.losses import (
-    WeightedHuberLoss, CauchyLoss, TukeyBiweightLoss, AdaptiveRobustLoss
+net = torch.nn.Sequential(
+    torch.nn.Linear(10, 64), torch.nn.SiLU(),
+    torch.nn.Linear(64, 2),  # a mean and a spread per row
 )
-
-# Mild outliers (5–10%): Huber is a safe default
-loss_fn = WeightedHuberLoss(delta=1.0)
-
-# Moderate outliers (10–25%): Cauchy is more aggressive
-loss_fn = CauchyLoss(c=1.0)
-
-# Severe contamination (>25%): Tukey rejects outliers entirely
-loss_fn = TukeyBiweightLoss(c=4.685)
-
-# Unknown noise regime: learn the shape parameter
-loss_fn = AdaptiveRobustLoss()
-
-# IMPORTANT: when the loss has learnable parameters (AdaptiveRobust,
-# Barron), pass them to the optimizer:
-optimizer = torch.optim.Adam([
-    {"params": model.parameters(), "lr": 1e-3},
-    {"params": loss_fn.parameters(), "lr": 1e-2},
-])
+loss_fn = tr.GaussianNLLLoss()
+opt = torch.optim.Adam(net.parameters(), lr=1e-2, weight_decay=3e-2)
+for _ in range(200):
+    opt.zero_grad()
+    loss_fn(net(X[train]), y[train]).backward()
+    opt.step()
 ```
 
-The choice of $\rho(r)$ is not a hyperparameter to tune blindly —
-inspect the [empirical influence function](../methods/visualization.md) and
-the [uncertainty vs. error diagnostic](../methods/visualization.md) to
-validate that outliers are actually being down-weighted.
+A loss is a PyTorch module, called with the output of the network and the target. This one is the
+likelihood of a Gaussian ([definition](../math/likelihood.md#eq-gaussian-nll)), so the network also
+learns how far off it is.
 
----
-
-## 4. Conformal prediction for guaranteed coverage
-
-Apply [conformal prediction](../methods/conformal/index.md) on top of any
-pre-trained model to obtain prediction intervals with **distribution-free
-coverage guarantees** under exchangeability.
+## Predict
 
 ```python
-from torchregress.conformal import SplitConformal, CQR
+def predict(rows):
+    with torch.no_grad():
+        return loss_fn.distribution(net(X[rows]))  # a torch.distributions.Normal
 
-# Split conformal: residuals |y - ŷ| on a held-out calibration set
-cp = SplitConformal(alpha=0.1)                       # target 90% coverage
-cp.calibrate(y_pred_cal, y_cal)
-lower, upper = cp.predict_interval(y_pred_test)
 
-# Conformalized Quantile Regression (CQR): adapt to heteroscedastic noise
-cqr = CQR(alpha=0.1)
-cqr.calibrate(quantile_preds_cal, y_cal)             # quantile predictions
-lower, upper = cqr.predict_interval(quantile_preds_test)
+pred = predict(test)
+for i in range(3):
+    print(f"patient {i}: {pred.mean[i, 0]:5.2f} ± {pred.stddev[i, 0]:.2f}, "
+          f"observed {y[test][i, 0]:5.2f}")
+print(f"CRPS {tr.crps(pred, y[test]):.3f}, "
+      f"90% intervals hold {tr.coverage(pred, y[test], alpha=0.1):.0%} of the patients")
 ```
 
-**Important:** conformal prediction provides *coverage*, not density
-estimation. The intervals can be wide if the underlying model is poor
-or the data has shifted; this is a feature, not a bug. If you also
-need aleatoric/epistemic decomposition, use a probabilistic model
-(§2) **and** conformal calibration.
+```text
+patient 0:  0.67 ± 0.81, observed -0.69
+patient 1: -0.60 ± 0.51, observed  0.37
+patient 2:  1.31 ± 0.50, observed  1.30
+CRPS 0.399, 90% intervals hold 84% of the patients
+```
 
----
+A prediction is a [`torch.distributions`](https://pytorch.org/docs/stable/distributions.html)
+object: it has a mean, quantiles and draws, and [the scores](../guide/metrics.md) take it as it is.
 
-## 5. Epistemic uncertainty via ensembles
+The intervals should hold 90% of the new patients. A network trained on 240 rows is a little too sure
+of itself.
 
-For decomposable uncertainty, train an **ensemble of likelihood heads**
-and decompose the predictive variance via the Law of Total Variance:
+## Guarantee
 
-$$
-\underbrace{\operatorname{Var}_{\text{total}}[y \mid x]}_{\text{predictive spread}}
-= \underbrace{\frac{1}{M}\sum_{m=1}^M \sigma_m^2(x)}_{\text{aleatoric}}
-+ \underbrace{\frac{1}{M}\sum_{m=1}^M (\mu_m(x) - \bar\mu(x))^2}_{\text{epistemic}}
-$$
+[`SplitConformal`][torchregress.conformal.SplitConformal] rescales the intervals on patients that the
+network has not seen. They then contain at least 90% of new ones on average, however wrong the network
+is ([why](../math/conformal.md#eq-conformal-coverage)):
 
 ```python
-from torchregress.ensemble import BaseEnsembleModel
-from torchregress.metrics import uncertainty_decomposition
+from torchregress.metrics import interval_width
 
-# A heteroscedastic head that outputs [mean, log_var]
-def heteroscedastic_head():
-    return nn.Sequential(nn.Linear(10, 64), nn.ReLU(), nn.Linear(64, 2))
-
-ens = BaseEnsembleModel(base_model=heteroscedastic_head(),
-                   ensemble_size=5, base_seed=0)
-ens.fit(train_loader, optimizer_factory=torch.optim.Adam, lr=1e-3)
-
-# Per-member predictions
-mu_per_member = torch.stack([m(x_test) for m in ens.models], dim=0)  # [M, B]
-var_per_member = ...  # from each member's (mean, log_var) head
-
-# Decomposition
-decomp = uncertainty_decomposition(mu_per_member, var_per_member)
-# decomp["epistemic_uncertainty"], decomp["aleatoric_uncertainty"], decomp["total_uncertainty"]
+cp = tr.SplitConformal(alpha=0.1).fit(predict(cal), y[cal])
+safe = cp(pred)                # the same prediction, with intervals that hold
+low, high = tr.interval(safe)  # each [102, 1]
+wider = interval_width(safe) / interval_width(pred, alpha=0.1)
+print(f"90% intervals now hold {tr.coverage(safe, y[test]):.0%}, "
+      f"and are {wider:.2f} times as wide")
 ```
 
-**Tradeoff:** training and inference costs scale linearly with ensemble
-size. For a single-pass alternative, see
-[`EvidentialRegressionLoss`](../losses/advanced.md); for a cheaper posterior
-approximation, see [`SWAG`](../methods/ensemble/index.md) or
-[`IVON`](../methods/algorithms/ivon.md).
-
----
-
-## 6. Distribution shift at test time
-
-When the target distribution at deployment differs from training
-(population shift, instrument drift, non-stationary process), use
-**test-time adaptation** primitives.
+```text
+90% intervals now hold 92%, and are 1.22 times as wide
+```
 
 ```python
-from torchregress.test_time import (
-    BayesianLinearHead, ScoreCDFReweighter, WeightedSplitConformalAdapter
-)
+import matplotlib.pyplot as plt
+from torchregress.viz import plot_intervals
 
-# 1. Closed-form Bayesian last layer — adapts to a few labeled or
-#    unlabeled examples without backprop
-head = BayesianLinearHead(in_features=64, out_features=1, noise_variance=0.1)
-head.fit(features_train, y_train)              # one-shot
-head.partial_fit(features_stream, y_stream)   # streaming with forgetting
-
-# 2. OT-style conformal reweighting under non-exchangeable shift
-rw = ScoreCDFReweighter().fit(cal_scores, target_scores)
-adapter = WeightedSplitConformalAdapter(alpha=0.1).calibrate(cal_scores, rw.weights_)
-mask = adapter.predict_from_test_scores(test_scores)
-
-# 3. Full pipeline: prior transport + feature alignment + conformal
-from torchregress.experimental.transport import (
-    ShiftFactoredPredictiveTransport,
-    ShiftFactoredTransportConfig,
-)
-transport = ShiftFactoredPredictiveTransport(ShiftFactoredTransportConfig())
-transport.fit_source(source_pb, source_targets=src_y, source_inputs=src_x)
-adapted_pb = transport.adapt_unlabeled_target(target_pb, target_inputs=tgt_x)
+fig, axes = plt.subplots(1, 2, figsize=(9, 3.4), sharey=True, layout="constrained")
+plot_intervals(pred, y[test], ax=axes[0])
+plot_intervals(safe, y[test], ax=axes[1])
 ```
 
----
+![90% intervals of the test patients, from the network and after conformal prediction](../assets/images/plots/quickstart.png){ width="903" }
 
-## 7. Causal inference (ATE / CATE)
+They stay widest for the patients that the network was least sure about.
 
-For treatment-effect estimation under confounding, use **doubly-robust
-estimators** with cross-fitting and overlap diagnostics.
+## Or in one call
+
+If you have a table and no network of your own, [`JointRegressor`][torchregress.joint.JointRegressor]
+does all of this: it trains a residual network with early stopping, recalibrates it, and keeps rows
+aside for the guarantee.
 
 ```python
-from torchregress.causal import dr_ate, causal_overlap_report
-
-ate = dr_ate(x, t, y,
-             outcome_model=lambda: GradientBoostingRegressor(n_estimators=50),
-             propensity_model=lambda: GradientBoostingClassifier(n_estimators=50),
-             folds=2, alpha=0.05, seed=42)
-print(f"ATE = {ate['estimate']:.3f}  CI = [{ate['ci_lower']:.3f}, {ate['ci_upper']:.3f}]")
-
-# Always inspect overlap diagnostics — a low ESS in either arm means
-# the estimate is dominated by a few influential points
-print(f"min ESS: {ate['diagnostics']['min_group_ess']:.1f}  "
-      f"overlap rate: {ate['diagnostics']['overlap_rate']:.3f}")
+rows = torch.cat([train, cal])
+model = tr.JointRegressor("gaussian").fit(X[rows], y[rows])
+auto = model.predict(X[test])              # a distribution per patient
+region = model.region(X[test], alpha=0.1)  # intervals that hold
+print(f"CRPS {tr.crps(auto, y[test]):.3f}, "
+      f"90% intervals hold {tr.coverage(region, y[test]):.0%}")
 ```
 
----
+```text
+CRPS 0.403, 90% intervals hold 90%
+```
 
-## Decision aid: which workflow is right for you?
+`"mixture"` allows skewed and two-peaked predictions. `JointRegressor()`, with no argument, trains
+several kinds of network, with few rows a Gaussian process too, and weights them by their score on
+held-out rows: usually the best choice, in a minute or two instead of a second. All of them take
+[several targets](../guide/several-targets.md) at once.
 
-| Your situation | Start at | Why |
-|:---------------|:---------|:----|
-| Plain regression, complete data, no uncertainty needed | §1 | Smallest model, fastest to train |
-| Noise varies with $x$ or you need predictive intervals | §2 | Heteroscedastic head + proper scoring rule |
-| Data has outliers or heavy-tailed noise | §3 | Bounded influence function |
-| You need coverage guarantees on intervals | §4 | Distribution-free coverage under exchangeability |
-| You need to know *what the model doesn't know* | §5 | Decomposition into aleatoric / epistemic |
-| Test data is shifted from training | §6 | Test-time adaptation primitives |
-| You need treatment-effect estimates under confounding | §7 | Doubly-robust estimation with diagnostics |
+## Next
 
-For the full task matrix, see
-[Method Selection](../guide/method-selection.md). For derivations of the
-scoring rules and decomposition formulas, see
-[Mathematical Foundations](../guide/math/index.md).
-
----
-
----
-
-## References
-
-| # | Reference |
-|:-:|:----------|
-| 1 | Kendall, A. & Gal, Y. (2017). What Uncertainties Do We Need in Bayesian Deep Learning for Computer Vision? *NeurIPS*. |
-| 2 | Lakshminarayanan, B., Pritzel, A. & Blundell, C. (2017). Simple and Scalable Predictive Uncertainty Estimation using Deep Ensembles. *NeurIPS*. |
-| 3 | Gneiting, T. & Raftery, A. E. (2007). Strictly Proper Scoring Rules, Prediction, and Estimation. *JASA*, 102(477), 359–378. |
-| 4 | Vovk, V., Gammerman, A. & Shafer, G. (2005). *Algorithmic Learning in a Random World*. Springer. |
-| 5 | Romano, Y., Patterson, E. & Candès, E. (2019). Conformalized Quantile Regression. *NeurIPS*. |
-| 6 | Tibshirani, R. J., Foygel Barber, R., Candès, E. & Ramdas, A. (2019). Conformal Prediction Under Covariate Shift. *NeurIPS*. |
-| 7 | Huber, P. J. (1964). Robust Estimation of a Location Parameter. *Annals of Mathematical Statistics*, 35(1), 73–101. |
-| 8 | Carroll, R. J., Ruppert, D., Stefanski, L. A. & Crainiceanu, C. M. (2006). *Measurement Error in Nonlinear Models* (2nd ed.). Chapman & Hall. |
-
-## Next steps
-
-<div class="grid cards" markdown>
-
--   :material-function: __Mathematical Foundations__
-    -   Derivations of NLL, CRPS, interval score, and decomposition formulas
-    -   [Mathematical Foundations](../guide/math/index.md)
-
--   :material-table: __Method Selection__
-    -   Task-first guidance with capability matrices
-    -   [Method Selection Matrix](../guide/method-selection.md)
-
--   :material-chart-line: __Diagnostics & Visualization__
-    -   Reliability diagrams, PIT histograms, residual plots
-    -   [Visualization Methods](../methods/visualization.md)
-
-</div>
+- [Choose a method](choose.md): from your problem to the loss or method to start with.
+- [Cookbook](../cookbook.md): quantiles, outliers, ensembles and several targets, next to the
+  scikit-learn, MAPIE or torchmetrics code.
+- [Examples](../examples/index.md): figures, most of them on real data, and the code that draws them.
+- [Concepts](concepts.md): the ideas and the conventions behind every call.

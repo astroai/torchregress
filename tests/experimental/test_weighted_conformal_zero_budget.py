@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 import torch
 
-from torchregress.conformal.predictors import finite_sample_quantile
+from torchregress.conformal import finite_sample_quantile
 from torchregress.experimental.drift import DriftRobustConformal
 
 
@@ -20,9 +20,9 @@ def test_uniform_weights_recover_finite_sample_quantile() -> None:
         scores = torch.rand(300, dtype=dtype)
         alpha = 0.1
         ref = float(finite_sample_quantile(scores, alpha))
-        drc = DriftRobustConformal(alpha).calibrate(scores, torch.ones(300, dtype=dtype))
+        drc = DriftRobustConformal(alpha).fit(scores, torch.ones(300, dtype=dtype))
         assert float(drc.thresholds()) == pytest.approx(ref)
-        drc_none = DriftRobustConformal(alpha).calibrate(scores)
+        drc_none = DriftRobustConformal(alpha).fit(scores)
         assert float(drc_none.thresholds()) == pytest.approx(ref)
         diag = drc.weight_diagnostics()
         assert diag["tv_from_uniform"] == pytest.approx(0.0, abs=1e-12)
@@ -32,8 +32,8 @@ def test_uniform_weights_recover_finite_sample_quantile() -> None:
 
 def test_scale_invariant_threshold() -> None:
     scores = torch.arange(1.0, 101.0, dtype=torch.float64)
-    a = DriftRobustConformal(0.1).calibrate(scores, torch.full((100,), 0.01, dtype=torch.float64))
-    b = DriftRobustConformal(0.1).calibrate(scores, torch.ones(100, dtype=torch.float64))
+    a = DriftRobustConformal(0.1).fit(scores, torch.full((100,), 0.01, dtype=torch.float64))
+    b = DriftRobustConformal(0.1).fit(scores, torch.ones(100, dtype=torch.float64))
     assert float(a.thresholds()) == float(b.thresholds()) == 91.0
 
 
@@ -52,7 +52,7 @@ def test_oracle_weights_cover_under_covariate_shift() -> None:
         x_cal = torch.randn(n_cal, generator=g, dtype=torch.float64)
         r_cal = (0.3 + 0.2 * x_cal.abs()) * torch.randn(n_cal, generator=g, dtype=torch.float64)
         w_cal = torch.exp(shift * x_cal - 0.5 * shift**2)
-        drc = DriftRobustConformal(alpha).calibrate(r_cal.abs(), w_cal)
+        drc = DriftRobustConformal(alpha).fit(r_cal.abs(), w_cal)
         x_new = torch.randn(1, generator=g, dtype=torch.float64) + shift
         r_new = (0.3 + 0.2 * x_new.abs()) * torch.randn(1, generator=g, dtype=torch.float64)
         thr = drc.thresholds(torch.exp(shift * x_new - 0.5 * shift**2))
@@ -66,6 +66,6 @@ def test_weights_cannot_see_conditional_drift() -> None:
     scores = torch.zeros(100, dtype=torch.float64)
     target_scores = torch.ones(1000, dtype=torch.float64)
     for w in (None, torch.linspace(0.5, 2.0, 100, dtype=torch.float64)):
-        thr = DriftRobustConformal(0.1).calibrate(scores, w).thresholds()
+        thr = DriftRobustConformal(0.1).fit(scores, w).thresholds()
         assert float(thr) == 0.0
         assert float((target_scores <= thr).double().mean()) == 0.0

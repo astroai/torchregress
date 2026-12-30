@@ -1,128 +1,45 @@
-r"""Maximum-likelihood estimates and likelihood-ratio intervals from score functions.
+r"""Maximum-likelihood estimates and likelihood-ratio intervals from a score function.
 
-This module turns any learned or analytic *score function* into frequentist
-point estimates and confidence intervals for a continuous, multivariate
-parameter :math:`\theta \in \mathbb{R}^P` restricted to a box.  It is the
-continuous counterpart of the candidate-bank helpers in
-:mod:`torchregress.inference.ratio`: instead of scoring a fixed grid, it
-maximizes the score by batched multistart Newton ascent and inverts the
-likelihood-ratio test by profile root finding.  The cost scales with the number
-of rows ``N`` and polynomially in ``P`` (not exponentially as a grid does).
+A score function is any callable ``score(theta [M, P], x [M, ...]) -> [M]`` equal to
+:math:`\log p(x \mid \theta)` up to a function of ``x``, evaluated row by row and twice
+differentiable in ``theta``: a trained :class:`~torchregress.models.RatioClassifier` in
+``eval()`` mode, the ``log_prob`` of a conditional flow, or a formula.
 
-Score convention
-----------------
-A score function is any callable
+All rows are solved at once, in coordinates where the box is :math:`[0, 1]^P`, so that
+parameters in very different units need no scaling:
 
-.. math::
-
-    s(\theta, x) = \log p(x \mid \theta) + c(x),
-
-``score(theta: Tensor[M, P], x: Tensor[M, ...]) -> Tensor[M]``, evaluated row by
-row (row ``m`` of the output depends only on row ``m`` of ``theta`` and ``x``)
-and twice differentiable in ``theta``.  The additive term :math:`c(x)` is
-arbitrary and cancels in every quantity computed here.  Examples:
-
-* a ratio classifier trained with :class:`~torchregress.losses.NeuralRatioLoss`
-  (its logit is :math:`\log p(x\mid\theta) - \log p(x)`), via
-  :func:`ratio_classifier_score`;
-* a conditional normalizing flow, e.g. from
-  :class:`~torchregress.losses.ContrastiveFlowLoss`, via :func:`flow_score`;
-* an analytic log-likelihood written in torch, used as is.
-
-Statistics
-----------
-With :math:`\hat\theta(x) = \arg\max_{\theta \in B} s(\theta, x)` and
-:math:`s_{\max} = s(\hat\theta, x)`, the likelihood-ratio statistic of a
-hypothesis :math:`\theta_0` is
-
-.. math::
-
-    \lambda(\theta_0; x) = s_{\max}(x) - s(\theta_0, x) \;\ge\; 0,
-
-i.e. half the usual :math:`-2 \log \Lambda`.  The profile interval of
-coordinate :math:`j` at threshold :math:`c` is
-
-.. math::
-
-    I_j(x) = \Big\{ t : \max_{\theta:\ \theta_j = t} s(\theta, x)
-             \;\ge\; s_{\max}(x) - c \Big\}.
-
-Under Wilks' theorem :math:`2\lambda \sim \chi^2_{\mathrm{df}}`, so
-:math:`c =` :func:`wilks_threshold` ``(confidence, df=1)`` gives approximate
-coverage (0.5 for 68.27 %, 1.92 for 95 %).  For exact finite-sample coverage
-calibrate :math:`c` per row by Neyman construction (e.g. a critical-value
-regression) and pass it as a per-row tensor.
-
-Algorithms
-----------
-All optimization runs in unit-box coordinates :math:`u \in [0, 1]^P` with
-:math:`\theta = \mathrm{lo} + u\,(\mathrm{hi} - \mathrm{lo})`, so tolerances and
-step caps are relative to the box and parameters with very different units
-(e.g. effective temperature and metallicity) need no rescaling.
-
-* **Multistart.** ``n_candidates`` scrambled Sobol points (shared by all rows)
-  are scored in chunks.  Starts are chosen topographically (Torn & Viitanen,
-  1994): a candidate whose score is at least that of its ``2P`` nearest
-  candidates is a discrete local maximum, and the ``n_starts`` best such
-  maxima per row (topped up with the best remaining candidates, plus an
-  optional ``init``) are refined together.  Ranking all candidates by score
-  instead would spend every start in the basin with the broadest high region
-  and miss a narrow global mode whose candidates all score below it; ``2P``
-  is the number of axis neighbours of a lattice point, the smallest
-  neighbourhood that surrounds a candidate on every side.
-* **Refinement.** Projected Newton ascent (Bertsekas, 1982) with exact
-  per-row Hessians from autograd.  Coordinates on a bound whose gradient points
-  out of the box are held fixed; on the free block the Hessian's eigenvalues
-  are replaced by their absolute values with a floor of
-  :math:`\sqrt{\epsilon}\,\max|\lambda|` (saddle-free Newton), which makes every
-  direction an ascent direction; the step is capped at one box width and an
-  Armijo backtracking line search along the projection arc guarantees
-  monotone ascent.  Newton is affine invariant and converges quadratically,
-  which for ``P <= ~10`` outweighs the ``P`` extra backward passes per
-  iteration compared to first-order methods (that need hundreds of steps and a
-  learning rate in parameter units).
-* **Profile intervals.** For each side of :math:`\hat\theta_j` the profile is
-  scanned on ``n_scan`` equally spaced points up to the bound (the inner
-  maximization over :math:`\theta_{-j}` is warm-started from the previous
-  point, i.e. numerical continuation), the *outermost* scan point above the
-  threshold brackets the crossing, and the crossing is refined with Illinois
-  regula falsi on the signed root
-  :math:`r(t) = \sqrt{2(s_{\max} - p(t))}`.  For a Gaussian likelihood
-  :math:`r` is exactly linear in :math:`t`, so the first interpolation is
-  exact; in general the bracket is kept and convergence is superlinear.
-
-References
-----------
-.. [1] Bertsekas, D. P. (1982). Projected Newton methods for optimization
-   problems with simple constraints. *SIAM J. Control Optim.*, 20(2), 221-246.
-.. [2] Torn, A. & Viitanen, S. (1994). Topographical global optimization using
-   pre-sampled points. *J. Global Optim.*, 5, 267-276.
-.. [3] Dauphin, Y. et al. (2014). Identifying and attacking the saddle point
-   problem in high-dimensional non-convex optimization. *NeurIPS*.
-.. [4] Venzon, D. J. & Moolgavkar, S. H. (1988). A method for computing
-   profile-likelihood-based confidence intervals. *Appl. Statist.*, 37, 87-94.
-.. [5] Dowell, M. & Jarratt, P. (1971). A modified regula falsi method for
-   computing the root of an equation. *BIT*, 11, 168-174.
+* **Starts.** Sobol candidates are scored and the starts are the best *local* maxima among
+  them: a candidate at least as high as its ``2P`` nearest neighbours (Törn and Viitanen,
+  1994). Ranking by the score alone would put every start in the broadest mode.
+* **Ascent.** Projected Newton steps (Bertsekas, 1982) with the Hessian from autograd. Its
+  eigenvalues are replaced by their absolute values, which keeps every step uphill (Dauphin et
+  al., 2014), and a line search along the bounds makes the ascent monotone.
+* **Intervals.** The profile is followed from the maximum to the bound, each inner maximization
+  starting at the previous one (Venzon and Moolgavkar, 1988), and the crossing is found by
+  regula falsi (Dowell and Jarratt, 1971) on :math:`\sqrt{2 (s_{\max} - p(t))}`, which is linear
+  in :math:`t` for a Gaussian likelihood.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator
 from typing import NamedTuple
 
 import torch
-from torch import Tensor, nn
+from numpy.typing import ArrayLike
+from scipy.special import chdtri
+from torch import Tensor
+
+from ..utils.numerics import as_float, as_like, learns
+from ..utils.validation import alpha_levels
 
 __all__ = [
     "ProfileInterval",
     "ScoreMaximum",
-    "flow_score",
     "likelihood_ratio_statistic",
     "maximize_score",
     "profile_interval",
-    "ratio_classifier_score",
-    "wilks_threshold",
 ]
 
 #: A score function ``score(theta [M, P], x [M, ...]) -> [M]``.
@@ -137,7 +54,20 @@ _MAX_BACKTRACKS = 40
 
 
 class ScoreMaximum(NamedTuple):
-    """Result of :func:`maximize_score` (unpacks as ``theta, score, at_bound``)."""
+    """Result of :func:`maximize_score` (unpacks as ``theta, score, at_bound``).
+
+    Examples:
+        >>> import torch
+        >>> from torchregress.inference import maximize_score
+        >>> def score(theta, x):  # Gaussian log-likelihood of x given mean theta
+        ...     return -0.5 * ((x - theta) ** 2).sum(-1)
+        ...
+        >>> x = torch.tensor([[0.3], [1.2]])
+        >>> theta, s_max, at_bound = maximize_score(score, x, [[-5.0, 5.0]])
+        >>> at_bound
+        tensor([[False],
+                [False]])
+    """
 
     theta: Tensor
     """``[N, P]`` maximizer :math:`\\hat\\theta` (the MLE for a likelihood score)."""
@@ -148,7 +78,20 @@ class ScoreMaximum(NamedTuple):
 
 
 class ProfileInterval(NamedTuple):
-    """Result of :func:`profile_interval` (unpacks as ``lower, upper, ...``)."""
+    """Result of :func:`profile_interval` (unpacks as ``lower, upper, ...``).
+
+    Examples:
+        >>> import torch
+        >>> from torchregress.inference import maximize_score, profile_interval
+        >>> def score(theta, x):  # Gaussian log-likelihood of x given mean theta
+        ...     return -0.5 * ((x - theta) ** 2).sum(-1)
+        ...
+        >>> x = torch.tensor([[0.3], [1.2]])
+        >>> theta, s_max, _ = maximize_score(score, x, [[-5.0, 5.0]])
+        >>> lower, upper, *_ = profile_interval(score, x, theta, s_max, 0, [[-5.0, 5.0]])
+        >>> bool((lower < theta[:, 0]).all() and (theta[:, 0] < upper).all())
+        True
+    """
 
     lower: Tensor
     """``[N]`` lower endpoint."""
@@ -160,89 +103,18 @@ class ProfileInterval(NamedTuple):
     """``[N]`` bool, ``True`` where the interval reaches the upper box bound."""
 
 
-# ─── adapters ────────────────────────────────────────────────────────────────
-
-
-def ratio_classifier_score(classifier: nn.Module) -> ScoreFn:
-    r"""Score function of a neural-ratio classifier.
-
-    The logit of a classifier trained with
-    :class:`~torchregress.losses.NeuralRatioLoss` estimates
-    :math:`\log p(x \mid \theta) - \log p(x)`, i.e. a score in the sense of
-    this module.  The classifier is evaluated on ``concat([theta, x])`` through
-    :func:`~torchregress.losses.nre.neural_ratio_logits`.
-
-    Args:
-        classifier: The classifier module (e.g. from
-            :func:`~torchregress.losses.nre.build_ratio_classifier`) or the
-            :class:`~torchregress.losses.NeuralRatioLoss` holding it.  Put it
-            in ``eval()`` mode first: dropout or batch statistics would make the
-            score random or couple rows.
-
-    Returns:
-        ``score(theta [M, P], x [M, D]) -> [M]``.
-    """
-    from ..losses.nre import NeuralRatioLoss, neural_ratio_logits
-
-    module = classifier.classifier if isinstance(classifier, NeuralRatioLoss) else classifier
-    if not isinstance(module, nn.Module):
-        raise TypeError(f"classifier must be a torch.nn.Module, got {type(module)}")
-
-    def score(theta: Tensor, x: Tensor) -> Tensor:
-        return neural_ratio_logits(module, theta, x)
-
-    return score
-
-
-def flow_score(flow: nn.Module) -> ScoreFn:
-    r"""Score function of a conditional normalizing flow :math:`p(x \mid \theta)`.
-
-    Args:
-        flow: A :class:`~torchregress.losses.ContrastiveFlowLoss` or
-            :class:`~torchregress.losses.NormalizingFlowLoss` (its
-            ``log_prob(theta, x)`` is used), or a conditional flow such as a
-            zuko flow, called as ``flow(theta).log_prob(x)``.  The flow must be
-            conditioned on :math:`\theta` (context) and model :math:`x`.
-
-    Returns:
-        ``score(theta [M, P], x [M, D]) -> [M]``, a normalized
-        :math:`\log p(x \mid \theta)`.
-    """
-    from ..losses.nflows import NormalizingFlowLoss
-
-    if isinstance(flow, NormalizingFlowLoss):
-        loss = flow
-
-        def loss_score(theta: Tensor, x: Tensor) -> Tensor:
-            return loss.log_prob(theta, x)
-
-        return loss_score
-    if not isinstance(flow, nn.Module):
-        raise TypeError(f"flow must be a torch.nn.Module, got {type(flow)}")
-    module = flow
-
-    def module_score(theta: Tensor, x: Tensor) -> Tensor:
-        target = x.unsqueeze(-1) if x.dim() == 1 else x
-        return module(theta).log_prob(target)
-
-    return module_score
-
-
 # ─── validation helpers ─────────────────────────────────────────────────────
 
 
-def _check_x(x: Tensor) -> Tensor:
-    if not isinstance(x, Tensor):
-        raise TypeError(f"x must be a torch.Tensor, got {type(x)}")
-    if not x.is_floating_point():
-        raise TypeError(f"x must be a floating-point tensor, got dtype {x.dtype}")
+def _check_x(x: ArrayLike) -> Tensor:
+    x = as_float(x).detach()
     if x.dim() < 1:
         raise ValueError("x must have a leading row dimension [N, ...]")
-    return x.detach()
+    return x
 
 
-def _check_bounds(bounds: Tensor | Sequence[Sequence[float]], x: Tensor) -> tuple[Tensor, Tensor]:
-    box = torch.as_tensor(bounds, dtype=x.dtype, device=x.device)
+def _check_bounds(bounds: ArrayLike, x: Tensor) -> tuple[Tensor, Tensor]:
+    box = as_like(bounds, x)
     if box.dim() != 2 or box.shape[1] != 2 or box.shape[0] < 1:
         raise ValueError(f"bounds must have shape [P, 2], got {tuple(box.shape)}")
     if not bool(torch.isfinite(box).all()):
@@ -253,8 +125,8 @@ def _check_bounds(bounds: Tensor | Sequence[Sequence[float]], x: Tensor) -> tupl
     return lo, hi
 
 
-def _check_rows(name: str, value: Tensor, shape: tuple[int, ...], x: Tensor) -> Tensor:
-    tensor = torch.as_tensor(value).detach().to(dtype=x.dtype, device=x.device)
+def _check_rows(name: str, value: ArrayLike, shape: tuple[int, ...], x: Tensor) -> Tensor:
+    tensor = as_like(value, x).detach()
     if tuple(tensor.shape) != shape:
         raise ValueError(f"{name} must have shape {shape}, got {tuple(tensor.shape)}")
     if not bool(torch.isfinite(tensor).all()):
@@ -536,20 +408,21 @@ def _ascend(
 # ─── public API ─────────────────────────────────────────────────────────────
 
 
+@learns
 def maximize_score(
     score: ScoreFn,
-    x: Tensor,
-    bounds: Tensor | Sequence[Sequence[float]],
+    x: ArrayLike,
+    bounds: ArrayLike,
     *,
     n_candidates: int = 256,
     n_starts: int = 4,
     steps: int = 50,
-    init: Tensor | None = None,
+    init: ArrayLike | None = None,
     tol: float | None = None,
     chunk_size: int | None = None,
     generator: torch.Generator | None = None,
 ) -> ScoreMaximum:
-    r"""Batched global maximization of a score over a box (the MLE).
+    r"""The parameters with the highest score in a box, for many rows at once (the MLE).
 
     Computes :math:`\hat\theta_n = \arg\max_{\theta \in B} s(\theta, x_n)` for
     every row ``n`` simultaneously: ``n_candidates`` quasi-random candidates
@@ -562,7 +435,7 @@ def maximize_score(
         score: ``score(theta [M, P], x [M, ...]) -> [M]``, equal to
             :math:`\log p(x \mid \theta)` up to a function of ``x``, twice
             differentiable in ``theta`` and evaluated row by row.
-        x: ``[N, ...]`` observations (floating point; defines dtype and device).
+        x: ``[N, ...]`` observations, which set the dtype (double for counts) and the device.
         bounds: ``[P, 2]`` lower/upper bounds of the box :math:`B`.
         n_candidates: Scrambled Sobol candidates per row (powers of two keep the
             Sobol balance).  Must be large enough that every basin that can hold
@@ -584,8 +457,7 @@ def maximize_score(
         detached from the autograd graph.
 
     Raises:
-        TypeError: If ``x`` is not a floating-point tensor or ``score`` returns
-            a non-tensor.
+        TypeError: If ``score`` returns a non-tensor.
         ValueError: On invalid shapes, bounds or integer arguments.
 
     Notes:
@@ -594,6 +466,18 @@ def maximize_score(
         ``n_candidates ** (-1 / P)`` box widths) can be missed.  Rows whose
         score is not finite at every start return the best finite start (or
         ``NaN`` score if none).
+
+    Examples:
+        >>> import torch
+        >>> from torchregress.inference import maximize_score
+        >>> def score(theta, x):  # Gaussian log-likelihood of x given mean theta
+        ...     return -0.5 * ((x - theta) ** 2).sum(-1)
+        ...
+        >>> x = torch.tensor([[0.3], [1.2]])
+        >>> res = maximize_score(score, x, [[-5.0, 5.0]])
+        >>> res.theta.round(decimals=3)
+        tensor([[0.3000],
+                [1.2000]])
     """
     x = _check_x(x)
     lo, hi = _check_bounds(bounds, x)
@@ -627,7 +511,7 @@ def maximize_score(
         value = objective.values(
             base.repeat(rows.numel(), 1), rows.repeat_interleave(n_candidates), None
         ).view(-1, n_candidates)
-        value = torch.nan_to_num(value, nan=-math.inf)
+        value = value.nan_to_num(-math.inf, neginf=-math.inf)
         order = value.argsort(dim=1, descending=True, stable=True)
         if neighbours is not None:
             local_max = (value >= value[:, neighbours].amax(dim=2)) & torch.isfinite(value)
@@ -655,9 +539,9 @@ def maximize_score(
 
 def likelihood_ratio_statistic(
     score: ScoreFn,
-    x: Tensor,
-    theta0: Tensor,
-    s_max: Tensor,
+    x: ArrayLike,
+    theta0: ArrayLike,
+    s_max: ArrayLike,
     *,
     clamp: bool = True,
     chunk_size: int | None = None,
@@ -665,8 +549,8 @@ def likelihood_ratio_statistic(
     r"""Likelihood-ratio statistic :math:`\lambda = s_{\max} - s(\theta_0, x)`.
 
     This is half the usual :math:`-2\log\Lambda`; under Wilks' theorem a
-    hypothesis is rejected at level :math:`1-c` when
-    ``lambda > wilks_threshold(c, df)``.
+    hypothesis about all ``P`` parameters is rejected at level ``alpha`` when
+    :math:`\lambda >` ``scipy.stats.chi2.ppf(1 - alpha, P) / 2``.
 
     Args:
         score: Score function (see :func:`maximize_score`).
@@ -685,18 +569,29 @@ def likelihood_ratio_statistic(
 
     Returns:
         ``[N]`` or ``[N, K]`` statistic, detached.
+
+    Examples:
+        >>> import torch
+        >>> from torchregress.inference import likelihood_ratio_statistic
+        >>> def score(theta, x):  # Gaussian log-likelihood of x given mean theta
+        ...     return -0.5 * ((x - theta) ** 2).sum(-1)
+        ...
+        >>> x = torch.tensor([[0.3], [1.2]])
+        >>> s_max = torch.zeros(2)
+        >>> likelihood_ratio_statistic(score, x, torch.zeros(2, 1), s_max)
+        tensor([0.0450, 0.7200])
     """
-    x = _check_x(x)
-    n_rows = x.shape[0]
+    data = _check_x(x)
+    n_rows = data.shape[0]
     chunk = _check_chunk(chunk_size)
-    s_max = _check_rows("s_max", s_max, (n_rows,), x)
-    theta0 = torch.as_tensor(theta0).detach().to(dtype=x.dtype, device=x.device)
-    rows = torch.arange(n_rows, device=x.device)
+    s_max = _check_rows("s_max", s_max, (n_rows,), data)
+    theta0 = as_like(theta0, data).detach()
+    rows = torch.arange(n_rows, device=data.device)
 
     def values(theta: Tensor, theta_rows: Tensor) -> Tensor:
         with torch.no_grad():
             parts = [
-                _call_score(score, theta[sl], x[theta_rows[sl]])
+                _call_score(score, theta[sl], data[theta_rows[sl]])
                 for sl in _chunks(theta.shape[0], chunk)
             ]
         return torch.cat(parts) if parts else theta.new_empty(0)
@@ -719,15 +614,17 @@ def likelihood_ratio_statistic(
     return stat.clamp_min(0.0) if clamp else stat
 
 
+@learns
 def profile_interval(
     score: ScoreFn,
-    x: Tensor,
-    theta_hat: Tensor,
-    s_max: Tensor,
+    x: ArrayLike,
+    theta_hat: ArrayLike,
+    s_max: ArrayLike,
     index: int,
-    threshold: float | Tensor,
-    bounds: Tensor | Sequence[Sequence[float]],
+    bounds: ArrayLike,
     *,
+    alpha: float = 0.1,
+    threshold: ArrayLike | None = None,
     n_scan: int = 8,
     steps: int = 20,
     max_iter: int = 50,
@@ -755,9 +652,11 @@ def profile_interval(
         theta_hat: ``[N, P]`` maximizer from :func:`maximize_score`.
         s_max: ``[N]`` maximum score from :func:`maximize_score`.
         index: Parameter :math:`j` to profile (negative indices allowed).
-        threshold: :math:`c \ge 0`, scalar or ``[N]`` per row, e.g.
-            ``wilks_threshold(0.95)`` (1.92) or a Neyman critical value.
         bounds: ``[P, 2]`` box (the one used for :func:`maximize_score`).
+        alpha: Miscoverage of the default threshold, half the
+            :math:`1 - \alpha` quantile of :math:`\chi^2_1` (Wilks).
+        threshold: Another threshold :math:`c \ge 0`, scalar or ``[N]`` per row,
+            e.g. learned critical values.
         n_scan: Profile scan points per side, equally spaced from
             :math:`\hat\theta_j` to the bound.  Disconnected regions narrower
             than the spacing can be missed.  Defaults to ``8``.
@@ -772,9 +671,9 @@ def profile_interval(
         chunk_size: Maximum pairs per score call.  Defaults to ``32768``.
 
     Returns:
-        :class:`ProfileInterval` ``(lower [N], upper [N], lower_at_bound [N],
-        upper_at_bound [N])``.  An endpoint whose side of the profile stays
-        above the threshold up to the box edge is set to that bound and
+        :class:`ProfileInterval`: ``lower``, ``upper``, ``lower_at_bound`` and
+        ``upper_at_bound``, each ``[N]``.  An endpoint whose side of the profile
+        stays above the threshold up to the box edge is set to that bound and
         flagged.
 
     Notes:
@@ -785,6 +684,18 @@ def profile_interval(
           is underestimated there.
         * Points whose profile exceeds ``s_max`` (``theta_hat`` was not the
           global maximum) count as inside.
+
+    Examples:
+        >>> import torch
+        >>> from torchregress.inference import maximize_score, profile_interval
+        >>> def score(theta, x):  # Gaussian log-likelihood of x given mean theta
+        ...     return -0.5 * ((x - theta) ** 2).sum(-1)
+        ...
+        >>> x = torch.tensor([[0.3], [1.2]])
+        >>> theta, s_max, _ = maximize_score(score, x, [[-5.0, 5.0]])
+        >>> iv = profile_interval(score, x, theta, s_max, 0, [[-5.0, 5.0]], alpha=0.3173)
+        >>> (iv.upper - iv.lower).round(decimals=2)
+        tensor([2., 2.])
     """
     x = _check_x(x)
     lo, hi = _check_bounds(bounds, x)
@@ -796,7 +707,10 @@ def profile_interval(
     j = index % n_params
     theta_hat = _check_rows("theta_hat", theta_hat, (n_rows, n_params), x)
     s_max = _check_rows("s_max", s_max, (n_rows,), x)
-    thr = torch.as_tensor(threshold).detach().to(dtype=x.dtype, device=x.device)
+    if threshold is None:
+        (level,), _ = alpha_levels(alpha)
+        threshold = float(chdtri(1, level)) / 2.0
+    thr = as_like(threshold, x).detach()
     if thr.dim() > 1 or (thr.dim() == 1 and thr.shape[0] != n_rows):
         raise ValueError(f"threshold must be a scalar or have shape [{n_rows}]")
     thr = thr.expand(n_rows)
@@ -830,7 +744,7 @@ def profile_interval(
 
     def signed_root_gap(p: Tensor, sel: Tensor) -> Tensor:
         gap = torch.sqrt(2.0 * (s_top[sel] - p).clamp_min(0.0)) - r_star[sel]
-        return torch.nan_to_num(gap, nan=math.inf)
+        return gap.nan_to_num(math.inf, posinf=math.inf)  # outside the support: bisection
 
     def profile(sel: Tensor, tau: Tensor, v0: Tensor) -> tuple[Tensor, Tensor]:
         fixed = (uj[sel] + sign[sel] * tau).clamp(0.0, 1.0)
@@ -897,30 +811,3 @@ def profile_interval(
     lower = torch.where(at_bound[:n_rows], lo[j], endpoint[:n_rows])
     upper = torch.where(at_bound[n_rows:], hi[j], endpoint[n_rows:])
     return ProfileInterval(lower, upper, at_bound[:n_rows].clone(), at_bound[n_rows:].clone())
-
-
-def wilks_threshold(confidence: float, df: int = 1) -> float:
-    r"""Wilks threshold :math:`c = \tfrac12 \chi^2_{\mathrm{df}}(\text{confidence})`.
-
-    The likelihood-ratio statistic :math:`\lambda` of this module is half the
-    usual :math:`-2\log\Lambda`, so the asymptotic level-``confidence`` region
-    is :math:`\{\theta_0 : \lambda(\theta_0) \le c\}`.  Use ``df=1`` for a
-    profile interval of one parameter (0.5 for 68.27 %, 1.92 for 95 %) and
-    ``df=P`` for a joint region of ``P`` parameters.  Computed exactly as
-    :math:`c = P^{-1}(\mathrm{df}/2, \text{confidence})`, the inverse
-    regularized lower incomplete gamma function (``scipy.special.gammaincinv``).
-
-    Args:
-        confidence: Confidence level in ``(0, 1)``.
-        df: Degrees of freedom (positive integer).  Defaults to ``1``.
-
-    Returns:
-        The threshold as a Python float.
-    """
-    from scipy.special import gammaincinv
-
-    level = float(confidence)
-    if not 0.0 < level < 1.0:
-        raise ValueError(f"confidence must be in (0, 1), got {confidence}")
-    df = _check_int("df", df, 1)
-    return float(gammaincinv(0.5 * df, level))

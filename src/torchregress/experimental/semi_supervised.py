@@ -1,4 +1,14 @@
-"""Modular semi-supervised regression and teacher-student consistency workflows."""
+"""Semi-supervised regression: teacher-student consistency on predictive distributions.
+
+A *view* is the predictive distribution of one stochastic forward pass on a batch of
+unlabelled rows, a :class:`torch.distributions.Distribution` with one scalar target per
+row: batch shape ``[n]`` or ``[n, 1]`` (or ``Independent(..., 1)`` over ``[n, 1]``).
+Any family with a density works, such as ``Normal`` heads,
+:class:`~torchregress.distributions.QuantileDistribution` for quantile heads,
+:class:`~torchregress.distributions.Histogram` for binned (bar) heads, mixtures and flows.
+The consensus of several views is their equal-weight mixture,
+:func:`torchregress.distributions.mixture`.
+"""
 
 from __future__ import annotations
 
@@ -6,30 +16,56 @@ import copy
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import reduce
 from itertools import islice
 from typing import Any
 
-import numpy as np
 import torch
+import torch.nn.functional as F
 from torch import Tensor, nn
+from torch.distributions import Distribution, Independent, MixtureSameFamily, Normal
 
-from ..prediction import PredictiveBatch
-from ..utils import update_ema_teacher_
+from ..distributions import Histogram, QuantileDistribution, mixture
+from ..distributions._support import is_a, is_discrete, log_density, with_moments
+from ..distributions.operators import Mixture
+from ..utils.numerics import as_like, interp
+
+
+@torch.no_grad()
+def _ema_update(teacher: nn.Module, student: nn.Module, decay: float) -> None:
+    """Move the teacher's parameters towards the student's; copy the buffers."""
+    for old, new in zip(teacher.parameters(), student.parameters()):
+        old.lerp_(new, 1.0 - decay)
+    for old, new in zip(teacher.buffers(), student.buffers()):
+        old.copy_(new)
 
 
 @dataclass(frozen=True)
 class SAGERegAgreement:
-    """Distributional agreement statistics for one unlabeled batch."""
+    """How well the teacher's views agree on one batch of unlabelled rows.
+
+    Attributes:
+        loss: Pseudo-label loss of the batch.
+        disagreement: Disagreement of the views, per row.
+        weights: Trust weight of each row.
+        consensus: Mixture of the views.
+    """
 
     loss: Tensor
     disagreement: Tensor
     weights: Tensor
-    consensus: PredictiveBatch
+    consensus: Distribution
 
 
 @dataclass(frozen=True)
 class SAGERegOutput:
-    """Composite supervised + self-agreement objective."""
+    """Result of :class:`SAGERegLoss`.
+
+    Attributes:
+        total_loss: ``supervised_loss`` plus the weighted pseudo-label loss.
+        supervised_loss: Loss of the labelled rows.
+        agreement: The :class:`SAGERegAgreement` of the unlabelled rows.
+    """
 
     total_loss: Tensor
     supervised_loss: Tensor
@@ -51,29 +87,18 @@ def disagreement_to_weight(
     Computes ``w = min(exp(-d / tau), 1) ** power`` per sample, with optional
     batch-relative normalisation and gating.
 
-    Parameters
-    ----------
-    disagreement
-        Per-sample disagreement scores (lower means more trustworthy).
-    tau
-        Temperature; larger values give flatter weights. Must be positive.
-    power
-        Exponent applied to the weights. Must be positive.
-    eps
-        Floor on the batch standard deviation used by ``batch_relative_mode``.
-    hard_weight_threshold
-        If set, weights below this value are set to zero (applied last).
-    batch_relative_mode
-        If true, z-score the disagreement within the batch,
-        ``d <- (d - mean(d)) / max(std(d), eps)``, before the exponential, so the
-        weighting adapts to the batch's disagreement scale.
-    batch_trust_top_k
-        If set, only the ``k`` samples with the lowest disagreement in the batch
-        keep their weight; all others get weight zero. Must be a positive integer.
+    Args:
+        disagreement: Disagreement scores, lower for a sample that can be trusted more.
+        tau: Temperature: a larger value gives flatter weights.
+        power: Exponent of the weights.
+        eps: Floor of the batch's standard deviation in ``batch_relative_mode``.
+        hard_weight_threshold: Weights below this value become zero (applied last).
+        batch_relative_mode: Standardize the disagreement within the batch,
+            ``d <- (d - mean(d)) / max(std(d), eps)``, before the exponential.
+        batch_trust_top_k: Only the ``k`` samples of the batch with the lowest disagreement
+            keep their weight.
 
-    Returns
-    -------
-    Tensor
+    Returns:
         Weights in ``[0, 1]`` with the shape of ``disagreement``.
     """
     if tau <= 0.0:
@@ -102,165 +127,146 @@ def disagreement_to_weight(
 
 
 def uncertainty_to_weight(
-    predictive_batch: PredictiveBatch,
+    prediction: Distribution,
     tau: float,
     *,
     power: float = 1.0,
     eps: float = 1e-8,
 ) -> Tensor:
-    """Convert teacher predictive uncertainty (std) into trust weights."""
-    if predictive_batch.std is None:
-        raise ValueError("predictive_batch must have standard deviation 'std' defined")
-    std = torch.as_tensor(predictive_batch.std)
+    """Convert a teacher's predictive standard deviation into trust weights.
+
+    The standard deviation of each row (averaged over any trailing axes) goes
+    through :func:`disagreement_to_weight`.
+
+    Args:
+        prediction: Prediction of the teacher.
+        tau: Temperature: a larger value gives flatter weights.
+        power: Exponent of the weights.
+        eps: As in :func:`disagreement_to_weight`.
+    """
+    std = with_moments(prediction).variance.sqrt()
     if std.ndim > 1:
         std = std.mean(dim=list(range(1, std.ndim)))
     return disagreement_to_weight(std, tau, power=power, eps=eps)
 
 
-def conformal_width_to_weight(
-    lower: Tensor,
-    upper: Tensor,
-    tau: float | None = None,
-    *,
-    threshold: float | None = None,
-) -> Tensor:
-    """Compute pseudo-label weights or masks based on conformal prediction interval width.
-
-    Parameters
-    ----------
-    lower : Tensor
-        Lower prediction intervals, shape (N,).
-    upper : Tensor
-        Upper prediction intervals, shape (N,).
-    tau : float, optional
-        If set, returns soft weights exp(-width / tau).
-    threshold : float, optional
-        If set, returns binary mask (width <= threshold).
-    """
-    width = (upper - lower).clamp_min(0.0)
-    if tau is not None:
-        if tau <= 0.0:
-            raise ValueError("tau must be positive")
-        return torch.exp(-width / tau)
-    if threshold is not None:
-        return (width <= threshold).to(dtype=torch.float32)
-    raise ValueError("Either 'tau' or 'threshold' must be specified")
+def _value_shape(dist: Distribution) -> torch.Size:
+    return dist.batch_shape + dist.event_shape
 
 
-def _candidate_tensors(batch: PredictiveBatch) -> tuple[np.ndarray | Tensor | None, ...]:
-    return (
-        batch.mean,
-        batch.std,
-        batch.quantiles,
-        batch.bar_logits,
-        batch.density,
-        batch.point,
-        batch.samples,
-        batch.support,
-        batch.bin_edges,
-    )
-
-
-def _reference_tensor(views: Sequence[PredictiveBatch]) -> Tensor:
-    for view in views:
-        for value in _candidate_tensors(view):
-            if torch.is_tensor(value):
-                return value
-    return torch.tensor(0.0, dtype=torch.float32)
-
-
-def _to_tensor(
-    value: np.ndarray | Tensor,
-    *,
-    reference: Tensor,
-    name: str,
-) -> Tensor:
-    if torch.is_tensor(value):
-        return value.to(device=reference.device, dtype=reference.dtype)
-    array = np.asarray(value)
-    if array.size == 0:
-        raise ValueError(f"{name} must not be empty")
-    return torch.as_tensor(array, device=reference.device, dtype=reference.dtype)
-
-
-def _scalar_head_tensor(
-    value: np.ndarray | Tensor,
-    *,
-    reference: Tensor,
-    name: str,
-) -> Tensor:
-    tensor = _to_tensor(value, reference=reference, name=name)
-    if tensor.ndim == 1:
-        return tensor
-    if tensor.ndim == 2 and tensor.shape[1] == 1:
-        return tensor[:, 0]
+def _n_rows(dist: Distribution) -> int:
+    shape = _value_shape(dist)
+    if len(shape) == 1 or (len(shape) == 2 and shape[1] == 1):
+        return int(shape[0])
     raise ValueError(
-        f"{name} must represent scalar regression outputs with shape [batch] or [batch, 1]"
+        "SAGE-Reg views predict one scalar target per row (batch shape [n] or [n, 1]), got "
+        f"batch shape {tuple(dist.batch_shape)} and event shape {tuple(dist.event_shape)}"
     )
 
 
-def _matrix_tensor(
-    value: np.ndarray | Tensor,
+def _rows_of(views: Sequence[Distribution]) -> int:
+    if len(views) == 0:
+        raise ValueError("predictive_views must not be empty")
+    sizes = {_n_rows(view) for view in views}
+    if len(sizes) != 1:
+        raise ValueError("all predictive views must share the same batch size")
+    return sizes.pop()
+
+
+def _per_row(value: Tensor, dist: Distribution, n: int) -> Tensor:
+    """A statistic that broadcasts to ``dist``'s value shape, one entry per row."""
+    return torch.broadcast_to(value, _value_shape(dist)).reshape(n)
+
+
+def _bounds(
+    dist: Distribution, *, span: float, margin: float, min_scale: float
+) -> tuple[Tensor, Tensor]:
+    """A range that holds (nearly) all of ``dist``'s mass, broadcastable to its value shape.
+
+    Histograms use the ends of their support widened by ``margin`` times its width,
+    quantile distributions their central 99.8% interval, mixtures the union of their
+    components' ranges, and any other family ``mean -/+ span * stddev``.
+    """
+    if is_a(dist, Independent):
+        return _bounds(dist.base_dist, span=span, margin=margin, min_scale=min_scale)
+    if is_a(dist, MixtureSameFamily):
+        comp = dist.component_distribution
+        lo, hi = _bounds(comp, span=span, margin=margin, min_scale=min_scale)
+        axis = len(comp.batch_shape) - 1
+        shape = _value_shape(comp)
+        return (
+            torch.broadcast_to(lo, shape).amin(dim=axis),
+            torch.broadcast_to(hi, shape).amax(dim=axis),
+        )
+    if isinstance(dist, Mixture):
+        parts = [_bounds(c, span=span, margin=margin, min_scale=min_scale) for c in dist.components]
+        shape = _value_shape(dist)
+        lo = torch.stack([torch.broadcast_to(p[0], shape) for p in parts]).amin(dim=0)
+        hi = torch.stack([torch.broadcast_to(p[1], shape) for p in parts]).amax(dim=0)
+        return lo, hi
+    if isinstance(dist, Histogram):
+        lo, hi = dist.edges[..., 0], dist.edges[..., -1]
+        width = (hi - lo).clamp_min(min_scale)
+        return lo - margin * width, hi + margin * width
+    if isinstance(dist, QuantileDistribution):
+        tail = torch.full_like(dist.values[..., 0], 1e-3)
+        return dist.icdf(tail), dist.icdf(1.0 - tail)
+    try:
+        known = with_moments(dist)
+        mean, std = known.mean, known.variance.sqrt()
+    except NotImplementedError as exc:
+        raise TypeError(
+            f"SAGE-Reg needs a mean and a standard deviation to place its grid, and "
+            f"{type(dist).__name__} has none; pass a Histogram or QuantileDistribution "
+            "of the prediction instead"
+        ) from exc
+    std = std.clamp_min(min_scale)
+    return mean - span * std, mean + span * std
+
+
+def _support_grid(lo: Tensor, hi: Tensor, *, n_support: int) -> Tensor:
+    steps = torch.linspace(0.0, 1.0, n_support, device=lo.device, dtype=lo.dtype)
+    return lo.unsqueeze(-1) + (hi - lo).unsqueeze(-1) * steps.unsqueeze(0)
+
+
+def _common_grid(
+    dists: Sequence[Distribution],
+    n: int,
     *,
-    reference: Tensor,
-    name: str,
+    n_support: int,
+    range_margin: float,
+    gaussian_std_span: float,
+    min_scale: float,
 ) -> Tensor:
-    tensor = _to_tensor(value, reference=reference, name=name)
-    if tensor.ndim != 2:
-        raise ValueError(f"{name} must have shape [batch, width]")
-    return tensor
+    """Per-row grid ``[n, n_support]`` over the union of the distributions' ranges.
+
+    The grid is a quadrature grid, so it carries no gradient.
+    """
+    los: list[Tensor] = []
+    his: list[Tensor] = []
+    for dist in dists:
+        lo, hi = _bounds(dist, span=gaussian_std_span, margin=range_margin, min_scale=min_scale)
+        los.append(_per_row(lo, dist, n).detach())
+        his.append(_per_row(hi, dist, n).detach())
+    dtype = reduce(torch.promote_types, (t.dtype for t in los + his))
+    lo = torch.stack([t.to(dtype) for t in los]).amin(dim=0)
+    hi = torch.stack([t.to(dtype) for t in his]).amax(dim=0)
+    return _support_grid(lo, hi.clamp_min(lo + min_scale), n_support=n_support)
 
 
-def _grid_tensor(
-    value: np.ndarray | Tensor,
-    *,
-    batch_size: int,
-    reference: Tensor,
-    name: str,
-) -> Tensor:
-    tensor = _to_tensor(value, reference=reference, name=name)
-    if tensor.ndim == 1:
-        return tensor.unsqueeze(0).expand(batch_size, -1)
-    if tensor.ndim == 2 and tensor.shape[0] == batch_size:
-        return tensor
-    raise ValueError(f"{name} must have shape [width] or [batch, width]")
-
-
-def _value_batch_size(value: np.ndarray | Tensor | None) -> int | None:
-    if value is None:
-        return None
-    shape = tuple(value.shape) if hasattr(value, "shape") else ()
-    if len(shape) == 0:
-        return None
-    if len(shape) == 1:
-        return None
-    return int(shape[0])
-
-
-def _infer_batch_size(views: Sequence[PredictiveBatch]) -> int:
-    batch_size: int | None = None
-    for view in views:
-        for value in (
-            view.mean,
-            view.std,
-            view.quantiles,
-            view.bar_logits,
-            view.density,
-            view.point,
-            view.samples,
-        ):
-            candidate = _value_batch_size(value)
-            if candidate is None and value is not None and getattr(value, "ndim", 0) == 1:
-                candidate = int(value.shape[0])
-            if candidate is None:
-                continue
-            if batch_size is None:
-                batch_size = candidate
-            elif batch_size != candidate:
-                raise ValueError("all predictive views must share the same batch size")
-    if batch_size is None:
-        raise ValueError("could not infer batch size from predictive views")
-    return batch_size
+def _log_density(dist: Distribution, grid: Tensor) -> Tensor:
+    """The log density at each row's grid points, some of them maybe outside the support:
+    ``[n, G] -> [n, G]``. A count is a bar of width 1."""
+    n, g = grid.shape
+    at = grid.T.reshape((g,) + _value_shape(dist))
+    try:
+        log_p = log_density(dist, at.round() if is_discrete(dist) else at)
+    except NotImplementedError as exc:
+        raise TypeError(
+            f"SAGE-Reg needs views with a density, and {type(dist).__name__} has no "
+            "log_prob; for draws, pass a Histogram of them"
+        ) from exc
+    return log_p.reshape(g, n).T
 
 
 def _normalize_density(density: Tensor, support: Tensor, eps: float) -> Tensor:
@@ -269,341 +275,12 @@ def _normalize_density(density: Tensor, support: Tensor, eps: float) -> Tensor:
     return non_negative / integral.unsqueeze(-1)
 
 
-def _moments_from_density(
-    support: Tensor,
-    density: Tensor,
-    *,
-    min_scale: float,
-) -> tuple[Tensor, Tensor]:
-    mean = torch.trapezoid(density * support, support, dim=-1)
-    centered = support - mean.unsqueeze(-1)
-    var = torch.trapezoid(density * centered.square(), support, dim=-1).clamp_min(min_scale**2)
-    return mean.unsqueeze(-1), torch.sqrt(var).unsqueeze(-1)
-
-
-def _support_grid(lo: Tensor, hi: Tensor, *, n_support: int) -> Tensor:
-    steps = torch.linspace(0.0, 1.0, n_support, device=lo.device, dtype=lo.dtype)
-    return lo.unsqueeze(-1) + (hi - lo).unsqueeze(-1) * steps.unsqueeze(0)
-
-
-def _predictive_bounds(
-    view: PredictiveBatch,
-    *,
-    batch_size: int,
-    reference: Tensor,
-    gaussian_std_span: float,
-    range_margin: float,
-    min_scale: float,
-) -> tuple[Tensor, Tensor]:
-    if view.support is not None:
-        support = _grid_tensor(
-            view.support,
-            batch_size=batch_size,
-            reference=reference,
-            name="support",
-        )
-        return support[:, 0], support[:, -1]
-
-    if view.mean is not None and view.std is not None:
-        mean = _scalar_head_tensor(view.mean, reference=reference, name="mean")
-        std = _scalar_head_tensor(view.std, reference=reference, name="std").clamp_min(min_scale)
-        span = gaussian_std_span * std
-        return mean - span, mean + span
-
-    if view.quantiles is not None:
-        quantiles = torch.cummax(
-            _matrix_tensor(view.quantiles, reference=reference, name="quantiles"),
-            dim=1,
-        ).values
-        lo = quantiles[:, 0]
-        hi = quantiles[:, -1]
-        width = (hi - lo).clamp_min(min_scale)
-        return lo - range_margin * width, hi + range_margin * width
-
-    if view.bar_logits is not None and view.bin_edges is not None:
-        edges = _grid_tensor(
-            view.bin_edges,
-            batch_size=batch_size,
-            reference=reference,
-            name="bin_edges",
-        )
-        lo = edges[:, 0]
-        hi = edges[:, -1]
-        width = (hi - lo).clamp_min(min_scale)
-        return lo - range_margin * width, hi + range_margin * width
-
-    raise ValueError(
-        "unsupported PredictiveBatch for SAGE-Reg; expected density/support, mean/std, "
-        "quantiles/quantile_levels, or bar_logits/bin_edges"
-    )
-
-
-def _density_from_support(
-    view: PredictiveBatch,
-    support: Tensor,
-    *,
-    batch_size: int,
-    reference: Tensor,
-    eps: float,
-) -> Tensor:
-    if view.support is None or view.density is None:
-        raise ValueError("support/density view requires both support and density")
-    src_support = _grid_tensor(
-        view.support,
-        batch_size=batch_size,
-        reference=reference,
-        name="support",
-    )
-    src_density = _grid_tensor(
-        view.density,
-        batch_size=batch_size,
-        reference=reference,
-        name="density",
-    )
-    if src_support.shape != src_density.shape:
-        raise ValueError("support and density must share the same shape")
-
-    idx = torch.searchsorted(src_support, support, right=False).clamp(1, src_support.shape[1] - 1)
-    left = idx - 1
-    x0 = torch.gather(src_support, 1, left)
-    x1 = torch.gather(src_support, 1, idx)
-    y0 = torch.gather(src_density, 1, left)
-    y1 = torch.gather(src_density, 1, idx)
-    weight = (support - x0) / (x1 - x0).clamp_min(eps)
-    interp = y0 + weight * (y1 - y0)
-    valid = (support >= src_support[:, :1]) & (support <= src_support[:, -1:])
-    resampled = torch.where(valid, interp, torch.zeros_like(interp))
-    return _normalize_density(resampled, support, eps)
-
-
-def _density_from_gaussian(
-    view: PredictiveBatch,
-    support: Tensor,
-    *,
-    reference: Tensor,
-    min_scale: float,
-    eps: float,
-) -> Tensor:
-    if view.mean is None or view.std is None:
-        raise ValueError("gaussian view requires mean and std")
-    mean = _scalar_head_tensor(view.mean, reference=reference, name="mean").unsqueeze(-1)
-    std = (
-        _scalar_head_tensor(view.std, reference=reference, name="std")
-        .clamp_min(min_scale)
-        .unsqueeze(-1)
-    )
-    z = (support - mean) / std
-    density = torch.exp(-0.5 * z.square()) / (std * math.sqrt(2.0 * math.pi))
-    return _normalize_density(density, support, eps)
-
-
-def _density_from_quantiles(
-    view: PredictiveBatch,
-    support: Tensor,
-    *,
-    reference: Tensor,
-    min_scale: float,
-    eps: float,
-) -> Tensor:
-    if view.quantiles is None or view.quantile_levels is None:
-        raise ValueError("quantile view requires quantiles and quantile_levels")
-    quantiles = torch.cummax(
-        _matrix_tensor(view.quantiles, reference=reference, name="quantiles"),
-        dim=1,
-    ).values
-    levels = torch.as_tensor(view.quantile_levels, device=reference.device, dtype=reference.dtype)
-    if levels.ndim != 1 or levels.numel() < 2:
-        raise ValueError("quantile_levels must be a 1D sequence with at least two entries")
-    if quantiles.shape[1] != levels.numel():
-        raise ValueError("quantile_levels must match quantiles.shape[1]")
-    if bool(torch.any(levels[1:] <= levels[:-1]).item()):
-        raise ValueError("quantile_levels must be strictly increasing")
-
-    delta_levels = torch.diff(levels).unsqueeze(0)
-    delta_quantiles = torch.diff(quantiles, dim=1).clamp_min(min_scale)
-    slopes = delta_levels / delta_quantiles
-
-    left_tail = slopes[:, :1]
-    right_tail = slopes[:, -1:]
-    bin_idx = (
-        torch.searchsorted(quantiles, support, right=False).clamp(1, quantiles.shape[1] - 1).sub(1)
-    )
-    density = torch.gather(slopes, 1, bin_idx)
-    density = torch.where(support <= quantiles[:, :1], left_tail, density)
-    density = torch.where(support >= quantiles[:, -1:], right_tail, density)
-    return _normalize_density(density, support, eps)
-
-
-def _density_from_bars(
-    view: PredictiveBatch,
-    support: Tensor,
-    *,
-    batch_size: int,
-    reference: Tensor,
-    min_scale: float,
-    eps: float,
-) -> Tensor:
-    if view.bar_logits is None or view.bin_edges is None:
-        raise ValueError("bar view requires bar_logits and bin_edges")
-    logits = _matrix_tensor(view.bar_logits, reference=reference, name="bar_logits")
-    edges = _grid_tensor(
-        view.bin_edges,
-        batch_size=batch_size,
-        reference=reference,
-        name="bin_edges",
-    )
-    if edges.shape[1] != logits.shape[1] + 1:
-        raise ValueError("bin_edges must have shape [n_bins + 1] or [batch, n_bins + 1]")
-
-    probs = torch.softmax(logits, dim=1)
-    widths = (edges[:, 1:] - edges[:, :-1]).clamp_min(min_scale)
-    density_per_bin = probs / widths
-
-    points = support.unsqueeze(1)
-    left = edges[:, :-1].unsqueeze(-1)
-    right = edges[:, 1:].unsqueeze(-1)
-    density = (density_per_bin.unsqueeze(-1) * ((points >= left) & (points < right))).sum(dim=1)
-
-    on_right_edge = support == edges[:, -1].unsqueeze(-1)
-    if bool(on_right_edge.any().item()):
-        density = density + on_right_edge.to(density.dtype) * density_per_bin[:, -1:].expand_as(
-            density
-        )
-    return _normalize_density(density, support, eps)
-
-
-def _density_on_common_support(
-    view: PredictiveBatch,
-    support: Tensor,
-    *,
-    batch_size: int,
-    reference: Tensor,
-    min_scale: float,
-    eps: float,
-) -> Tensor:
-    if view.support is not None and view.density is not None:
-        return _density_from_support(
-            view,
-            support,
-            batch_size=batch_size,
-            reference=reference,
-            eps=eps,
-        )
-    if view.mean is not None and view.std is not None:
-        return _density_from_gaussian(
-            view,
-            support,
-            reference=reference,
-            min_scale=min_scale,
-            eps=eps,
-        )
-    if view.quantiles is not None and view.quantile_levels is not None:
-        return _density_from_quantiles(
-            view,
-            support,
-            reference=reference,
-            min_scale=min_scale,
-            eps=eps,
-        )
-    if view.bar_logits is not None and view.bin_edges is not None:
-        return _density_from_bars(
-            view,
-            support,
-            batch_size=batch_size,
-            reference=reference,
-            min_scale=min_scale,
-            eps=eps,
-        )
-    raise ValueError(
-        "unsupported PredictiveBatch for SAGE-Reg; expected density/support, mean/std, "
-        "quantiles/quantile_levels, or bar_logits/bin_edges"
-    )
-
-
-def _common_density_stack(
-    predictive_views: Sequence[PredictiveBatch],
-    *,
-    n_support: int,
-    range_margin: float,
-    gaussian_std_span: float,
-    min_scale: float,
-    eps: float,
-) -> tuple[Tensor, Tensor]:
-    if len(predictive_views) == 0:
-        raise ValueError("predictive_views must not be empty")
-
-    reference = _reference_tensor(predictive_views)
-    batch_size = _infer_batch_size(predictive_views)
-
-    lo_bounds: list[Tensor] = []
-    hi_bounds: list[Tensor] = []
-    for view in predictive_views:
-        lo, hi = _predictive_bounds(
-            view,
-            batch_size=batch_size,
-            reference=reference,
-            gaussian_std_span=gaussian_std_span,
-            range_margin=range_margin,
-            min_scale=min_scale,
-        )
-        lo_bounds.append(lo)
-        hi_bounds.append(hi)
-
-    lo = torch.stack(lo_bounds, dim=0).amin(dim=0)
-    hi = torch.stack(hi_bounds, dim=0).amax(dim=0)
-    support = _support_grid(lo, hi.clamp_min(lo + min_scale), n_support=n_support)
-    densities = torch.stack(
-        [
-            _density_on_common_support(
-                view,
-                support,
-                batch_size=batch_size,
-                reference=reference,
-                min_scale=min_scale,
-                eps=eps,
-            )
-            for view in predictive_views
-        ],
-        dim=0,
-    )
-    return support, densities
-
-
-def build_consensus_predictive_batch(
-    predictive_views: Sequence[PredictiveBatch],
-    *,
-    n_support: int = 128,
-    range_margin: float = 0.05,
-    gaussian_std_span: float = 4.0,
-    min_scale: float = 1e-4,
-    eps: float = 1e-8,
-) -> PredictiveBatch:
-    """Build the consensus predictive law for a set of stochastic views."""
-    support, densities = _common_density_stack(
-        predictive_views,
-        n_support=n_support,
-        range_margin=range_margin,
-        gaussian_std_span=gaussian_std_span,
-        min_scale=min_scale,
-        eps=eps,
-    )
-    consensus_density = _normalize_density(densities.mean(dim=0), support, eps)
-    consensus_mean, consensus_std = _moments_from_density(
-        support,
-        consensus_density,
-        min_scale=min_scale,
-    )
-    return PredictiveBatch(
-        mean=consensus_mean,
-        std=consensus_std,
-        support=support,
-        density=consensus_density,
-        extra={"view_count": len(predictive_views)},
-    )
+def _density_on(dist: Distribution, grid: Tensor, eps: float) -> Tensor:
+    return _normalize_density(_log_density(dist, grid).exp(), grid, eps)
 
 
 def predictive_agreement_score(
-    predictive_views: Sequence[PredictiveBatch],
+    predictive_views: Sequence[Distribution],
     *,
     n_support: int = 128,
     range_margin: float = 0.05,
@@ -612,27 +289,45 @@ def predictive_agreement_score(
     eps: float = 1e-8,
     reduction: str = "none",
 ) -> Tensor:
-    """Average pairwise symmetric KL disagreement across predictive views."""
-    if len(predictive_views) < 2:
-        raise ValueError("predictive_agreement_score requires at least two predictive views")
+    """Average pairwise symmetric KL divergence between predictive views, per row.
 
-    support, densities = _common_density_stack(
-        predictive_views,
+    Each view's density is evaluated on a common per-row grid of ``n_support``
+    points, which spans every view (``mean -/+ gaussian_std_span * stddev``, the central
+    99.8% of a quantile distribution, or the support of a histogram widened by
+    ``range_margin``), and normalised there; the divergences are trapezoid integrals on
+    that grid.
+
+    Args:
+        predictive_views: At least two predictions for the same rows.
+        n_support: Points of the grid on which two densities are compared.
+        range_margin: Margin added on both sides of a histogram's support, as a share of its width.
+        gaussian_std_span: Half width of the grid around the mean, in standard deviations.
+        min_scale: Smallest standard deviation of a view.
+        eps: Floor of a density before its logarithm.
+        reduction: ``"none"`` for one score per row, ``"mean"`` or ``"sum"``.
+    """
+    views = list(predictive_views)
+    if len(views) < 2:
+        raise ValueError("predictive_agreement_score requires at least two predictive views")
+    n = _rows_of(views)
+    grid = _common_grid(
+        views,
+        n,
         n_support=n_support,
         range_margin=range_margin,
         gaussian_std_span=gaussian_std_span,
         min_scale=min_scale,
-        eps=eps,
     )
+    densities = [_density_on(view, grid, eps) for view in views]
     pairwise_terms: list[Tensor] = []
-    for left in range(len(predictive_views) - 1):
+    for left in range(len(views) - 1):
         p = densities[left]
         log_p = torch.log(p.clamp_min(eps))
-        for right in range(left + 1, len(predictive_views)):
+        for right in range(left + 1, len(views)):
             q = densities[right]
             log_q = torch.log(q.clamp_min(eps))
-            kl_pq = torch.trapezoid(p * (log_p - log_q), support, dim=-1)
-            kl_qp = torch.trapezoid(q * (log_q - log_p), support, dim=-1)
+            kl_pq = torch.trapezoid(p * (log_p - log_q), grid, dim=-1)
+            kl_qp = torch.trapezoid(q * (log_q - log_p), grid, dim=-1)
             pairwise_terms.append(0.5 * (kl_pq + kl_qp))
 
     disagreement = torch.stack(pairwise_terms, dim=0).mean(dim=0)
@@ -673,117 +368,42 @@ def _reduce_pseudo_loss_rows(
     raise ValueError("reduction must be one of {'none', 'mean', 'sum'}")
 
 
-def _gaussian_pseudo_loss(
-    student_prediction: PredictiveBatch,
-    consensus_prediction: PredictiveBatch,
-    reference: Tensor,
-    min_scale: float,
+def _is_gaussian(dist: Distribution) -> bool:
+    base = dist.base_dist if is_a(dist, Independent) else dist
+    return is_a(base, Normal)
+
+
+def _row_moments(dist: Distribution, n: int, min_scale: float) -> tuple[Tensor, Tensor]:
+    mean = _per_row(dist.mean, dist, n)
+    var = _per_row(dist.variance, dist, n).clamp_min(min_scale**2)
+    return mean, var
+
+
+def _bin_masses(
+    consensus: Distribution, edges: Tensor, grid: Callable[[], Tensor], eps: float
 ) -> Tensor:
-    assert student_prediction.mean is not None
-    assert student_prediction.std is not None
-    assert consensus_prediction.mean is not None
-    assert consensus_prediction.std is not None
+    """Consensus probability of each bin ``[n, K]`` between per-row ``edges [n, K + 1]``; the end
+    bins hold everything beyond the edges.
 
-    student_mean = _scalar_head_tensor(
-        student_prediction.mean,
-        reference=reference,
-        name="mean",
-    )
-    student_std = _scalar_head_tensor(
-        student_prediction.std, reference=reference, name="std"
-    ).clamp_min(min_scale)
-    target_mean = _scalar_head_tensor(
-        consensus_prediction.mean, reference=reference, name="consensus_mean"
-    )
-    target_std = _scalar_head_tensor(
-        consensus_prediction.std, reference=reference, name="consensus_std"
-    ).clamp_min(min_scale)
-    student_var = student_std.square()
-    target_var = target_std.square()
-    return 0.5 * (
-        math.log(2.0 * math.pi)
-        + torch.log(student_var)
-        + (target_var + (target_mean - student_mean).square()) / student_var
-    )
-
-
-def _binned_pseudo_loss(
-    student_prediction: PredictiveBatch,
-    consensus_prediction: PredictiveBatch,
-    reference: Tensor,
-    n_support: int,
-    range_margin: float,
-    gaussian_std_span: float,
-    min_scale: float,
-    eps: float,
-) -> Tensor:
-    batch_size = _infer_batch_size([student_prediction, consensus_prediction])
-    assert student_prediction.bin_edges is not None
-    assert student_prediction.bar_logits is not None
-
-    edges = _grid_tensor(
-        student_prediction.bin_edges,
-        batch_size=batch_size,
-        reference=reference,
-        name="bin_edges",
-    )
-    support, densities = _common_density_stack(
-        [student_prediction, consensus_prediction],
-        n_support=n_support,
-        range_margin=range_margin,
-        gaussian_std_span=gaussian_std_span,
-        min_scale=min_scale,
-        eps=eps,
-    )
-    target_density = densities[1]
-    target_probs = []
-    for idx in range(edges.shape[1] - 1):
-        left = edges[:, idx : idx + 1]
-        right = edges[:, idx + 1 : idx + 2]
-        mask = (support >= left) & (
-            support <= right if idx == edges.shape[1] - 2 else support < right
-        )
-        bin_density = torch.where(mask, target_density, torch.zeros_like(target_density))
-        target_probs.append(torch.trapezoid(bin_density, support, dim=-1))
-    target_pmf = torch.stack(target_probs, dim=-1)
-    target_pmf = target_pmf / target_pmf.sum(dim=-1, keepdim=True).clamp_min(eps)
-    student_logits = _matrix_tensor(
-        student_prediction.bar_logits,
-        reference=reference,
-        name="bar_logits",
-    )
-    return -(target_pmf * torch.log_softmax(student_logits, dim=-1)).sum(dim=-1)
-
-
-def _general_pseudo_loss(
-    student_prediction: PredictiveBatch,
-    consensus_prediction: PredictiveBatch,
-    n_support: int,
-    range_margin: float,
-    gaussian_std_span: float,
-    min_scale: float,
-    eps: float,
-) -> Tensor:
-    support, densities = _common_density_stack(
-        [student_prediction, consensus_prediction],
-        n_support=n_support,
-        range_margin=range_margin,
-        gaussian_std_span=gaussian_std_span,
-        min_scale=min_scale,
-        eps=eps,
-    )
-    student_density = densities[0]
-    target_density = densities[1]
-    return -torch.trapezoid(
-        target_density * torch.log(student_density.clamp_min(eps)),
-        support,
-        dim=-1,
-    )
+    Exact from ``consensus.cdf``; when the family has none, from the cumulative
+    trapezoid of its density on ``grid()``.
+    """
+    n, k1 = edges.shape
+    try:
+        cdf = consensus.cdf(edges.T.reshape((k1,) + _value_shape(consensus))).reshape(k1, n).T
+    except NotImplementedError:
+        support = grid()
+        density = _density_on(consensus, support, eps)
+        cum = torch.cumulative_trapezoid(density, support, dim=-1)
+        cum = torch.cat([torch.zeros_like(cum[:, :1]), cum], dim=-1)
+        cdf = interp(edges.to(support.dtype), support, cum)
+    upto = F.pad(F.pad(cdf[:, 1:-1], (1, 0)), (0, 1), value=1.0)
+    return upto.diff(dim=-1).clamp_min(0.0)
 
 
 def distributional_pseudo_loss(
-    student_prediction: PredictiveBatch,
-    consensus_prediction: PredictiveBatch,
+    student_prediction: Distribution,
+    consensus_prediction: Distribution,
     *,
     sample_weights: Tensor | None = None,
     reduction: str = "mean",
@@ -793,39 +413,81 @@ def distributional_pseudo_loss(
     min_scale: float = 1e-4,
     eps: float = 1e-8,
 ) -> Tensor:
-    """Backbone-aware pseudo-supervision loss on a shared predictive representation."""
-    reference = _reference_tensor([student_prediction, consensus_prediction])
+    r"""Cross-entropy of the student's predictive under the consensus, per row.
 
-    if (
-        student_prediction.mean is not None
-        and student_prediction.std is not None
-        and consensus_prediction.mean is not None
-        and consensus_prediction.std is not None
-    ):
-        row_loss = _gaussian_pseudo_loss(
-            student_prediction, consensus_prediction, reference, min_scale
+    The loss is :math:`-\mathbb{E}_{y \sim c}[\log p_s(y)]` for the consensus
+    :math:`c` and the student :math:`p_s`, computed the way the student's family
+    allows:
+
+    * a ``Normal`` student: in closed form from the consensus mean and variance;
+    * a :class:`~torchregress.distributions.Histogram` student: the cross-entropy of
+      its bin probabilities with the consensus mass in each bin (from
+      ``consensus.cdf``);
+    * a :class:`~torchregress.distributions.QuantileDistribution` student: instead of
+      a cross-entropy, the expected pinball loss of its quantiles under the consensus,
+      averaged over its levels. This is the loss quantile heads train on, and it is
+      smallest at the consensus quantiles;
+    * any other student with a ``log_prob``: a trapezoid integral on a per-row grid
+      that spans both distributions (see :func:`predictive_agreement_score`).
+
+    Args:
+        student_prediction: Prediction of the network in training.
+        consensus_prediction: Prediction to follow, such as the mixture of several teacher views.
+        sample_weights: Weight of each row, ``[n]``, for a weighted mean.
+        reduction: ``"mean"``, ``"sum"`` or ``"none"``.
+        n_support: Points of the grid on which two densities are compared.
+        range_margin: Margin added on both sides of a histogram's support, as a share of its width.
+        gaussian_std_span: Half width of the grid around the mean, in standard deviations.
+        min_scale: Smallest standard deviation of a view.
+        eps: Floor of a density before its logarithm.
+    """
+    student, consensus = student_prediction, consensus_prediction
+    n = _rows_of([student, consensus])
+
+    def grid() -> Tensor:
+        return _common_grid(
+            [student, consensus],
+            n,
+            n_support=n_support,
+            range_margin=range_margin,
+            gaussian_std_span=gaussian_std_span,
+            min_scale=min_scale,
         )
-    elif student_prediction.bar_logits is not None and student_prediction.bin_edges is not None:
-        row_loss = _binned_pseudo_loss(
-            student_prediction,
-            consensus_prediction,
-            reference,
-            n_support,
-            range_margin,
-            gaussian_std_span,
-            min_scale,
-            eps,
-        )
-    else:
-        row_loss = _general_pseudo_loss(
-            student_prediction,
-            consensus_prediction,
-            n_support,
-            range_margin,
-            gaussian_std_span,
-            min_scale,
-            eps,
-        )
+
+    row_loss: Tensor | None = None
+    if _is_gaussian(student):
+        try:
+            target_mean, target_var = _row_moments(consensus, n, min_scale)
+        except NotImplementedError:
+            pass
+        else:
+            student_mean, student_var = _row_moments(student, n, min_scale)
+            row_loss = 0.5 * (
+                math.log(2.0 * math.pi)
+                + torch.log(student_var)
+                + (target_var + (target_mean - student_mean).square()) / student_var
+            )
+    elif isinstance(student, QuantileDistribution):
+        support = grid()
+        target_density = _density_on(consensus, support, eps)
+        q = student.values.reshape(n, -1)
+        levels = torch.broadcast_to(student.levels, student.values.shape).reshape(n, -1)
+        diff = support.unsqueeze(1) - q.unsqueeze(-1)  # [n, Q, G]
+        tau = levels.unsqueeze(-1).to(diff.dtype)
+        pinball = torch.maximum(tau * diff, (tau - 1.0) * diff)
+        expected = torch.trapezoid(target_density.unsqueeze(1) * pinball, support.unsqueeze(1))
+        row_loss = expected.mean(dim=-1)
+    elif isinstance(student, Histogram):
+        k1 = student.edges.shape[-1]
+        edges = torch.broadcast_to(student.edges, student.batch_shape + (k1,)).reshape(n, k1)
+        target = _bin_masses(consensus, edges, grid, eps)
+        log_probs = student.probs.reshape(n, k1 - 1).clamp_min(eps).log()
+        row_loss = -(target.to(log_probs.dtype) * log_probs).sum(dim=-1)
+    if row_loss is None:
+        support = grid()
+        target_density = _density_on(consensus, support, eps)
+        log_student = _log_density(student, support).clamp_min(math.log(eps))
+        row_loss = -torch.trapezoid(target_density * log_student, support, dim=-1)
 
     return _reduce_pseudo_loss_rows(row_loss, sample_weights, reduction, eps)
 
@@ -860,6 +522,15 @@ def doubly_robust_pseudo_loss(
     ``labeled_weights`` (e.g. gold weights ``a / pi(x)`` under label selection)
     turn both labelled means into Hajek means, so they estimate the population
     mean of the selected rows; the pooled mean stays unweighted.
+
+    Args:
+        labeled_loss: Loss of each labelled row against its label, ``[n]``.
+        labeled_pseudo_loss: Loss of the same rows against the pseudo-labels, ``[n]``.
+        unlabeled_pseudo_loss: Loss of the unlabelled rows against the pseudo-labels, ``[N]``.
+        weight: Weight of the correction, from 0 (the labelled loss alone) to 1.
+        labeled_weights: Weight of each labelled row, such as ``a / pi(x)`` under selection.
+        pool: ``"all"`` or ``"unlabeled"``: the rows of the pooled mean.
+        eps: Floor of the sum of ``labeled_weights``.
     """
     if pool not in ("all", "unlabeled"):
         raise ValueError(f"pool is 'all' or 'unlabeled', got {pool!r}")
@@ -899,9 +570,23 @@ def doubly_robust_pseudo_loss(
 class SAGERegLoss(nn.Module):
     """Composite supervised + weighted distributional pseudo-supervision loss.
 
-    Per-sample trust weights are computed with :func:`disagreement_to_weight`
-    from ``tau``, ``weight_power``, ``hard_weight_threshold``,
-    ``batch_relative_mode`` and ``batch_trust_top_k``.
+    The consensus of the unlabelled views is their equal-weight mixture, and the
+    first view is pulled towards it with :func:`distributional_pseudo_loss`.
+    Each row counts by its trust weight, from :func:`disagreement_to_weight`.
+
+    Args:
+        agreement_weight: Weight of the pseudo-label loss next to the supervised one.
+        n_support: Points of the grid on which two densities are compared.
+        range_margin: Margin added on both sides of a histogram's support, as a share of its width.
+        gaussian_std_span: Half width of the grid around the mean, in standard deviations.
+        min_scale: Smallest standard deviation of a view.
+        eps: Floor of a density before its logarithm.
+        detach_weights: Pass no gradient through the trust weights.
+        tau: Temperature of the trust weights: a larger value gives flatter ones.
+        weight_power: Exponent of the trust weights.
+        hard_weight_threshold: Trust weights below this value become zero.
+        batch_relative_mode: Standardize the disagreement within the batch first.
+        batch_trust_top_k: Only the ``k`` rows of the batch on which the views agree best count.
     """
 
     def __init__(
@@ -942,17 +627,11 @@ class SAGERegLoss(nn.Module):
         self.batch_relative_mode = batch_relative_mode
         self.batch_trust_top_k = batch_trust_top_k
 
-    def agreement(self, unlabeled_views: Sequence[PredictiveBatch]) -> SAGERegAgreement:
-        consensus = build_consensus_predictive_batch(
-            unlabeled_views,
-            n_support=self.n_support,
-            range_margin=self.range_margin,
-            gaussian_std_span=self.gaussian_std_span,
-            min_scale=self.min_scale,
-            eps=self.eps,
-        )
+    def agreement(self, unlabeled_views: Sequence[Distribution]) -> SAGERegAgreement:
+        views = list(unlabeled_views)
+        consensus = mixture(views)
         disagreement = predictive_agreement_score(
-            unlabeled_views,
+            views,
             n_support=self.n_support,
             range_margin=self.range_margin,
             gaussian_std_span=self.gaussian_std_span,
@@ -970,9 +649,8 @@ class SAGERegLoss(nn.Module):
             batch_trust_top_k=self.batch_trust_top_k,
         )
         weights = raw_weights.detach() if self.detach_weights else raw_weights
-        anchor_prediction = unlabeled_views[0]
         loss = distributional_pseudo_loss(
-            anchor_prediction,
+            views[0],
             consensus,
             sample_weights=weights,
             reduction="mean",
@@ -992,14 +670,10 @@ class SAGERegLoss(nn.Module):
     def forward(
         self,
         supervised_loss: Tensor,
-        unlabeled_views: Sequence[PredictiveBatch],
+        unlabeled_views: Sequence[Distribution],
     ) -> SAGERegOutput:
         agreement = self.agreement(unlabeled_views)
-        supervised = torch.as_tensor(
-            supervised_loss,
-            device=agreement.loss.device,
-            dtype=agreement.loss.dtype,
-        )
+        supervised = as_like(supervised_loss, agreement.loss)
         if supervised.ndim > 0:
             supervised = supervised.mean()
         return SAGERegOutput(
@@ -1012,6 +686,13 @@ class SAGERegLoss(nn.Module):
 class TeacherStudentTrainer:
     """Modular Teacher-Student consistency trainer for semi-supervised regression.
 
+    ``predictive_fn(model, x)`` returns the predictive distribution of the rows of
+    ``x`` (one scalar target per row; see the module docstring). Each step draws
+    ``n_views`` teacher views of the unlabelled rows (the first on ``x``, the others
+    on ``augment_fn(x)``), takes their mixture as the consensus, and adds
+    ``agreement_weight`` times the weighted :func:`distributional_pseudo_loss` of the
+    student's predictive to the supervised loss.
+
     Orchestrates labeled and unlabeled training steps. Custom sample weighting
     policies can be injected to handle continuous heteroscedastic pseudo-labeling,
     conformal width gating, and target label shift prior correction.
@@ -1021,6 +702,31 @@ class TeacherStudentTrainer:
     ``tau``, ``weight_power``, ``hard_weight_threshold``, ``batch_relative_mode``
     and ``batch_trust_top_k`` (see that function for their meaning). These
     arguments are ignored when a custom ``sample_weight_fn`` is supplied.
+
+    Args:
+        optimizer: Optimizer of the student's parameters.
+        supervised_loss_fn: ``supervised_loss_fn(model, x, y)``, the loss of labelled rows.
+        predictive_fn: ``predictive_fn(model, x)``, the prediction for the rows of ``x``.
+        augment_fn: Random change of the inputs for the teacher's views after the first.
+        unsupervised_loss_fn: ``unsupervised_loss_fn(student, consensus, weights)`` in place of
+            :func:`distributional_pseudo_loss`.
+        sample_weight_fn: ``sample_weight_fn(views, consensus)``, the trust weight of each row, in
+            place of the weights from the disagreement of the views.
+        n_views: Number of teacher views.
+        agreement_weight: Weight of the pseudo-label loss next to the supervised one.
+        ema_decay: Decay of the teacher, an average of the student's past parameters. ``None``
+            takes the student itself as the teacher.
+        n_support: Points of the grid on which two densities are compared.
+        range_margin: Margin added on both sides of a histogram's support, as a share of its width.
+        gaussian_std_span: Half width of the grid around the mean, in standard deviations.
+        min_scale: Smallest standard deviation of a view.
+        eps: Floor of a density before its logarithm.
+        detach_weights: Pass no gradient through the trust weights.
+        tau: Temperature of the trust weights: a larger value gives flatter ones.
+        weight_power: Exponent of the trust weights.
+        hard_weight_threshold: Trust weights below this value become zero.
+        batch_relative_mode: Standardize the disagreement within the batch first.
+        batch_trust_top_k: Only the ``k`` rows of the batch on which the views agree best count.
     """
 
     def __init__(
@@ -1028,12 +734,10 @@ class TeacherStudentTrainer:
         *,
         optimizer: torch.optim.Optimizer,
         supervised_loss_fn: Callable[[nn.Module, Tensor, Tensor], Tensor],
-        predictive_batch_fn: Callable[[nn.Module, Tensor], PredictiveBatch],
+        predictive_fn: Callable[[nn.Module, Tensor], Distribution],
         augment_fn: Callable[[Tensor], Tensor] | None = None,
-        unsupervised_loss_fn: Callable[[PredictiveBatch, PredictiveBatch, Tensor], Tensor]
-        | None = None,
-        sample_weight_fn: Callable[[Sequence[PredictiveBatch], PredictiveBatch], Tensor]
-        | None = None,
+        unsupervised_loss_fn: Callable[[Distribution, Distribution, Tensor], Tensor] | None = None,
+        sample_weight_fn: Callable[[Sequence[Distribution], Distribution], Tensor] | None = None,
         n_views: int = 4,
         agreement_weight: float = 1.0,
         ema_decay: float | None = 0.99,
@@ -1058,7 +762,7 @@ class TeacherStudentTrainer:
 
         self.optimizer = optimizer
         self.supervised_loss_fn = supervised_loss_fn
-        self.predictive_batch_fn = predictive_batch_fn
+        self.predictive_fn = predictive_fn
         self.augment_fn = augment_fn if augment_fn is not None else (lambda x: x)
         self.n_views = n_views
         self.agreement_weight = agreement_weight
@@ -1089,8 +793,8 @@ class TeacherStudentTrainer:
 
     def _default_unsupervised_loss(
         self,
-        student_pred: PredictiveBatch,
-        consensus_pred: PredictiveBatch,
+        student_pred: Distribution,
+        consensus_pred: Distribution,
         weight: Tensor,
     ) -> Tensor:
         weights = weight.detach() if self.detach_weights else weight
@@ -1108,8 +812,8 @@ class TeacherStudentTrainer:
 
     def _default_sample_weight(
         self,
-        predictive_views: Sequence[PredictiveBatch],
-        consensus_pred: PredictiveBatch,
+        predictive_views: Sequence[Distribution],
+        consensus_pred: Distribution,
     ) -> Tensor:
         disagreement = predictive_agreement_score(
             predictive_views,
@@ -1130,21 +834,15 @@ class TeacherStudentTrainer:
             batch_trust_top_k=self.batch_trust_top_k,
         )
 
-    def compute_consensus(self, predictive_views: Sequence[PredictiveBatch]) -> PredictiveBatch:
-        return build_consensus_predictive_batch(
-            predictive_views,
-            n_support=self.n_support,
-            range_margin=self.range_margin,
-            gaussian_std_span=self.gaussian_std_span,
-            min_scale=self.min_scale,
-            eps=self.eps,
-        )
+    def compute_consensus(self, predictive_views: Sequence[Distribution]) -> Distribution:
+        """The consensus of the teacher's views: their equal-weight mixture."""
+        return mixture(list(predictive_views))
 
-    def _teacher_views(self, teacher: nn.Module, x_unlabeled: Tensor) -> list[PredictiveBatch]:
+    def _teacher_views(self, teacher: nn.Module, x_unlabeled: Tensor) -> list[Distribution]:
         with torch.no_grad():
-            views = [self.predictive_batch_fn(teacher, x_unlabeled)]
+            views = [self.predictive_fn(teacher, x_unlabeled)]
             for _ in range(self.n_views - 1):
-                views.append(self.predictive_batch_fn(teacher, self.augment_fn(x_unlabeled)))
+                views.append(self.predictive_fn(teacher, self.augment_fn(x_unlabeled)))
         return views
 
     def fit(
@@ -1169,12 +867,15 @@ class TeacherStudentTrainer:
         1-based).  ``patience`` stops training after that many epochs without
         improvement; it needs ``val_loader``.
 
+        ``lr_schedule="cosine"`` lowers the learning rate of each parameter group from
+        its own value to ``lr_min`` over the epochs, and puts it back at the end.
+
         ``steps_per_epoch`` sets how many paired (labelled, unlabelled) steps an
         epoch takes, so that unlabelled exposure is a choice rather than a side
         effect of the labelled loader's length:
 
-        * ``"labeled"`` (default, the previous behaviour): one pass over the
-          labelled loader; the unlabelled loader is cycled or cut short.
+        * ``"labeled"``: one pass over the labelled loader; the unlabelled loader is
+          cycled or cut short.
         * ``"unlabeled"``: one pass over the unlabelled loader; the labelled
           loader is cycled.
         * ``"max"``: as many steps as the longer of the two.
@@ -1203,23 +904,17 @@ class TeacherStudentTrainer:
         }
         if val_loader is not None:
             history["val_loss"] = []
-        base_lr = float(self.optimizer.param_groups[0]["lr"])
+        if lr_schedule not in ("constant", "cosine"):
+            raise ValueError(
+                f"unknown lr_schedule: {lr_schedule!r} (expected 'constant' or 'cosine')"
+            )
+        groups = self.optimizer.param_groups
+        rates = [float(g["lr"]) for g in groups]
         for epoch_idx in range(epochs):
             if lr_schedule == "cosine":
-                if epochs <= 1:
-                    mult = 1.0
-                else:
-                    mult = 0.5 * (1.0 + math.cos(math.pi * float(epoch_idx) / float(epochs - 1)))
-                lr = max(base_lr * mult, float(lr_min))
-                for g in self.optimizer.param_groups:
-                    g["lr"] = lr
-            elif lr_schedule == "constant":
-                for g in self.optimizer.param_groups:
-                    g["lr"] = base_lr
-            else:
-                raise ValueError(
-                    f"unknown lr_schedule: {lr_schedule!r} (expected 'constant' or 'cosine')"
-                )
+                share = 0.5 * (1.0 + math.cos(math.pi * epoch_idx / max(epochs - 1, 1)))
+                for g, rate in zip(groups, rates, strict=True):
+                    g["lr"] = max(rate * share, float(lr_min))
             unlabeled_rows = 0
             if n_steps is None:  # "labeled": one pass, any iterable (no len needed)
                 pairs = zip(labeled_loader, _restarting(unlabeled_loader))
@@ -1235,7 +930,7 @@ class TeacherStudentTrainer:
 
                 self.optimizer.zero_grad()
                 supervised_loss = self.supervised_loss_fn(model, x_labeled, y_labeled)
-                student_pred = self.predictive_batch_fn(model, x_unlabeled)
+                student_pred = self.predictive_fn(model, x_unlabeled)
                 predictive_views = self._teacher_views(teacher, x_unlabeled)
                 consensus = self.compute_consensus(predictive_views)
 
@@ -1249,7 +944,7 @@ class TeacherStudentTrainer:
                 total_loss.backward()
                 self.optimizer.step()
                 if teacher is not model and self.ema_decay is not None:
-                    update_ema_teacher_(teacher, model, momentum=self.ema_decay)
+                    _ema_update(teacher, model, self.ema_decay)
 
                 disagreement = predictive_agreement_score(
                     predictive_views,
@@ -1265,6 +960,8 @@ class TeacherStudentTrainer:
                 history["unsupervised_loss"].append(float(unsupervised_loss.detach().item()))
                 history["mean_weight"].append(float(weight.detach().mean().item()))
                 history["mean_disagreement"].append(float(disagreement.detach().mean().item()))
+            if not history["total_loss"]:
+                raise ValueError("loaders passed to TeacherStudentTrainer.fit must not be empty")
             history["unlabeled_rows"].append(float(unlabeled_rows))
             if val_loader is not None:
                 val = self._validation_loss(model, val_loader)
@@ -1276,6 +973,9 @@ class TeacherStudentTrainer:
                     bad += 1
                     if patience is not None and bad >= int(patience):
                         break
+        if lr_schedule == "cosine":
+            for g, rate in zip(groups, rates, strict=True):
+                g["lr"] = rate
         if best_state is not None:
             model.load_state_dict(best_state)
             history["best_epoch"] = [float(best_epoch)]
@@ -1358,10 +1058,8 @@ __all__ = [
     "SAGERegLoss",
     "SAGERegOutput",
     "TeacherStudentTrainer",
-    "build_consensus_predictive_batch",
     "disagreement_to_weight",
     "uncertainty_to_weight",
-    "conformal_width_to_weight",
     "distributional_pseudo_loss",
     "doubly_robust_pseudo_loss",
     "predictive_agreement_score",

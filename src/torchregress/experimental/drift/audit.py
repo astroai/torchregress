@@ -14,9 +14,6 @@ proves:
   A rejection falsifies the budget; a non-rejection certifies nothing.
 - :func:`labels_needed`: how many target labels that test needs to detect a
   given miss rate with a given power (exact binomial power).
-- :class:`BudgetMonitor`: the same test when labels arrive one at a time,
-  anytime-valid (a betting e-process; Waudby-Smith and Ramdas 2024), so it can
-  be checked after every label without inflating the false-alarm rate.
 
 The tests are exact for the miss rate given the calibration set.  With a
 marginal guarantee that rate fluctuates around ``alpha`` by about
@@ -30,7 +27,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Union
 
 import numpy as np
 import torch
@@ -38,13 +34,13 @@ from scipy.special import betaincinv
 from scipy.stats import binom
 from torch import Tensor
 
-from torchregress.conformal.predictors import finite_sample_quantile
+from torchregress.conformal import finite_sample_quantile
+from torchregress.utils.numerics import to_f64, to_tensor
 
 from .budget import BudgetFamily, DriftBudget
 
 __all__ = [
     "BudgetCheck",
-    "BudgetMonitor",
     "SubgroupBudget",
     "check_budget",
     "labels_needed",
@@ -93,9 +89,9 @@ class SubgroupBudget:
     family: BudgetFamily
     alpha: float
     local: float
-    per_group: Dict[object, float]
-    coverage_at_zero: Dict[object, float]
-    group_sizes: Dict[object, int]
+    per_group: dict[object, float]
+    coverage_at_zero: dict[object, float]
+    group_sizes: dict[object, int]
     worst: float
     worst_group: object
     n: int
@@ -124,7 +120,7 @@ class SubgroupBudget:
 
 def worst_subgroup_budget(
     scores: Tensor,
-    groups: Union[Tensor, np.ndarray, List[object]],
+    groups: Tensor | np.ndarray | list[object],
     family: BudgetFamily,
     alpha: float,
     *,
@@ -161,7 +157,7 @@ def worst_subgroup_budget(
         if family == "levy_prokhorov"
         else DriftBudget(family, 1.0 if family == "odds_tilt" else 0.0)
     )
-    flat = scores.reshape(-1).detach().to(torch.float64).cpu()
+    flat = to_f64(scores).detach().reshape(-1).cpu()
     n = int(flat.numel())
     if n == 0:
         raise ValueError("Input scores tensor is empty.")
@@ -177,9 +173,9 @@ def worst_subgroup_budget(
     pooled = torch.sort(flat).values
     zero_thr = float(finite_sample_quantile(flat, alpha))
     label_arr = np.asarray(labels, dtype=object)
-    per_group: Dict[object, float] = {}
-    coverage: Dict[object, float] = {}
-    sizes: Dict[object, int] = {}
+    per_group: dict[object, float] = {}
+    coverage: dict[object, float] = {}
+    sizes: dict[object, int] = {}
     for g in dict.fromkeys(labels):
         mask = torch.from_numpy(label_arr == g)
         sg = flat[mask]
@@ -260,7 +256,7 @@ class BudgetCheck:
 
 
 def check_budget(
-    covered: Union[Tensor, np.ndarray, List[bool]], alpha: float, *, level: float = 0.05
+    covered: Tensor | np.ndarray | list[bool], alpha: float, *, level: float = 0.05
 ) -> BudgetCheck:
     """Test whether a few labelled target rows miss more often than the budget allows.
 
@@ -274,8 +270,7 @@ def check_budget(
     """
     alpha = _check_alpha(alpha)
     level = _check_level(level)
-    cov = torch.as_tensor(np.asarray(covered) if not isinstance(covered, Tensor) else covered)
-    cov = cov.reshape(-1).to(torch.bool).cpu()
+    cov = to_tensor(covered).reshape(-1).to(torch.bool).cpu()
     m = int(cov.numel())
     if m == 0:
         raise ValueError("covered is empty")
@@ -339,75 +334,3 @@ def labels_needed(
         start = stop
         width *= 2
     raise ValueError(f"more than {max_labels} labels needed")
-
-
-class BudgetMonitor:
-    """Anytime-valid check of ``H0: target miss rate <= alpha`` as labels arrive.
-
-    Wealth ``K_t = prod_i (1 + lambda_i (X_i - alpha))``, with ``X_i`` the
-    miss indicator and ``lambda_i`` a predictable bet (aGRAPA-style, from the
-    miss rate so far shrunk towards ``alpha``, capped at ``max_bet / alpha``).
-    Under ``H0`` the wealth is a nonnegative supermartingale, so by Ville's
-    inequality it ever reaches ``1 / level`` with probability at most
-    ``level`` (Waudby-Smith and Ramdas 2024).  The monitor can be read after
-    every label; a rejection is final.
-
-    Args:
-        alpha: Miss rate the budget allows.
-        level: Test level.
-        max_bet: Largest bet as a fraction of ``1 / alpha``, in ``(0, 1)``.
-    """
-
-    def __init__(self, alpha: float, *, level: float = 0.05, max_bet: float = 0.5) -> None:
-        self.alpha = _check_alpha(alpha)
-        self.level = _check_level(level)
-        if not 0.0 < max_bet < 1.0:
-            raise ValueError(f"max_bet must be in (0, 1), got {max_bet}")
-        self.max_bet = float(max_bet)
-        self.n_seen = 0
-        self.misses = 0
-        self.log_wealth = 0.0
-        self.max_log_wealth = 0.0
-        self.rejected_at: Optional[int] = None
-
-    def _bet(self) -> float:
-        a = self.alpha
-        mu = (a + self.misses) / (1.0 + self.n_seen)
-        gap = mu - a
-        if gap <= 0.0:
-            return 0.0
-        lam = gap / (mu * (1.0 - mu) + gap * gap)
-        return min(lam, self.max_bet / a)
-
-    def update(self, covered: Union[bool, Tensor, np.ndarray, List[bool]]) -> "BudgetMonitor":
-        """Add coverage indicators in arrival order (``True`` = inside the set)."""
-        values = torch.as_tensor(
-            np.asarray(covered) if not isinstance(covered, Tensor) else covered
-        ).reshape(-1)
-        threshold = -math.log(self.level)
-        for inside in values.to(torch.bool).tolist():
-            x = 0.0 if inside else 1.0
-            lam = self._bet()
-            self.log_wealth += math.log1p(lam * (x - self.alpha))
-            self.n_seen += 1
-            self.misses += int(x)
-            self.max_log_wealth = max(self.max_log_wealth, self.log_wealth)
-            if self.rejected_at is None and self.log_wealth >= threshold:
-                self.rejected_at = self.n_seen
-        return self
-
-    @property
-    def e_value(self) -> float:
-        """Current wealth ``K_t`` (an e-value at every time)."""
-        return math.exp(self.log_wealth)
-
-    @property
-    def rejected(self) -> bool:
-        """True once the wealth has reached ``1 / level``."""
-        return self.rejected_at is not None
-
-    def __repr__(self) -> str:
-        return (
-            f"BudgetMonitor(alpha={self.alpha:g}, n_seen={self.n_seen}, misses={self.misses}, "
-            f"e_value={self.e_value:.3g}, rejected={self.rejected})"
-        )

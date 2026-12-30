@@ -18,9 +18,9 @@ reproduces its edge handling and score exactly.
 
 SSIM is a similarity index, not a likelihood: it has no noise model, depends
 on ``data_range``, and its structure term is a windowed correlation, so it is
-blind to local gain and offset errors. For a likelihood that is *exactly*
-invariant to a chosen set of smooth gain/offset/baseline distortions, see
-:func:`torchregress.losses.marginalize_linear_nuisance`.
+blind to local gain and offset errors. For a likelihood that leaves smooth
+distortions free, put them in the covariance:
+``nll(LowRankMultivariateNormal(y_pred, basis * prior_std, noise_var), y)``.
 
 References:
     Wang, Bovik, Sheikh & Simoncelli (2004): "Image quality assessment: from
@@ -31,15 +31,14 @@ References:
 
 from __future__ import annotations
 
-from typing import Any, Literal, NamedTuple, Optional
+from typing import Literal, NamedTuple
 
 import torch
 import torch.nn.functional as F
 from torch import Tensor
 
+from ..utils.numerics import full_precision, traced
 from ..utils.validation import validate_reduction
-from .base import RegressionLoss
-from .loss_registry import register_regression_loss
 
 SSIMPadding = Literal["valid", "same", "reflect"]
 _PADDINGS = ("valid", "same", "reflect")
@@ -53,7 +52,7 @@ class _SSIMRows(NamedTuple):
 
 
 def _window(
-    kernel_size: int, sigma: Optional[float], dtype: torch.dtype, device: torch.device
+    kernel_size: int, sigma: float | None, dtype: torch.dtype, device: torch.device
 ) -> Tensor:
     """Normalised window: Gaussian (same construction as torchmetrics) or uniform."""
     if sigma is None:
@@ -66,7 +65,7 @@ def _window(
 
 def _validate_options(
     kernel_size: int,
-    sigma: Optional[float],
+    sigma: float | None,
     k1: float,
     k2: float,
     padding: str,
@@ -91,14 +90,14 @@ def _ssim_rows(
     target: Tensor,
     *,
     kernel_size: int,
-    sigma: Optional[float],
+    sigma: float | None,
     data_range: float | Tensor | None,
     k1: float,
     k2: float,
     padding: str,
     min_coverage: float,
-    mask: Optional[Tensor],
-    weights: Optional[Tensor],
+    mask: Tensor | None,
+    weights: Tensor | None,
 ) -> tuple[_SSIMRows, tuple[int, ...]]:
     """Row-wise SSIM on ``[R, N]`` views; returns the rows and the leading shape."""
     _validate_options(kernel_size, sigma, k1, k2, padding, min_coverage)
@@ -126,17 +125,17 @@ def _ssim_rows(
     y = target.to(device=device, dtype=dtype).reshape(-1, n)
     rows = x.shape[0]
 
-    valid: Optional[Tensor] = None
+    valid: Tensor | None = None
     if mask is not None:
         if mask.dtype != torch.bool:
             raise TypeError("mask must have dtype torch.bool")
         valid = torch.broadcast_to(mask.to(device), shape).reshape(rows, n)
-    amp: Optional[Tensor] = None  # per-sample moment weight w * m
+    amp: Tensor | None = None  # per-sample moment weight w * m
     if weights is not None:
         w = torch.broadcast_to(weights.to(device=device, dtype=dtype), shape).reshape(rows, n)
         if valid is not None:
             w = torch.where(valid, w, torch.zeros_like(w))
-        if not bool(torch.all(torch.isfinite(w) & (w >= 0))):
+        if not traced() and not bool((w.isfinite() & (w >= 0)).all()):
             raise ValueError("weights must be finite and >= 0 on unmasked samples")
         # A zero weight (e.g. zero inverse variance at a bad pixel) is a masked
         # sample: coverage, data range, offset and non-finite masking all use
@@ -164,7 +163,7 @@ def _ssim_rows(
         dr = span.unsqueeze(-1)
     elif isinstance(data_range, Tensor):
         dr_t = data_range.to(device=device, dtype=dtype)
-        if not bool(torch.all(torch.isfinite(dr_t) & (dr_t > 0))):
+        if not traced() and not bool((dr_t.isfinite() & (dr_t > 0)).all()):
             raise ValueError("data_range must be finite and > 0")
         dr = torch.broadcast_to(dr_t, lead).reshape(rows, 1)
     else:
@@ -254,19 +253,20 @@ def _ssim_rows(
     return _SSIMRows(score, has_window, ssim_map, window_valid), lead
 
 
+@full_precision
 def structural_similarity_1d(
     y_pred: Tensor,
     target: Tensor,
     *,
     kernel_size: int = 11,
-    sigma: Optional[float] = 1.5,
+    sigma: float | None = 1.5,
     data_range: float | Tensor | None = None,
     k1: float = 0.01,
     k2: float = 0.03,
     padding: SSIMPadding = "valid",
     min_coverage: float = 0.5,
-    mask: Optional[Tensor] = None,
-    weights: Optional[Tensor] = None,
+    mask: Tensor | None = None,
+    weights: Tensor | None = None,
     reduction: str = "mean",
     return_map: bool = False,
 ) -> Tensor | tuple[Tensor, Tensor]:
@@ -339,6 +339,14 @@ def structural_similarity_1d(
     Raises:
         ValueError: On invalid options, shapes, non-positive ``data_range`` or
             negative / non-finite weights on valid samples.
+
+    Examples:
+        >>> import torch
+        >>> _ = torch.manual_seed(0)
+        >>> from torchregress.losses import structural_similarity_1d
+        >>> x = torch.randn(2, 64)
+        >>> structural_similarity_1d(x, x, kernel_size=5)
+        tensor(1.)
     """
     reduction = validate_reduction(reduction)
     rows, lead = _ssim_rows(
@@ -369,77 +377,3 @@ def structural_similarity_1d(
         return out
     ssim_map = torch.where(rows.window_valid, rows.ssim_map, nan)
     return out, ssim_map.reshape(*lead, ssim_map.shape[-1])
-
-
-@register_regression_loss("structural_similarity_1d")
-class StructuralSimilarity1dLoss(RegressionLoss):
-    r"""``1 - SSIM`` of 1-D sequences, one value per row of ``[..., N]`` inputs.
-
-    See :func:`structural_similarity_1d` for the definition and arguments. The
-    per-row loss is :math:`1 - \overline{\mathrm{SSIM}}` over the row's valid
-    windows; rows without a valid window (fully masked) are dropped from
-    ``"mean"``/``"sum"`` and are 0 under ``reduction="none"``.
-
-    ``weights`` follows :func:`structural_similarity_1d`: per-sample weights
-    inside the local moments, not per-row weights of the reduction. For
-    per-row weights use ``reduction="none"`` and weight the result.
-
-    SSIM has no noise model and is insensitive to local gain and offset errors
-    (its structure term is a windowed correlation); see
-    :class:`MarginalizedNuisanceGaussianNLLLoss` for the likelihood counterpart.
-    """
-
-    def __init__(
-        self,
-        kernel_size: int = 11,
-        sigma: Optional[float] = 1.5,
-        data_range: Optional[float] = None,
-        k1: float = 0.01,
-        k2: float = 0.03,
-        padding: SSIMPadding = "valid",
-        min_coverage: float = 0.5,
-        reduction: str = "mean",
-    ) -> None:
-        super().__init__(reduction=reduction)
-        _validate_options(kernel_size, sigma, k1, k2, padding, min_coverage)
-        if data_range is not None and not float(data_range) > 0.0:
-            raise ValueError(f"data_range must be > 0, got {data_range}")
-        self.kernel_size = kernel_size
-        self.sigma = sigma
-        self.data_range = data_range
-        self.k1 = k1
-        self.k2 = k2
-        self.padding: SSIMPadding = padding
-        self.min_coverage = min_coverage
-
-    def forward(
-        self,
-        y_pred: Tensor,
-        target: Tensor,
-        mask: Optional[Tensor] = None,
-        weights: Optional[Tensor] = None,
-        **kwargs: Any,
-    ) -> Tensor:
-        """Return the reduced ``1 - SSIM`` loss.
-
-        Args:
-            y_pred: Predicted sequences ``[..., N]``.
-            target: Reference sequences, same shape.
-            mask: Optional boolean sample mask broadcastable to ``y_pred``.
-            weights: Optional per-sample moment weights broadcastable to ``y_pred``.
-        """
-        rows, lead = _ssim_rows(
-            y_pred,
-            target,
-            kernel_size=self.kernel_size,
-            sigma=self.sigma,
-            data_range=self.data_range,
-            k1=self.k1,
-            k2=self.k2,
-            padding=self.padding,
-            min_coverage=self.min_coverage,
-            mask=mask,
-            weights=weights,
-        )
-        loss = (1.0 - rows.score).reshape(lead)
-        return self._reduce(loss, rows.has_window.reshape(lead))

@@ -3,7 +3,8 @@ name: Release
 # Pre-release tags vX.Y.ZaN, vX.Y.ZbN, and vX.Y.ZrcN publish to TestPyPI.
 # Final tags vX.Y.Z publish to PyPI.
 # Both use Trusted Publishing: astroai/torchregress, workflow release.yml,
-# environment `testpypi` or `pypi` respectively (see docs/RELEASING.md).
+# environment `testpypi` or `pypi` respectively (see docs/project/releasing.md).
+# On a fork, a tag builds and tests the package and publishes nothing.
 
 on:
   push:
@@ -16,26 +17,17 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: prefix-dev/setup-pixi@v0.8.3
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          pixi-version: v0.83.0
-          environments: release
-
-      - name: Verify tag matches pyproject.toml
-        run: pixi run --environment release python scripts/release/verify_version.py --tag "${{ github.ref_name }}"
-
-      - name: Build package
-        run: pixi run --environment release build
-
-      - name: Validate artifacts
-        run: ./scripts/release/build_package.sh --check-only
-
+          python-version: "3.13"
+      - name: Build sdist and wheel
+        run: pipx run build
+      - name: Check contents, and the version against the tag
+        run: python scripts/release/check_dist.py "$GITHUB_REF_NAME"
       - name: Check metadata and README rendering
         run: pipx run twine check --strict dist/*
-
-      - name: Upload distribution artifacts
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
@@ -50,13 +42,13 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        python-version: ["3.12", "3.13", "3.14"]
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist/
@@ -65,12 +57,14 @@ jobs:
         run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Install the wheel (no extras)
         run: python -m pip install dist/*.whl
-      - name: Import every submodule and run torchregress-health
+      - name: Import every submodule and run a small workflow
         working-directory: ${{ runner.temp }}
         run: python ${{ github.workspace }}/scripts/release/smoke_install.py
 
   publish-testpypi:
-    if: contains(github.ref_name, 'a') || contains(github.ref_name, 'b') || contains(github.ref_name, 'rc')
+    if: >-
+      github.repository == 'astroai/torchregress' &&
+      (contains(github.ref_name, 'a') || contains(github.ref_name, 'b') || contains(github.ref_name, 'rc'))
     needs: [build, install-smoke]
     runs-on: ubuntu-latest
     environment:
@@ -79,7 +73,7 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist/
@@ -90,7 +84,9 @@ jobs:
           attestations: true
 
   publish-pypi:
-    if: ${{ !(contains(github.ref_name, 'a') || contains(github.ref_name, 'b') || contains(github.ref_name, 'rc')) }}
+    if: >-
+      github.repository == 'astroai/torchregress' &&
+      !(contains(github.ref_name, 'a') || contains(github.ref_name, 'b') || contains(github.ref_name, 'rc'))
     needs: [build, install-smoke]
     runs-on: ubuntu-latest
     environment:
@@ -99,7 +95,7 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist/
