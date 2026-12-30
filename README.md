@@ -1,7 +1,11 @@
 # torchregress
 
 <p align="center">
-    <em>Regression in PyTorch that says how sure it is</em>
+    <img src="https://raw.githubusercontent.com/astroai/torchregress/main/docs/assets/images/logo.png" alt="torchregress logo" width="200">
+</p>
+
+<p align="center">
+    <em>Building blocks for uncertainty-aware regression in PyTorch</em>
 </p>
 
 <p align="center">
