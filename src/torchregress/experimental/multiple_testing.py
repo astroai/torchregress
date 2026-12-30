@@ -9,8 +9,8 @@ feature, the objects of a survey or the cells of a map.
 - :func:`higher_criticism` detects a signal in a few of many tests, which their sum would dilute.
 - :func:`empirical_p_values` turns any statistic into p-values, from draws under the null.
 - :func:`shift_log_e_value`, :func:`combine_log_e_values` and :func:`calibrate_log_e_values` make
-  e-values from a predicted density under the null, merge them, and correct them with draws under
-  the null. :func:`leave_top_k_log_e` shows whether a product of them rests on a few.
+  e-values from a predicted density under the null, merge them (optionally dropping the largest
+  factors of a product), and correct them with draws under the null.
 """
 
 from __future__ import annotations
@@ -31,7 +31,6 @@ __all__ = [
     "e_benjamini_hochberg",
     "empirical_p_values",
     "higher_criticism",
-    "leave_top_k_log_e",
     "shift_log_e_value",
 ]
 
@@ -289,13 +288,22 @@ def combine_log_e_values(
     dim: int = -1,
     method: Literal["average", "product"] = "average",
     weights: Tensor | None = None,
+    mask: Tensor | None = None,
+    drop_largest: int = 0,
 ) -> Tensor:
     r"""The log e-value of several e-values together.
 
     - ``"average"``: :math:`\log \sum_k w_k E_k`, an e-value under any dependence. Over a grid of
       alternatives, such as the shifts of :func:`shift_log_e_value`, the weights are their prior.
     - ``"product"``: :math:`\sum_k \log E_k`, an e-value if they are independent, or if each one
-      has a mean of at most 1 given those before it.
+      has a mean of at most 1 given those before it. With ``drop_largest > 0``, the ``k`` largest
+      positive terms are replaced by 0:
+
+      .. math::
+          \log E_{(-k)} = \sum_i \ell_i - \sum_{j=1}^{k} \max(\ell_{(j)}, 0),
+
+      which is never above the full product, so it stays an e-value while requiring agreement
+      across more than ``k`` observations.
 
     Args:
         log_e: ``[..., K, ...]`` log e-values; ``-inf`` for an e-value of 0.
@@ -303,6 +311,11 @@ def combine_log_e_values(
         method: ``"average"`` or ``"product"``.
         weights: ``[K]`` weights of the average, chosen without looking at the e-values; they are
             divided by their sum. Default: equal ones.
+        mask: False at missing observations, which may be NaN. It broadcasts to ``log_e`` and is
+            chosen without looking at the e-values. Masked entries are excluded from averages and
+            contribute 0 to products (a factor of 1); a slice with no observed entries returns 0.
+        drop_largest: how many largest positive log e-values to drop from a product (default 0).
+            Must be 0 when ``method="average"``.
 
     Returns:
         ``[...]`` log e-values, without ``dim``.
@@ -315,6 +328,12 @@ def combine_log_e_values(
         2.0
         >>> combine_log_e_values(log_e, method="product").exp().round(decimals=4).item()
         3.0
+        >>> combine_log_e_values(
+        ...     torch.tensor([[10.0, 2.0, 1.5], [10.0, -0.5, -0.5]]),
+        ...     method="product",
+        ...     drop_largest=1,
+        ... ).tolist()
+        [3.5, -1.0]
 
     References:
         Vovk & Wang (2021). E-values: Calibration, combination and applications. *Annals of
@@ -327,26 +346,70 @@ def combine_log_e_values(
         raise ValueError("method must be 'average' or 'product'")
     if method == "product" and weights is not None:
         raise ValueError("weights belong to method='average'")
-    log_e = _log_values(log_e, "log_e")
-    k = log_e.shape[dim]
+    if isinstance(drop_largest, bool) or not isinstance(drop_largest, int) or drop_largest < 0:
+        raise ValueError(f"drop_largest must be an integer of at least 0, got {drop_largest!r}")
+    if drop_largest > 0 and method != "product":
+        raise ValueError("drop_largest belongs to method='product'")
+
+    raw = to_tensor(log_e)
+    if not raw.is_floating_point():
+        raw = raw.to(torch.get_default_dtype())
+    k = raw.shape[dim]
     if k == 0:
         raise ValueError("log_e holds no e-value to combine")
+
+    seen: Tensor | None = None
+    if mask is not None:
+        seen = to_tensor(mask, torch.bool, raw.device).broadcast_to(raw.shape)
+        fill_val = 0.0 if method == "product" else -math.inf
+        checked = _log_values(raw.masked_fill(~seen, fill_val), "log_e")
+    else:
+        checked = _log_values(raw, "log_e")
+
     if method == "product":
-        return log_e.sum(dim)
+        x = checked.movedim(dim, -1).to(work_dtype(checked.device))
+        if drop_largest == 0:
+            return x.sum(-1).to(checked.dtype)
+        top, where = x.topk(min(drop_largest, x.shape[-1]), -1)
+        return x.scatter(-1, where, top.masked_fill(top > 0, 0.0)).sum(-1).to(checked.dtype)
+
     if weights is None:
-        return torch.logsumexp(log_e, dim) - math.log(k)
-    w = to_tensor(weights, dtype=log_e.dtype, device=log_e.device)
+        if seen is None:
+            return torch.logsumexp(checked, dim) - math.log(k)
+        x = checked.movedim(dim, -1)
+        s = seen.movedim(dim, -1)
+        cnt = s.sum(-1)
+        out = torch.logsumexp(x, -1) - cnt.clamp_min(1).to(x.dtype).log()
+        return torch.where(cnt > 0, out, torch.zeros_like(out))
+
+    w = to_tensor(weights, dtype=checked.dtype, device=checked.device)
     if w.shape != (k,) or not bool((w >= 0).all()) or not 0.0 < float(w.sum()) < math.inf:
         raise ValueError(f"weights must be {k} numbers of at least 0 with a positive sum")
-    used = w > 0
-    return torch.logsumexp(log_e.movedim(dim, -1)[..., used] + (w[used] / w.sum()).log(), -1)
+    if seen is None:
+        used = w > 0
+        return torch.logsumexp(checked.movedim(dim, -1)[..., used] + (w[used] / w.sum()).log(), -1)
+
+    x = checked.movedim(dim, -1)
+    s = seen.movedim(dim, -1)
+    eff_w = torch.where(s, w, torch.zeros_like(w))
+    w_sum = eff_w.sum(-1)
+    used = eff_w > 0
+    tiny = torch.finfo(x.dtype).tiny
+    x_safe = torch.where(used, x, torch.zeros_like(x))
+    log_w = torch.where(
+        used,
+        eff_w.clamp_min(tiny).log() - w_sum.clamp_min(tiny)[..., None].log(),
+        torch.zeros_like(x),
+    )
+    term = torch.where(used, x_safe + log_w, torch.full_like(x, -math.inf))
+    return torch.where(w_sum > 0, torch.logsumexp(term, -1), torch.zeros_like(w_sum))
 
 
 def calibrate_log_e_values(
     log_e: Tensor,
     null_log_e: Tensor,
     *,
-    dim: int | None = None,
+    null_dim: int | None = None,
     finite_sample: bool = True,
 ) -> Tensor:
     r"""Log e-values that are valid whatever the density behind them, from draws under the null.
@@ -364,14 +427,14 @@ def calibrate_log_e_values(
     :func:`e_benjamini_hochberg`. For a product, multiply first, the null draws too, and calibrate
     the products: the product of calibrated values has a mean of 1 only for many draws.
 
-    With ``dim``, each alternative of a grid, or each row of a batch, has draws of its own.
+    With ``null_dim``, each alternative of a grid, or each row of a batch, has draws of its own.
 
     Args:
         log_e: ``[...]`` log e-values, or the logarithms of any scores of at least 0.
         null_log_e: ``[n]`` those of draws under the null which the density has not seen, or
-            ``[..., n, ...]`` with ``dim``.
-        dim: the axis of the draws; the other axes of ``null_log_e`` broadcast with ``log_e``.
-            None takes all of ``null_log_e`` as draws for every e-value.
+            ``[..., n, ...]`` with ``null_dim``.
+        null_dim: the axis of the null draws in ``null_log_e``; its remaining axes broadcast with
+            ``log_e``. None takes all of ``null_log_e`` as draws for every e-value.
         finite_sample: False divides by the mean of the :math:`E_i` alone. Its values have no upper
             limit, but their mean is 1 only for many draws.
 
@@ -389,7 +452,7 @@ def calibrate_log_e_values(
         Two alternatives, each with its own two draws:
 
         >>> null = torch.tensor([[1.0, 2.0], [3.0, 4.0]]).log()
-        >>> e = calibrate_log_e_values(torch.tensor([2.0, 6.0]).log(), null, dim=0).exp()
+        >>> e = calibrate_log_e_values(torch.tensor([2.0, 6.0]).log(), null, null_dim=0).exp()
         >>> e.round(decimals=3).tolist()
         [1.0, 1.5]
 
@@ -399,13 +462,13 @@ def calibrate_log_e_values(
     """
     log_e = _log_values(log_e, "log_e")
     null = _log_values(null_log_e, "null_log_e").to(log_e.device)
-    if dim is None:
-        null, dim = null.reshape(-1), 0
-    n = null.shape[dim] if null.dim() else 0
+    if null_dim is None:
+        null, null_dim = null.reshape(-1), 0
+    n = null.shape[null_dim] if null.dim() else 0
     if n == 0:
         raise ValueError("null_log_e holds no draw")
     exact = work_dtype(log_e.device)
-    total = torch.logsumexp(null.to(exact), dim)
+    total = torch.logsumexp(null.to(exact), null_dim)
     # Where all are 0, or two are infinite, the ratio is that of equal ones.
     excess = (total - log_e.to(exact)).nan_to_num(math.log(n), math.inf, -math.inf)
     if finite_sample:
@@ -413,50 +476,3 @@ def calibrate_log_e_values(
     else:
         out = math.log(n) - excess
     return out.to(log_e.dtype)
-
-
-def leave_top_k_log_e(
-    log_e: Tensor,
-    k: int = 1,
-    *,
-    dim: int = -1,
-    mask: Tensor | None = None,
-) -> Tensor:
-    r"""The log e-value of a product without its ``k`` largest factors above 1.
-
-    A product of the e-values of many observations can rest on a few of them, such as outliers.
-    This one is large only if the others agree:
-
-    .. math::
-        \log E_{(-k)} = \sum_i \ell_i - \sum_{j=1}^{k} \max(\ell_{(j)}, 0)
-
-    for the log e-values in falling order, :math:`\ell_{(1)} \ge \ell_{(2)} \ge \dots` It is never
-    above the full product, so it is an e-value where that is one: see
-    :func:`combine_log_e_values`.
-
-    Args:
-        log_e: ``[..., K, ...]`` log e-values; ``+inf`` is allowed.
-        k: how many to leave out at most.
-        dim: their axis.
-        mask: False at missing observations, which may be NaN. It broadcasts to ``log_e`` and is
-            chosen without looking at the e-values.
-
-    Returns:
-        ``[...]`` log e-values, without ``dim``; 0 where nothing is left.
-
-    Example:
-        >>> import torch
-        >>> from torchregress.experimental.multiple_testing import leave_top_k_log_e
-        >>> leave_top_k_log_e(torch.tensor([[10.0, 2.0, 1.5], [10.0, -0.5, -0.5]])).tolist()
-        [3.5, -1.0]
-    """
-    if isinstance(k, bool) or not isinstance(k, int) or k < 0:
-        raise ValueError(f"k must be an integer of at least 0, got {k!r}")
-    log_e = to_tensor(log_e)
-    if mask is not None:  # the factor of a missing observation is 1
-        seen = to_tensor(mask, torch.bool, log_e.device).broadcast_to(log_e.shape)
-        log_e = log_e.masked_fill(~seen, 0)
-    log_e = _log_values(log_e, "log_e").movedim(dim, -1)
-    x = log_e.to(work_dtype(log_e.device))
-    top, where = x.topk(min(k, x.shape[-1]), -1)
-    return x.scatter(-1, where, top.masked_fill(top > 0, 0.0)).sum(-1).to(log_e.dtype)

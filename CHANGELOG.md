@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`experimental.multiple_testing`**: `leave_top_k_log_e` is replaced by `combine_log_e_values(..., method="product", drop_largest=k)`, which also adds `mask=` support to both averages and products (`drop_largest > 0` raises `ValueError` with `method="average"`). In `calibrate_log_e_values`, `dim` is renamed to `null_dim`.
+
 ## [0.7.0] - 2026-12-28
 
 A smaller library in which every prediction is a `torch.distributions.Distribution`. A loss makes one from the output of
