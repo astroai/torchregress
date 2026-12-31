@@ -3,6 +3,20 @@
 Handoff log for work driven from the pixels-to-cosmo project (cosmodist,
 torchsky, torchregress). Newest first.
 
+## 2026-12-30: estimating equations that arrive (0.7.1)
+
+Done in `inference.EstimatingEquationPPI` and `DistributionPPI`, found by cosmodist's
+distance-redshift fits with 0.7.0, of which every fifth stopped before the solution: the solver,
+the choice of the power, the standard errors of a tuned fit, and the rare last bin of a
+histogram (`CHANGELOG.md`).
+cosmodist's `pixi.lock` can move to 0.7.1; with 0.7.0 its fits would get worse.
+
+- The solver and the power were chosen on 243 nonlinear fits, nine likelihoods from rough starts
+  and 192 kinds of linear data. The squared error is 3% above that of the best fixed power on
+  average there, and 60% at worst.
+- Known and left: predictions that make a mistake too rare to show in any labelled row bias the
+  estimate, and no standard error tells.
+
 ## 2026-12-26: what noise alone does, with few blocks
 
 Done: `inference.null_outcomes` makes outcomes without any effect, by giving what

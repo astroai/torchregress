@@ -241,6 +241,13 @@ body,
   animation: tr-rise 0.6s ease-out;
 }
 
+.tr-hero__logo {
+  display: block;
+  width: clamp(7rem, 14vw, 9.5rem);
+  height: auto;
+  margin: 0 auto 0.75rem;
+}
+
 .tr-hero__headline {
   margin: 0 0 0.55rem;
   font-size: clamp(1.75rem, 3.6vw, 2.5rem);
