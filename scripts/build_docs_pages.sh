@@ -2,7 +2,9 @@
 # Build the published site in site_pages/: `pixi run bash scripts/build_docs_pages.sh`.
 #   /       stable: the newest release vX.Y.Z before this commit, or this commit before the first one
 #   /edge/  edge: this commit, with a banner (overrides/main.html)
-# Stable takes docs/benchmarks/ from this commit too: those pages report a dated run, not a release.
+# Stable takes from this commit what does not belong to a release: docs/benchmarks/, which report a dated run,
+# and the look of the site (home page, styles, pictures of the theme, tag line, logo). The home page must then
+# link only to pages that the newest release has, or the strict build stops.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 url="https://astroai.github.io/torchregress"
@@ -24,8 +26,15 @@ rm -rf "$out"
 stable="$(git tag --merged HEAD --sort=version:refname | grep -Ex 'v[0-9]+\.[0-9]+\.[0-9]+' | tail -n 1 || true)"
 tree="$(mktemp -d)"
 git worktree add --quiet --detach "$tree" "${stable:-HEAD}"
-rm -rf "$tree/docs/benchmarks"
-cp -r docs/benchmarks "$tree/docs/"
+for part in benchmarks index.md stylesheets assets/home assets/images; do
+  rm -rf "$tree/docs/$part"
+  cp -r "docs/$part" "$tree/docs/$part"
+done
+line() { grep -m 1 -E "^$1 = \"" zensical.toml; } # logo: the first one is the theme's picture
+sed -e "s|^site_description = .*|$(line site_description)|" -e '/^logo = "assets/d' \
+  -e "s|^favicon = .*|$(line favicon)\\
+$(line logo)|" "$tree/zensical.toml" > "$tree/zensical.look.toml"
+mv "$tree/zensical.look.toml" "$tree/zensical.toml"
 build "$tree" "$url/" "torchregress" stable "$out"
 git worktree remove --force "$tree"
 build . "$url/edge/" "torchregress (edge)" edge "$out/edge"
