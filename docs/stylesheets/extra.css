@@ -253,6 +253,7 @@ body,
   font-size: clamp(1.75rem, 3.6vw, 2.5rem);
   font-weight: 700;
   line-height: 1.12;
+  text-wrap: balance;
   color: var(--tr-navy);
 }
 
