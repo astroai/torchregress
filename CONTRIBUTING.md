@@ -75,6 +75,7 @@ Losses and fitted steps run under `torch.compile(..., fullgraph=True)`: check th
 
 The published site has two channels: [stable](https://astroai.github.io/torchregress/), the newest release, and
 [edge](https://astroai.github.io/torchregress/edge/), the tip of `main`. `scripts/build_docs_pages.sh` builds both.
+The home page, the styles and the logo of stable come from `main` too.
 
 ## GPU tests
 
