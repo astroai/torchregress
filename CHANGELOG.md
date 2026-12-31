@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-30
+
+Repairs of `EstimatingEquationPPI`, and of `DistributionPPI` and `experimental.ppi_selection`, which use it. No other code
+changes, and no name does.
+
+### Fixed
+
+- `EstimatingEquationPPI.fit` often stopped before the solution of an equation that is not linear, with
+  `converged=False`: in 35% of 180 fits of five curves in our tests, and now in none.
+- From a rough start it could end at a saddle, at the worst fit or at infinity. If the score is the slope of a likelihood
+  or of a loss, the search now goes up the likelihood or down the loss, whatever the sign of the score.
+- `lam="auto"` and `"auto_diag"` could give weight to useless predictions, since they computed the power at the solution
+  with full weight, which such predictions move far away. With 100 labels, eight covariates with a few large values and
+  predictions that say nothing, the squared error was 8 times that of the labels alone, and is now the same. The search
+  for the power begins with the labels alone, and gives the predictions more weight as long as the variances fall.
+- The standard errors of a tuned fit left out that its power is chosen from the same rows. With 25 labels they were up to
+  28% smaller than those from refits without each label; now they agree to 4%.
+- Labels that are all equal gave their value with a standard error of 0. The predictions have full weight there now, and
+  the standard error is that of their mistakes.
+- The last bin of a histogram in `DistributionPPI` had up to 8 times the error of the labels alone if it was rare, because
+  it was what the others left. The largest bin is that now, and the order of the bins no longer matters.
+
+### Changed
+
+- Estimates and standard errors with a tuned `lam` move, most with few labels or poor predictions. With a given one they
+  are those of 0.7.0, where that converged.
+- For features that sum to one, `estimate.ppi.lam` has one power per feature, with `NaN` for the one that is what the
+  others leave. It had one less, without the last. `DistributionPPI` takes the same form as its `lam`, also as a list or
+  an array: the powers of one fit can be given to another.
+- A fit with 100,000 rows or more takes less than half the time.
+
 ## [0.7.0] - 2026-12-29
 
 A smaller library in which every prediction is a `torch.distributions.Distribution`. A loss makes one from the output of
@@ -2221,7 +2252,8 @@ API cut. One public name per behavior.
 - Initial PyPI release candidate (unreleased). Pre-1.0 blockers TR-COR-01…09 (all fixed in `6ce4b9e`).
 - Features: 19 loss families, `PredictiveBatch`, `torchmetrics` metrics, conformal (split/CQR/CTI/weighted/Mondrian/CV+), `SemiConformalCalibrator`, ensembles (DeepEnsemble/BatchEnsemble/SWAG/Laplace/BNN/MC-Dropout), algorithms (IRLS/SIMEX/RC/LatentNN/TICTAC/VIDS), causal `dr_*`, PPI, test-time (BLR/OT/COSA/subspace/transport).
 
-[Unreleased]: https://github.com/astroai/torchregress/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/astroai/torchregress/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/astroai/torchregress/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/astroai/torchregress/compare/v0.5.0...v0.7.0
 [0.5.0]: https://github.com/astroai/torchregress/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/astroai/torchregress/compare/v0.3.0...v0.4.0

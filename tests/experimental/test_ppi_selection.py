@@ -170,7 +170,7 @@ def test_scalar_mean_and_implied_coordinate_consistency():
     sens = ppi_selection_bounds(ppi, est, gold_weight_box(pi[gold], 1.5), n_boot=99, seed=1)
     assert sens.estimate.shape == (1,)
     assert float(sens.lower[0]) < float(est.theta[0]) < float(sens.upper[0])
-    # histogram: the implied last mass is bounded too, and masses stay consistent at gamma 1
+    # histogram: the implied mass is bounded too, and masses stay consistent at gamma 1
     basis = HistogramBasis(EDGES)
     hpred = _pred(basis, x)
     hp = DistributionPPI(basis, y[gold], hpred[gold], hpred, labeled_weights=w)
@@ -178,7 +178,7 @@ def test_scalar_mean_and_implied_coordinate_consistency():
     s1 = ppi_selection_bounds(hp, he, gold_weight_box(pi[gold], 1.0), n_boot=0)
     assert torch.allclose(s1.estimate, he.theta, atol=1e-10)
     assert float(s1.estimate.sum()) == pytest.approx(1.0)
-    assert math.isnan(float(s1.lam[-1]))
+    assert s1.lam.isnan().nonzero().item() == hp.left_out
 
 
 def test_validation():

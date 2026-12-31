@@ -232,7 +232,8 @@ class SelectionSensitivity:
         estimate: The nominal estimate ``[Q]`` (from the fit passed in).
         lower, upper: Sharp range of the point estimate over the weight box ``[Q]``.
         ci_lower, ci_upper: ``1 - alpha`` percentile block-bootstrap band ``[Q]``.
-        lam: Power tuning held fixed, per coordinate ``[Q]``.
+        lam: Power tuning held fixed, per coordinate ``[Q]``. For features that sum to one, NaN
+            for the one whose estimate is what the others leave.
         effective_gold_size: Kish effective size of the nominal gold weights.
         alpha: Level of the band.
         n_boot: Bootstrap draws used; ``n_degenerate`` of them had no gold weight.
@@ -295,18 +296,18 @@ def ppi_selection_bounds(
     mg = to_tensor(ee.labeled_pred, dtype=_DTYPE)
     mu = to_tensor(ee.unlabeled_pred, dtype=_DTYPE)
     dev = h.device
-    p = ppi.p
-    lam = _lam_vector(estimate.ppi.lam, p).to(dev)
+    lam = _lam_vector(estimate.ppi.lam, ppi.q).to(dev)
     a = ee.a.to(dev)
     lower, upper = _check_box(*weight_box, n=ee.n)
     lower, upper = lower.to(dev), upper.to(dev)
 
     # coordinate c: theta_c = const_c + sum w r_c / sum w
-    resid = h[:, :p] - lam * mg[:, :p]  # [n, p]
-    const_cols = lam * mu[:, :p]  # [N, p], averaged with weights a
-    if ppi.sum_to_one:
-        resid = torch.cat([resid, 1.0 - resid.sum(1, keepdim=True)], 1)
-        const_cols = torch.cat([const_cols, -const_cols.sum(1, keepdim=True)], 1)
+    resid = h - lam * mg  # [n, q]
+    const_cols = lam * mu  # [N, q], averaged with weights a
+    if (k := ppi.left_out) is not None:  # what the others leave
+        lam[k], resid[:, k], const_cols[:, k] = math.nan, 0.0, 0.0
+        resid[:, k] = 1.0 - resid.sum(1)
+        const_cols[:, k] = -const_cols.sum(1)
     q = resid.shape[1]
 
     lo_ratio, hi_ratio = hajek_bounds(resid, lower, upper)
@@ -360,7 +361,6 @@ def ppi_selection_bounds(
         ci_lo = torch.quantile(lo_all, alpha / 2, dim=0)
         ci_hi = torch.quantile(hi_all, 1 - alpha / 2, dim=0)
 
-    lam_full = torch.cat([lam, lam.new_full((1,), math.nan)]) if ppi.sum_to_one else lam
     n_eff = float(b.sum() ** 2 / (b**2).sum())
     return SelectionSensitivity(
         estimate=nominal,
@@ -368,7 +368,7 @@ def ppi_selection_bounds(
         upper=hi_pt,
         ci_lower=torch.minimum(ci_lo, lo_pt),
         ci_upper=torch.maximum(ci_hi, hi_pt),
-        lam=lam_full,
+        lam=lam,
         effective_gold_size=n_eff,
         alpha=float(alpha),
         n_boot=int(n_boot),

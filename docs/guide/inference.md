@@ -119,10 +119,10 @@ for name, share, error in zip(names, hist.theta, hist.se):
 ```text
 below -1  1.6% ± 0.7%
 -1 to 0  14.9% ± 2.1%
-0 to 1   33.7% ± 3.0%
-1 to 2   36.7% ± 3.0%
+0 to 1   34.1% ± 3.1%
+1 to 2   36.3% ± 2.8%
 2 to 3   10.8% ± 1.8%
-above 3   2.4% ± 0.7%
+above 3   2.3% ± 0.7%
 ```
 
 An estimated share can fall below zero, and a cumulative one can decrease. `hist.constrained()` gives

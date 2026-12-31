@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 import pytest
 import torch
+from scipy.optimize import curve_fit
 
 from tests.accelerator import DEVICE
 from torchregress.inference import (
@@ -170,7 +172,7 @@ def test_exact_bootstrap_matches_resampling(predicted):
 @pytest.mark.parametrize("lam", [0.7, torch.tensor([0.2, 0.9], dtype=DT)])
 def test_influence_is_the_derivative_by_the_weight_of_a_block(predicted, lam):
     y, f, fu = _mean_data(n=60, big_n=400, d=2)
-    gb, ub = torch.arange(60) % 7, torch.arange(400) % 7
+    gb, ub = torch.arange(60) % 7, torch.arange(400) % 9
     has = _some_without_prediction(60, predicted)
     theta = torch.tensor([0.9, 1.1], dtype=DT)
 
@@ -188,10 +190,17 @@ def test_influence_is_the_derivative_by_the_weight_of_a_block(predicted, lam):
         )
         return ppi._block_totals(theta)
 
-    step = 1e-5
-    for block, want in enumerate(totals(0, 0.0).influence(lam)):
+    def slope(block, step=1e-5):
         up, down = (totals(block, change).score(lam) for change in (step, -step))
-        torch.testing.assert_close((up - down) / (2 * step), want, rtol=1e-6, atol=1e-9)
+        return (up - down) / (2 * step)
+
+    labels, predictions, others = totals(0, 0.0).influences
+    want = labels + lam * predictions
+    changes = torch.stack([slope(block) for block in range(9)])
+    torch.testing.assert_close(changes[:7], want, rtol=1e-6, atol=1e-9)
+    # The blocks without gold rows count by the sum of their squares.
+    rest = changes[7:].T @ changes[7:]
+    torch.testing.assert_close(lam * (lam * others).T, rest, rtol=1e-6, atol=1e-12)
 
 
 def test_gold_rows_without_a_prediction_count_with_their_label():
@@ -567,7 +576,7 @@ def test_labels_from_another_population_need_weights_on_the_unlabeled_rows():
 
     (gold, gold_pred), (_, rest) = rows(400, 0.0), rows(20_000, 1.0)
     ratio = torch.exp(0.5 - rest["x"][:, 1])  # p(x) of the gold rows over that of the others
-    plain = EstimatingEquationPPI(linear_score, gold, gold_pred, rest).fit(torch.zeros(2))
+    plain = EstimatingEquationPPI(linear_score, gold, gold_pred, rest, lam=1.0).fit(torch.zeros(2))
     weighted = EstimatingEquationPPI(
         linear_score, gold, gold_pred, rest, unlabeled_weights=ratio
     ).fit(torch.zeros(2))
@@ -771,6 +780,267 @@ def test_rounding_errors_do_not_stall_the_solver():
         ppi = EstimatingEquationPPI(score, y, 0.5 * y, 0.5 * yu, external=[prior])
         assert ppi.fit([0.5]).converged
     assert len(calls) < 20 * 100
+
+
+def decay_score(theta, batch):
+    """Least squares for ``height * exp(-rate * x) + floor``."""
+    height, rate, floor = theta
+    fall = torch.exp(-rate * batch["x"])
+    slopes = torch.stack([fall, -height * batch["x"] * fall, torch.ones_like(fall)], 1)
+    return slopes * (batch["y"] - height * fall - floor).unsqueeze(-1)
+
+
+def _decay(seed, far, predictions):
+    """Rows of ``2 exp(-x / 2) + 1`` for ``x`` up to ``far``. Below a few times 2 the curve is
+    almost a line, and height, rate and floor can hardly be told apart."""
+    g = torch.Generator().manual_seed(seed)
+
+    def rows(n):
+        x = far * torch.rand(n, generator=g, dtype=DT)
+        return x, 2 * torch.exp(-0.5 * x) + 1 + 0.1 * torch.randn(n, generator=g, dtype=DT)
+
+    def predicted(y):
+        at = y if predictions == "good" else torch.full_like(y, 2.0)
+        spread = 0.05 if predictions == "good" else 0.1
+        return at + spread * torch.randn(len(y), generator=g, dtype=DT)
+
+    (x, y), (xu, yu) = rows(100), rows(2000)
+    return {"x": x, "y": y}, {"x": x, "y": predicted(y)}, {"x": xu, "y": predicted(yu)}
+
+
+@pytest.mark.parametrize("lam", [0.0, 1.0, "auto"])
+def test_the_solver_goes_on_where_parameters_are_hardly_told_apart(lam):
+    """The way to the solution is a narrow valley, whose floor falls by little per step."""
+    truth = torch.tensor([2.0, 0.5, 1.0], dtype=DT)
+    for seed in (2, 5, 7, 9, 10):
+        gold, pred, unlabeled = _decay(seed, 2.0, "good")
+        est = EstimatingEquationPPI(decay_score, gold, pred, unlabeled, lam=lam).fit(truth)
+        assert est.converged and est.score_norm < 1e-10
+        assert bool(((est.theta - truth).abs() < 3 * est.se).all())
+        if lam == 0.0:
+
+            def curve(x, height, rate, floor):
+                return height * np.exp(-rate * x) + floor
+
+            want, _ = curve_fit(curve, gold["x"].numpy(), gold["y"].numpy(), p0=truth.numpy())
+            torch.testing.assert_close(est.theta, torch.as_tensor(want), rtol=1e-4, atol=0.0)
+
+
+@pytest.mark.parametrize("lam", ["auto", "auto_diag"])
+def test_predictions_that_say_nothing_do_not_lead_the_solver_astray(lam):
+    """They put the solution at full power far off: the wrong place to compute the power, and to
+    start the last search. The gold rows alone have a better one."""
+    truth = torch.tensor([2.0, 0.5, 1.0], dtype=DT)
+    for seed in range(10):
+        rows = _decay(seed, 3.0, "constant")
+        est = EstimatingEquationPPI(decay_score, *rows, lam=lam).fit(truth)
+        assert est.converged and bool((torch.as_tensor(est.lam) < 0.2).all())
+        assert bool(((est.theta - truth).abs() < 3 * est.se).all())
+
+
+def _heavy(seed, columns=8):
+    """Rows of a linear model, a few with large regressors, and predictions that say nothing."""
+    g = torch.Generator().manual_seed(seed)
+
+    def rows(n):
+        size = torch.exp(0.8 * torch.randn(n, 1, generator=g, dtype=DT))
+        x = size * torch.randn(n, columns - 1, generator=g, dtype=DT)
+        x = torch.cat([torch.ones(n, 1, dtype=DT), x], 1)
+        noise, other = torch.randn(2, n, generator=g, dtype=DT)
+        return {"x": x, "y": x.sum(1) + noise}, {"x": x, "y": 1.5 * other}
+
+    (gold, predicted), (_, unlabeled) = rows(100), rows(2000)
+    return gold, predicted, unlabeled
+
+
+@pytest.mark.parametrize("lam", ["auto", "auto_diag"])
+def test_useless_predictions_do_not_spoil_the_estimate(lam):
+    """At the solution of full power, far off, a third of it seems best: the squared error would
+    be ten times that of the gold rows alone."""
+    errors = torch.zeros(2, dtype=DT)
+    for seed in range(12):
+        rows = _heavy(seed)
+        for i, power in enumerate((lam, 0.0)):
+            est = EstimatingEquationPPI(linear_score, *rows, lam=power).fit(torch.zeros(8))
+            errors[i] += (est.theta - 1).square().sum()
+    assert float(errors[0] / errors[1]) < 1.1
+
+
+def saturation_score(theta, batch):
+    """Least squares for ``top * x / (half + x)``."""
+    top, half = theta
+    part = batch["x"] / (half + batch["x"])
+    slopes = torch.stack([part, -top * part / (half + batch["x"])], 1)
+    return slopes * (batch["y"] - top * part).unsqueeze(-1)
+
+
+def test_small_standard_errors_do_not_draw_the_power():
+    """Where a curve saturates early its parameters have small standard errors, with predictions
+    or without: no reason to give weight to predictions that say nothing."""
+    powers = []
+    for seed in range(12):
+        g = torch.Generator().manual_seed(seed)
+        x, xu = (4 * torch.rand(n, generator=g, dtype=DT) for n in (60, 2000))
+        y = 2 * x / (3 + x) + 0.2 * torch.randn(60, generator=g, dtype=DT)
+        f, fu = (0.7 + 0.3 * torch.randn(n, generator=g, dtype=DT) for n in (60, 2000))
+        rows = {"x": x, "y": y}, {"x": x, "y": f}, {"x": xu, "y": fu}
+        est = EstimatingEquationPPI(saturation_score, *rows).fit([2.0, 3.0])
+        assert est.converged
+        powers.append(est.lam)
+    assert sum(powers) / len(powers) < 0.05
+
+
+@pytest.mark.parametrize("lam, columns", [("auto", 1), ("auto_diag", 2)])
+def test_the_jackknife_chooses_the_power_again_without_each_block(lam, columns):
+    """A power that makes a variance small has seen its rows: refits without each of them move
+    more than with the power held fixed."""
+    g = torch.Generator().manual_seed(0)
+    y, yu = (torch.randn(n, columns, generator=g, dtype=DT) for n in (25, 20_000))
+    f, fu = (v + torch.randn(v.shape, generator=g, dtype=DT) for v in (y, yu))
+
+    def fit(kept, power=lam):
+        ppi = EstimatingEquationPPI(mean_score, y[kept], f[kept], fu, lam=power)
+        return ppi.fit(torch.zeros(columns))
+
+    rows = torch.arange(25)
+    est = fit(rows)
+    refits = torch.stack([fit(rows != i).theta for i in rows])
+    want = (refits - est.theta).square().sum(0).sqrt()
+    torch.testing.assert_close(est.se, want, rtol=0.025, atol=0.0)
+    assert bool((fit(rows, est.lam).se < 0.97 * want).all())
+
+
+@pytest.mark.parametrize("lam", ["auto", "auto_diag"])
+def test_labels_that_are_all_equal_leave_the_predictions_their_weight(lam):
+    """Without an event in 60 rows, they alone give a rate of 0 with an error of 0."""
+    g = torch.Generator().manual_seed(1)
+    f, fu = (0.05 * torch.rand(n, 1, generator=g, dtype=DT) for n in (60, 5000))
+    est = EstimatingEquationPPI(mean_score, torch.zeros(60, 1), f, fu, lam=lam).fit([0.0])
+    assert bool((torch.as_tensor(est.lam) == 1).all())
+    want = f.std() / math.sqrt(60)
+    assert est.se.item() == pytest.approx(float(want), rel=0.03)
+
+
+def test_the_power_with_a_score_that_is_not_defined_everywhere():
+    """At the solution of these gold rows alone, the curve ends before the last unlabeled rows."""
+
+    def root_score(theta, batch):
+        curve = torch.sqrt(1 + theta * batch["x"])
+        return (batch["x"] / curve * (batch["y"] - curve)).unsqueeze(-1)
+
+    outside = 0
+    for seed in range(8):
+        g = torch.Generator().manual_seed(seed)
+
+        def rows(n, far, g=g):
+            x = far * torch.rand(n, generator=g, dtype=DT)
+            y = torch.sqrt(1 - 0.2 * x) + 0.1 * torch.randn(n, generator=g, dtype=DT)
+            return {"x": x, "y": y}, {"x": x, "y": y + 0.03 * torch.randn(n, generator=g)}
+
+        (gold, predicted), (_, unlabeled) = rows(30, 1.0), rows(3000, 4.0)
+        alone = EstimatingEquationPPI(root_score, gold, gold, gold).fit([0.0])
+        outside += float(alone.theta) < -0.25
+        est = EstimatingEquationPPI(root_score, gold, predicted, unlabeled).fit([0.0])
+        assert est.converged and est.lam > 0.8
+        assert abs(float(est.theta) + 0.2) < 3 * est.se.item()
+    assert outside > 0
+
+
+def test_a_tuned_fit_calls_the_score_a_few_times():
+    """A linear equation is solved by one step per power, each from the solution before."""
+    calls = []
+
+    def counted(theta, batch):
+        calls.append(1)
+        return linear_score(theta, batch)
+
+    rows = _heavy(0)
+    for lam, most in ((1.0, 10), ("auto", 30), ("auto_diag", 36)):
+        calls.clear()
+        assert EstimatingEquationPPI(counted, *rows, lam=lam).fit(torch.zeros(8)).converged
+        assert len(calls) <= most
+
+
+def normal_score(theta, y):
+    """Likelihood of a normal law with unknown mean and log width."""
+    mean, log_width = theta
+    z = (y[:, 0] - mean) * torch.exp(-log_width)
+    return torch.stack([z * torch.exp(-log_width), z.square() - 1], 1)
+
+
+def rate_score(theta, batch):
+    """Least squares for ``exp(-rate * x)``."""
+    fall = torch.exp(-theta * batch["x"])
+    return (-batch["x"] * fall * (batch["y"] - fall)).unsqueeze(-1)
+
+
+def square_score(theta, y):
+    """Least squares for ``theta**2``, whose loss has a top at 0 between its two solutions."""
+    return 2 * theta * (y - theta.square())
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+@pytest.mark.parametrize("lam", [1.0, "auto"])
+@pytest.mark.parametrize(
+    "score, truth, starts",
+    [
+        (normal_score, [1.0, math.log(0.3)], [[0.0, 0.0], [10.0, 1.0], [2.0, -4.0], [-3.0, 3.0]]),
+        (rate_score, [0.5], [[0.0], [2.0], [5.0], [10.0]]),
+        (square_score, [2.0], [[0.1], [0.5], [10.0]]),
+    ],
+)
+def test_rough_starts_lead_to_the_best_fit(score, truth, starts, lam, sign):
+    """Where a likelihood curves the wrong way, plain Newton steps lead to a saddle, to the worst
+    fit or to infinity. A score may be the slope of a likelihood or of a loss."""
+    g = torch.Generator().manual_seed(0)
+
+    def rows(n):
+        x, noise = 3 * torch.rand(n, generator=g, dtype=DT), torch.randn(n, generator=g, dtype=DT)
+        if score is rate_score:
+            return {"x": x, "y": torch.exp(-0.5 * x) + 0.2 * noise}
+        return ((1 if score is normal_score else 4) + 0.3 * noise)[:, None]
+
+    gold, unlabeled = rows(80), rows(1000)
+    ppi = EstimatingEquationPPI(
+        lambda theta, batch: sign * score(theta, batch), gold, gold, unlabeled, lam=lam
+    )
+    fits = [ppi.fit(start) for start in starts]
+    assert all(est.converged for est in fits)
+    assert bool(((fits[0].theta - torch.tensor(truth)).abs() < 4 * fits[0].se).all())
+    for est in fits[1:]:
+        torch.testing.assert_close(est.theta, fits[0].theta, rtol=1e-6, atol=1e-6)
+
+
+def test_a_lagrange_multiplier_is_solved_for_like_a_parameter():
+    """Two means that add up to 1: the solution is a saddle, which no search for the top or the
+    bottom of something would find."""
+    y, f, fu = _mean_data(d=2)
+    calls = []
+
+    def score(theta, y):
+        calls.append(1)
+        total = (theta[0] + theta[1] - 1).expand(len(y), 1)
+        return torch.cat([y - theta[:2] + theta[2], total], 1)
+
+    est = EstimatingEquationPPI(score, y, f, fu).fit([0.0, 0.0, 0.0])
+    assert est.converged and len(calls) <= 40
+    first, second = (ppi_mean(y[:, i], f[:, i], fu[:, i], power=est.lam).loc for i in (0, 1))
+    assert float(est.theta[0]) == pytest.approx(float(first - second + 1) / 2, abs=1e-9)
+    assert float(est.theta[1]) == pytest.approx(float(second - first + 1) / 2, abs=1e-9)
+
+
+def test_a_search_that_runs_to_infinity_finds_nothing():
+    """The more the rate grows the smaller this score, but it is nowhere zero."""
+
+    def score(rate, y):
+        if bool(rate <= 0):
+            raise ValueError("a rate is positive")
+        return y / rate - 1
+
+    g = torch.Generator().manual_seed(0)
+    f, fu = (torch.rand(n, 1, generator=g, dtype=DT) for n in (20, 200))
+    with pytest.raises(ValueError, match="do not identify"):
+        EstimatingEquationPPI(score, torch.zeros(20, 1), f, fu).fit([1.0])
 
 
 def _regression(columns, seed=5, n=400, big_n=4000):
