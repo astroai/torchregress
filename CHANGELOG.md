@@ -7,10 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.7.1] - 2026-12-30
-
-Repairs of `EstimatingEquationPPI`, and of `DistributionPPI` and `experimental.ppi_selection`, which use it. No other code
-changes, and no name does.
+Repairs of `EstimatingEquationPPI`, and of `DistributionPPI` and `experimental.ppi_selection`, which use it.
 
 ### Fixed
 
@@ -2252,8 +2249,7 @@ API cut. One public name per behavior.
 - Initial PyPI release candidate (unreleased). Pre-1.0 blockers TR-COR-01…09 (all fixed in `6ce4b9e`).
 - Features: 19 loss families, `PredictiveBatch`, `torchmetrics` metrics, conformal (split/CQR/CTI/weighted/Mondrian/CV+), `SemiConformalCalibrator`, ensembles (DeepEnsemble/BatchEnsemble/SWAG/Laplace/BNN/MC-Dropout), algorithms (IRLS/SIMEX/RC/LatentNN/TICTAC/VIDS), causal `dr_*`, PPI, test-time (BLR/OT/COSA/subspace/transport).
 
-[Unreleased]: https://github.com/astroai/torchregress/compare/v0.7.1...HEAD
-[0.7.1]: https://github.com/astroai/torchregress/compare/v0.7.0...v0.7.1
+[Unreleased]: https://github.com/astroai/torchregress/compare/v0.7.0...HEAD
 [0.7.0]: https://github.com/astroai/torchregress/compare/v0.5.0...v0.7.0
 [0.5.0]: https://github.com/astroai/torchregress/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/astroai/torchregress/compare/v0.3.0...v0.4.0
